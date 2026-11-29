@@ -1483,3 +1483,68 @@ choices. Existing relationship/role gates still decide actual operational access
 this routing never grants authority or changes any record. A valid home association
 takes precedence over a pending application or retained Waiting Room profile.
 All existing HOLD items and the commercial registration safety block remain.
+
+
+## HOLD - RCM Country Pricing and Payment Integration - 29 November 2026
+
+This instruction supersedes the previous authorisation to implement RCM payment
+integration. Pause that work and await further instructions until subject country
+pricing and the existing PPP implementation have been clarified. This record is
+documentation only; it does not authorise code, configuration or database changes.
+
+### RCM programme pricing
+
+The existing public RCM pricing page is informational only. It does not initiate
+the payment process. Preserve the existing Admin-controlled token parameters:
+
+| Parameter | Tokens / rate |
+| --- | --- |
+| Initial registration purchase | 100 tokens |
+| Initial wallet credit | 100 tokens |
+| Minimum monthly deduction per home | 20 tokens |
+| First-year resident rate | 1 token |
+| Second-year resident rate | 1.5 tokens |
+| Subsequent annual increase | 5% |
+
+These are the current governing parameters, superseding earlier notes about a
+25-token minimum. Do not change stored parameters, defaults or pricing history
+as part of this documentation update. Amounts remain Admin-controlled.
+
+### Country pricing clarification required before implementation
+
+Establish how the existing AIT global pricing mechanism handles all of:
+
+- Subject country price configuration.
+- User country selection.
+- Purchasing Power Parity (PPP).
+- Display of the applicable local currency amount.
+- Display of the equivalent payable ZAR amount.
+- Transfer of the payable amount to the existing Paystack checkout.
+
+RCM must reuse the established global pricing and payment infrastructure rather
+than introduce its own. Paystack itself is established; do not rebuild the gateway
+or infer unapproved country-pricing rules. Naming ZAR in the intended display is
+not permission to hardcode a country, currency or monetary amount.
+
+### Intended payment journey - deferred
+
+Retirement Home Registration -> Country Selection -> Local and ZAR Pricing ->
+Payment Confirmation -> Paystack -> Verified Payment -> Home Wallet Credit ->
+Home Activation.
+
+This is the intended future journey, not a claim that integration is operational.
+
+### Mandatory HOLD and preservation instructions
+
+- Do not implement payment integration yet; await further instructions.
+- Do not hardcode a country or currency.
+- Do not change existing pricing parameters.
+- Do not remove the commercial registration safety block.
+- Do not execute database migrations.
+- Preserve all completed RCM functionality and existing records.
+- Preserve the paused, uncommitted automatic-sign-in, Back-button styling and
+  test changes without committing or pushing them in this documentation task.
+- Folder Management, broader country-based architecture and Stage 4 remain on HOLD.
+
+The subject country price and its existing PPP implementation still require
+clarification before the previous integration work may proceed.

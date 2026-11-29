@@ -1355,7 +1355,9 @@ price decisions, without authorising Stage 4 or country-architecture redesign.
   wallet only after verified payment. No separate token registration deduction,
   free trial, personal-wallet substitute or fabricated activation is permitted.
   Additional homes are independent; home wallets survive administrator changes.
-- Default monthly quantity is MAX(50, actual active residents x rate). Year 1 is
+- Monthly quantity is MAX(the Admin-configured minimum, actual active residents x rate).
+  The minimum approved on 29 November 2026 is 25 tokens per home, to be applied
+  through an audited Admin policy revision retaining the previous 50-token policy. Year 1 is
   1.0000 per resident/month; year 2 is 1.5000; year 3 onwards compounds by 5% each
   activation anniversary. Calculate per home, not per administrator or combined
   residents. Treat the activation date as verified commercial data, never signup.
@@ -1399,3 +1401,24 @@ remain internal. Retain exact calculations and version history. When operational
 PPP checkout is introduced, disclose the applicable resident rate and commercial
 terms before a home commits to payment. This simplified display does not remove
 the commercial registration safety block or lift any existing HOLD.
+
+
+### RCM Hub styling and minimum-price change status - 29 November 2026
+
+All three Hub actions share typography, padding, minimum height, alignment and
+border radius. My Retirement Homes uses solid teal with white text and the
+explanation: Access retirement homes you are already associated with.
+
+The 25-token minimum is authorised, but the LIVE Admin update remains pending:
+the user confirmed no authenticated Admin session was available during this task.
+Do not claim that a local test or a Git push changed the stored production policy.
+Apply only `minimum_monthly=25` through existing Admin Hub RCM Token Pricing,
+retaining all other current parameters and the complete version history. Verify
+that the public page subsequently reads 25 dynamically. Do not edit the public
+pricing template or silently replace stored/default policy values to simulate
+this Admin save. The local temporary-record test verifies the exact minimum-only
+revision and preservation of the previous 50-token calculation.
+
+Human live verification remains limited to the pricing page. Registration and
+joining journeys have automated coverage but remain unverified by the user.
+The commercial registration safety block and all existing HOLD items remain.

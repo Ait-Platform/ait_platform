@@ -10,21 +10,19 @@
       <a href="{{ url_for('retire_bp.pricing') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
     </div>
 
-    <div class="flex justify-end gap-4">
-      <a class="rounded bg-green-600 px-4 py-2 text-white hover:bg-green-700"
-        href="{{ url_for('retire_bp.register') }}">
-        Register a Retirement Home
-      </a>
-
-      <a class="rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
-        href="{{ url_for('retire_bp.other') }}">
-        Join a Registered Home
-      </a>
-      <a class="rounded border border-slate-300 px-4 py-2" href="{{ url_for('retire_bp.entry') }}">My Retirement Homes</a>
+    <div class="flex flex-wrap items-stretch justify-end gap-4">
+      {% for endpoint,label,colour in [
+        ('retire_bp.register','Register a Retirement Home','bg-green-600 hover:bg-green-700'),
+        ('retire_bp.other','Join a Registered Home','bg-blue-600 hover:bg-blue-700'),
+        ('retire_bp.entry','My Retirement Homes','bg-teal-700 hover:bg-teal-800')
+      ] %}
+      <a class="inline-flex min-h-[48px] items-center justify-center rounded px-4 py-2 text-base text-white {{ colour }}" href="{{ url_for(endpoint) }}">{{ label }}</a>
+      {% endfor %}
     </div>
 
     {% include 'partials/flash_messages.html' %}
     <p>Register: establish a new retirement home's RCM organisation. Only this action starts the home's commercial registration process.</p><p>Join: I am a staff member, resident, family member or representative associated with an existing home.</p>
+    <p><strong>My Retirement Homes:</strong> Access retirement homes you are already associated with.</p>
   </div>
 </section>
 {% endblock %}

@@ -178,6 +178,18 @@ class PublicAuthTests(unittest.TestCase):
         self.signup('/retire/register');self.signin('/retire/register')
         self.assertEqual(self.client.get('/retire/').location,'/retire/entry')
 
+    def test_hub_actions_share_dimensions_and_existing_navigation(self):
+        response=self.client.get('/retire/onboarding');self.assertEqual(response.status_code,200)
+        tree=html.fromstring(response.text)
+        buttons=tree.xpath('//a[@href="/retire/register" or @href="/retire/other" or @href="/retire/entry"]')
+        self.assertEqual([b.get('href') for b in buttons],['/retire/register','/retire/other','/retire/entry'])
+        self.assertEqual([b.text_content().strip() for b in buttons],['Register a Retirement Home','Join a Registered Home','My Retirement Homes'])
+        shared={'inline-flex','min-h-[48px]','items-center','justify-center','rounded','px-4','py-2','text-base','text-white'}
+        for button in buttons:self.assertTrue(shared.issubset(set(button.get('class').split())))
+        self.assertIn('bg-green-600',buttons[0].get('class'));self.assertIn('bg-blue-600',buttons[1].get('class'))
+        self.assertIn('bg-teal-700',buttons[2].get('class'))
+        self.assertIn('My Retirement Homes: Access retirement homes you are already associated with.',tree.text_content())
+
     def test_browser_new_accounts_return_to_selected_register_and_join_paths(self):
         import threading
         from playwright.sync_api import sync_playwright

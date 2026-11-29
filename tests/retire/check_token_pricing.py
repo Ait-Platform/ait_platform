@@ -105,6 +105,28 @@ class PolicyAdminTests(PublicAuthTests):
         self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM system_settings')),0)
         self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM ait_token_transaction')),0)
 
+    def test_minimum_only_admin_revision_25_preserves_other_parameters_and_history(self):
+        from copy import deepcopy
+        from lxml import html
+        previous=dict(version=4,values=dict(p.DEFAULTS,minimum_monthly='60'))
+        initial=dict(version=5,values=dict(p.DEFAULTS),history=[previous],actor=1,reason='Earlier approved policy')
+        self.sessions.execute(sa.text('INSERT INTO system_settings(key,value) VALUES (:key,:value)'),{'key':p.KEY,'value':json.dumps(initial)});self.sessions.commit()
+        page=self.client.get('/admin/retire/pricing')
+        fields=dict(initial['values'],minimum_monthly='25',version='5',reason='Approved minimum of 25 tokens per home',csrf_token=self.token(page))
+        self.assertEqual(self.client.post('/admin/retire/pricing',data=fields).status_code,302)
+        saved=json.loads(self.conn.scalar(sa.text('SELECT value FROM system_settings WHERE key=:key'),{'key':p.KEY}))
+        self.assertEqual(saved['version'],6)
+        self.assertEqual(saved['history'],[previous,dict(version=5,values=initial['values'])])
+        for key in p.DEFAULTS:
+            self.assertEqual(saved['values'][key],'25' if key=='minimum_monthly' else initial['values'][key])
+        public=html.fromstring(self.client.get('/retire/pricing').text)
+        self.assertEqual(public.xpath('//tbody/tr/td[2]/text()')[-3:],['100','100','25'])
+        self.assertEqual(len(public.xpath('//tbody/tr')),8)
+        start=date(2026,11,29)
+        self.assertEqual(p.monthly_tokens(18,start,start,saved['values']),25)
+        self.assertEqual(p.monthly_tokens(18,start,start,initial['values']),50)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM ait_token_transaction')),0)
+
     def test_all_admin_parameters_apply_without_redeployment_and_credit_stays_full(self):
         from lxml import html
         page=self.client.get('/admin/retire/pricing')

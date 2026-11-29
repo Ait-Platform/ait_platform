@@ -719,6 +719,13 @@ def register_decision():
             "est_zar_cents": 10000,
             "version": "2026-practice-reg",
         }
+    if subject == "practice_registration":
+        from app.payments.country_prices import enabled_product_quote
+        central = enabled_product_quote('practice_crm','registration',ctx.get('country_code') or session.get('country_code'))
+        if central:
+            ctx['quote'] = dict(subject=subject,country_code=central['country_code'],currency=central['local_currency'],
+                amount_cents=central['local_amount_cents'],zar_amount_cents=central['zar_amount_cents'],
+                est_zar_cents=central['zar_amount_cents'],version=central['price_version'],price_id=central['id'])
     # ---------- END PRACTICE SPECIAL CASE ----------
 
     # ---------- SPECIAL CASE: SMS FLAT ZAR PRICE ----------
@@ -733,6 +740,13 @@ def register_decision():
             "version": "2025-flat-zar-sms",
         }
     
+    if subject == "sms":
+        from app.payments.country_prices import enabled_product_quote
+        central = enabled_product_quote('sms','registration',ctx.get('country_code') or session.get('country_code'))
+        if central:
+            ctx['quote'] = dict(subject=subject,country_code=central['country_code'],currency=central['local_currency'],
+                amount_cents=central['local_amount_cents'],zar_amount_cents=central['zar_amount_cents'],
+                est_zar_cents=central['zar_amount_cents'],version=central['price_version'],price_id=central['id'])
     # ---------- SPECIAL CASE: BILLING (MUNICIPAL) ----------
     if subject == "billing":
         # BYPASS Paystack ON INITIAL REGISTRATION (30-DAY TRIAL)
@@ -847,56 +861,22 @@ def register_decision():
         session.modified = True
 
     if not q:
-        country = (
-            (ctx.get("country_code") or "").strip().upper()
-            or getattr(g, "country_iso2", "ZA")
-            or "ZA"
-        )
-
+        from app.payments.country_prices import subject_country_quote, PricingError
+        country = (ctx.get('country_code') or session.get('country_code') or session.get('pp_country'))
         try:
-            from app.models.auth import AuthSubject
-            subj_obj_for_price = AuthSubject.query.filter(db.func.lower(AuthSubject.slug) == subject.lower()).first()
-            
-            amount_cents = None
-            if subj_obj_for_price:
-                from app.payments.pricing import price_for_country
-                local_cents, zar_cents, currency = price_for_country(subj_obj_for_price.id, country)
-                if local_cents and local_cents > 0:
-                    amount_cents = local_cents
-            
-            if not amount_cents:
-                from app.payments.pricing import currency_for_country_code
-                currency = currency_for_country_code(country) or "ZAR"
-                amount_cents = price_cents_for(subject, currency)
-        except Exception:
-            current_app.logger.exception(
-                "pricing failed for subject=%s country=%s", subject, country
-            )
-            amount_cents = None
-
-        if amount_cents and amount_cents > 0:
-            q = {
-                "country_code": country,
-                "currency": ctx.get("quoted_currency") or "ZAR",
-                "amount_cents": int(amount_cents),
-                "version": "2025-11",
-            }
+            price = subject_country_quote(subject, country)
+            q = dict(subject=subject, country_code=price['country_code'], currency=price['local_currency'],
+                     amount_cents=price['local_amount_cents'], zar_amount_cents=price['zar_amount_cents'],
+                     est_zar_cents=price['zar_amount_cents'], version=price['price_version'], price_id=price['id'])
+        except PricingError:
+            q = {}
 
     from app.models.auth import AuthSubject
     subj_obj_pre = AuthSubject.query.filter(db.func.lower(AuthSubject.slug) == subject.lower()).first()
     is_free = subj_obj_pre and subj_obj_pre.commercial_mode == "free"
 
     if not q or not int(q.get("amount_cents") or 0):
-        if current_app.config.get("TESTING") or request.host.startswith("127.0.0.1") or request.host.startswith("localhost"):
-            q = {
-                "country_code": "ZA",
-                "currency": "ZAR",
-                "amount_cents": 10000,
-                "zar_amount_cents": 10000,
-                "est_zar_cents": 10000,
-                "version": "2026-testing"
-            }
-        elif subject in ("cultural_fire", "culturalfire") or is_free:
+        if subject in ("cultural_fire", "culturalfire") or is_free:
             _c = "ZA"
             _curr = "ZAR"
             if q:
@@ -2178,35 +2158,13 @@ def _compute_subject_start_url(slug: str) -> str:
     return url_for("auth_bp.bridge_dashboard")
 
 def fetch_subject_price(subject_slug: str, role: str = "user"):
-    """
-    Returns (amount_cents:int|None, currency:str|None) for the subject+role
-    from auth_pricing. Role can be NULL (means any role).
-    Picks the best row: exact role first, else NULL role; newest active_from wins.
-    """
-    slug = (subject_slug or "").strip().lower()
-    r    = (role or "user").strip().lower()
-
-    row = db.session.execute(sa_text("""
-        SELECT p.amount_cents, p.currency
-        FROM auth_pricing p
-        JOIN auth_subject s ON s.id = p.subject_id
-        WHERE lower(s.slug) = :slug
-          AND p.plan = 'enrollment'
-          AND COALESCE(p.is_active, 1) = 1
-          AND (p.role IS NULL OR lower(p.role) = :role)
-          AND (p.active_to IS NULL OR p.active_to > CURRENT_TIMESTAMP)
-        ORDER BY
-          CASE WHEN p.role IS NULL THEN 1 ELSE 0 END,   -- exact role first
-          p.active_from DESC
-        LIMIT 1
-    """), {"slug": slug, "role": r}).first()
-
-    if not row:
-        return None, None
-
-    amt = int(row[0]) if row[0] is not None else None
-    cur = (row[1] or "ZAR").upper()
-    return amt, cur
+    """Legacy tuple contract; roles retain entitlements, not separate country money."""
+    from app.payments.country_prices import subject_country_quote, PricingError
+    try:
+        quote=subject_country_quote(subject_slug)
+    except PricingError:
+        return None,None
+    return quote['local_amount_cents'],quote['local_currency']
 
 
 def _resolve_subject_from_request() -> tuple[int, str]:

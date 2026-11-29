@@ -80,6 +80,14 @@ def wallet_topup(subject_slug):
                 else:
                     zar_price_cents = base_unit_cents
             
+    from app.payments.country_prices import enabled_product_quote, selected_country
+    country = (enrollment.country_code if enrollment else None) or selected_country()
+    central = enabled_product_quote(subject_slug, 'wallet_topup', country)
+    if central:
+        currency = central['local_currency']
+        price_cents = central['local_amount_cents']
+        zar_price_cents = central['zar_amount_cents']
+
     if currency == "USD": currency_symbol = "$"
     elif currency == "GBP": currency_symbol = "£"
     elif currency == "EUR": currency_symbol = "€"
@@ -91,7 +99,8 @@ def wallet_topup(subject_slug):
     
     wallet_quotes = dict(session.get('wallet_quotes', {}))
     wallet_quotes[subject_slug] = dict(user_id=current_user.id, tokens=bundle_tokens,
-        amount_cents=zar_price_cents, currency='ZAR')
+        amount_cents=zar_price_cents, currency='ZAR', country=country,
+        price_id=central['id'] if central else None, price_version=central['price_version'] if central else None)
     session['wallet_quotes'] = wallet_quotes
     price_display = f"{price_cents / 100:.2f}"
             
@@ -108,6 +117,12 @@ def wallet_checkout():
     quote = session.get('wallet_quotes', {}).get(subject_slug)
     if not quote or quote.get('user_id') != current_user.id:
         return redirect(url_for('payment_bp.wallet_topup', subject_slug=subject_slug))
+    if quote.get('price_id'):
+        from app.payments.country_prices import programme_product_quote
+        latest = programme_product_quote(subject_slug, 'wallet_topup', quote.get('country'))
+        if (latest['id'],latest['price_version'],latest['zar_amount_cents']) != (quote['price_id'],quote['price_version'],quote['amount_cents']):
+            flash('Country pricing changed. Review the current amount before paying.', 'warning')
+            return redirect(url_for('payment_bp.wallet_topup',subject_slug=subject_slug))
     tokens = quote['tokens']
     zar_price_cents = quote['amount_cents']
     session['topup_user_id'] = current_user.id

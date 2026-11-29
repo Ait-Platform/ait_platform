@@ -36,6 +36,10 @@ def get_sms_base_price_cents(default_cents: int = 150000) -> int:
     Return the current base price (in cents) for the SMS subject.
     Falls back to `default_cents` (R1500) if nothing configured.
     """
+    from app.payments.country_prices import enabled_product_quote
+    central = enabled_product_quote('sms','registration')
+    if central:
+        return central['zar_amount_cents']
     subj = AuthSubject.query.filter_by(slug="sms").first()
     if not subj:
         current_app.logger.warning(

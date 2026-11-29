@@ -302,7 +302,8 @@ class BudgetBridgeAndWalletTests(unittest.TestCase):
             'healthcore_bp.healthcore_dashboard', 'admin_bp.index',
             'admin_bp.global_settings', 'admin_bp.programs_index',
             'admin_bp.security_dashboard', 'admin_bp.loss_dashboard',
-            'home_bp.teacher_dashboard', 'admin_bp.subject_dashboard'
+            'home_bp.teacher_dashboard', 'admin_bp.subject_dashboard',
+            'franchisee_bp.registration_start'  # Existing shared Bridge tile endpoint.
         ]:
             self.app.add_url_rule(f'/{ep.replace(".", "/")}', endpoint=ep, view_func=lambda *a, **k: 'ok')
 

@@ -63,10 +63,15 @@ def billing_checkout(month):
         db.session.add(settings)
         db.session.commit()
         
-    cost_cents = settings.base_price_cents
+    from app.payments.country_prices import enabled_product_quote
+    central_base = enabled_product_quote('billing','meter_base','ZA')
+    central_extra = enabled_product_quote('billing','meter_extra','ZA')
+    base_price_cents = central_base['zar_amount_cents'] if central_base else settings.base_price_cents
+    extra_price_cents = central_extra['zar_amount_cents'] if central_extra else settings.extra_meter_price_cents
+    cost_cents = base_price_cents
     if meter_count > settings.included_meters:
         extra_meters = meter_count - settings.included_meters
-        cost_cents += extra_meters * settings.extra_meter_price_cents
+        cost_cents += extra_meters * extra_price_cents
         
     session["metro_billing_property_id"] = selected_id
     session["metro_billing_month"] = month

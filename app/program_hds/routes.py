@@ -10,6 +10,9 @@ def about():
     from sqlalchemy import text
     val = db.session.execute(text("SELECT value FROM system_settings WHERE key = 'hds_subscription_cents'")).scalar()
     hds_cents = int(float(val)) if val else 15000
+    from app.payments.country_prices import enabled_product_quote
+    central = enabled_product_quote('hds', 'subscription', 'ZA')
+    if central: hds_cents = central['zar_amount_cents']
     return render_template('program_hds/about.html', hds_cents=hds_cents)
 
 @hds_bp.route('/price')
@@ -17,6 +20,9 @@ def price_page():
     from sqlalchemy import text
     val = db.session.execute(text("SELECT value FROM system_settings WHERE key = 'hds_subscription_cents'")).scalar()
     hds_cents = int(float(val)) if val else 15000
+    from app.payments.country_prices import enabled_product_quote
+    central = enabled_product_quote('hds', 'subscription', 'ZA')
+    if central: hds_cents = central['zar_amount_cents']
     return render_template('program_hds/price.html', hds_cents=hds_cents)
 
 @hds_bp.route('/dashboard', methods=['GET', 'POST'])
@@ -102,6 +108,9 @@ def start_trial():
     from sqlalchemy import text
     val = db.session.execute(text("SELECT value FROM system_settings WHERE key = 'hds_subscription_cents'")).scalar()
     hds_cents = int(float(val)) if val else 15000
+    from app.payments.country_prices import enabled_product_quote
+    central = enabled_product_quote('hds', 'subscription', 'ZA')
+    if central: hds_cents = central['zar_amount_cents']
 
     if not enr:
         enr = UserEnrollment(

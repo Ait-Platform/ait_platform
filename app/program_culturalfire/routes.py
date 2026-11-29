@@ -3140,6 +3140,12 @@ def wallet_dashboard():
     local_currency = enrollment.local_currency if (enrollment and enrollment.local_currency) else "ZAR"
     local_amount_cents = enrollment.local_amount_cents if (enrollment and enrollment.local_amount_cents) else 15000
     zar_amount_cents = enrollment.zar_amount_cents if (enrollment and enrollment.zar_amount_cents) else 15000
+    from app.payments.country_prices import enabled_product_quote, selected_country
+    central = enabled_product_quote('cultural_fire','wallet_topup', enrollment.country_code if enrollment else selected_country())
+    if central:
+        local_currency = central['local_currency']
+        local_amount_cents = central['local_amount_cents']
+        zar_amount_cents = central['zar_amount_cents']
     local_amount = local_amount_cents / 100
 
     return render_template("program_culturefire/wallet.html", wallet=wallet, transactions=transactions, award=award, local_currency=local_currency, local_amount=local_amount, zar_amount_cents=zar_amount_cents)

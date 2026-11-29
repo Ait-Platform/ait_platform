@@ -107,6 +107,11 @@ def price_page():
 
     val_sub = db.session.execute(text("SELECT value FROM system_settings WHERE key = 'adv_math_subtopic_cents'")).scalar()
     sub_cents = int(float(val_sub)) if val_sub else 6000
+    from app.payments.country_prices import enabled_product_quote
+    registration = enabled_product_quote('grade_12_math', 'registration', 'ZA')
+    subtopic = enabled_product_quote('grade_12_math', 'subtopic', 'ZA')
+    if registration: reg_cents = registration['zar_amount_cents']
+    if subtopic: sub_cents = subtopic['zar_amount_cents']
 
     return render_template("program_adv_math/price.html", reg_cents=reg_cents, sub_cents=sub_cents)
 
@@ -156,6 +161,11 @@ def payflow():
 
     val_sub = db.session.execute(text("SELECT value FROM system_settings WHERE key = 'adv_math_subtopic_cents'")).scalar()
     sub_cents = int(float(val_sub)) if val_sub else 6000
+    from app.payments.country_prices import enabled_product_quote
+    registration = enabled_product_quote('grade_12_math', 'registration', 'ZA')
+    subtopic = enabled_product_quote('grade_12_math', 'subtopic', 'ZA')
+    if registration: reg_cents = registration['zar_amount_cents']
+    if subtopic: sub_cents = subtopic['zar_amount_cents']
 
     return render_template("program_adv_math/payflow.html", subject=subj, reg_cents=reg_cents, sub_cents=sub_cents)
 

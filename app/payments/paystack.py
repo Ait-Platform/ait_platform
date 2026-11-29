@@ -281,17 +281,20 @@ def start():
     if amount_cents <= 0:
         ctx = session.get("reg_ctx", {})
         quote = ctx.get("quote", {})
-        if quote:
+        if quote and (quote.get('subject') or ctx.get('subject')) == subject:
             fallback = quote.get("est_zar_cents") or quote.get("zar_amount_cents") or quote.get("anchor_zar_cents")
             if fallback:
                 amount_cents = int(fallback)
             
     if amount_cents <= 0:
-        from app.payments.pricing import get_subject_price
-        price_info = get_subject_price(subject)
-        if price_info and price_info["amount_cents"] > 0:
-            amount_cents = int(price_info["amount_cents"])
-            
+        from app.payments.country_prices import subject_country_quote, PricingError
+        try:
+            price = subject_country_quote(subject)
+            amount_cents = price['zar_amount_cents']
+        except PricingError:
+            flash('Select a configured country and review the price before paying.', 'error')
+            return redirect(url_for('paystack_bp.checkout_review',subject=subject))
+
     if session.get('is_retake'):
         retake_zar = session.get('retake_zar_cents')
         if retake_zar:
@@ -301,7 +304,7 @@ def start():
             amount_cents = amount_cents // 3
 
     if currency == "ZAR" and amount_cents < 2000:
-        flash(f"Payment cannot proceed: invalid amount (R{amount_cents/100:.2f}). Minimum is R5.00.", "error")
+        flash(f"Payment cannot proceed: invalid amount (R{amount_cents/100:.2f}). Minimum is R20.00.", "error")
         return redirect(url_for("public_bp.welcome"))
 
     display_name = subject.replace("_", " ").title()

@@ -1422,3 +1422,37 @@ revision and preservation of the previous 50-token calculation.
 Human live verification remains limited to the pricing page. Registration and
 joining journeys have automated coverage but remain unverified by the user.
 The commercial registration safety block and all existing HOLD items remain.
+
+
+### RCM Admin pricing storage failure - 29 November 2026
+
+The live Admin GET succeeds but the minimum-only POST returns 503. A concrete
+storage defect was reproduced on isolated local PostgreSQL using the published
+schema: `system_settings.value` is VARCHAR(255), while the first versioned policy
+JSON requires over 400 characters including previous values, approval reason,
+actor and timestamp. PostgreSQL raises SQLSTATE 22001 and the transaction rolls
+back. Earlier RCM tests incorrectly used TEXT and concealed this capacity defect.
+The live error page was inspected; the production column metadata and SQLSTATE
+have not yet been independently confirmed. Do not describe that confirmation as
+complete. Run `python scripts/rcm_pricing_preflight.py` in Render Shell for guarded
+read-only identity, schema, settings privileges, policy presence and all-head
+ancestry diagnostics. It uses only the assigned DATABASE_URL and no app startup.
+
+Prepared forward revision `rcm_policy_storage_001` branches from the existing
+settings-creation revision `e510e680be6d` and widens only the existing value column
+to TEXT. It preserves all setting contents, keys, timestamps, constraints and
+pricing history, requires explicit migration approval, and refuses destructive
+narrowing. It has NOT been applied to production. Obtain a current recoverable
+backup, verify physical schema and all-head ancestry, authorise the exact plan,
+and retain unrelated heads before transactional execution. Do not replay earlier
+migrations, stamp revisions, truncate history or change pricing values in DDL.
+
+Admin saves are independent of PPP, home-wallet and payment adapters: they read
+and write only the central policy under the existing transaction lock, optimistic
+version guard, Admin access and CSRF checks. Sanitised failure logging records
+exception class and SQLSTATE without policy contents or credentials. Capacity
+errors now explain the required approved storage migration. The 25-token live
+minimum remains pending successful Admin save after storage compatibility is
+confirmed; retain all other parameters and history. No redeployment is needed
+for subsequent pricing adjustments once compatible storage is in place.
+The commercial registration safety block and all existing HOLD items remain.

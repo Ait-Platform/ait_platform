@@ -46,6 +46,16 @@ class TokenMathTests(unittest.TestCase):
 class PolicyAdminTests(PublicAuthTests):
     def setUp(self):
         super().setUp()
+        # Start with the published varchar(255) schema and exercise the real
+        # forward migration against this connection's temporary table only.
+        from alembic.migration import MigrationContext
+        from alembic.operations import Operations
+        spec=importlib.util.spec_from_file_location('rcm_storage_test',ROOT/'migrations/versions/rcm_policy_storage_001.py')
+        migration=importlib.util.module_from_spec(spec);spec.loader.exec_module(migration)
+        migration.TABLE_SCHEMA='pg_temp'
+        migration.op=Operations(MigrationContext.configure(self.conn,opts={'rcm_policy_storage_approved':True}))
+        self.migration=migration
+        migration.upgrade()
         from app.program_retire import token_pricing
         self.policy=token_pricing
         admin=types.ModuleType('app.admin');admin.admin_bp=Blueprint('admin_bp',__name__,url_prefix='/admin')
@@ -57,6 +67,44 @@ class PolicyAdminTests(PublicAuthTests):
         self.app.register_blueprint(admin.admin_bp)
         self.app.add_url_rule('/admin',endpoint='admin_bp.index',view_func=lambda:'Admin Hub')
         self.signup('/retire/register','admin@example.org');self.signin('/retire/register','admin@example.org')
+
+    def test_legacy_capacity_failure_is_truthful_and_rolls_back(self):
+        self.conn.exec_driver_sql('ALTER TABLE pg_temp.system_settings ALTER COLUMN value TYPE varchar(255)')
+        page=self.client.get('/admin/retire/pricing')
+        fields=dict(p.DEFAULTS,minimum_monthly='25',version='1',reason='Approved minimum adjustment',csrf_token=self.token(page))
+        with self.assertLogs(self.app.logger,level='ERROR') as logs:
+            response=self.client.post('/admin/retire/pricing',data=fields)
+        self.assertEqual(response.status_code,503)
+        self.assertIn('complete version history',response.text)
+        self.assertIn('sqlstate=22001',' '.join(logs.output))
+        self.assertNotIn(fields['reason'],' '.join(logs.output))
+        self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM system_settings')),0)
+        self.migration.upgrade()
+        self.assertEqual(self.client.post('/admin/retire/pricing',data=fields).status_code,302)
+        self.assertIn('25',self.client.get('/retire/pricing').text)
+
+    def test_migration_preserves_settings_and_requires_authorisation(self):
+        from alembic.migration import MigrationContext
+        from alembic.operations import Operations
+        self.conn.exec_driver_sql('ALTER TABLE pg_temp.system_settings ALTER COLUMN value TYPE varchar(255)')
+        self.conn.execute(sa.text("INSERT INTO system_settings(key,value) VALUES ('another_program',:value)"),{'value':'preserve'*30})
+        before=self.conn.execute(sa.text('SELECT key,value,updated_at FROM system_settings')).all()
+        constraints="SELECT conname,contype,pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='pg_temp.system_settings'::regclass ORDER BY conname"
+        original_constraints=self.conn.execute(sa.text(constraints)).all()
+        self.migration.op=Operations(MigrationContext.configure(self.conn))
+        with self.assertRaisesRegex(RuntimeError,'authorisation'):self.migration.upgrade()
+        self.migration.op=Operations(MigrationContext.configure(self.conn,opts={'rcm_policy_storage_approved':True}))
+        with self.conn.begin_nested() as transaction:
+            self.migration.upgrade()
+            self.assertEqual(self.conn.scalar(sa.text("SELECT format_type(atttypid,atttypmod) FROM pg_attribute WHERE attrelid='pg_temp.system_settings'::regclass AND attname='value'")),'text')
+            self.assertEqual(self.conn.execute(sa.text('SELECT key,value,updated_at FROM system_settings')).all(),before)
+            transaction.rollback()
+        self.assertEqual(self.conn.scalar(sa.text("SELECT format_type(atttypid,atttypmod) FROM pg_attribute WHERE attrelid='pg_temp.system_settings'::regclass AND attname='value'")),'character varying(255)')
+        self.migration.upgrade()
+        self.migration.upgrade() # compatible pre-existing TEXT is harmless
+        self.assertEqual(self.conn.execute(sa.text('SELECT key,value,updated_at FROM system_settings')).all(),before)
+        self.assertEqual(self.conn.execute(sa.text(constraints)).all(),original_constraints)
+        with self.assertRaisesRegex(RuntimeError,'Forward-only'):self.migration.downgrade()
 
     def test_admin_edit_versions_history_and_stale_update(self):
         self.sessions.execute(sa.text("INSERT INTO system_settings(key,value) VALUES ('unrelated_program_price','preserve')"));self.sessions.commit()

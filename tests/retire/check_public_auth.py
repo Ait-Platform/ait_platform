@@ -30,7 +30,7 @@ class PublicAuthTests(unittest.TestCase):
         self.conn.exec_driver_sql('CREATE TEMP TABLE "user"(id serial PRIMARY KEY,email text UNIQUE,name text,password_hash text,is_active integer)')
         self.conn.exec_driver_sql('CREATE TEMP TABLE ait_token_wallet(id serial PRIMARY KEY,user_id integer,balance integer,created_at timestamp)')
         self.conn.exec_driver_sql('CREATE TEMP TABLE ait_token_transaction(id serial PRIMARY KEY,wallet_id integer,amount integer,description text,created_at timestamp)')
-        self.conn.exec_driver_sql('CREATE TEMP TABLE system_settings(key text PRIMARY KEY,value text)')
+        self.conn.exec_driver_sql('CREATE TEMP TABLE system_settings(key varchar(255) PRIMARY KEY,value varchar(255) NOT NULL,updated_at timestamp DEFAULT CURRENT_TIMESTAMP)')
         self.conn.exec_driver_sql('SET search_path TO pg_temp')
         self.conn.commit();self.tx=self.conn.begin();self.addCleanup(self.tx.rollback)
         sessions=scoped_session(sessionmaker(bind=self.conn,join_transaction_mode='create_savepoint'));self.addCleanup(sessions.remove)

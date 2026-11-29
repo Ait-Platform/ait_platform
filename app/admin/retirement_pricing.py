@@ -1,7 +1,7 @@
 """Admin Hub configuration for RCM token quantities; no wallet/payment actions."""
 import json
 from datetime import datetime,timezone
-from flask import abort,flash,redirect,render_template,request,url_for
+from flask import abort,current_app,flash,redirect,render_template,request,url_for
 from flask_login import current_user,login_required
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -36,6 +36,13 @@ def rcm_token_pricing():
                 db.session.execute(text('INSERT INTO system_settings (key,value) VALUES (:key,:value) ON CONFLICT(key) DO UPDATE SET value=excluded.value'),{'key':KEY,'value':json.dumps(value)})
                 db.session.commit();flash('RCM token parameters saved. Historical calculations remain unchanged. Payment and automatic billing are still unavailable.','success')
                 return redirect(url_for('admin_bp.rcm_token_pricing'))
-    except (KeyError,TypeError,ValueError,SQLAlchemyError):
-        db.session.rollback();abort(503,description='The RCM token configuration needs Admin review. No changes were confirmed.')
+    except (KeyError,TypeError,ValueError,SQLAlchemyError) as exc:
+        db.session.rollback()
+        original=getattr(exc,'orig',None)
+        code=getattr(original,'sqlstate',None) or getattr(original,'pgcode',None)
+        # Never log SQL parameters, policy contents, connection URLs or credentials.
+        current_app.logger.error('RCM pricing save/load failed: class=%s sqlstate=%s',type(exc).__name__,code or 'none')
+        if code=='22001':
+            abort(503,description='RCM pricing storage cannot retain the complete version history. An approved database storage migration is required. No changes were saved.')
+        abort(503,description='The RCM token configuration needs Admin review. No changes were confirmed.')
     return render_template('admin/rcm_token_pricing.html',policy=policy,labels=LABELS,error=error),status

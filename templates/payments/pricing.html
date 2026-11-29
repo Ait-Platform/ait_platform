@@ -10,11 +10,9 @@
   <!-- Heading: parity price -->
   <div class="flex items-center justify-between mb-4">
     <h2 class="text-base font-semibold text-slate-800">
-      Parity price
+      {% if rcm_payment %}Select Country{% else %}Parity price{% endif %}
     </h2>
-    <div class="text-xs text-slate-500">
-      Value-based parity pricing
-    </div>
+    {% if not rcm_payment %}<div class="text-xs text-slate-500">Value-based parity pricing</div>{% endif %}
   </div>
 
 
@@ -30,7 +28,7 @@
     </div>
   {% endif %}
 
-  {% if rcm_payment %}<p>{{ rcm_offer.home_name or 'Retirement Centre Management' }}: {{ rcm_offer.tokens }} tokens, credited in full to this home after verified payment.</p>{% endif %}
+  {% if rcm_payment %}<p>{{ rcm_offer.home_name or 'Retirement Centre Management' }}</p>{% endif %}
   <!-- Country -->
   <div class="mt-6 space-y-2">
     <label class="block text-sm font-medium">
@@ -63,7 +61,7 @@
         {% if rcm_payment %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
         <input type="hidden" name="subject_id" value="{{ subject_id }}">
         <select name="country"
-                class="w-full rounded border px-3 py-2 text-sm"
+                class="w-full rounded border border-slate-300 px-3 py-2 text-sm" style="border: 1px solid #cbd5e1;"
                 onchange="document.getElementById('country-form').submit()">
           <option value="" {% if not price.has_quote %}selected{% endif %} disabled>Select your country</option>
           {% for c in countries %}
@@ -74,7 +72,7 @@
           {% endfor %}
         </select>
         <p class="text-xs text-slate-500">
-          {% if rcm_payment %}If your country is unavailable, contact Admin for its configured price.{% else %}Don’t see your country? Choose any country that uses your currency.{% endif %}
+          {% if rcm_payment %}If your country is unavailable, please contact support.{% else %}Don’t see your country? Choose any country that uses your currency.{% endif %}
         </p>
       </form>
     {% endif %}
@@ -116,7 +114,7 @@
     </div>
     <p class="mt-1 text-xs text-slate-500">
       {% if rcm_payment %}
-        {% if price.has_quote %}The payable amount above is the configured global country price. Review it before confirming checkout.{% else %}Select your country to view its configured local and payable amounts.{% endif %}
+        {% if price.has_quote %}Review the amount above before continuing.{% else %}Select your country to view the price.{% endif %}
       {% elif price.has_quote %}
         Based on an estimated rate of
         1 {{ price.local_currency or 'ZAR' }} ≈ {{ '%.2f' % (price.fx_rate or 1.0) }} ZAR.
@@ -129,7 +127,7 @@
 
   <!-- Notes (only on first pricing page) -->
   {% if not price.is_discount %}
-    {% if rcm_payment %}<p>No home is activated or tokens credited before payment is verified. Resident tokens per month: first year {{ rcm_offer.pricing_values.year_one }}, second year {{ rcm_offer.pricing_values.year_two }}; subsequent annual increase {{ (rcm_offer.pricing_values.annual_increase | float) * 100 }}%. Minimum monthly charge per home: {{ rcm_offer.pricing_values.minimum_monthly }} tokens.</p>{% else %}
+    {% if not rcm_payment %}
     <div class="mt-4 rounded border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-700">
       <div class="font-semibold mb-1">About our value-based pricing</div>
       <ul class="list-disc pl-5 space-y-1">

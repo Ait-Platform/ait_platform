@@ -41,105 +41,26 @@ def manage_pricing():
     from app.models.payment import SubjectCountryPrice, RefCountryCurrency
 
     if request.method == "POST":
-        subject_id = request.form.get("subject_id")
-        action = request.form.get("action")
-        
-        if action == "bulk_set":
-            amount = request.form.get("bulk_amount", type=int)
-            if amount is not None and subject_id:
-                base_amount_cents = amount * 100
-                countries = RefCountryCurrency.query.filter_by(is_active=True).all()
-                for c in countries:
-                    # Upsert pricing
-                    p = SubjectCountryPrice.query.filter_by(subject_id=subject_id, country_code=c.alpha2).first()
-                    if not p:
-                        p = SubjectCountryPrice(
-                            subject_id=subject_id,
-                            country_code=c.alpha2,
-                            local_currency=c.currency,
-                        )
-                        db.session.add(p)
-                    
-                    local_cents = max(base_amount_cents, 15000)
-                    fx = float(c.fx_to_zar) if c.fx_to_zar else 0.0
-                    if fx > 0:
-                        computed_zar = int(local_cents * fx)
-                        if computed_zar < 3000:
-                            local_cents = int(3000 / fx)
-                            computed_zar = max(3000, int(local_cents * fx))
-                        p.local_amount_cents = max(1, local_cents)
-                        p.zar_amount_cents = max(1, computed_zar)
-                    else:
-                        p.local_amount_cents = max(1, local_cents)
-                        p.zar_amount_cents = max(3000, computed_zar if 'computed_zar' in locals() else 3000)
-                      
-                db.session.commit()
-                flash("Bulk pricing updated successfully. Prices below 30 ZAR equivalent were automatically adjusted.", "success")
-                
-        elif action == "single_set":
-            amount = request.form.get("single_amount", type=int)
-            country_code = request.form.get("country_code")
-            if amount is not None and subject_id and country_code:
-                local_cents = max(amount * 100, 15000)
-                c = RefCountryCurrency.query.filter_by(alpha2=country_code).first()
-                if c:
-                    p = SubjectCountryPrice.query.filter_by(subject_id=subject_id, country_code=c.alpha2).first()
-                    if not p:
-                        p = SubjectCountryPrice(
-                            subject_id=subject_id,
-                            country_code=c.alpha2,
-                            local_currency=c.currency,
-                        )
-                        db.session.add(p)
-                        
-                    fx = float(c.fx_to_zar) if c.fx_to_zar else 0.0
-                    if fx > 0:
-                        computed_zar = int(local_cents * fx)
-                        if computed_zar < 3000:
-                            local_cents = int(3000 / fx)
-                            computed_zar = max(3000, int(local_cents * fx))
-                        p.local_amount_cents = max(1, local_cents)
-                        p.zar_amount_cents = max(1, computed_zar)
-                    else:
-                        p.local_amount_cents = max(1, local_cents)
-                        p.zar_amount_cents = max(3000, computed_zar if 'computed_zar' in locals() else 3000)
-                        
-                    db.session.commit()
-                    flash(f"Price updated for {c.name}.", "success")
-        
-        elif action == "multi_set":
-            if subject_id:
-                for key, val in request.form.items():
-                    if key.startswith("amount_") and val.strip():
-                        country_code = key.replace("amount_", "")
-                        amount = int(val)
-                        local_cents = max(amount * 100, 15000)
-                        c = RefCountryCurrency.query.filter_by(alpha2=country_code).first()
-                        if c:
-                            p = SubjectCountryPrice.query.filter_by(subject_id=subject_id, country_code=c.alpha2).first()
-                            if not p:
-                                p = SubjectCountryPrice(
-                                    subject_id=subject_id,
-                                    country_code=c.alpha2,
-                                    local_currency=c.currency,
-                                )
-                                db.session.add(p)
-                                
-                            fx = float(c.fx_to_zar) if c.fx_to_zar else 0.0
-                            if fx > 0:
-                                computed_zar = int(local_cents * fx)
-                                if computed_zar < 3000:
-                                    local_cents = int(3000 / fx)
-                                    computed_zar = int(local_cents * fx)
-                                p.local_amount_cents = local_cents
-                                p.zar_amount_cents = computed_zar
-                            else:
-                                p.local_amount_cents = local_cents
-                                p.zar_amount_cents = max(3000, computed_zar if 'computed_zar' in locals() else 3000)
-                db.session.commit()
-                flash("All global prices updated successfully.", "success")
-        
-        return redirect(url_for("admin_bp.manage_pricing", subject_id=subject_id))
+        from app.payments.country_prices import PricingError, save_country_prices
+        try:
+            subject_id = int(request.form.get("subject_id", ""))
+            action = request.form.get("action")
+            if action == "bulk_set":
+                amounts = {c.alpha2: request.form.get("bulk_amount") for c in RefCountryCurrency.query.filter_by(is_active=True).all()}
+            elif action == "single_set":
+                amounts = {request.form.get("country_code", "").upper(): request.form.get("single_amount")}
+            elif action == "multi_set":
+                amounts = {key[7:].upper(): value for key, value in request.form.items()
+                           if key.startswith("amount_") and value.strip()}
+            else:
+                raise PricingError("Select a supported pricing action.")
+            count = save_country_prices(db.session, subject_id, amounts)
+            db.session.commit()
+            flash(f"Country prices saved: {count} changed. Existing versions retained.", "success")
+        except (PricingError, ValueError, TypeError) as exc:
+            db.session.rollback()
+            flash(str(exc), "error")
+        return redirect(url_for("admin_bp.manage_pricing", subject_id=request.form.get("subject_id")))
 
     # GET request
     subjects = AuthSubject.query.filter_by(is_active=1).order_by(AuthSubject.name).all()
@@ -151,9 +72,9 @@ def manage_pricing():
     if selected_subject_id:
         prices = db.session.execute(
             text("""
-                SELECT c.alpha2 as country_code, c.name as country_name, c.currency, p.local_amount_cents, p.zar_amount_cents
+                SELECT c.alpha2 as country_code, c.name as country_name, c.currency, p.local_amount_cents, p.zar_amount_cents, p.price_version
                 FROM ref_country_currency c
-                LEFT JOIN subject_country_price p ON c.alpha2 = p.country_code AND p.subject_id = :sid
+                LEFT JOIN subject_country_price p ON c.alpha2 = p.country_code AND p.subject_id = :sid AND p.is_active = true
                 WHERE c.is_active = true
                 ORDER BY c.name
             """), {"sid": selected_subject_id}

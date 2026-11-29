@@ -34,7 +34,7 @@ class HomePaymentTests(PublicAuthTests):
             'CREATE TEMP TABLE auth_subject(id integer PRIMARY KEY,slug text UNIQUE)',
             'CREATE TEMP TABLE auth_pricing(id integer PRIMARY KEY,subject_id integer,role text,plan text,currency text,amount_cents integer,is_active integer,active_from timestamp,active_to timestamp)',
             'CREATE TEMP TABLE ref_country_currency(alpha2 text PRIMARY KEY,currency text,is_active boolean)',
-            'CREATE TEMP TABLE subject_country_price(id integer PRIMARY KEY,subject_id integer,country_code text,local_amount_cents integer,zar_amount_cents integer,is_active boolean,price_version integer)',
+            'CREATE TEMP TABLE subject_country_price(id serial PRIMARY KEY,subject_id integer,country_code text,local_amount_cents integer,zar_amount_cents integer,is_active boolean,price_version integer,local_currency text)',
             'CREATE TEMP TABLE retirement_organisation(id serial PRIMARY KEY,name varchar(200),owner_user_id integer REFERENCES pg_temp."user"(id))',
             'CREATE TEMP TABLE retirement_role(id integer PRIMARY KEY,code text)',
             'CREATE TEMP TABLE retirement_membership(id serial PRIMARY KEY,organisation_id integer REFERENCES pg_temp.retirement_organisation(id),user_id integer REFERENCES pg_temp."user"(id),UNIQUE(organisation_id,user_id))',
@@ -48,7 +48,7 @@ class HomePaymentTests(PublicAuthTests):
         self.conn.exec_driver_sql("INSERT INTO auth_subject VALUES (46,'retire')")
         self.conn.exec_driver_sql("INSERT INTO auth_pricing VALUES (1,46,'user','enrollment','ZAR',9000,1,TIMESTAMP '2020-01-01',NULL)")
         self.conn.exec_driver_sql("INSERT INTO ref_country_currency VALUES ('GB','GBP',true),('ZA','ZAR',true),('XX','XXX',true)")
-        self.conn.exec_driver_sql("INSERT INTO subject_country_price VALUES (1,46,'GB',4500,11500,true,3),(2,46,'ZA',9000,9000,true,2)")
+        self.conn.exec_driver_sql("INSERT INTO subject_country_price VALUES (1,46,'GB',4500,11500,true,3,'GBP'),(2,46,'ZA',9000,9000,true,2,'ZAR')")
         policy=dict(version=8,values=dict(initial_tokens='100',year_one='1.0000',year_two='1.5000',annual_increase='0.05',minimum_monthly='20'),history=[])
         self.conn.execute(sa.text('INSERT INTO system_settings(key,value) VALUES (:key,:value)'),{'key':'rcm_token_pricing_v1','value':json.dumps(policy)})
         self.original_policy=json.dumps(policy)
@@ -239,7 +239,8 @@ class HomePaymentTests(PublicAuthTests):
                     page.locator('select[name=country]').select_option('GB')
                     page.wait_for_function("document.querySelector('button').disabled === false")
                     self.assertIn('115.00',page.content())
-                    self.assertIn('20 tokens',page.locator('body').inner_text())
+                    self.assertNotIn('Resident tokens per month',page.locator('body').inner_text())
+                    self.assertIn('border-slate-300',page.locator('select[name=country]').get_attribute('class'))
                     page.get_by_role('button',name='Confirm and Continue to Paystack',exact=True).click()
                     page.wait_for_url('https://checkout.paystack.com/fixture')
                     order=dict(self.conn.execute(sa.text("SELECT * FROM retirement_registration_order WHERE home_name='Browser Home'")).mappings().one())
@@ -381,6 +382,48 @@ class HomePaymentTests(PublicAuthTests):
         self.assertEqual(self.checkout(order).status_code,302)
         self.assertEqual(self.order_payloads[-1]['amount'],11500)
         self.assertEqual(self.order_payloads[-1]['currency'],self.gateway.COUNTRY_PRICE_SETTLEMENT_CURRENCY)
+
+    def test_verified_110_policy_and_new_minimum_without_price_rewriting(self):
+        policy=json.loads(self.original_policy)
+        policy['version']=4;policy['values']['initial_tokens']='110'
+        policy['history']=[dict(version=3,values=dict(initial_tokens='100'))]
+        raw=json.dumps(policy)
+        self.sessions.execute(sa.text("UPDATE system_settings SET value=:v WHERE key='rcm_token_pricing_v1'"),{'v':raw});self.sessions.commit()
+        order=self.create_order();self.select_country(order)
+        self.assertEqual(self.checkout(order).status_code,302)
+        self.verify(self.transaction(order))
+        self.assertEqual(self.client.get('/retire/payments/return?reference='+order['reference']).status_code,200)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT balance FROM retirement_home_wallet')),110)
+        self.assertEqual(self.conn.scalar(sa.text("SELECT value FROM system_settings WHERE key='rcm_token_pricing_v1'")),raw)
+        self.assertEqual(self.count('retirement_membership'),0)
+        with self.app.app_context():
+            from app.payments.country_prices import validate_transaction,PricingError
+            validate_transaction(2000,'ZAR')
+            with self.assertRaises(PricingError):validate_transaction(1999,'ZAR')
+        # Existing low-value financial evidence is never rewritten by validation.
+        other=self.create_order('Second Home')
+        self.sessions.execute(sa.text('UPDATE subject_country_price SET zar_amount_cents=1999 WHERE id=1'));self.sessions.commit()
+        self.assertEqual(self.select_country(other).status_code,409)
+        self.assertEqual(len(self.order_payloads),1)
+
+    def test_central_writer_decimals_versions_minimum_and_noop(self):
+        from app.payments.country_prices import save_country_prices,PricingError,get_country_price
+        self.conn.exec_driver_sql('ALTER TABLE auth_subject ADD COLUMN is_active integer DEFAULT 1')
+        self.conn.exec_driver_sql('ALTER TABLE ref_country_currency ADD COLUMN fx_to_zar numeric DEFAULT 1')
+        self.conn.exec_driver_sql("SELECT setval(pg_get_serial_sequence('pg_temp.subject_country_price','id'),2)")
+        self.assertEqual(save_country_prices(self.sessions,46,{'GB':'45.00'}),0)
+        self.assertEqual(get_country_price(46,'GB',session=self.sessions)['zar_amount_cents'],11500)
+        self.sessions.execute(sa.text("UPDATE ref_country_currency SET fx_to_zar=21.81 WHERE alpha2='GB'"))
+        self.assertEqual(save_country_prices(self.sessions,46,{'GB':'1.50'}),1)
+        price=get_country_price(46,'GB',session=self.sessions)
+        self.assertEqual((price['local_amount_cents'],price['zar_amount_cents'],price['price_version']),(150,3272,4))
+        self.assertEqual(self.conn.scalar(sa.text("SELECT count(*) FROM subject_country_price WHERE country_code='GB'")),2)
+        self.assertEqual(save_country_prices(self.sessions,46,{'GB':'1.50'}),0)
+        with self.assertRaises(PricingError):save_country_prices(self.sessions,46,{'GB':'0.50'})
+        with self.assertRaises(PricingError):save_country_prices(self.sessions,46,{'GB':'1.501'})
+        with self.assertRaises(PricingError):get_country_price(46,'XX',session=self.sessions)
+        self.sessions.execute(sa.text('UPDATE subject_country_price SET is_active=true WHERE id=1'))
+        with self.assertRaises(PricingError):get_country_price(46,'GB',session=self.sessions)
 
     def test_render_checkout_requires_existing_live_paystack_mode(self):
         order=self.create_order();self.select_country(order)

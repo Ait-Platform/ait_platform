@@ -1732,3 +1732,38 @@ payment-development HOLD lift. Keep the commercial registration safety block.
 Folder Management, broader country-based architecture and Stage 4 retain their
 existing HOLDs. No payment transaction, rollout or production migration is
 authorised by this architectural record.
+
+
+## Authorised RCM completion and Global Pricing development - 29 November 2026
+
+The latest user instruction lifts RCM payment development HOLD and authorises
+local Global Pricing Engine consolidation across programmes, in small independent
+commits. It supersedes the earlier audit-only/development HOLD for these tasks.
+Production migrations, live price publication, destructive operations and real
+payments still require explicit approval. Folder Management, Stage 4 and unrelated
+country architecture remain on HOLD.
+
+RCM readiness: country-first navigation and exact active subject-46 monetary
+pricing use the central `app/payments/country_prices.py` contract. New ZAR payments
+require at least R20, above Paystack's documented R1 minimum (source:
+https://paystack.com/docs/v2/api/supported-currencies, checked 29 November 2026).
+Never round up a checkout silently or apply the new minimum to historical
+verification. All other settlement currencies retain their documented gateway
+minimum pending an approved ZAR-equivalence policy. RCM settlement remains ZAR.
+
+The Admin writer no longer forces 150 local units or R30, uses decimal-safe
+conversion, rejects below-minimum new prices, versions changed rows and preserves
+no-op local/ZAR prices exactly. No existing rows are recalculated by deployment.
+The public country page has a visible light border and omits technical activation
+narratives. Commercial activation remains separate from operational membership.
+Preserve stored RCM v4: 110 initial tokens, 20-token monthly minimum and full
+history. Prepared migration target remains `rcm_commercial_payment_003`, parent
+`rcm_policy_storage_001`, for separate production approval; published 002 is intact.
+
+Global follow-up: shared reader compatibility, programme-by-programme adapters
+and quarterly draft/approval workflow are being implemented next. No current PPP
+factor source has been verified; never invent one or publish inferred prices.
+
+Focused verification: 19 RCM commercial tests passed (including mocked browser
+checkout and 110-token history preservation); 13 ProTrade/BudgetCash gateway
+regressions passed. This is local verification, not live payment certification.

@@ -141,6 +141,11 @@ COUNTRY_PRICE_SETTLEMENT_CURRENCY = "ZAR"
 
 
 def create_paystack_transaction(amount_cents, display_name, subject, email, currency_code=COUNTRY_PRICE_SETTLEMENT_CURRENCY, tokens_purchased=None, *, reference=None, callback_url=None, order_context=None):
+    from app.payments.country_prices import validate_transaction, PricingError
+    try:
+        validate_transaction(amount_cents, currency_code)
+    except PricingError as exc:
+        return None, None, str(exc)
     secret_key = get_paystack_secret(subject)
     if not secret_key:
         return None, None, 'Paystack credentials are not configured.'
@@ -295,7 +300,7 @@ def start():
         else:
             amount_cents = amount_cents // 3
 
-    if amount_cents < 500:
+    if currency == "ZAR" and amount_cents < 2000:
         flash(f"Payment cannot proceed: invalid amount (R{amount_cents/100:.2f}). Minimum is R5.00.", "error")
         return redirect(url_for("public_bp.welcome"))
 

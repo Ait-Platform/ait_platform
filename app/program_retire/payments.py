@@ -53,22 +53,17 @@ def start_registration(name):
 
 
 def configured_quote(country):
-    # Reuse the global price reader. Require an exact active configured country
-    # first so its legacy fallback cannot silently substitute another country.
-    from app.payments.pricing import price_for_country
+    from app.payments.country_prices import get_country_price, validate_transaction, PricingError
     from app.payments.paystack import COUNTRY_PRICE_SETTLEMENT_CURRENCY
-    rows=db.session.execute(sql("""SELECT p.id,p.price_version,p.local_amount_cents,p.zar_amount_cents,c.currency
-        FROM {schema}.subject_country_price p JOIN {schema}.ref_country_currency c ON c.alpha2=p.country_code
-        WHERE p.subject_id=:subject AND p.country_code=:country AND p.is_active=true AND c.is_active=true"""),
-        {'subject':SUBJECT_ID,'country':country}).mappings().all()
-    if len(rows)!=1:abort(409,description='An unambiguous active country price is required. Please contact Admin.')
-    local,settlement,currency=price_for_country(SUBJECT_ID,country)
-    row=rows[0]
-    if (local,settlement,currency)!=(row['local_amount_cents'],row['zar_amount_cents'],row['currency']) or local<=0 or settlement<=0:
-        abort(503,description='Global country pricing could not be verified. No payment was started.')
-    return dict(country_code=country,local_currency=currency,local_cents=local,
-        settlement_currency=COUNTRY_PRICE_SETTLEMENT_CURRENCY,amount_cents=settlement,
-        price_id=row['id'],price_version=row['price_version'])
+    try:
+        row = get_country_price(SUBJECT_ID, country)
+        validate_transaction(row['zar_amount_cents'], COUNTRY_PRICE_SETTLEMENT_CURRENCY)
+    except PricingError as exc:
+        abort(409, description=str(exc))
+    return dict(country_code=row['country_code'], local_currency=row['local_currency'],
+        local_cents=row['local_amount_cents'], settlement_currency=COUNTRY_PRICE_SETTLEMENT_CURRENCY,
+        amount_cents=row['zar_amount_cents'], price_id=row['id'], price_version=row['price_version'])
+
 
 
 @retire_bp.route('/payments/<uuid:order_id>/review',methods=['GET','POST'])

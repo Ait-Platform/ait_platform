@@ -144,3 +144,31 @@ failed/uncertain payment recovery; rollback and approval-gated migration DDL.
 The old 002 prerequisite failure is reproduced locally without changing that file.
 This is not evidence of the exact production membership schema or a live payment.
 Broader country architecture, Folder Management and Stage 4 remain on HOLD.
+
+
+## Readiness update - 29 November 2026
+
+RCM payment development is authorised again. Subject 46 prices are retrieved by
+`app.payments.country_prices.get_country_price`: one exact active country row,
+matching currency and a valid version, without base/other-country fallbacks.
+New ZAR charges must be at least R20 (2000 cents), the AIT minimum. Paystack's
+published ZAR minimum is R1, verified against
+https://paystack.com/docs/v2/api/supported-currencies on 29 November 2026.
+The R20 rule validates new checkout; it never raises stored country prices or
+revalidates historical payment evidence against today's minimum.
+
+The country page retains local/ZAR prices and a visible light border, without
+technical activation/token narratives. Authenticated commercial home registration
+is still necessary to identify the purchaser's intended wallet; operational
+membership, roles and Waiting Room processing are never prerequisites.
+
+Production policy v4 remains 110 initial tokens, monthly minimum 20, with its
+entire history preserved. Do not replace saved policy with defaults. Local tests
+explicitly exercise 110-token credit and unchanged raw policy/history.
+
+The required target remains `rcm_commercial_payment_003`, parent
+`rcm_policy_storage_001`; no additional RCM schema is required by this correction.
+It remains a separately approved alternative to published 002, never an upgrade
+through 002. Production readiness is blocked until the guarded ancestry/schema,
+identity, permissions and recoverable-backup checks pass and execution is
+explicitly authorised. No migration or live checkout was performed here.

@@ -1,0 +1,100 @@
+"""Central current monetary country prices; no token or entitlement policy.
+
+Reads never fall back to another country/base price. Existing payment snapshots
+must be verified independently of this current-price service.
+"""
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from sqlalchemy import text
+
+AIT_MINIMUM_ZAR_CENTS = 2000
+PAYSTACK_MINIMUMS = {"ZAR": 100, "NGN": 5000, "USD": 200, "GHS": 10, "KES": 300, "XOF": 100}
+
+class PricingError(ValueError):
+    pass
+
+def validate_transaction(amount, currency):
+    if type(amount) is not int or amount <= 0:
+        raise PricingError("A positive integer transaction amount is required.")
+    currency = (currency or "").upper()
+    minimum = PAYSTACK_MINIMUMS.get(currency)
+    if minimum is None:
+        raise PricingError("Payment currency requires Admin review.")
+    if currency == "ZAR":
+        minimum = max(minimum, AIT_MINIMUM_ZAR_CENTS)
+    if amount < minimum:
+        raise PricingError("Configured price is below the minimum transaction amount. Contact Admin.")
+
+def money_to_cents(value):
+    try:
+        amount = Decimal(str(value))
+        if not amount.is_finite() or amount <= 0 or amount != amount.quantize(Decimal("0.01")):
+            raise PricingError("Enter a positive price with at most two decimal places.")
+        return int(amount * 100)
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise PricingError("Enter a positive price with at most two decimal places.") from exc
+
+def get_country_price(subject_id, country_code, *, session=None):
+    if session is None:
+        from app.extensions import db
+        session = db.session
+    try:
+        subject_id = int(subject_id)
+    except (ValueError, TypeError) as exc:
+        raise PricingError("A programme identity is required.") from exc
+    country = (country_code or "").strip().upper()
+    if len(country) != 2 or not country.isalpha():
+        raise PricingError("Select a configured country.")
+    rows = session.execute(text("""SELECT p.id, p.subject_id, p.country_code,
+        p.local_amount_cents, p.zar_amount_cents, p.local_currency,
+        p.price_version, c.currency AS reference_currency
+        FROM subject_country_price p JOIN ref_country_currency c ON c.alpha2=p.country_code
+        WHERE p.subject_id=:subject AND p.country_code=:country
+          AND p.is_active=true AND c.is_active=true"""),
+        {"subject": subject_id, "country": country}).mappings().all()
+    if len(rows) != 1:
+        raise PricingError("An unambiguous active country price is required. Contact Admin.")
+    row = dict(rows[0])
+    if (row["local_currency"] != row.pop("reference_currency")
+            or not row["local_currency"] or row["local_amount_cents"] <= 0
+            or row["zar_amount_cents"] <= 0 or not row["price_version"]):
+        raise PricingError("Country price configuration requires Admin review.")
+    return row
+
+def save_country_prices(session, subject_id, amounts):
+    """Version only changed prices, atomically in the caller's transaction.
+
+    amounts maps country codes to explicit local major-unit prices. No nominal
+    local minimum, PPP inference, implicit publication or current-row deletion.
+    """
+    subject_id = int(subject_id)
+    session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
+                    {"key": "ait-country-price:" + str(subject_id)})
+    if not session.scalar(text("SELECT EXISTS(SELECT 1 FROM auth_subject WHERE id=:id AND is_active=1)"), {"id": subject_id}):
+        raise PricingError("Select an active programme.")
+    changed = 0
+    for country, value in sorted(amounts.items()):
+        local = money_to_cents(value)
+        ref = session.execute(text("SELECT currency,fx_to_zar FROM ref_country_currency WHERE alpha2=:cc AND is_active=true"), {"cc": country}).mappings().one_or_none()
+        if ref is None:
+            raise PricingError("Country is unavailable: " + country)
+        rows = session.execute(text("SELECT * FROM subject_country_price WHERE subject_id=:sid AND country_code=:cc AND is_active=true FOR UPDATE"), {"sid": subject_id, "cc": country}).mappings().all()
+        if len(rows) > 1:
+            raise PricingError("Ambiguous active country price: " + country)
+        old = rows[0] if rows else None
+        # A no-op Save must preserve cents AND the approved stored ZAR value.
+        if old and old["local_amount_cents"] == local and old["local_currency"] == ref["currency"]:
+            continue
+        fx = Decimal(str(ref["fx_to_zar"])) if ref["fx_to_zar"] is not None else Decimal(0)
+        if not fx.is_finite() or fx <= 0:
+            raise PricingError("A valid settlement exchange rate is required for " + country)
+        zar = int((local * fx).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        validate_transaction(zar, "ZAR")
+        version = session.scalar(text("SELECT COALESCE(max(price_version),0)+1 FROM subject_country_price WHERE subject_id=:sid AND country_code=:cc"), {"sid": subject_id, "cc": country})
+        if old:
+            session.execute(text("UPDATE subject_country_price SET is_active=false WHERE id=:id"), {"id": old["id"]})
+        session.execute(text("""INSERT INTO subject_country_price
+            (subject_id,country_code,local_currency,local_amount_cents,zar_amount_cents,is_active,price_version)
+            VALUES (:sid,:cc,:currency,:local,:zar,true,:version)"""),
+            {"sid":subject_id,"cc":country,"currency":ref["currency"],"local":local,"zar":zar,"version":version})
+        changed += 1
+    return changed

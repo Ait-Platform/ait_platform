@@ -17,7 +17,11 @@ def detect_country(request) -> str:
 def lock_enrollment_quote(enrollment_id: int, subject_slug: str, request, price_version="2025-11"):
     country = detect_country(request)
     currency = "ZAR"
-    amount_cents = price_cents_for(subject_slug, currency) or 5000
+    from app.payments.country_prices import get_country_price
+    from app.payments.pricing import subject_id_for
+    quote = get_country_price(subject_id_for(subject_slug), country)
+    amount_cents = quote['zar_amount_cents']
+    price_version = quote['price_version']
 
     ue = UserEnrollment.query.get(enrollment_id)
     if not ue:
@@ -66,42 +70,19 @@ DISCOUNT_RATE = Decimal("0.10")  # 10% off on ZAR anchor
 
 
 def build_amount_quote(subject, country_code: str, discounted: bool) -> dict:
-    """
-    Single source of truth for:
-    - base ZAR anchor (subject-level value)
-    - optional 10% discount on ZAR
-    - parity price for UI (local currency)
-    """
-
-    # 1) Get your anchor in ZAR cents (reuse your existing logic)
-    anchor_zar_cents = int(get_parity_anchor_cents(subject) or 0)
-
-    # 2) Apply 10% discount ON THE ZAR VALUE if needed
-    if discounted:
-        final_zar = (
-            Decimal(anchor_zar_cents)
-            * (Decimal("1.0") - DISCOUNT_RATE)
-        )
-        final_zar_cents = int(final_zar.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-        is_discount = True
-    else:
-        final_zar_cents = anchor_zar_cents
-        is_discount = False
-
-    # 3) Parity pricing for the user’s country (you already have price_for_country)
-    local_cents, local_currency = price_for_country(country_code, final_zar_cents)
-
-    # 4) Calculate ZAR as rands with 2 decimals, e.g. "123.45"
-    final_zar_rands = (
-        Decimal(final_zar_cents) / Decimal("100")
-    ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    final_zar_str = f"{final_zar_rands:.2f}"
-
-    return {
-        "anchor_zar_cents": anchor_zar_cents,   # original value in ZAR cents
-        "final_zar_cents": final_zar_cents,     # after discount (or same)
-        "final_zar_str": final_zar_str,         # ZAR amount string
-        "local_cents": local_cents,             # for UI
-        "local_currency": local_currency,       # "ZAR", "USD", etc
-        "is_discount": is_discount,             # banner text / copy
-    }
+    """Current exact country price, retaining the existing explicit discount rule."""
+    from app.payments.country_prices import get_country_price, validate_transaction, PricingError
+    from app.payments.pricing import subject_id_for
+    from flask import abort
+    try:
+        row = get_country_price(subject_id_for(subject) if isinstance(subject, str) else subject, country_code)
+        factor = Decimal("0.90") if discounted else Decimal(1)
+        local = int((Decimal(row['local_amount_cents']) * factor).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        zar = int((Decimal(row['zar_amount_cents']) * factor).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        validate_transaction(zar, 'ZAR')
+    except PricingError as exc:
+        abort(409, description=str(exc))
+    return dict(anchor_zar_cents=row['zar_amount_cents'], final_zar_cents=zar,
+        final_zar_str=f"{Decimal(zar)/100:.2f}", local_cents=local,
+        local_currency=row['local_currency'], is_discount=bool(discounted),
+        price_id=row['id'], price_version=row['price_version'], country_code=row['country_code'])

@@ -38,7 +38,7 @@ def set_quote(*, subject_slug: str, country_code: str, local_cents: int, zar_cen
 def fetch_and_store_quote(*, subject_id: int, subject_slug: str, country_code: str) -> tuple[dict, dict]:
     """
     Returns (price_ctx, quote_dict). If missing, returns (blank_ctx, {}).
-    NOTE: no is_active checks here (your column type is unstable right now).
+    Uses the exact active central-country quote, with no base/country fallback.
     """
     cc = (country_code or "").strip().upper()
     price_ctx = {
@@ -53,18 +53,11 @@ def fetch_and_store_quote(*, subject_id: int, subject_slug: str, country_code: s
     if not cc:
         return price_ctx, {}
 
-    row = db.session.execute(
-        db.text("""
-            SELECT local_amount_cents, zar_amount_cents
-              FROM subject_country_price
-             WHERE subject_id   = :sid
-               AND country_code = :cc
-             LIMIT 1
-        """),
-        {"sid": int(subject_id), "cc": cc},
-    ).mappings().first()
-
-    if not row:
+    from app.payments.country_prices import get_country_price, PricingError
+    try:
+        row = get_country_price(subject_id, cc)
+    except PricingError:
+        clear_quote_for_subject(subject_slug)
         return price_ctx, {}
 
     local_cents = int(row["local_amount_cents"] or 0)
@@ -75,7 +68,7 @@ def fetch_and_store_quote(*, subject_id: int, subject_slug: str, country_code: s
         "has_quote": True,
         "country_code": cc,
         "local_amount": (Decimal(local_cents) / Decimal("100")) if local_cents else None,
-        "local_currency": "",
+        "local_currency": row["local_currency"],
         "estimated_zar": (Decimal(zar_cents) / Decimal("100")) if zar_cents else None,
         "fx_rate": (float(fx) if fx is not None else None),
         "is_discount": False,
@@ -87,4 +80,6 @@ def fetch_and_store_quote(*, subject_id: int, subject_slug: str, country_code: s
         local_cents=local_cents,
         zar_cents=zar_cents,
     )
+    q.update(price_id=row["id"], price_version=row["price_version"], local_currency=row["local_currency"])
+    session.modified = True
     return price_ctx, q

@@ -518,30 +518,18 @@ def api_fx_quote():
     Return local-currency cents for a given country + ZAR base.
     Used by the admin pricing UI to auto-fill local_amount.
     """
+    from app.payments.country_prices import get_country_price, PricingError
+    from flask import abort, session
+    if not (session.get("is_admin") or session.get("role") == "admin"):
+        abort(403)
     data = request.get_json() or {}
-
-    cc = (data.get("country") or "").strip().upper()
-    zar_cents = int(data.get("zar_cents") or 0)
-
-    # Use your existing price_for_country engine
     try:
-        local_cents, currency = price_for_country(cc, zar_cents)
-    except Exception as exc:
-        current_app.logger.error("FX quote error: %s", exc)
-        return jsonify({
-            "ok": False,
-            "error": "FX lookup failed",
-            "local_cents": zar_cents,   # fallback to ZAR cents
-            "currency": "ZAR"
-        }), 200
+        quote = get_country_price(data.get('subject_id'), data.get('country'))
+    except PricingError as exc:
+        return jsonify(ok=False, error=str(exc)), 409
+    return jsonify(ok=True, country=quote['country_code'], local_cents=quote['local_amount_cents'],
+                   zar_cents=quote['zar_amount_cents'], currency=quote['local_currency'])
 
-    return jsonify({
-        "ok": True,
-        "country": cc,
-        "zar_cents": zar_cents,
-        "local_cents": local_cents,
-        "currency": currency
-    })
 
 @general_bp.route("/traffic")
 @login_required

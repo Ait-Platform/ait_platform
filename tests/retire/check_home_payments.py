@@ -66,7 +66,7 @@ class HomePaymentTests(PublicAuthTests):
         pricing.__dict__.update(db=types.SimpleNamespace(session=self.sessions,text=sa.text),text=sa.text,select=select,and_=and_,or_=or_,datetime=datetime,
             AuthSubject=Subject,AuthPricing=Pricing,VAT_RATE=0.15)
         source=ast.parse((ROOT/'app/payments/pricing.py').read_text(encoding='utf-8'))
-        nodes=[n for n in source.body if isinstance(n,ast.FunctionDef) and n.name in ('price_for_country','get_subject_price','countries_from_ref_with_names')]
+        nodes=[n for n in source.body if isinstance(n,ast.FunctionDef) and n.name in ('price_for_country','get_subject_price','countries_from_ref_with_names','price_cents_for','subject_id_for')]
         exec(compile(ast.Module(body=nodes,type_ignores=[]),'actual-global-pricing','exec'),pricing.__dict__)
         package=types.ModuleType('app.payments');package.__path__=[str(ROOT/'app/payments')]
         sys.modules['app.payments']=package;sys.modules['app.payments.pricing']=pricing
@@ -424,6 +424,22 @@ class HomePaymentTests(PublicAuthTests):
         with self.assertRaises(PricingError):get_country_price(46,'XX',session=self.sessions)
         self.sessions.execute(sa.text('UPDATE subject_country_price SET is_active=true WHERE id=1'))
         with self.assertRaises(PricingError):get_country_price(46,'GB',session=self.sessions)
+
+    def test_shared_quote_reader_uses_country_record_and_retains_discount(self):
+        source=ast.parse((ROOT/'app/payments/quote.py').read_text(encoding='utf-8'))
+        node=next(n for n in source.body if isinstance(n,ast.FunctionDef) and n.name=='build_amount_quote')
+        from decimal import Decimal,ROUND_HALF_UP
+        namespace=dict(Decimal=Decimal,ROUND_HALF_UP=ROUND_HALF_UP)
+        exec(compile(ast.Module(body=[node],type_ignores=[]),'actual-shared-quote','exec'),namespace)
+        with self.app.test_request_context('/?country=GB'):
+            quote=namespace['build_amount_quote']('retire','GB',False)
+            self.assertEqual((quote['local_cents'],quote['final_zar_cents'],quote['price_version']),(4500,11500,3))
+            discounted=namespace['build_amount_quote']('retire','GB',True)
+            self.assertEqual((discounted['local_cents'],discounted['final_zar_cents']),(4050,10350))
+            self.assertEqual(sys.modules['app.payments.pricing'].get_subject_price('retire')['amount_cents'],4500)
+            from werkzeug.exceptions import Conflict
+            with self.assertRaises(Conflict):namespace['build_amount_quote']('retire','XX',False)
+            with self.assertRaises(Conflict):sys.modules['app.payments.pricing'].price_for_country(46,'XX')
 
     def test_render_checkout_requires_existing_live_paystack_mode(self):
         order=self.create_order();self.select_country(order)

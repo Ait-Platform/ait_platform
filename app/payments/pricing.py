@@ -14,50 +14,18 @@ from sqlalchemy.exc import OperationalError
 VAT_RATE = 0.15  # SA VAT
 
 def get_subject_price(subject_slug: str, role: str = "user", plan: str = "enrollment"):
-    """Return the active price row for a subject slug, with VAT-inclusive display."""
-    now = datetime.utcnow()
-
-    subj = db.session.execute(
-        select(AuthSubject.id).where(AuthSubject.slug == subject_slug)
-    ).scalar_one_or_none()
-    if not subj:
-        return None  # unknown subject
-
-    row = db.session.execute(
-        select(AuthPricing)
-        .where(
-            and_(
-                AuthPricing.subject_id == subj,
-                AuthPricing.role == role,
-                AuthPricing.plan == plan,
-                AuthPricing.is_active == 1,
-                or_(AuthPricing.active_from == None, AuthPricing.active_from <= now),
-                or_(AuthPricing.active_to == None, AuthPricing.active_to > now),
-            )
-        )
-        .order_by(AuthPricing.active_from.desc().nulls_last())
-        .limit(1)
-    ).scalar_one_or_none()
-
-    if not row:
+    """Compatibility display model using the selected country's stored price."""
+    from app.payments.country_prices import subject_country_quote, PricingError
+    try:
+        row = subject_country_quote(subject_slug)
+    except PricingError:
         return None
-
-    # build a tiny view model
-    amount = (row.amount_cents or 0) / 100.0
-    total = round(amount * (1 + VAT_RATE), 2)
-    currency = (row.currency or "ZAR").upper()
-    # simple ZAR display
-    display = f"R {total:,.2f}" if currency == "ZAR" else f"{currency} {total:,.2f}"
-
-    return {
-        "subject_id": row.subject_id,
-        "currency": currency,
-        "amount_cents": row.amount_cents,
-        "amount_ex_vat": amount,
-        "amount_incl_vat": total,
-        "display": display,
-        "vat_rate": VAT_RATE,
-    }
+    amount = row['local_amount_cents'] / 100.0
+    currency = row['local_currency']
+    return dict(subject_id=row['subject_id'], currency=currency,
+        amount_cents=row['local_amount_cents'], amount_ex_vat=amount,
+        amount_incl_vat=amount, display=f"{currency} {amount:,.2f}", vat_rate=0,
+        price_id=row['id'], price_version=row['price_version'])
 
 
 # app/utils/text_format.py
@@ -100,25 +68,14 @@ def detect_country(request) -> str | None:
 __all__ = ["price_cents_for", "price_dict_for"]
 
 def price_cents_for(subject_slug: str, currency: str = "ZAR") -> int | None:
-    """
-    Return the active price (in cents) for a subject + currency, or None if none found.
-    """
-    row = db.session.execute(
-        text("""
-        SELECT p.amount_cents
-        FROM auth_pricing p
-        JOIN auth_subject s ON s.id = p.subject_id
-        WHERE s.slug = :slug
-          AND p.currency = :cur
-          AND p.is_active = 1
-          AND (p.active_from IS NULL OR p.active_from <= CURRENT_TIMESTAMP)
-          AND (p.active_to   IS NULL OR p.active_to   >  CURRENT_TIMESTAMP)
-        ORDER BY p.active_from DESC
-        LIMIT 1
-        """),
-        {"slug": subject_slug, "cur": currency},
-    ).fetchone()
-    return int(row[0]) if row else None
+    from app.payments.country_prices import subject_country_quote, PricingError
+    try:
+        row = subject_country_quote(subject_slug)
+    except PricingError:
+        return None
+    if currency == 'ZAR':
+        return row['zar_amount_cents']
+    return row['local_amount_cents'] if currency == row['local_currency'] else None
 
 
 def price_dict_for(subject_slug: str, currency: str = "ZAR") -> dict | None:
@@ -131,8 +88,10 @@ def price_dict_for(subject_slug: str, currency: str = "ZAR") -> dict | None:
 FALLBACK_PRICE_CENTS = 5000  # display only; real charge logic can differ
 
 def start_enrollment(user_id: int, subject_slug: str):
-    country = detect_country(request) or request.form.get("country") or "ZA"
-    currency, amount_cents, price_version = price_for_country(subject_slug, country)
+    from app.payments.country_prices import get_country_price
+    country = detect_country(request) or request.form.get("country")
+    quote = get_country_price(subject_id_for(subject_slug), country)
+    currency, amount_cents, price_version = quote['local_currency'], quote['local_amount_cents'], quote['price_version']
 
     ue = _ensure_enrollment_row(user_id, subject_slug)  # your existing helper
     ue.country_code = country
@@ -171,21 +130,8 @@ def _list_currency_for(code: str) -> str | None:
 
 # 1) Read active anchor from auth_pricing (in cents)
 def get_parity_anchor_cents(subject_id: int) -> int:
-    row = db.session.execute(
-        db.text("""
-            SELECT amount_cents
-            FROM auth_pricing
-            WHERE subject_id = :sid
-              AND plan = 'enrollment'
-              AND is_active = 1
-              AND active_from <= CURRENT_TIMESTAMP
-              AND (active_to IS NULL OR active_to > CURRENT_TIMESTAMP)
-            ORDER BY active_from DESC, updated_at DESC
-            LIMIT 1
-        """),
-        {"sid": subject_id},
-    ).first()
-    return int(row.amount_cents or 0) if row else 0
+    from app.payments.country_prices import get_country_price, selected_country
+    return get_country_price(subject_id, selected_country())['zar_amount_cents']
 
 # 2) Country → (name, code) using your utils.country_list
 def resolve_country_name_code(user_input: str) -> tuple[str, str]:
@@ -207,8 +153,10 @@ def resolve_country_name_code(user_input: str) -> tuple[str, str]:
 # 4) Session lock: country + display currency + parity value
 def lock_country_and_price(session, user_input_country: str, subject_id: int):
     name, code = resolve_country_name_code(user_input_country)
-    cents = get_parity_anchor_cents(subject_id)
-    session["pp_country"] = code or "ZA"
+    from app.payments.country_prices import get_country_price
+    quote = get_country_price(subject_id, code)
+    cents = quote['local_amount_cents']
+    session["pp_country"] = code
     session["pp_country_name"] = name
     session["pp_currency"] = currency_for_country_code(code)      # display-only
     session["pp_value"] = round((cents or 0) / 100.0, 2)          # parity anchor
@@ -401,54 +349,11 @@ def _resolve_subject_from_request() -> tuple[int, str]:
 
 
 def price_for_country(subject_id, country_code):
-    """
-    Return a pure table-driven price:
-
-        local_cents  – subject_country_price.local_amount_cents
-        zar_cents    – subject_country_price.zar_amount_cents
-        currency     – ref_country_currency.currency
-
-    No FX maths, no ref_subject_parity_price, no COALESCE tricks.
-    """
-    cc = (country_code or "").strip().upper()
-    if not cc:
-        cc = "ZA"
-
-    row = db.session.execute(
-        text("""
-            SELECT p.local_amount_cents, p.zar_amount_cents, c.currency
-            FROM subject_country_price p
-            JOIN ref_country_currency c
-              ON c.alpha2 = p.country_code
-             AND c.is_active = true
-           WHERE p.subject_id   = :sid
-             AND p.country_code = :cc
-             AND p.is_active    = true
-           LIMIT 1
-        """),
-        {"sid": subject_id, "cc": cc},
-    ).first()
-
-    if not row:
-        # Fallback: same subject, ZA row (still table-driven, no FX)
-        row = db.session.execute(
-            text("""
-                SELECT p.local_amount_cents, p.zar_amount_cents, c.currency
-                FROM subject_country_price p
-                JOIN ref_country_currency c
-                  ON c.alpha2 = p.country_code
-                 AND c.is_active = true
-               WHERE p.subject_id   = :sid
-                 AND p.country_code = 'ZA'
-                 AND p.is_active    = true
-               LIMIT 1
-            """),
-            {"sid": subject_id},
-        ).first()
-
-    if not row:
-        # last-resort safe default
-        return 0, 0, "ZAR"
-
-    local_cents, zar_cents, cur = row
-    return int(local_cents or 0), int(zar_cents or 0), (cur or "ZAR")
+    """Compatibility tuple backed by the exact central current-country quote."""
+    from app.payments.country_prices import get_country_price, PricingError
+    from flask import abort
+    try:
+        row = get_country_price(subject_id, country_code)
+    except PricingError as exc:
+        abort(409, description=str(exc))
+    return row['local_amount_cents'], row['zar_amount_cents'], row['local_currency']

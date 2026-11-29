@@ -1889,20 +1889,8 @@ def api_price_for_country(subject, country):
     # Try parity pricing first (subject_country_price)
     local_cents, zar_cents, currency = price_for_country(subj_id, country)
     
-    amount_cents = None
-    if local_cents == 0 and zar_cents == 0:
-        # Fall back to base auth_pricing
-        currency = currency_for_country_code(country) or "ZAR"
-        amount_cents = price_cents_for(subject, currency)
-        
-        # If no local currency base price exists, fallback to ZAR
-        if amount_cents is None:
-            amount_cents = price_cents_for(subject, "ZAR")
-            currency = "ZAR"
-        zar_cents = price_cents_for(subject, "ZAR")
-    else:
-        amount_cents = local_cents
-    
+    amount_cents = local_cents
+
     if amount_cents is None or amount_cents == 0:
         return jsonify({"error": "Price not found"}), 404
         

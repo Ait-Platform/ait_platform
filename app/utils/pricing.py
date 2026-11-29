@@ -44,46 +44,16 @@ def format_currency(amount: Decimal, currency: str = "ZAR") -> str:
 
 
 def _plan_row(subject_slug: str, role: str, plan: str):
-    params = {
-        "subj": (subject_slug or "").strip().lower(),
-        "role": (role or "").strip().lower(),
-        "plan": (plan or "enrollment").strip().lower(),
-    }
+    from app.payments.country_prices import subject_country_quote, PricingError
+    if plan != 'enrollment':
+        # Separate products require an explicit authoritative product mapping.
+        return None
+    try:
+        quote = subject_country_quote(subject_slug)
+    except PricingError:
+        return None
+    return dict(currency=quote['local_currency'], amount_cents=quote['local_amount_cents'])
 
-    # 1) exact role
-    row = db.session.execute(text("""
-        SELECT ap.currency, ap.amount_cents
-        FROM auth_pricing ap
-        JOIN auth_subject s ON s.id = ap.subject_id
-        WHERE lower(COALESCE(s.slug, s.name)) = :subj
-          AND lower(COALESCE(ap.role, '')) = :role
-          AND lower(ap.plan) = :plan
-          AND ap.is_active IN (1, '1')
-          AND ap.active_from <= CURRENT_TIMESTAMP
-          AND (ap.active_to IS NULL OR ap.active_to >= CURRENT_TIMESTAMP)
-        ORDER BY ap.active_from DESC
-        LIMIT 1
-    """), params).mappings().first()
-
-    if row:
-        return row
-
-    # 2) role-agnostic (NULL role)
-    row = db.session.execute(text("""
-        SELECT ap.currency, ap.amount_cents
-        FROM auth_pricing ap
-        JOIN auth_subject s ON s.id = ap.subject_id
-        WHERE lower(COALESCE(s.slug, s.name)) = :subj
-          AND ap.role IS NULL
-          AND lower(ap.plan) = :plan
-          AND ap.is_active IN (1, '1')
-          AND ap.active_from <= CURRENT_TIMESTAMP
-          AND (ap.active_to IS NULL OR ap.active_to >= CURRENT_TIMESTAMP)
-        ORDER BY ap.active_from DESC
-        LIMIT 1
-    """), params).mappings().first()
-
-    return row
 
 def get_subject_plan(subject_slug: str, role: str, plan: str = "enrollment"):
     row = _plan_row(subject_slug, role, plan)
@@ -100,6 +70,8 @@ def get_subject_price(subject_slug: str, role: str, plan: str = "enrollment", cu
 # app/utils/pricing.py
 from decimal import Decimal
 
-MIN_BY_CCY = {"ZAR": Decimal("9.00"), "USD": Decimal("0.50")}
+MIN_BY_CCY = {"ZAR": Decimal("20.00"), "USD": Decimal("2.00")}
 def clamp_min(amount: Decimal, currency: str) -> Decimal:
-    return max(amount, MIN_BY_CCY.get(currency.upper(), Decimal("0.50")))
+    from app.payments.country_prices import validate_transaction
+    validate_transaction(int(amount * 100), currency)
+    return amount

@@ -98,3 +98,19 @@ def save_country_prices(session, subject_id, amounts):
             {"sid":subject_id,"cc":country,"currency":ref["currency"],"local":local,"zar":zar,"version":version})
         changed += 1
     return changed
+
+
+def selected_country():
+    """Explicit customer choice, never an inferred currency/ZA monetary fallback."""
+    from flask import has_request_context, request, session
+    if not has_request_context():
+        return None
+    return (request.values.get('country') or session.get('country_code')
+            or session.get('pp_country') or '').strip().upper() or None
+
+def subject_country_quote(subject_slug, country=None):
+    from app.extensions import db
+    sid = db.session.scalar(text("SELECT id FROM auth_subject WHERE slug=:slug"), {'slug':subject_slug})
+    if not sid:
+        raise PricingError('Programme pricing requires Admin review.')
+    return get_country_price(sid, country or selected_country())

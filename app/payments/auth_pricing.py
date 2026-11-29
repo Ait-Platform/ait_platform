@@ -9,81 +9,19 @@ from sqlalchemy import inspect, text
 
 __all__ = ["price_cents_for", "price_dict_for"]
 
-def price_cents_for(subject_slug: str, currency: str = "ZAR") -> int | None:
-    """
-    Return the active price (in cents) for a subject + currency, or None if none found.
-    """
-    row = db.session.execute(
-        """
-        SELECT p.amount_cents
-        FROM auth_pricing p
-        JOIN auth_subject s ON s.id = p.subject_id
-        WHERE s.slug = :slug
-          AND p.currency = :cur
-          AND p.is_active = 1
-          AND (p.active_from IS NULL OR p.active_from <= CURRENT_TIMESTAMP)
-          AND (p.active_to   IS NULL OR p.active_to   >  CURRENT_TIMESTAMP)
-        ORDER BY p.active_from DESC
-        LIMIT 1
-        """,
-        {"slug": subject_slug, "cur": currency},
-    ).fetchone()
-    return int(row[0]) if row else None
+def price_cents_for(subject_slug: str, currency: str = "ZAR"):
+    from app.payments.pricing import price_cents_for as central
+    return central(subject_slug, currency)
 
-def price_dict_for(subject_slug: str, currency: str = "ZAR") -> dict | None:
-    """
-    Convenience wrapper for templates: returns {"currency": "...", "amount_cents": N} or None.
-    """
-    cents = price_cents_for(subject_slug, currency)
-    return {"currency": currency, "amount_cents": cents} if cents is not None else None
+def price_dict_for(subject_slug: str, currency: str = "ZAR"):
+    from app.payments.pricing import price_dict_for as central
+    return central(subject_slug, currency)
 
 VAT_RATE = 0.15  # SA VAT
 
 def get_subject_price(subject_slug: str, role: str = "learner", plan: str = "enrollment"):
-    """Return the active price row for a subject slug, with VAT-inclusive display."""
-    now = datetime.utcnow()
-
-    subj = db.session.execute(
-        select(AuthSubject.id).where(AuthSubject.slug == subject_slug)
-    ).scalar_one_or_none()
-    if not subj:
-        return None  # unknown subject
-
-    row = db.session.execute(
-        select(AuthPricing)
-        .where(
-            and_(
-                AuthPricing.subject_id == subj,
-                AuthPricing.role == role,
-                AuthPricing.plan == plan,
-                AuthPricing.is_active == True,
-                or_(AuthPricing.active_from == None, AuthPricing.active_from <= now),
-                or_(AuthPricing.active_to == None, AuthPricing.active_to > now),
-            )
-        )
-        .order_by(AuthPricing.active_from.desc().nulls_last())
-        .limit(1)
-    ).scalar_one_or_none()
-
-    if not row:
-        return None
-
-    # build a tiny view model
-    amount = (row.amount_cents or 0) / 100.0
-    total = round(amount * (1 + VAT_RATE), 2)
-    currency = (row.currency or "ZAR").upper()
-    # simple ZAR display
-    display = f"R {total:,.2f}" if currency == "ZAR" else f"{currency} {total:,.2f}"
-
-    return {
-        "subject_id": row.subject_id,
-        "currency": currency,
-        "amount_cents": row.amount_cents,
-        "amount_ex_vat": amount,
-        "amount_incl_vat": total,
-        "display": display,
-        "vat_rate": VAT_RATE,
-    }
+    from app.payments.pricing import get_subject_price as central
+    return central(subject_slug, role, plan)
 
 def enrollment_status_for(*, user_id: int, subject_slug: str) -> str:
     row = db.session.execute(

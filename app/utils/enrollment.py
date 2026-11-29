@@ -268,7 +268,7 @@ def merge_enrollment_payload(enrollment, price_row):
     enrollment.country_code = price_row.country_code
 
     # Quoted values (local currency)
-    enrollment.quoted_currency = price_row.local_currency or "USD"
+    enrollment.quoted_currency = price_row.local_currency
     enrollment.quoted_amount_cents = price_row.local_amount_cents or 0
 
     # Local values (mirror quoted if schema requires)
@@ -280,7 +280,7 @@ def merge_enrollment_payload(enrollment, price_row):
     enrollment.charged_amount_cents = price_row.zar_amount_cents or 0
 
     # Versioning / audit
-    enrollment.price_version = getattr(price_row, "version", price_row.created_at)
+    enrollment.price_version = price_row.price_version
     enrollment.price_locked_at = datetime.utcnow()
 
     # Status defaults
@@ -314,25 +314,14 @@ def ensure_paid_pending_enrollment(
         )
         return None
 
-    # Look up price row for the given subject/country
-    price_row = None
-    if country_code:
-        price_row = db.session.execute(
-            text("""
-                SELECT id, country_code, local_currency, local_amount_cents,
-                       zar_amount_cents, created_at, price_version
-                FROM subject_country_price
-                WHERE subject_id=:sid AND country_code=:cc
-                LIMIT 1
-            """),
-            {"sid": subject_id, "cc": country_code}
-        ).fetchone()
-
-    if not price_row:
-        current_app.logger.warning(
-            "ensure_paid_pending_enrollment: no price row found (subject_id=%s, country_code=%s)",
-            subject_id, country_code
-        )
+    from app.payments.country_prices import get_country_price, PricingError
+    from types import SimpleNamespace
+    existing = UserEnrollment.query.filter_by(user_id=user_id, subject_id=subject_id).first()
+    if existing and existing.status in ('active', 'paid'):
+        return existing  # Existing entitlement/financial snapshot is not repriced.
+    try:
+        price_row = SimpleNamespace(**get_country_price(subject_id, country_code))
+    except PricingError:
         return None
 
     # Insert or update enrollment with merged payload
@@ -367,11 +356,11 @@ def ensure_paid_pending_enrollment(
         "sid": subject_id,
         "cc": country_code,
         "price_id": price_row.id,
-        "quoted_currency": price_row.local_currency or "USD",
+        "quoted_currency": price_row.local_currency,
         "quoted_amount_cents": price_row.local_amount_cents or 0,
         "charged_currency": "ZAR",
         "charged_amount_cents": price_row.zar_amount_cents or 0,
-        "price_version": getattr(price_row, "version", price_row.created_at),
+        "price_version": price_row.price_version,
     })
     db.session.commit()
 

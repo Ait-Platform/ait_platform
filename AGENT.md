@@ -1767,3 +1767,18 @@ factor source has been verified; never invent one or publish inferred prices.
 Focused verification: 19 RCM commercial tests passed (including mocked browser
 checkout and 110-token history preservation); 13 ProTrade/BudgetCash gateway
 regressions passed. This is local verification, not live payment certification.
+
+
+Global shared-reader progress: country tuples, quote building, enrolment row
+selection, quote sessions, base-price import aliases and current-price API now
+consume the central exact active-country service. Obsolete two-value callers,
+ZA/base monetary fallbacks and duplicate Admin writes are removed from these
+paths. Existing role/entitlement decisions and historical payment verification
+are unchanged. The established explicit 10% discount remains; both displayed local
+and settlement amounts use the same discount and R20 validation. Missing prices
+stop clearly rather than returning an unrelated amount.
+
+Remaining programme-specific products need explicit central product identities;
+never substitute enrolment prices for bundles/subtopics/municipal meter fees.
+Quarterly recalculation requires an approved PPP input policy and draft review,
+not automatic publication or invented country factors.

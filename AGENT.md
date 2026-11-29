@@ -1784,7 +1784,7 @@ Mandatory outstanding requirements, maintained until fully implemented:
 
 | Workstream | Completed locally | Outstanding / blocker |
 | --- | --- | --- |
-| RCM activation | Exact active subject-46 price; country-first display; light input border; technical narratives removed; signed verified activation and isolated home wallet without operational membership; 110-token/v4 preservation tested | Approve/verify `rcm_commercial_payment_003`, production configuration and supervised live settlement; no live claim |
+| RCM activation | Exact active subject-46 price; country-first display; light input border; technical narratives removed; signed verified activation and isolated home wallet without operational membership; 110-token/v4 preservation tested | Approve/verify owner `rcm_owner_cardinality_004` then `rcm_commercial_payment_003` in one transaction, production configuration and supervised live settlement; no live claim |
 | Current monetary core | Central exact-country reader; decimal-safe versioned writer; no 150-local-unit clamp; R20 validation; stale reader contracts corrected | Production per-programme compatibility and current constraints/data verification |
 | Programme adoption | Shared reader adapters; staged explicit-product adapters for wallet bundles, HDS, Advanced Maths, SMS, Practice and municipal platform fees | Separately approved product schema and Admin product-price publication; legacy fee paths remain until each product is enabled; sponsorship-package review outstanding |
 | Quarterly review | Local draft calculation, idempotent quarter generation, Admin/CSRF/explicit-publication guards, stale-draft rejection and historical price versions tested | Approve `global_pricing_review_001`; supply approved PPP/FX policy and input source; approve scheduler deployment; no production job active |
@@ -1866,3 +1866,46 @@ programmes fully compliant or activate their paid products prematurely. The new
 product adapters remain dormant until separately approved schema and explicit
 Admin product-price publication. Legacy fee paths are transitional, not the final
 single-authority architecture; retain this outstanding work until resolved.
+
+
+## RCM owner-cardinality recovery - 29 November 2026
+
+Production preflight confirmed obsolete uniqueness on
+`retirement_organisation.owner_user_id`; the reported failure did not name the
+actual constraint/index. Do not assume the usual generated name is the production
+name. `scripts/rcm_commercial_preflight.py` prints exact catalog object names,
+definitions and dependencies before approving a proposed removal. Current model
+already permits multiple homes; no application or operational membership change
+is required for this schema correction.
+
+Prepared forward revision `rcm_owner_cardinality_004` (parent
+`rcm_policy_storage_001`) removes only one catalog-verified legacy owner unique
+constraint/index, with RESTRICT, bounded locking, effective ownership checks and
+before/after row/schema/constraint/index preservation. Owner NOT NULL, shared-user
+foreign key, home IDs and all other security/records remain intact. Missing,
+ambiguous, partial, replica-identity or externally referenced keys stop for review.
+
+Published `rcm_commercial_payment_003` remains unchanged. The exact proposed
+execution sequence is owner004 FIRST, commercial003 SECOND, as explicit sibling
+targets in one separately authorised outer transaction. Both approval attributes
+are required. All unrelated heads remain. Do not apply superseded002 or
+`global_pricing_review_001`, replay historical migrations or stamp around this
+blocker. No production migration or payment was executed.
+
+The revised preflight is READ ONLY (APPLY=False), validates the exact deployed
+commit and recorded production identity, checks both target-only plans and ALTER/
+DDL permissions, and retains subject46 prices and token-policy-v4 guards. Preserve
+194 price records, ZA R150, 110 initial tokens, monthly minimum20 and complete
+history; no pricing/token changes are part of this task. Before execution confirm
+a current recoverable backup/PITR and obtain explicit approval for BOTH revisions.
+
+See [focused recovery and preflight](docs/rcm_owner_cardinality_004.md).
+Folder Management, unrelated country architecture and Stage4 remain on HOLD.
+
+Verification for the owner-cardinality correction: all 28 focused RCM/global
+commercial tests passed on local temporary PostgreSQL tables, including four new
+owner-removal/preservation/multiple-wallet/combined-rollback cases. The two-step
+source Alembic plan and revised read-only script syntax/guards were checked.
+Published003, operational membership, prices and token settings remain untouched.
+The exact production object name will be established by the new catalog output;
+the prior unnamed STOP is not evidence of a particular generated constraint name.

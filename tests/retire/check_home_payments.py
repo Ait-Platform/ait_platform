@@ -521,6 +521,89 @@ class HomePaymentTests(PublicAuthTests):
         self.assertEqual(self.conn.scalar(sa.text('SELECT status FROM global_pricing_review')),'published')
         self.assertEqual(self.count('retirement_home_credit'),0)
 
+    def owner_cardinality_migration(self):
+        self.conn.exec_driver_sql('ALTER TABLE retirement_organisation ALTER COLUMN owner_user_id SET NOT NULL')
+        spec=importlib.util.spec_from_file_location('owner_cardinality_004',ROOT/'migrations/versions/rcm_owner_cardinality_004.py')
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        context=types.SimpleNamespace(opts={'rcm_owner_cardinality_approved':True},config=None,as_sql=False)
+        module.op=types.SimpleNamespace(get_context=lambda:context,get_bind=lambda:self.conn)
+        module.SCHEMA=self.conn.scalar(sa.text('SELECT current_schema()'))
+        module.sa=types.SimpleNamespace(text=sa.text,inspect=lambda connection:sa.engine.reflection.Inspector(connection))
+        return module,context
+
+    def test_owner_constraint_removal_preserves_history_fk_and_separate_110_wallets(self):
+        uid=self.conn.scalar(sa.text('SELECT id FROM "user" LIMIT 1'))
+        self.conn.execute(sa.text('INSERT INTO retirement_organisation(name,owner_user_id) VALUES (:name,:uid)'),{'name':'Existing legacy home','uid':uid})
+        self.conn.exec_driver_sql('ALTER TABLE retirement_organisation ADD UNIQUE(owner_user_id)')
+        migration,context=self.owner_cardinality_migration()
+        candidate=migration.reviewed_candidate(self.conn,migration.SCHEMA)
+        self.assertEqual(candidate['constraint_name'],'retirement_organisation_owner_user_id_key')
+        original=self.conn.execute(sa.text('SELECT * FROM retirement_organisation')).all()
+        before=migration.preservation_snapshot(self.conn,migration.SCHEMA)
+        migration.upgrade()
+        self.assertEqual(migration.preservation_snapshot(self.conn,migration.SCHEMA)['rows'],before['rows'])
+        self.assertFalse(migration.owner_uniques(self.conn,migration.SCHEMA))
+        with self.conn.begin_nested() as tx:
+            with self.assertRaises(sa.exc.IntegrityError):
+                self.conn.exec_driver_sql("INSERT INTO retirement_organisation(name,owner_user_id) VALUES ('Invalid owner',-123)")
+            tx.rollback()
+        policy=json.loads(self.original_policy);policy['version']=4;policy['values']['initial_tokens']='110'
+        raw=json.dumps(policy)
+        self.sessions.execute(sa.text("UPDATE system_settings SET value=:v WHERE key='rcm_token_pricing_v1'"),{'v':raw});self.sessions.commit()
+        for name in ['New Home One','New Home Two']:
+            order=self.create_order(name);self.select_country(order);self.checkout(order)
+            self.verify(self.transaction(order))
+            self.assertEqual(self.client.get('/retire/payments/return?reference='+order['reference']).status_code,200)
+        self.assertEqual(self.count('retirement_home_wallet'),2)
+        self.assertEqual(sorted(self.conn.scalars(sa.text('SELECT balance FROM retirement_home_wallet'))),[110,110])
+        self.assertEqual(self.count('retirement_home_credit'),2)
+        self.assertEqual(self.count('retirement_membership'),0)
+        self.assertEqual(self.conn.execute(sa.text("SELECT * FROM retirement_organisation WHERE name='Existing legacy home'")).all(),original)
+        self.assertEqual(self.conn.scalar(sa.text("SELECT value FROM system_settings WHERE key='rcm_token_pricing_v1'")),raw)
+
+    def test_owner_standalone_unique_index_is_identified_and_removed_only(self):
+        self.conn.exec_driver_sql('CREATE UNIQUE INDEX "legacy_owner_index" ON retirement_organisation(owner_user_id)')
+        self.conn.exec_driver_sql('CREATE INDEX "retained_owner_lookup" ON retirement_organisation(owner_user_id)')
+        migration,context=self.owner_cardinality_migration()
+        candidate=migration.reviewed_candidate(self.conn,migration.SCHEMA)
+        self.assertIsNone(candidate['constraint_name']);self.assertEqual(candidate['index_name'],'legacy_owner_index')
+        migration.upgrade()
+        self.assertFalse(migration.owner_uniques(self.conn,migration.SCHEMA))
+        self.assertIsNotNone(self.conn.scalar(sa.text("SELECT to_regclass('pg_temp.retained_owner_lookup')")))
+
+    def test_owner_removal_rejects_unapproved_partial_or_referenced_keys(self):
+        migration,context=self.owner_cardinality_migration()
+        context.opts.clear()
+        with self.assertRaisesRegex(RuntimeError,'authorisation'):migration.upgrade()
+        context.opts['rcm_owner_cardinality_approved']=True
+        self.conn.exec_driver_sql('CREATE UNIQUE INDEX partial_owner ON retirement_organisation(owner_user_id) WHERE owner_user_id>0')
+        with self.assertRaisesRegex(RuntimeError,'Unsupported'):migration.upgrade()
+        self.conn.exec_driver_sql('DROP INDEX partial_owner')
+        self.conn.exec_driver_sql('ALTER TABLE retirement_organisation ADD CONSTRAINT referenced_owner UNIQUE(owner_user_id)')
+        self.conn.exec_driver_sql('CREATE TEMP TABLE incoming_owner_reference(owner integer REFERENCES pg_temp.retirement_organisation(owner_user_id))')
+        with self.assertRaisesRegex(RuntimeError,'foreign key depends'):migration.upgrade()
+        self.assertEqual(len(migration.owner_uniques(self.conn,migration.SCHEMA)),1)
+
+    def test_owner_then_commercial_ddl_rolls_back_as_one_transaction(self):
+        self.conn.exec_driver_sql('ALTER TABLE retirement_organisation ADD CONSTRAINT legacy_owner UNIQUE(owner_user_id)')
+        migration,context=self.owner_cardinality_migration()
+        before=migration.preservation_snapshot(self.conn,migration.SCHEMA)
+        with self.conn.begin_nested() as tx:
+            migration.upgrade()
+            self.conn.exec_driver_sql('DROP TABLE retirement_home_credit,retirement_home_wallet,retirement_registration_order')
+            inspector=sa.engine.reflection.Inspector(self.conn)
+            adapter=types.SimpleNamespace(**{method:(lambda *args,_method=method,**kw:getattr(inspector,_method)(*args,schema=self.conn.scalar(sa.text('SELECT current_schema()')))) for method in ['has_table','get_columns','get_unique_constraints','get_indexes']})
+            context.opts['rcm_commercial_payment_approved']=True
+            commercial_op=types.SimpleNamespace(get_context=lambda:context,get_bind=lambda:self.conn,
+                execute=lambda sql:self.conn.exec_driver_sql(sql.replace('CREATE TABLE public.','CREATE TEMP TABLE pg_temp.').replace('public.','pg_temp.')))
+            with patch.object(self.migration,'op',commercial_op),patch.object(self.migration.sa,'inspect',return_value=adapter):
+                self.migration.upgrade()
+            self.assertIsNotNone(self.conn.scalar(sa.text("SELECT to_regclass('pg_temp.retirement_home_wallet')")))
+            # A failed final verification must undo BOTH revisions, not just 003.
+            tx.rollback()
+        self.assertEqual(migration.preservation_snapshot(self.conn,migration.SCHEMA),before)
+        self.assertEqual(self.count('retirement_home_wallet'),0)
+
     def test_render_checkout_requires_existing_live_paystack_mode(self):
         order=self.create_order();self.select_country(order)
         with patch.dict(os.environ,{'RENDER':'true'}):

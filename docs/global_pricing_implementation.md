@@ -20,7 +20,10 @@ Production facts remain: 194 country rows, ZA R150, policy v4 initial tokens 110
 and minimum monthly 20. Neither these rows nor policy/history were changed.
 Commercial registration remains blocked if required schema is absent.
 
-**Required production target:** `rcm_commercial_payment_003`, parent
+**Required RCM prerequisite:** `rcm_owner_cardinality_004` first, then
+`rcm_commercial_payment_003` in one separately approved transaction. See
+[focused recovery](rcm_owner_cardinality_004.md). Both are sibling targets; the
+commercial revision remains unchanged, with parent
 `rcm_policy_storage_001`. This is the prepared commercial-only sibling of published
 002. Never run 002 first, replay historical migrations or stamp around a missing
 schema. See [RCM integration](rcm_payment_integration.md) for exact prerequisites.

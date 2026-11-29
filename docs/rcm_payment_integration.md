@@ -172,3 +172,16 @@ It remains a separately approved alternative to published 002, never an upgrade
 through 002. Production readiness is blocked until the guarded ancestry/schema,
 identity, permissions and recoverable-backup checks pass and execution is
 explicitly authorised. No migration or live checkout was performed here.
+
+
+## Production owner-cardinality prerequisite - superseding target-only plan
+
+The latest production preflight found obsolete owner uniqueness. Prepare and
+approve `rcm_owner_cardinality_004` FIRST, then published commercial003 unchanged,
+in one outer transaction. These are explicit sibling targets with policy001 as
+parent; preserve both resulting RCM heads and every unrelated head. No002 or
+Global Pricing migration is included. Use the new read-only
+`scripts/rcm_commercial_preflight.py --expected-commit <approved-full-SHA>`.
+See [owner-cardinality recovery](rcm_owner_cardinality_004.md) for exact catalog
+identification, permissions, preservation checks and local verification. The
+migration has not been executed; no prices, token values or memberships change.

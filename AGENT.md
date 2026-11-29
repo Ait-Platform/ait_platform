@@ -170,6 +170,18 @@ This protocol does not authorise production writes or lift programme scope holds
 **Folder Management remains on HOLD.**
 
 
+## Permanent reusable AIT global modules
+
+AIT programmes must reuse these global modules rather than develop competing
+programme-specific implementations. Registration does not lift a module's HOLD.
+
+| Global module | Canonical standard / development record |
+| --- | --- |
+| Folder Management | [Deferred centralised Folder Management](#deferred-centralised-folder-management); remains on HOLD |
+| Output and Email | [Mandatory Global Output and Global Email architecture](#mandatory-global-output-and-global-email-architecture) |
+| Franchise | [Mandatory Global Franchise Management standard](#mandatory-global-franchise-management-standard) |
+| Global Pricing Engine | [Permanent module and progress register](#global-pricing-engine) |
+
 ## Mandatory Global Output and Global Email architecture
 
 ### Global Output
@@ -1670,7 +1682,9 @@ CSRF/ownership isolation, duplicate protection and mocked Paystack browser flow.
 These tests do not establish live Render/Paystack delivery or production schema.
 
 
-## Global Pricing Engine - central AIT module (29 November 2026)
+<a id="global-pricing-engine"></a>
+
+## Global Pricing Engine - permanent reusable AIT module
 
 The Global Pricing Engine is a mandatory central, reusable AIT module serving all
 programmes. `subject_country_price` must be the single authoritative source of
@@ -1699,7 +1713,7 @@ programme/client financial records, wallets, subscriptions and token rules.
 Client-facing catalogue rates and historical invoices are not programme country
 prices and must not be moved into this table merely because they are monetary.
 
-Phase 1 is an investigation, not implementation approval. See
+The Phase 1 audit was an investigation, not implementation approval. See
 [Global pricing audit](docs/global_pricing_phase1_audit_2026-11-29.md) for the
 existing competing paths and outstanding production evidence. No production
 records, country prices, pricing tables or migrations may be changed under this
@@ -1710,7 +1724,7 @@ preserve all its other parameters and complete history. These verified values
 supersede older 100-token notes for current configuration; do not rewrite history.
 The earlier zero-row finding is contradicted; its cause remains unconfirmed.
 
-The current Admin writer enforces 150 local major units, not a ZA R150 anchor
+The audited pre-correction Admin writer enforced 150 local major units, not a ZA R150 anchor
 converted to each country. Its nominal-local rule, FX conversion and separate
 ZAR30 floor do not establish the intended PPP model. The reported UK R3,271.50
 matches GBP150 at an implied ZAR21.81/GBP; Save All can persist R29.99 through
@@ -1724,7 +1738,8 @@ writes; display/payment snapshots; programme-by-programme adoption; then reviewe
 constraint enforcement/legacy retirement. Existing prices, financial records,
 subscriptions, programme token rules and wallets must survive each phase. Code,
 schema, price changes and production rollout require their own scoped approvals.
-This instruction authorises documentation commit/push only.
+That Phase 1 instruction authorised documentation commit/push only; the standing
+local-development authority and progress register below now govern implementation.
 
 RCM payment development and its pending migrations are on HOLD again pending
 approval of the global pricing findings. This supersedes the earlier limited
@@ -1732,6 +1747,53 @@ payment-development HOLD lift. Keep the commercial registration safety block.
 Folder Management, broader country-based architecture and Stage 4 retain their
 existing HOLDs. No payment transaction, rollout or production migration is
 authorised by this architectural record.
+
+
+### Standing authority and development register
+
+**Immediate priority: complete verified RCM commercial payment activation.** Its
+local development HOLD is lifted. The production migration, live verification and
+payment remain subject to explicit authorisation. The preceding Phase 1 HOLD text
+is historical and is superseded by this register and the authorised work below.
+
+Mandatory outstanding requirements, maintained until fully implemented:
+
+- **Single monetary authority:** `subject_country_price` for current programme,
+  product and country monetary prices. Programme-specific token quantities,
+  operational charging and entitlements remain separate and preserved.
+- **Standard flow across programmes:** Pricing -> Continue -> Select Country ->
+  Local Currency and ZAR Equivalent -> existing Paystack -> verified fulfillment.
+  Shared authentication and ownership checks remain mandatory. RCM commercial
+  activation and home-owned wallets must not grant operational membership.
+- **Minimum:** R20 per new ZAR transaction, subject to verified provider support.
+  Paystack documents R1 for ZAR; R20 is the AIT rule, not Paystack's minimum.
+  Preserve original historical payment amounts and verification snapshots.
+- **Quarterly recalculation:** automatically calculate reviewable drafts from
+  approved, dated PPP/FX policy; require explicit Admin approval before publishing.
+  Never invent factors, silently recalculate live rows or automatically publish.
+- **Programme compliance:** review and correct each programme individually;
+  preserve registrations, subscriptions, financial records, wallets, token rules
+  and distinct commercial products. Track partial adoption rather than claiming
+  all programmes are centralised before configuration and deployment are complete.
+- **Autonomous local work:** repository inspection, scoped local code changes,
+  tests and documentation are authorised without routine design/approval pauses.
+  Proceed between programmes using the agreed standard; report genuine blockers.
+- **Production boundary:** explicit approval is required for production database
+  changes/migrations, live pricing publication, destructive operations and real
+  payments. Local-development authority never grants those approvals.
+
+| Workstream | Completed locally | Outstanding / blocker |
+| --- | --- | --- |
+| RCM activation | Exact active subject-46 price; country-first display; light input border; technical narratives removed; signed verified activation and isolated home wallet without operational membership; 110-token/v4 preservation tested | Approve/verify `rcm_commercial_payment_003`, production configuration and supervised live settlement; no live claim |
+| Current monetary core | Central exact-country reader; decimal-safe versioned writer; no 150-local-unit clamp; R20 validation; stale reader contracts corrected | Production per-programme compatibility and current constraints/data verification |
+| Programme adoption | Shared reader adapters; staged explicit-product adapters for wallet bundles, HDS, Advanced Maths, SMS, Practice and municipal platform fees | Separately approved product schema and Admin product-price publication; legacy fee paths remain until each product is enabled; sponsorship-package review outstanding |
+| Quarterly review | Local draft calculation, idempotent quarter generation, Admin/CSRF/explicit-publication guards, stale-draft rejection and historical price versions tested | Approve `global_pricing_review_001`; supply approved PPP/FX policy and input source; approve scheduler deployment; no production job active |
+| Records and token rules | Existing price rows/financial records not rewritten; unchanged policy/history and duplicate-credit protection tested | Continue preservation regressions for each programme before rollout |
+
+Maintain this table and [implementation record](docs/global_pricing_implementation.md)
+with completed work, remaining work, verification and blockers after every focused
+change. The module is **partially implemented, not globally deployed**. Keep this
+record until every programme complies and approved operations are verified.
 
 
 ## Authorised RCM completion and Global Pricing development - 29 November 2026
@@ -1782,3 +1844,25 @@ Remaining programme-specific products need explicit central product identities;
 never substitute enrolment prices for bundles/subtopics/municipal meter fees.
 Quarterly recalculation requires an approved PPP input policy and draft review,
 not automatic publication or invented country factors.
+
+
+Latest verification checkpoint (permanent register remains authoritative): 24
+RCM/global pricing tests passed, including browser checkout, Admin/CSRF review,
+quarterly draft/publication protection, product isolation and unchanged 110-token
+policy/history. 24 ProTrade/BudgetCash gateway/wallet/Bridge tests passed; 11 shared
+auth and 11 RCM token-policy tests passed. Full-app RCM smoke passed with 34 startup
+SQL writes suppressed and fixtures rolled back. Migration source ancestry and
+Python/Jinja syntax checks passed. No production migration, live price publication,
+scheduler activation or real payment was performed. The isolated Bridge test now
+registers its pre-existing shared Franchise endpoint; application Franchise was
+not modified.
+
+Current implementation and remaining programme blockers are recorded in
+[Global Pricing implementation](docs/global_pricing_implementation.md). In
+particular, Advanced Maths still has a pre-existing development free-enrolment
+Submit Payment action, Cultural Fire sponsorship packages need further review,
+and municipal fee/token coupling requires adoption review. Do not label those
+programmes fully compliant or activate their paid products prematurely. The new
+product adapters remain dormant until separately approved schema and explicit
+Admin product-price publication. Legacy fee paths are transitional, not the final
+single-authority architecture; retain this outstanding work until resolved.

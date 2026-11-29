@@ -2,6 +2,9 @@
 
 Date: 29 November 2026 (SAST). Source baseline: `26dfe9b7`.
 
+This is the historical Phase 1 audit. Later authorised code progress and remaining
+rollout requirements are maintained in [the implementation record](global_pricing_implementation.md).
+
 ## Finding and evidence boundary
 
 AIT has shared pricing and Paystack infrastructure, but it does **not** currently have one consistently enforced monetary price authority. `subject_country_price` is the primary country-price table; alternative base prices, programme settings, wallet bundles, historical enrolment ratios and session fallbacks remain active in other paths. Centralisation is needed, but no implementation or financial changes are authorised in this phase.

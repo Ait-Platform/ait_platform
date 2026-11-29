@@ -1,0 +1,153 @@
+# Global Pricing Engine - implementation and rollout record
+
+Updated 29 November 2026. This permanent global module is partially implemented.
+Local development is authorised; production migrations, publication and real
+payments are not. Folder Management, unrelated country architecture and Stage 4
+remain on HOLD. This record follows the historical
+[Phase 1 audit](global_pricing_phase1_audit_2026-11-29.md), not a claim that every
+programme is already deployed on the new standard.
+
+## RCM immediate priority
+
+Implemented and locally verified: Pricing Continue opens the existing country
+selection route for subject 46; exact current `subject_country_price` amounts,
+visible light selector border and simplified customer text; authenticated home
+commercial identity; durable signed order; original amount/currency verification;
+atomic home activation, receipt and full configured wallet credit; idempotency,
+rollback and independent home wallets without operational membership or roles.
+
+Production facts remain: 194 country rows, ZA R150, policy v4 initial tokens 110
+and minimum monthly 20. Neither these rows nor policy/history were changed.
+Commercial registration remains blocked if required schema is absent.
+
+**Required production target:** `rcm_commercial_payment_003`, parent
+`rcm_policy_storage_001`. This is the prepared commercial-only sibling of published
+002. Never run 002 first, replay historical migrations or stamp around a missing
+schema. See [RCM integration](rcm_payment_integration.md) for exact prerequisites.
+Approval must cover target-only ancestry, identity, permissions, physical schema,
+recoverable backup, transaction/rollback and all unrelated heads. No RCM migration
+was executed. Verify whether a payment schema already exists before choosing any
+upgrade; the migration deliberately stops on existing/partial tables.
+
+## Monetary contract and completed shared changes
+
+`app/payments/country_prices.py` is the reusable current monetary service. It
+requires one exact active subject/product/country row, valid version and matching
+currency. It never silently substitutes ZA, `auth_pricing`, another currency or a
+fixed fee after a failed quote. Existing historical receipts/renewal agreements
+retain original monetary snapshots; these are not replaced with current prices.
+
+The Admin writer uses exact decimal input, no local150 or ZAR30 clamp, explicit
+transaction-minimum validation, advisory locks and new rows/versions for actual
+changes. No-op Save preserves local cents AND stored ZAR cents, including fractional
+prices. Old versions are marked inactive, not deleted. Production legacy unique
+constraints may prevent versioned insertion; a truthful rollback/error is shown,
+and constraint reconciliation requires separate reviewed migration approval.
+
+The old secondary Admin writer redirects into the same guarded Global Pricing
+Engine. The destructive seed-country-prices CLI is retired. Generic country tuples,
+base-reader import aliases, quote building/session storage, current-price API and
+enrolment quote selection use the central reader. Generic registration stores the
+actual country/currency/price ID/version/local/ZAR snapshot; new payments cannot
+fall back to a hardcoded testing price or unrelated programme session quote.
+The existing explicit 10% discount remains, applied consistently to local/ZAR.
+Free/trial and operational entitlement rules remain separate.
+
+**Minimum:** AIT requires R20 for new ZAR transactions. Paystack documents R1:
+[Paystack supported currencies](https://paystack.com/docs/v2/api/supported-currencies),
+verified 29 November 2026. No checkout is silently rounded up. The new rule never
+rewrites/rejects historical payment evidence on the basis of today's minimum.
+Unit meter prices may be below R20; the complete gateway transaction must meet
+R20. Legacy non-ZAR settlement retains documented provider minima; a separate
+approved ZAR-equivalence policy is still needed before claiming a universal
+cross-currency R20-equivalent floor. RCM country checkout settles in ZAR.
+
+## Programme-by-programme review
+
+Staged adapters are dormant until the explicit product schema AND Admin-published
+active product prices exist. Before adoption, established legacy fee paths remain
+in service, not silently replaced by an enrolment fee. After a product is enabled,
+a missing or ambiguous country price stops clearly; it does not revert to legacy
+money. No product-price records were inserted or published in this work.
+
+| Programme | Completed / reviewed | Outstanding |
+| --- | --- | --- |
+| RCM | Exact subject46 quote, full commercial activation/home-wallet workflow, 110-token/version preservation | Separate migration approval and live configuration/settlement verification |
+| HOME | Generic quote/enrolment readers corrected; historical renewal price protected | Production country/flag inventory and supervised checkout regression |
+| Reading | Shared quote/current-price path corrected; entitlement unchanged | Production matrix and checkout parity verification |
+| Loss | Shared quote corrected, explicit discount preserved | Live country/discount parity verification |
+| ProTrade / Mechanic | Shared money readers corrected; wallet product adapter; payment verification regressions | Publish reviewed `wallet_topup` prices only after schema approval; client material/labour/catalogue and token tariffs remain independent |
+| BudgetCash | Shared readers and wallet adapter; existing 50-token bundle retained | Explicit wallet product publication and live regression, not automatic fee conversion |
+| Debtors | Shared money/wallet adapter | Product publication; preserve debtor balances and statement financial amounts |
+| Practice CRM | Shared country reader, wallet and post-trial registration adapters; trial and enquiry token rules intact | Approve product configuration and verify registration aliases/fulfillment |
+| HDS | Staged subscription adapter for current display/trial monetary snapshot; existing SA scope retained | Publish reviewed subscription prices; legacy settings remain until adoption |
+| Advanced Maths | Separate staged registration/subtopic monetary readers | Existing payflow still posts to development free-enrolment action labelled Submit Payment; real paid fulfillment and entitlement policy must be reconciled before declaring compliance; do not activate paid product prematurely |
+| SMS | Staged registration price and full country/local/ZAR snapshot adapter | Publish product prices and verify new enrolment/renewal parity |
+| PM municipal platform | Separate staged base/extra-meter money; included-meter/operational rules retained | Base/extra products must be reviewed together; monetary/derived-token coupling and display parity require review before rollout; no customer utility tariff changes |
+| Cultural Fire | Shared country reader, generic wallet adapter and wallet display adapter | Sponsorship package/beneficiary flow remains separate and needs targeted standardisation; donation/beneficiary financial records must not become enrolment prices |
+| SACE | Access/provisioning retained; shared money interfaces available if used | Confirm actual commercial flags; never add a payment requirement to free regulatory access |
+| SPV, HealthCore, UIP and other catalogue subjects | Shared readers reviewed; no specialised country-price rewrite or entitlement changes | Full production active-subject inventory remains required; organisation/seat/financial flows need individual validation, not assumed equivalent to enrolment |
+| Global Franchise | Registration/earnings untouched; historical educational seat calculator identified separately | Review legacy educational licence dependencies before retiring its hardcoded calculator; no broad Franchise change in this task |
+
+No universal completion claim is made while these items remain. Keep source
+inventory and verification separate from live production certification.
+
+## Quarterly calculation, history and Admin approval
+
+Implemented modules:
+
+- `quarterly_prices.py`: pure calculation from an explicit dated policy with
+  source, product base ZAR prices, relative PPP multipliers and country FX sources.
+  No factor or market is hardcoded. Drafts snapshot policy and current-price hash.
+- `/payments/pricing/review`: shared Admin authentication, CSRF, policy version
+  history, draft table and explicit PUBLISH confirmation. Numeric columns align
+  right. Draft generation never changes current country prices.
+- Publication checks the latest policy and locks affected subjects. Any drift in
+  the baseline country-price records stops publication. Successful publication
+  versions prices and records approving Admin/time transactionally. A failed
+  action rolls back the complete publication. Old drafts and price versions remain.
+- `scripts/global_pricing_quarterly.py`: startup-free, draft-only scheduler entry;
+  independently checks recorded production connection identity when explicitly
+  authorised. No gateway request, wallet credit or live publication.
+
+**Required schema target:** `global_pricing_review_001`, an independent global
+branch. It adds `subject_country_price.product_code` with legacy default
+`programme`, plus versioned `global_pricing_policy` and draft/approval records in
+`global_pricing_review`. It changes no existing monetary/token amounts and drops
+no old tables/constraints. It requires explicit `global_pricing_review_approved`.
+It is prepared, not applied. Existing partial schema or old subject-country unique
+constraints must be reviewed, never stamped/deleted around.
+
+Proposed scheduler, **not installed or executed**: first day of January, April,
+July and October at 02:00 UTC (`0 2 1 1,4,7,10 *`), using the Render-assigned URL:
+
+```
+python scripts/global_pricing_quarterly.py --allow-production-drafts
+```
+
+This command is for a separately approved job deployment, not an instruction to
+execute now. It can run only after schema approval and an Admin-approved PPP/FX
+policy exists. The current country-price/FX tables alone do not supply a verified
+purchasing-power dataset. Choosing/configuring that source and maintaining fresh
+inputs are outstanding; do not invent factors or call the old nominal-local rule
+PPP. Admin must separately approve live publication. No production job is active.
+
+## Verification and blockers
+
+Focused tests cover actual local PostgreSQL temporary tables, the RCM browser
+journey with mocked Paystack, 110-token history preservation, exact-country and
+product isolation, decimal/no-op/versioned saves, R20 rejection, original payment
+validation and duplicate credit/rollback. Quarterly tests cover draft-only/idempotent
+calculation, explicit publication, preserved old prices, stale rejection and
+recalculation without deleting old drafts; Admin/CSRF/publication guards are tested.
+
+Full-app RCM smoke suppresses startup writes and rolls back test fixtures. Broader
+payment/auth/policy/wallet tests are recorded in AGENT.md after completion.
+A stale isolated Budget Bridge fixture lacked the existing Franchise endpoint;
+only its endpoint stub was updated, without modifying Bridge/Franchise behaviour.
+
+Outstanding operational blockers: production migration approval, actual constraint
+and complete programme data inventory, explicitly approved product prices, a
+verified PPP/FX input policy/source, approved scheduler deployment and supervised
+real-payment verification. No production records, prices, policy versions,
+wallets, payment evidence or unrelated migration heads were changed here.

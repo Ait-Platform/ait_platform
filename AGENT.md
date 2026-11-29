@@ -1668,3 +1668,67 @@ verification includes anonymous country selection without any home/payment schem
 commercial activation with incomplete membership columns and no operational role,
 CSRF/ownership isolation, duplicate protection and mocked Paystack browser flow.
 These tests do not establish live Render/Paystack delivery or production schema.
+
+
+## Global Pricing Engine - central AIT module (29 November 2026)
+
+The Global Pricing Engine is a mandatory central, reusable AIT module serving all
+programmes. `subject_country_price` must be the single authoritative source of
+current programme-specific monetary country prices. Individual programmes must
+consume the same global monetary pricing service rather than introduce competing
+price tables, hardcoded charges or unrelated fallback prices.
+
+Responsibilities remain separate:
+
+- Subject configuration defines programme identity and commercial rules.
+- Subject Country Price holds current programme/country monetary prices.
+- Global Pricing Engine administers and retrieves those prices centrally.
+- PPP supplies the agreed country-based monetary pricing; do not infer a new
+  PPP formula from currency conversion or introduce another PPP engine.
+- Programme-specific configuration holds token quantities, usage rates and
+  operational charging rules, not competing programme monetary country prices.
+- Paystack processes payments. Transaction records retain original monetary
+  amounts, quote evidence and payment verification history.
+
+The customer-visible price must agree with the amount used to initiate payment.
+Verification must validate the original transaction amount, currency and identity,
+not reprice a historical transaction using today's configuration. Missing or
+ambiguous country prices must stop clearly rather than silently substitute an
+unrelated or hardcoded charge. Preserve legitimate historical agreements,
+programme/client financial records, wallets, subscriptions and token rules.
+Client-facing catalogue rates and historical invoices are not programme country
+prices and must not be moved into this table merely because they are monetary.
+
+Phase 1 is an investigation, not implementation approval. See
+[Global pricing audit](docs/global_pricing_phase1_audit_2026-11-29.md) for the
+existing competing paths and outstanding production evidence. No production
+records, country prices, pricing tables or migrations may be changed under this
+audit. Verified Render findings supplied on 29 November 2026 establish 194
+subject-46 country-price records and a stored South African price of R150.00.
+RCM token policy version 4 has 110 initial tokens and a 20-token monthly minimum;
+preserve all its other parameters and complete history. These verified values
+supersede older 100-token notes for current configuration; do not rewrite history.
+The earlier zero-row finding is contradicted; its cause remains unconfirmed.
+
+The current Admin writer enforces 150 local major units, not a ZA R150 anchor
+converted to each country. Its nominal-local rule, FX conversion and separate
+ZAR30 floor do not establish the intended PPP model. The reported UK R3,271.50
+matches GBP150 at an implied ZAR21.81/GBP; Save All can persist R29.99 through
+floor truncation. Exact historical row/FX/save provenance remains unverified.
+Do not infer replacement country prices or correct stored rows under this audit.
+Agree PPP inputs, override authority, rounding and minimum-price policy first.
+
+Follow the audit's proposed phased plan only after separate authorisation:
+read-only inventory; commercial/PPP contract; central quote service; unified Admin
+writes; display/payment snapshots; programme-by-programme adoption; then reviewed
+constraint enforcement/legacy retirement. Existing prices, financial records,
+subscriptions, programme token rules and wallets must survive each phase. Code,
+schema, price changes and production rollout require their own scoped approvals.
+This instruction authorises documentation commit/push only.
+
+RCM payment development and its pending migrations are on HOLD again pending
+approval of the global pricing findings. This supersedes the earlier limited
+payment-development HOLD lift. Keep the commercial registration safety block.
+Folder Management, broader country-based architecture and Stage 4 retain their
+existing HOLDs. No payment transaction, rollout or production migration is
+authorised by this architectural record.

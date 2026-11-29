@@ -31,6 +31,30 @@ def ancestors(scripts, heads):
         pending.extend(revision._all_down_revisions)
     return found
 
+def report_paystack_mode(conn, schema="public"):
+    """Read-only diagnostic using the same case/whitespace rules as the app.
+
+    Never reveal credentials or silently choose among duplicate case variants.
+    schema is supplied only by trusted callers (local tests use a temp schema).
+    """
+    table = conn.dialect.identifier_preparer.quote_schema(schema) + ".system_settings"
+    rows = conn.execute(sa.text(
+        "SELECT key,value FROM " + table +
+        " WHERE lower(key)=lower(:key) ORDER BY key"),
+        {"key": "paystack_mode_retire"}).mappings().all()
+    modes = [(row["value"] or "").lower() for row in rows]
+    if not rows:
+        mode = "missing"
+    elif len(rows) > 1:
+        mode = "ambiguous"
+    else:
+        mode = modes[0] if modes[0] in ("live", "test", "sandbox") else "invalid"
+    print("RCM Paystack matching setting names:", [row["key"] for row in rows])
+    print("RCM Paystack mode:", mode)
+    if mode == "ambiguous":
+        print("Configuration review required: duplicate case-insensitive mode keys. No setting changed.")
+    return mode
+
 def run():
     require(EXPECTED_COMMIT is not None and len(EXPECTED_COMMIT) == 40 and all(c in "0123456789abcdef" for c in EXPECTED_COMMIT), "Supply the exact approved deployed commit SHA.")
     require(APPLY is False, "This block is read-only; APPLY must remain False.")
@@ -261,8 +285,7 @@ def run():
                 print("Verified token policy:", {"version":4, "values":expected_values,
                                                 "history_entries":len(policy["history"])})
                 print("Token policy raw SHA256:", hashlib.sha256(policy_raw.encode()).hexdigest())
-                mode = conn.scalar(sa.text("SELECT value FROM public.system_settings WHERE key='paystack_mode_retire'"))
-                print("RCM Paystack mode:", mode if mode in ("live","test") else "missing/invalid")
+                report_paystack_mode(conn)
                 print("Existing homes:", conn.scalar(sa.text("SELECT count(*) FROM public.retirement_organisation")))
                 print("Existing shared receipts:", conn.scalar(sa.text('SELECT count(*) FROM public."Paystack_payment"')))
                 require(set(MigrationContext.configure(conn,

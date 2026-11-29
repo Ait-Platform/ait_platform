@@ -1,6 +1,13 @@
 # RCM owner cardinality - focused forward recovery
 
-29 November 2026. Preparation only; no production migration authorised/executed.
+> Production status - 29 November 2026: the user confirms owner004 then
+> commercial003 committed in one transaction, with all preservation checks passed.
+> Paystack live mode and credential presence are confirmed. **Do not rerun either
+> migration or the old execution block.** Preparation commands below are historical;
+> live payment/activation verification still requires separate authorisation.
+
+
+Historical preparation record (29 November 2026), superseded by the production completion above.
 
 ## Confirmed cause and exact object identification
 

@@ -1784,7 +1784,7 @@ Mandatory outstanding requirements, maintained until fully implemented:
 
 | Workstream | Completed locally | Outstanding / blocker |
 | --- | --- | --- |
-| RCM activation | Exact active subject-46 price; country-first display; light input border; technical narratives removed; signed verified activation and isolated home wallet without operational membership; 110-token/v4 preservation tested | Approve/verify owner `rcm_owner_cardinality_004` then `rcm_commercial_payment_003` in one transaction, production configuration and supervised live settlement; no live claim |
+| RCM activation | Exact subject46 pricing and membership-independent home wallets locally verified; owner004/commercial003 committed in production with preservation checks passed; live mode/credential presence confirmed | Separately authorised supervised registration/payment, 110-token credit, duplicate callback and home-isolation verification remain |
 | Current monetary core | Central exact-country reader; decimal-safe versioned writer; no 150-local-unit clamp; R20 validation; stale reader contracts corrected | Production per-programme compatibility and current constraints/data verification |
 | Programme adoption | Shared reader adapters; staged explicit-product adapters for wallet bundles, HDS, Advanced Maths, SMS, Practice and municipal platform fees | Separately approved product schema and Admin product-price publication; legacy fee paths remain until each product is enabled; sponsorship-package review outstanding |
 | Quarterly review | Local draft calculation, idempotent quarter generation, Admin/CSRF/explicit-publication guards, stale-draft rejection and historical price versions tested | Approve `global_pricing_review_001`; supply approved PPP/FX policy and input source; approve scheduler deployment; no production job active |
@@ -1868,7 +1868,7 @@ Admin product-price publication. Legacy fee paths are transitional, not the fina
 single-authority architecture; retain this outstanding work until resolved.
 
 
-## RCM owner-cardinality recovery - 29 November 2026
+## RCM owner-cardinality recovery - preparation history (completed in production)
 
 Production preflight confirmed obsolete uniqueness on
 `retirement_organisation.owner_user_id`; the reported failure did not name the
@@ -1909,3 +1909,44 @@ source Alembic plan and revised read-only script syntax/guards were checked.
 Published003, operational membership, prices and token settings remain untouched.
 The exact production object name will be established by the new catalog output;
 the prior unnamed STOP is not evidence of a particular generated constraint name.
+
+
+## RCM production migration completion - 29 November 2026
+
+The user confirms successful production COMMIT of `rcm_owner_cardinality_004`
+FIRST and `rcm_commercial_payment_003` SECOND within one transaction. All final
+preservation checks passed: existing home records/owner foreign key, payment
+receipts, country prices, token policy/history and unrelated migration heads.
+The verified legacy constraint removed was
+`retirement_organisation_owner_user_id_key`. Both RCM sibling heads are deliberate;
+parent remains `rcm_policy_storage_001`. Published migration sources are unchanged.
+
+**COMPLETED IN PRODUCTION. Do not rerun either migration, replay the old execution
+block, stamp revisions or invoke a fresh-install preflight to attempt them again.**
+This production report supersedes earlier pending-migration/preparation wording.
+No superseded002 or Global Pricing Engine migration was part of this deployment.
+`global_pricing_review_001` and its separate approval requirements remain unchanged.
+
+Paystack live mode and credential presence were confirmed in production. The
+previous missing/invalid warning was a case-sensitive diagnostic defect, not a
+confirmed missing configuration. Canonical key `paystack_mode_retire` is read
+case-insensitively by both the RCM checkout and shared credential reader. Values
+are lowercased, not stripped. `report_paystack_mode` in the read-only preflight
+now follows those exact rules, reports matching key names, detects duplicate case
+variants and never changes settings or reveals credentials. The fresh-install
+preflight remains intentionally unsuitable for replaying already applied revisions;
+reuse the diagnostic helper only from a separately guarded read-only connection.
+Old execution-block source hashes are historical: do not bypass their guards.
+
+RCM's schema and mode/credential prerequisites are confirmed complete. End-to-end
+live commercial registration, Paystack settlement, full 110-token wallet credit,
+duplicate callback protection and home isolation still require separately
+authorised supervised verification; do not claim a real payment was tested from
+mode/credential presence alone. Preserve policy v4, 110 initial tokens, minimum
+monthly20 and its entire history. No further migrations or payments are authorised
+by this documentation/diagnostic task. All unrelated HOLDs remain unchanged.
+
+Diagnostic correction verification: all 29 focused local RCM checks passed,
+including mixed-case key/value, malformed whitespace, duplicate-case detection
+and unchanged settings. No production migration, setting change or payment was
+performed by this update; production completion is recorded from the user report.

@@ -604,6 +604,29 @@ class HomePaymentTests(PublicAuthTests):
         self.assertEqual(migration.preservation_snapshot(self.conn,migration.SCHEMA),before)
         self.assertEqual(self.count('retirement_home_wallet'),0)
 
+    def test_paystack_diagnostic_matches_app_case_rules_without_changing_settings(self):
+        spec=importlib.util.spec_from_file_location('readonly_rcm_preflight',ROOT/'scripts/rcm_commercial_preflight.py')
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        schema=self.conn.scalar(sa.text('SELECT current_schema()'))
+        import contextlib,io
+        def report():
+            output=io.StringIO()
+            with contextlib.redirect_stdout(output):result=module.report_paystack_mode(self.conn,schema)
+            return result,output.getvalue()
+        self.assertEqual(report()[0],'missing')
+        self.sessions.execute(sa.text("INSERT INTO system_settings(key,value) VALUES ('PAYSTACK_MODE_RETIRE','LIVE')"));self.sessions.commit()
+        before=self.conn.execute(sa.text('SELECT key,value FROM system_settings ORDER BY key')).all()
+        self.assertIsNone(self.conn.scalar(sa.text("SELECT value FROM system_settings WHERE key='paystack_mode_retire'")))
+        self.assertEqual(report()[0],'live');self.assertIn('PAYSTACK_MODE_RETIRE',report()[1])
+        self.assertEqual(self.conn.execute(sa.text('SELECT key,value FROM system_settings ORDER BY key')).all(),before)
+        self.sessions.execute(sa.text("UPDATE system_settings SET value=' live ' WHERE key='PAYSTACK_MODE_RETIRE'"));self.sessions.commit()
+        self.assertEqual(report()[0],'invalid')  # App lowercases but does not strip.
+        self.sessions.execute(sa.text("UPDATE system_settings SET value='sandbox' WHERE key='PAYSTACK_MODE_RETIRE'"));self.sessions.commit()
+        self.assertEqual(report()[0],'sandbox')
+        self.sessions.execute(sa.text("INSERT INTO system_settings(key,value) VALUES ('paystack_mode_retire','live')"));self.sessions.commit()
+        self.assertEqual(report()[0],'ambiguous')
+        self.assertIn('duplicate',report()[1])
+
     def test_render_checkout_requires_existing_live_paystack_mode(self):
         order=self.create_order();self.select_country(order)
         with patch.dict(os.environ,{'RENDER':'true'}):

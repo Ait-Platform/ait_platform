@@ -1,5 +1,12 @@
 # RCM commercial pricing and payment flow
 
+> Production status - 29 November 2026: the user confirms owner004 then
+> commercial003 committed in one transaction, with all preservation checks passed.
+> Paystack live mode and credential presence are confirmed. **Do not rerun either
+> migration or the old execution block.** Preparation commands below are historical;
+> live payment/activation verification still requires separate authorisation.
+
+
 29 November 2026. This is the commercial-only correction to the previous payment
 integration. **Do not use the earlier `rcm_home_payment_002` execution/preflight
 plan for a new commercial rollout.** That published revision remains unchanged.

@@ -1,8 +1,9 @@
 # Global Pricing Engine - implementation and rollout record
 
 Updated 29 November 2026. This permanent global module is partially implemented.
-Local development is authorised; production migrations, publication and real
-payments are not. Folder Management, unrelated country architecture and Stage 4
+Local development is authorised. The RCM migration pair below is confirmed
+completed in production; further production changes, publication and real payments
+still require explicit approval. Folder Management, unrelated country architecture and Stage 4
 remain on HOLD. This record follows the historical
 [Phase 1 audit](global_pricing_phase1_audit_2026-11-29.md), not a claim that every
 programme is already deployed on the new standard.
@@ -20,17 +21,30 @@ Production facts remain: 194 country rows, ZA R150, policy v4 initial tokens 110
 and minimum monthly 20. Neither these rows nor policy/history were changed.
 Commercial registration remains blocked if required schema is absent.
 
-**Required RCM prerequisite:** `rcm_owner_cardinality_004` first, then
-`rcm_commercial_payment_003` in one separately approved transaction. See
-[focused recovery](rcm_owner_cardinality_004.md). Both are sibling targets; the
-commercial revision remains unchanged, with parent
-`rcm_policy_storage_001`. This is the prepared commercial-only sibling of published
-002. Never run 002 first, replay historical migrations or stamp around a missing
-schema. See [RCM integration](rcm_payment_integration.md) for exact prerequisites.
-Approval must cover target-only ancestry, identity, permissions, physical schema,
-recoverable backup, transaction/rollback and all unrelated heads. No RCM migration
-was executed. Verify whether a payment schema already exists before choosing any
-upgrade; the migration deliberately stops on existing/partial tables.
+**Completed in production (user-confirmed, 29 November 2026):**
+`rcm_owner_cardinality_004` followed by `rcm_commercial_payment_003`, committed
+within one transaction. All post-migration preservation checks passed, including
+existing homes/owner foreign key, payment receipts, country prices, policy/history
+and unrelated migration heads. The exact legacy constraint removed was
+`retirement_organisation_owner_user_id_key`. Both revisions remain sibling heads
+with parent `rcm_policy_storage_001`.
+
+**Do not rerun either migration, stamp revisions or reuse the old execution block.**
+The schema prerequisite is resolved. Migration002 and Global Pricing migrations
+were excluded; separate Global Pricing schema requirements remain pending.
+[Focused recovery](rcm_owner_cardinality_004.md) and
+[RCM integration](rcm_payment_integration.md) retain preparation history.
+
+**Paystack configuration confirmed:** live mode and credential presence. The old
+missing/invalid report came from exact-case diagnostic key matching. Both
+application readers match `paystack_mode_retire` case-insensitively; the corrected
+read-only diagnostic now matches that behaviour, normalises value case without
+stripping whitespace, and flags duplicate case variants. No setting or credential
+was changed. Mode/credential confirmation is not proof of a settled payment.
+
+**Remaining RCM verification:** separately authorised supervised commercial
+registration, live settlement, 110-token home-wallet credit, duplicate callback
+protection and cross-home isolation. No real payment has been reported as tested.
 
 ## Monetary contract and completed shared changes
 
@@ -75,7 +89,7 @@ money. No product-price records were inserted or published in this work.
 
 | Programme | Completed / reviewed | Outstanding |
 | --- | --- | --- |
-| RCM | Exact subject46 quote, full commercial activation/home-wallet workflow, 110-token/version preservation | Separate migration approval and live configuration/settlement verification |
+| RCM | Exact subject46 quote, full commercial activation/home-wallet workflow, 110-token/version preservation | Migrations and live mode/credential presence confirmed; supervised registration/settlement, credit and isolation verification remain |
 | HOME | Generic quote/enrolment readers corrected; historical renewal price protected | Production country/flag inventory and supervised checkout regression |
 | Reading | Shared quote/current-price path corrected; entitlement unchanged | Production matrix and checkout parity verification |
 | Loss | Shared quote corrected, explicit discount preserved | Live country/discount parity verification |
@@ -149,8 +163,9 @@ payment/auth/policy/wallet tests are recorded in AGENT.md after completion.
 A stale isolated Budget Bridge fixture lacked the existing Franchise endpoint;
 only its endpoint stub was updated, without modifying Bridge/Franchise behaviour.
 
-Outstanding operational blockers: production migration approval, actual constraint
-and complete programme data inventory, explicitly approved product prices, a
-verified PPP/FX input policy/source, approved scheduler deployment and supervised
-real-payment verification. No production records, prices, policy versions,
-wallets, payment evidence or unrelated migration heads were changed here.
+Outstanding: separately authorised RCM live-payment verification; complete
+programme data inventory and remaining product-schema approvals; explicitly
+approved product prices; verified PPP/FX input policy/source; and approved
+scheduler deployment. The RCM owner004/commercial003 migrations are completed,
+not outstanding. Their preservation checks passed. This documentation/diagnostic
+update performs no production changes or payment. All other HOLDs remain.

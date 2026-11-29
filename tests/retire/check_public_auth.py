@@ -173,22 +173,22 @@ class PublicAuthTests(unittest.TestCase):
         hub=html.fromstring(self.client.get('/retire/onboarding').text)
         self.assertEqual(hub.xpath('//h1/text()'),['RCM Hub'])
         self.assertTrue(hub.xpath('//a[contains(@class,"bg-green-600")][contains(.,"Register a Retirement Home")]'))
-        self.assertTrue(hub.xpath('//a[contains(@class,"bg-blue-600")][contains(.,"Join a Registered Home")]'))
-        self.assertIn("Register: establish",hub.text_content());self.assertIn('Join: I am a staff member',hub.text_content())
+        self.assertFalse(hub.xpath('//a[contains(@class,"bg-blue-600")]'))
+        self.assertIn("Register: establish",hub.text_content());self.assertIn('There are currently no registered retirement homes available to join.',hub.text_content())
         self.signup('/retire/register');self.signin('/retire/register')
         self.assertEqual(self.client.get('/retire/').location,'/retire/entry')
 
-    def test_hub_actions_share_dimensions_and_existing_navigation(self):
-        response=self.client.get('/retire/onboarding');self.assertEqual(response.status_code,200)
-        tree=html.fromstring(response.text)
-        buttons=tree.xpath('//a[@href="/retire/register" or @href="/retire/other" or @href="/retire/entry"]')
-        self.assertEqual([b.get('href') for b in buttons],['/retire/register','/retire/other','/retire/entry'])
-        self.assertEqual([b.text_content().strip() for b in buttons],['Register a Retirement Home','Join a Registered Home','My Retirement Homes'])
-        shared={'inline-flex','min-h-[48px]','items-center','justify-center','rounded','px-4','py-2','text-base','text-white'}
-        for button in buttons:self.assertTrue(shared.issubset(set(button.get('class').split())))
-        self.assertIn('bg-green-600',buttons[0].get('class'));self.assertIn('bg-blue-600',buttons[1].get('class'))
-        self.assertIn('bg-teal-700',buttons[2].get('class'))
-        self.assertIn('My Retirement Homes: Access retirement homes you are already associated with.',tree.text_content())
+    def test_public_hub_hides_personal_navigation_and_unverified_join(self):
+        tree=html.fromstring(self.client.get('/retire/onboarding').text)
+        self.assertEqual(tree.xpath('//a[@href="/retire/register"]/text()'),['Register a Retirement Home'])
+        self.assertFalse(tree.xpath('//a[@href="/retire/other" or @href="/retire/entry"]'))
+        self.assertNotIn('My Retirement Homes',tree.text_content())
+        # Future entitlement provider controls the same UI, without a new flow.
+        with patch('app.program_retire.commercial_access.joining_available',return_value=True):
+            tree=html.fromstring(self.client.get('/retire/onboarding').text)
+        self.assertEqual(tree.xpath('//a[@href="/retire/other"]/text()'),['Join a Registered Home'])
+        self.assertNotIn('There are currently no registered',tree.text_content())
+        self.assertFalse(tree.xpath('//a[@href="/retire/entry"]'))
 
     def test_browser_new_accounts_return_to_selected_register_and_join_paths(self):
         import threading
@@ -206,6 +206,8 @@ class PublicAuthTests(unittest.TestCase):
                     for i,(label,target) in enumerate((('Register a Retirement Home','/retire/register'),('Join a Registered Home','/retire/other'))):
                         context=browser.new_context();page=context.new_page()
                         page.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
+                        eligibility=patch('app.program_retire.commercial_access.joining_available',return_value=True)
+                        eligibility.start();self.addCleanup(eligibility.stop)
                         page.goto(origin+'/')
                         page.get_by_role('link',name='Explore',exact=True).click()
                         page.get_by_role('link',name='Pricing',exact=True).click()

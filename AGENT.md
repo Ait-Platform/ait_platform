@@ -1456,3 +1456,30 @@ minimum remains pending successful Admin save after storage compatibility is
 confirmed; retain all other parameters and history. No redeployment is needed
 for subsequent pricing adjustments once compatible storage is in place.
 The commercial registration safety block and all existing HOLD items remain.
+
+
+### RCM public Hub and existing-user entry - 29 November 2026
+
+Supersedes the earlier public three-action Hub: public onboarding offers Register
+a Retirement Home and, only when a verified commercially activated home can accept
+members, Join a Registered Home. My Retirement Homes belongs to authenticated
+home selection, never public onboarding. Without eligible homes show: There are
+currently no registered retirement homes available to join.
+
+The current RCM schema has no commercial entitlement/activation evidence and new
+commercial registration remains blocked. `commercial_access.joining_available`
+therefore fails closed. The conditional UI is ready, but automatic availability
+is NOT implemented until the future verified home-entitlement service supplies
+this decision per request. Do not infer eligibility from organisation existence,
+legacy membership status or personal wallet balances; do not fabricate activation
+or introduce an environment switch. No commercial schema/payment work is authorised
+by this navigation task. Existing Waiting Room and membership records remain intact.
+
+Shared Sign In remains the sole authentication facility. RCM entry resolves one
+associated home to its existing permission-aware destination, multiple associated
+homes to My Retirement Homes, awaiting acceptance to Waiting Room and no existing
+association to the Hub. Denied/disabled memberships do not become active home
+choices. Existing relationship/role gates still decide actual operational access;
+this routing never grants authority or changes any record. A valid home association
+takes precedence over a pending application or retained Waiting Room profile.
+All existing HOLD items and the commercial registration safety block remain.

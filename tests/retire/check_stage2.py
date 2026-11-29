@@ -72,6 +72,7 @@ class Stage2Tests(unittest.TestCase):
         Organisation.query = Query([self.org])
         Membership.query = Query(self.members)
         Role.query = Query(self.roles)
+        routes.RetirementWaitingUser.query = Query([])
         self.session = MagicMock()
         self.session.flush.side_effect = lambda: setattr(self.session.add.call_args.args[0], "id", 3)
         self.session.get.side_effect = lambda model, id: next((r for r in (self.roles if model is Role else [self.org]) if r.id == id), None)
@@ -80,7 +81,7 @@ class Stage2Tests(unittest.TestCase):
 
     def tearDown(self):
         routes.db = self.old_db
-        for model in (Organisation, Membership, Role):
+        for model in (Organisation, Membership, Role, routes.RetirementWaitingUser):
             del model.query
 
     def review(self, **data):
@@ -139,7 +140,28 @@ class Stage2Tests(unittest.TestCase):
     def test_entry_resolves_existing_membership(self):
         self.assertIn("/dashboard", self.client.get("/retire/entry").location)
         self.owner.status = "pending"
-        self.assertIn("/status", self.client.get("/retire/entry").location)
+        self.assertEqual(self.client.get("/retire/entry").location,"/retire/waiting-room")
+
+    def test_entry_no_association_and_waiting_profile(self):
+        self.members.remove(self.owner)
+        self.assertEqual(self.client.get('/retire/entry').location,'/retire/onboarding')
+        routes.RetirementWaitingUser.query=Query([types.SimpleNamespace(user_id=10)])
+        self.assertEqual(self.client.get('/retire/entry').location,'/retire/waiting-room')
+        self.session.commit.assert_not_called()
+
+    def test_entry_multiple_homes_and_pending_other_home_isolation(self):
+        other=Organisation(id=2,name='Retirement B',owner_user_id=10)
+        self.members.append(Membership(id=3,organisation_id=2,user_id=10,status='active',approved_role=self.roles[0],organisation=other))
+        response=self.client.get('/retire/entry')
+        self.assertEqual(response.status_code,200)
+        self.assertIn('My Retirement Homes',response.text)
+        self.assertIn('Retirement A',response.text);self.assertIn('Retirement B',response.text)
+        self.assertNotIn('user=20',response.text)
+        self.members[-1].status='pending'
+        self.assertEqual(self.client.get('/retire/entry').location,'/retire/organisations/1/dashboard')
+        self.owner.status='disabled'
+        self.assertEqual(self.client.get('/retire/entry').location,'/retire/waiting-room')
+        self.session.commit.assert_not_called()
 
     @unittest.skip("Retired legacy authority workflow; covered by Waiting Room and Stage 3 security tests")
     def test_join_ignores_injected_identity_and_approval(self):

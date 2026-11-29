@@ -1,18 +1,18 @@
 {% extends 'layout.html' %}
-{% block title %}Retirement organisations{% endblock %}
+{% block title %}My Retirement Homes{% endblock %}
 {% block flashes %}{% endblock %}
 {% block content %}
 <section class="overflow-hidden rounded-xl bg-white shadow">
   <div class="h-2 bg-teal-700"></div>
   <div class="p-6 space-y-6">
     <div class="flex items-center justify-between gap-4">
-      <h1 class="text-2xl font-bold">Retirement organisations</h1>
+      <h1 class="text-2xl font-bold">My Retirement Homes</h1>
       <a href="{{ url_for('retire_bp.about') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
     </div>
     <div class="flex justify-end gap-4"><a class="underline" href="{{ url_for('retire_bp.waiting_room') }}">RCM Waiting Room</a><a href="{{ url_for('retire_bp.join') }}" class="rounded bg-teal-700 px-4 py-2 text-white">Join existing organisation</a>
-<a href="{{ url_for('retire_bp.onboarding') }}" class="rounded border border-slate-300 px-4 py-2">Create a new home / Other</a></div>
+<a href="{{ url_for('retire_bp.onboarding') }}" class="rounded border border-slate-300 px-4 py-2">RCM Hub</a></div>
     {% include 'partials/flash_messages.html' %}
-<p>Select your Retirement organisation or join using the ID provided by its owner.</p>
+<p>Select a retirement home you are already associated with.</p>
 <ul class="space-y-3">
 {% for membership in memberships %}
 <li><a class="underline" href="{{ url_for('retire_bp.dashboard' if membership.status == 'active' else 'retire_bp.status', organisation_id=membership.organisation_id) }}">{{ membership.organisation.name }}</a> ? {{ membership.status if membership.status else 'Home association approved; operational access is not established' }}</li>

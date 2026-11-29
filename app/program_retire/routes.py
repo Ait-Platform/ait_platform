@@ -9,7 +9,7 @@ from wtforms.validators import DataRequired, InputRequired, Length, NumberRange,
 
 from app.extensions import db
 from app.models.retire import (
-    RetirementMembership, RetirementOrganisation, RetirementRole, STAFF_ROLE_CODES, utcnow,
+    RetirementMembership, RetirementOrganisation, RetirementRole, RetirementWaitingUser, STAFF_ROLE_CODES, utcnow,
 )
 from . import retire_bp
 
@@ -98,9 +98,15 @@ def about():
 @login_required
 def entry():
     memberships = RetirementMembership.query.filter_by(user_id=current_user.id).order_by(RetirementMembership.organisation_id).all()
-    if len(memberships) == 1:
-        return _destination(memberships[0])
-    return render_template("program_retire/entry.html", memberships=memberships)
+    associated = [m for m in memberships if m.status == 'active' or (
+        m.status is None and m.association_approved_at is not None)]
+    if len(associated) == 1:
+        return _destination(associated[0])
+    if associated:
+        return render_template("program_retire/entry.html", memberships=associated)
+    if any(m.status == 'pending' for m in memberships) or RetirementWaitingUser.query.filter_by(user_id=current_user.id).first() is not None:
+        return redirect(url_for('retire_bp.waiting_room'))
+    return redirect(url_for('retire_bp.onboarding'))
 
 
 @retire_bp.before_request
@@ -213,7 +219,8 @@ def review_member(organisation_id, membership_id):
 
 @retire_bp.route("/onboarding")
 def onboarding():
-    return render_template("program_retire/onboarding.html")
+    from .commercial_access import joining_available
+    return render_template("program_retire/onboarding.html", joining_available=joining_available())
 
 
 @retire_bp.route("/other")

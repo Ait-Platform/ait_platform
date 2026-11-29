@@ -116,7 +116,12 @@ def get_paystack_secret(subject=None):
         return os.environ.get("PAYSTACK_LIVE_KEY", os.environ.get("PAYSTACK_SECRET_KEY"))
     return os.environ.get("PAYSTACK_TEST_KEY", os.environ.get("PAYSTACK_SECRET_KEY"))
 
-def create_paystack_transaction(amount_cents, display_name, subject, email, currency_code="ZAR", tokens_purchased=None):
+# Existing global country-price amounts use the zar_amount_cents contract.
+# Expose the existing checkout default for adapters; no settlement rule changes.
+COUNTRY_PRICE_SETTLEMENT_CURRENCY = "ZAR"
+
+
+def create_paystack_transaction(amount_cents, display_name, subject, email, currency_code=COUNTRY_PRICE_SETTLEMENT_CURRENCY, tokens_purchased=None, *, reference=None, callback_url=None, order_context=None):
     secret_key = get_paystack_secret(subject)
     if not secret_key:
         return None, None, 'Paystack credentials are not configured.'
@@ -134,13 +139,13 @@ def create_paystack_transaction(amount_cents, display_name, subject, email, curr
     amount_in_lowest_denom = int(amount_cents)
     
     from app.payments.paystack_security import signed_order
-    reference = uuid4().hex
+    reference = reference or uuid4().hex
     payload = {
         "reference": reference,
         "email": email,
         "amount": amount_in_lowest_denom,
         "currency": currency_code,
-        "callback_url": url_for("paystack_bp.paystack_success", subject=subject, email=email, _external=True),
+        "callback_url": callback_url or url_for("paystack_bp.paystack_success", subject=subject, email=email, _external=True),
         "metadata": {
             "subject": subject,
             "email": email,
@@ -156,6 +161,10 @@ def create_paystack_transaction(amount_cents, display_name, subject, email, curr
             ]
         }
     }
+    if order_context:
+        if set(order_context)!={'rcm_order_id'}:
+            raise ValueError('Unsupported checkout context')
+        payload['metadata'].update(order_context)
     
     try:
         from flask import current_app
@@ -190,6 +199,11 @@ def start():
         or ""
     ).strip().lower()
     subject = (request.values.get("subject") or session.get("pending_subject") or session.get("reg_ctx", {}).get("subject") or "").strip().lower()
+
+    if subject == 'retire':
+        # RCM payments require a durable home order; never use enrolment or
+        # personal-wallet fallback amounts for this programme.
+        return redirect(url_for('retire_bp.register'))
 
     if email:
         session["pending_email"] = email
@@ -340,6 +354,9 @@ def process_verified_payment(reference, subject_hint=None):
 def fulfill_order(email, subject, transaction=None):
     if not transaction or transaction.get('status') != 'success' or not transaction.get('reference'):
         raise ValueError('A verified successful transaction is required')
+    if subject == 'retire':
+        from app.program_retire.payments import fulfill_home_payment
+        return fulfill_home_payment(email, transaction)
     reference = transaction['reference']
     # The reference lock covers callback/webhook races and historical receipts.
     db.session.execute(text('SELECT pg_advisory_xact_lock(hashtextextended(:key,0))'),

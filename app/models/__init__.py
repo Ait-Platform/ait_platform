@@ -74,3 +74,6 @@ from .tenant_identity import BilTenantIdentity
 from .contact_email import ContactEmailAttempt
 
 from .password_reset_email import PasswordResetRequest, PasswordResetSend
+
+from .retire_payments import RetirementRegistrationOrder, RetirementHomeWallet, RetirementHomeCredit
+__all__.extend(['RetirementRegistrationOrder','RetirementHomeWallet','RetirementHomeCredit'])

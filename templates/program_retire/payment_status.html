@@ -1,0 +1,21 @@
+{% extends 'layout.html' %}
+{% block title %}RCM Payment Confirmation{% endblock %}
+{% block flashes %}{% endblock %}
+{% block content %}
+<section class="overflow-hidden rounded-xl bg-white shadow text-slate-900">
+<div class="h-2 bg-teal-700"></div><div class="p-6 space-y-6">
+<div class="flex justify-between items-center"><h1 class="text-2xl font-bold">RCM Payment Confirmation</h1><a class="rounded-lg bg-slate-100 px-4 py-2 font-semibold text-slate-700" href="{{ url_for('retire_bp.onboarding') }}">Back</a></div>
+{% include 'partials/flash_messages.html' %}
+{% if order.status == 'paid' %}
+<p role="status">Payment verified. {{ order.home_name }} is active and {{ order.tokens }} tokens were credited in full to its own wallet.</p>
+<a class="rounded bg-teal-700 px-4 py-2 text-white" href="{{ url_for('retire_bp.dashboard',organisation_id=order.organisation_id) }}">Continue to RCM Dashboard</a>
+{% else %}
+<p role="status">Payment has not been confirmed. No home or wallet has been activated. Cancelled, unsuccessful or interrupted checkouts do not grant access.</p>
+<p>Payment reference: {{ order.reference }}. Check this payment before starting another registration. If the status remains unresolved, contact support with this reference; do not pay again.</p>
+<div class="flex gap-4 justify-end">
+{% if order.status == 'draft' %}<a class="rounded border px-4 py-2" href="{{ url_for('retire_bp.payment_review',order_id=order.id) }}">Return to country selection</a>{% endif %}
+{% if order.status == 'initialized' %}<form method="post" action="{{ url_for('retire_bp.payment_checkout',order_id=order.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="rounded bg-teal-700 px-4 py-2 text-white">Resume existing checkout</button></form>{% endif %}
+<form method="post" action="{{ url_for('retire_bp.payment_check',order_id=order.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="rounded border px-4 py-2">Check payment status</button></form>
+</div>
+{% endif %}
+</div></section>{% endblock %}

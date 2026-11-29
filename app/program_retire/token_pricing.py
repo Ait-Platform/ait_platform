@@ -9,7 +9,7 @@ import json
 KEY='rcm_token_pricing_v1'
 DEFAULTS=dict(initial_tokens='100',year_one='1.0000',year_two='1.5000',annual_increase='0.05',minimum_monthly='50')
 LABELS=dict(initial_tokens='Initial purchase and full wallet credit (tokens)',year_one='Year 1 tokens per resident/month',year_two='Year 2 tokens per resident/month',annual_increase='Annual increase from year 3 (fraction)',minimum_monthly='Minimum monthly tokens per home')
-BLOCKER='New home purchases are unavailable pending the global country-parity token quote and verified home-wallet payment integration. No home, payment obligation or token credit has been created.'
+BLOCKER='New home purchases remain blocked until the approved home-payment schema and global pricing/Paystack configuration are available. No home, payment obligation or token credit has been created.'
 
 
 def validate(values):

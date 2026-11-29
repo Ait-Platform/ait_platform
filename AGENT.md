@@ -1548,3 +1548,63 @@ This is the intended future journey, not a claim that integration is operational
 
 The subject country price and its existing PPP implementation still require
 clarification before the previous integration work may proceed.
+
+
+## RCM Global Pricing and Paystack integration - 29 November 2026
+
+The user lifted the country-pricing/payment HOLD specifically for RCM integration
+with the existing Global Pricing Engine and Paystack. This supersedes the earlier
+RCM integration HOLD only. Broader country-based architecture, Folder Management
+and Stage 4 remain on HOLD. No production migration is authorised by this change.
+
+RCM is subject ID 46 (`retire`); Admin maintains its existing subject country
+prices. Read the configured global prices dynamically and never seed, replace,
+scale or hardcode a country price, currency or monetary equivalent in RCM. Reuse
+global country labels, `price_for_country`, the shared checkout settlement contract, the
+shared country/pricing template, existing Paystack initialization, signatures,
+verification, webhook and receipt infrastructure. Non-RCM payment behaviour is
+preserved. See [RCM payment integration](docs/rcm_payment_integration.md) for the
+exact configuration contracts, failure handling and verification limits.
+
+The public RCM Pricing page remains informational. The continued journey is:
+RCM Pricing -> shared AIT registration/automatic sign-in if needed -> Retirement
+Home Registration -> Country Selection -> Local Currency Price and ZAR Equivalent
+-> explicit confirmation -> Paystack -> Verified Payment -> Home Wallet Credit
+and Home Activation -> RCM Dashboard. Newly created RCM accounts sign in only
+after persisted-password/email and active-account checks; existing accounts still
+use shared Sign In. No personal token bonus or programme enrollment is added.
+About and Pricing use the established filled Back-button styling.
+
+Preserve the current Admin policy: initial purchase/full wallet credit 100 tokens,
+minimum monthly deduction 20 tokens per home, first-year resident rate 1 token,
+second-year rate 1.5 tokens and subsequent annual increase 5%. This task changes
+no stored parameters, defaults, country prices or version history. Commercial
+orders require a saved validated Admin policy, snapshot its values/version and
+read initial token quantity dynamically. Disclose applicable resident rates and
+the minimum before payment; do not recalculate historical records.
+
+Prepared forward migration `rcm_home_payment_002` (parent
+`rcm_policy_storage_001`) adds only RCM registration orders, home-owned wallets and
+credit records. It requires explicit `rcm_home_payment_approved=True`, checks the
+physical RCM foundation/shared receipt schema and refuses an obsolete unique
+owner restriction. It has not been executed in production. Follow the recorded
+identity, all-head ancestry, permissions, recoverable-backup and transactional
+migration protocol. Do not replay historical migrations or stamp past mismatches.
+Until the required schema exists, retain the commercial registration safety block.
+
+One durable order/reference is stored before checkout. Verified payment creates
+the home, founding Owner/Admin association, separate home wallet, full initial
+credit, shared receipt and paid order atomically. Reference/order locks and unique
+constraints prevent duplicate registration, payment initialization, credit and
+activation. Unconfirmed/failed/cancelled/interrupted payments create no active
+home or credit; retain the reference for verification and support review instead
+of issuing another uncertain charge. Existing homes are not backfilled or
+silently activated. The Join button becomes available from verified paid order,
+wallet and credit evidence, not legacy home existence or a personal balance.
+
+Local temporary-database tests include a browser journey with mocked Paystack;
+shared-payment regressions and existing RCM authority/isolation checks pass.
+No production payment, migration or configuration write was performed. Actual
+Render/Paystack delivery and live settlement remain unverified until a separately
+supervised test after approved schema deployment. The earlier paused auth/style
+changes were reviewed and included within this specific authorisation.

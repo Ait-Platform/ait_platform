@@ -1,0 +1,225 @@
+"""RCM adapter for existing global country pricing and verified Paystack payments.
+
+No PPP calculations, personal-wallet credits, startup DDL or historical backfill.
+"""
+import json
+import os
+from decimal import Decimal
+from uuid import uuid4
+from urllib.parse import urlsplit
+from flask import abort, current_app, flash, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
+from app.extensions import db
+from . import retire_bp
+from .token_pricing import load_policy, BLOCKER
+
+from .payment_storage import SUBJECT_ID, SUBJECT, ready, sql
+
+
+def require_ready():
+    if not ready():abort(503,description=BLOCKER+' The approved RCM home-payment schema is not installed.')
+    row=db.session.execute(sql('SELECT id,slug FROM {schema}.auth_subject WHERE id=:id'),{'id':SUBJECT_ID}).first()
+    if not row or row.slug!=SUBJECT:abort(503,description='RCM subject configuration requires Admin review.')
+    if not db.session.scalar(sql("SELECT EXISTS(SELECT 1 FROM {schema}.retirement_role WHERE code='organisation_owner')")):
+        abort(503,description='The founding administrator role requires Admin review. No payment was started.')
+
+
+def order_for(order_id, lock=False):
+    row=db.session.execute(sql('SELECT * FROM {schema}.retirement_registration_order WHERE id=:id'+(' FOR UPDATE' if lock else '')),{'id':order_id}).mappings().one_or_none()
+    if row is None or row['owner_user_id']!=current_user.id:abort(404)
+    return dict(row)
+
+
+def start_registration(name):
+    require_ready()
+    name=' '.join(name.split());key=name.casefold()
+    if not name or len(name)>200 or len(key)>200:abort(400,description='Enter a home name of at most 200 characters.')
+    db.session.execute(sql("SET LOCAL lock_timeout='5s'"))
+    db.session.execute(sql('SELECT pg_advisory_xact_lock(hashtextextended(:key,0))'),{'key':'rcm-home:'+str(current_user.id)+':'+key})
+    old=db.session.execute(sql('SELECT id FROM {schema}.retirement_registration_order WHERE owner_user_id=:uid AND name_key=:key'),{'uid':current_user.id,'key':key}).scalar()
+    if old:return str(old)
+    names=db.session.scalars(sql('SELECT name FROM {schema}.retirement_organisation WHERE owner_user_id=:uid'),{'uid':current_user.id})
+    if any(' '.join(n.split()).casefold()==key for n in names):
+        abort(409,description='This home is already registered. Open My Retirement Homes.')
+    if not db.session.scalar(sql("SELECT EXISTS(SELECT 1 FROM {schema}.system_settings WHERE key='rcm_token_pricing_v1')")):
+        abort(503,description='Admin must save the current RCM token policy before home purchases can start.')
+    policy=load_policy();tokens=int(Decimal(policy['values']['initial_tokens']))
+    order_id=str(uuid4())
+    db.session.execute(sql("""INSERT INTO {schema}.retirement_registration_order
+        (id,owner_user_id,home_name,name_key,email,tokens,policy_version,pricing_values,reference)
+        VALUES (:id,:uid,:name,:key,:email,:tokens,:version,CAST(:pricing AS jsonb),:reference)"""),
+        dict(id=order_id,uid=current_user.id,name=name,key=key,email=current_user.email.strip().lower(),
+             tokens=tokens,version=policy['version'],pricing=json.dumps(policy['values']),reference='rcm-'+uuid4().hex))
+    db.session.commit()
+    return order_id
+
+
+def configured_quote(country):
+    # Reuse the global price reader. Require an exact active configured country
+    # first so its legacy fallback cannot silently substitute another country.
+    from app.payments.pricing import price_for_country
+    from app.payments.paystack import COUNTRY_PRICE_SETTLEMENT_CURRENCY
+    rows=db.session.execute(sql("""SELECT p.id,p.price_version,p.local_amount_cents,p.zar_amount_cents,c.currency
+        FROM {schema}.subject_country_price p JOIN {schema}.ref_country_currency c ON c.alpha2=p.country_code
+        WHERE p.subject_id=:subject AND p.country_code=:country AND p.is_active=true AND c.is_active=true"""),
+        {'subject':SUBJECT_ID,'country':country}).mappings().all()
+    if len(rows)!=1:abort(409,description='An unambiguous active country price is required. Please contact Admin.')
+    local,settlement,currency=price_for_country(SUBJECT_ID,country)
+    row=rows[0]
+    if (local,settlement,currency)!=(row['local_amount_cents'],row['zar_amount_cents'],row['currency']) or local<=0 or settlement<=0:
+        abort(503,description='Global country pricing could not be verified. No payment was started.')
+    return dict(country_code=country,local_currency=currency,local_cents=local,
+        settlement_currency=COUNTRY_PRICE_SETTLEMENT_CURRENCY,amount_cents=settlement,
+        price_id=row['id'],price_version=row['price_version'])
+
+
+@retire_bp.route('/payments/<uuid:order_id>/review',methods=['GET','POST'])
+@login_required
+def payment_review(order_id):
+    require_ready();order=order_for(str(order_id),lock=request.method=='POST')
+    if order['status']=='paid':return redirect(url_for('retire_bp.dashboard',organisation_id=order['organisation_id']))
+    if request.method=='POST':
+        if order['status']!='draft':abort(409,description='Checkout is already in progress. Check payment status before retrying.')
+        country=request.form.get('country','').strip().upper()
+        if len(country)!=2:abort(400,description='Select a configured country.')
+        quote=configured_quote(country)
+        db.session.execute(sql('UPDATE {schema}.retirement_registration_order SET '+','.join(k+'=:'+k for k in quote)+' WHERE id=:id'),dict(quote,id=order['id']))
+        db.session.commit()
+        return redirect(url_for('retire_bp.payment_review',order_id=order['id']))
+    if order['status']!='draft':return render_template('program_retire/payment_status.html',order=order)
+    from app.payments.pricing import countries_from_ref_with_names
+    configured=set(db.session.scalars(sql('SELECT p.country_code FROM {schema}.subject_country_price p JOIN {schema}.ref_country_currency c ON c.alpha2=p.country_code WHERE p.subject_id=:id AND p.is_active=true AND c.is_active=true'),{'id':SUBJECT_ID}))
+    countries=[c for c in countries_from_ref_with_names() if c['code'] in configured]
+    price=dict(has_quote=bool(order['country_code']),is_discount=False,country_code=order['country_code'],
+        local_amount=Decimal(order['local_cents'])/100 if order['local_cents'] else None,
+        local_currency=order['local_currency'],estimated_zar=Decimal(order['amount_cents'])/100 if order['amount_cents'] else None,
+        fx_rate=Decimal(order['amount_cents'])/order['local_cents'] if order['local_cents'] else None)
+    return render_template('payments/pricing.html',price=price,countries=countries,subject_id=SUBJECT_ID,
+        subject_slug=SUBJECT,loss_free=False,rcm_order=order)
+
+
+
+@retire_bp.post('/payments/<uuid:order_id>/checkout')
+@login_required
+def payment_checkout(order_id):
+    require_ready()
+    db.session.execute(sql("SET LOCAL lock_timeout='5s'"))
+    order=order_for(str(order_id),lock=True)
+    if order['status']=='paid':return redirect(url_for('retire_bp.dashboard',organisation_id=order['organisation_id']))
+    if order['status']=='initialized':return redirect(order['authorization_url'])
+    if order['status']!='draft':abort(409,description='Payment initialization is unresolved. Check payment status; do not start another payment.')
+    if not order['country_code']:abort(400,description='Select your country and review the price first.')
+    latest=configured_quote(order['country_code'])
+    if any(order[k]!=v for k,v in latest.items()):
+        abort(409,description='Admin pricing changed. Select the country again and review the current price before paying.')
+    if os.environ.get('RENDER')=='true':
+        mode=db.session.scalar(sql("SELECT value FROM {schema}.system_settings WHERE lower(key)='paystack_mode_retire'"))
+        if (mode or '').lower()!='live':
+            abort(503,description='Admin must enable the existing live Paystack mode for RCM before checkout. No payment was started.')
+    from app.payments.paystack import get_paystack_secret
+    if not get_paystack_secret(SUBJECT):abort(503,description='Shared Paystack checkout is not configured. No payment was started.')
+    db.session.execute(sql("UPDATE {schema}.retirement_registration_order SET status='initializing' WHERE id=:id"),{'id':order['id']})
+    # Persist the unique order/reference BEFORE any external request. A timeout
+    # must never allow another initialization under a different payment reference.
+    db.session.commit()
+    from app.payments.paystack import create_paystack_transaction
+    url,reference,error=create_paystack_transaction(order['amount_cents'],order['home_name'],SUBJECT,order['email'],
+        currency_code=order['settlement_currency'],tokens_purchased=order['tokens'],
+        reference=order['reference'],callback_url=url_for('retire_bp.payment_return',_external=True),
+        order_context={'rcm_order_id':order['id']})
+    if error or reference!=order['reference'] or not url:
+        flash('Checkout could not be confirmed. Check payment status before retrying; no home or wallet was activated.','warning')
+        return redirect(url_for('retire_bp.payment_review',order_id=order['id']))
+    parsed=urlsplit(url)
+    if parsed.scheme!='https' or not (parsed.hostname=='paystack.com' or (parsed.hostname or '').endswith('.paystack.com')):
+        abort(503,description='Checkout URL could not be verified. Check payment status before retrying.')
+    db.session.execute(sql("UPDATE {schema}.retirement_registration_order SET status='initialized',authorization_url=:url WHERE id=:id AND status='initializing'"),{'id':order['id'],'url':url})
+    db.session.commit()
+    current=order_for(order['id'])
+    if current['status']=='paid':return redirect(url_for('retire_bp.dashboard',organisation_id=current['organisation_id']))
+    return redirect(url)
+
+
+@retire_bp.post('/payments/<uuid:order_id>/check')
+@login_required
+def payment_check(order_id):
+    require_ready();order=order_for(str(order_id))
+    return confirm_payment(order)
+
+
+@retire_bp.get('/payments/return')
+def payment_return():
+    # The shared gateway verification does not rely on the browser session.
+    # A signed webhook can finish activation even after a browser is closed.
+    require_ready()
+    reference=request.args.get('reference') or request.args.get('trxref') or ''
+    order=db.session.execute(sql('SELECT * FROM {schema}.retirement_registration_order WHERE reference=:ref'),{'ref':reference}).mappings().one_or_none()
+    if order is None:abort(404)
+    return confirm_payment(dict(order))
+
+
+def confirm_payment(order):
+    from app.payments.paystack import process_verified_payment
+    if order['status']!='paid':
+        try:process_verified_payment(order['reference'],SUBJECT)
+        except Exception as exc:
+            db.session.rollback()
+            original=getattr(exc,'orig',None)
+            code=getattr(original,'sqlstate',None) or getattr(original,'pgcode',None) or 'none'
+            current_app.logger.warning('RCM payment confirmation unresolved: class=%s sqlstate=%s',type(exc).__name__,code)
+            flash('Payment is not yet confirmed. It may be cancelled, unsuccessful or still processing. Check this payment again before retrying.','warning')
+    if not current_user.is_authenticated:
+        return redirect(url_for('auth_bp.login',next=url_for('retire_bp.entry')))
+    current=order_for(order['id'])
+    return render_template('program_retire/payment_status.html',order=current)
+
+
+@retire_bp.post('/payments/<uuid:order_id>/cancel')
+@login_required
+def payment_cancel(order_id):
+    require_ready();order=order_for(str(order_id))
+    # Leaving the page does not cancel a charge at the gateway or discard its
+    # durable reference. A delayed verified webhook must still be fulfilled.
+    flash('Checkout left. No new payment was started. Any existing payment remains tracked; check its status before retrying.','info')
+    return render_template('program_retire/payment_status.html',order=order)
+
+
+def fulfill_home_payment(email,transaction):
+    from app.payments.paystack_security import metadata_for, order_signer
+    require_ready()
+    reference=transaction['reference'];metadata=metadata_for(transaction)
+    if not metadata.get('order_token'):raise ValueError('Signed RCM checkout required')
+    expected=order_signer().loads(metadata['order_token'])
+    actual=dict(reference=reference,email=email,subject=SUBJECT,amount=transaction['amount'],
+        currency=transaction['currency'],tokens=metadata.get('tokens_purchased'))
+    if expected!=actual:raise ValueError('RCM order signature mismatch')
+    db.session.execute(sql("SET LOCAL lock_timeout='5s'"))
+    db.session.execute(sql('SELECT pg_advisory_xact_lock(hashtextextended(:key,0))'),{'key':'paystack-reference:'+reference})
+    row=db.session.execute(sql('SELECT * FROM {schema}.retirement_registration_order WHERE reference=:ref FOR UPDATE'),{'ref':reference}).mappings().one_or_none()
+    if row is None:raise ValueError('Unknown RCM payment reference')
+    order=dict(row)
+    if (metadata.get('rcm_order_id')!=order['id'] or email!=order['email']
+        or type(metadata.get('tokens_purchased')) is not int or metadata['tokens_purchased']!=order['tokens']
+        or transaction['amount']!=order['amount_cents'] or transaction['currency']!=order['settlement_currency']):
+        raise ValueError('Verified payment does not match durable home order')
+    if order['status']=='paid':
+        if not db.session.scalar(sql('SELECT EXISTS(SELECT 1 FROM {schema}.retirement_home_credit WHERE reference=:ref AND organisation_id=:home AND tokens=:tokens)'),
+                dict(ref=reference,home=order['organisation_id'],tokens=order['tokens'])):
+            raise ValueError('Paid RCM order has inconsistent wallet credit')
+        db.session.rollback();return False
+    if order['status'] not in ('initializing','initialized'):raise ValueError('RCM checkout has not been initialized')
+    role=db.session.scalar(sql("SELECT id FROM {schema}.retirement_role WHERE code='organisation_owner'"))
+    if role is None:raise ValueError('Founding administrator role missing')
+    home=db.session.scalar(sql('INSERT INTO {schema}.retirement_organisation(name,owner_user_id) VALUES (:name,:uid) RETURNING id'),{'name':order['home_name'],'uid':order['owner_user_id']})
+    db.session.execute(sql("""INSERT INTO {schema}.retirement_membership
+        (organisation_id,user_id,status,approved_role_id,association_approved_at,association_approved_by_user_id,requested_at)
+        VALUES (:home,:uid,'active',:role,now(),:uid,now())"""),dict(home=home,uid=order['owner_user_id'],role=role))
+    db.session.execute(sql("UPDATE {schema}.retirement_registration_order SET status='paid',organisation_id=:home,paid_at=now() WHERE id=:id"),dict(home=home,id=order['id']))
+    db.session.execute(sql('INSERT INTO {schema}.retirement_home_wallet(organisation_id,balance,activated_at,activation_reference) VALUES (:home,:tokens,now(),:ref)'),dict(home=home,tokens=order['tokens'],ref=reference))
+    db.session.execute(sql('INSERT INTO {schema}.retirement_home_credit(reference,organisation_id,tokens,amount_cents,currency) VALUES (:ref,:home,:tokens,:amount,:currency)'),dict(ref=reference,home=home,tokens=order['tokens'],amount=order['amount_cents'],currency=order['settlement_currency']))
+    db.session.execute(sql('''INSERT INTO {schema}."Paystack_payment"
+        (user_id,email,subject_slug,amount_cents,currency,status,checkout_id,gateway_reference,paid_at,created_at)
+        VALUES (:uid,:email,:subject,:amount,:currency,'success',:checkout,:ref,now(),now())'''),
+        dict(uid=order['owner_user_id'],email=order['email'],subject=SUBJECT,amount=order['amount_cents'],currency=order['settlement_currency'],checkout='paystack:'+reference,ref=reference))
+    db.session.commit()
+    return True

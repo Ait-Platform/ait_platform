@@ -1,13 +1,18 @@
-"""Public joining availability, distinct from personal membership authority."""
+"""Verified home commercial eligibility; never inferred from user payment access."""
+from sqlalchemy.exc import SQLAlchemyError
+from app.extensions import db
 
 
 def joining_available():
-    """Fail closed until verified home commercial entitlement is implemented.
-
-    The current schema has no home commercial activation evidence. Organisation
-    existence, active memberships and personal wallet balances are not evidence.
-    The future verified entitlement service must supply this read-only decision
-    on every request so the first eligible home enables joining automatically.
-    Do not replace this gate with an environment flag or a fabricated activation.
-    """
-    return False
+    from .payment_storage import ready, sql
+    try:
+        if not ready():return False
+        return bool(db.session.scalar(sql("""SELECT EXISTS(
+            SELECT 1 FROM {schema}.retirement_home_wallet w
+            JOIN {schema}.retirement_registration_order o ON o.reference=w.activation_reference AND o.organisation_id=w.organisation_id
+            JOIN {schema}.retirement_home_credit c ON c.reference=o.reference AND c.organisation_id=w.organisation_id
+            WHERE o.status='paid' AND o.paid_at IS NOT NULL AND w.accepts_members
+                AND c.tokens=o.tokens AND c.amount_cents=o.amount_cents AND c.currency=o.settlement_currency)""")))
+    except SQLAlchemyError:
+        db.session.rollback()
+        return False

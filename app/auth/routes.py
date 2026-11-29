@@ -308,16 +308,30 @@ def register():
         try:
             existing = User.query.filter(db.func.lower(User.email) == email_norm).first()
             if existing is None:
-                _ensure_or_create_user_from_session(dict(email=email_norm,full_name=full_name,
+                user_id = _ensure_or_create_user_from_session(dict(email=email_norm,full_name=full_name,
                     password_hash=generate_password_hash(password),subject='retire'),award_signup_tokens=False)
+                # The helper may return a concurrently created account. Verify
+                # the submitted password against the persisted shared identity;
+                # get-or-create alone never proves authentication.
+                user = db.session.get(User, user_id)
+                if (user is not None and (user.email or '').lower() == email_norm
+                        and user.is_active and user.password_hash
+                        and check_password_hash(user.password_hash, password)):
+                    session.clear()
+                    if login_user(user, remember=False, fresh=True):
+                        session.update(is_authenticated=True, email=(user.email or '').lower(),
+                            user_id=int(user.id), user_name=user.name or email_norm.split('@')[0],
+                            is_admin=False, admin_subjects=[], enrolled_subjects=[], subjects_access=[])
+                        flash('Your AIT account is ready.', 'success')
+                        return redirect(rcm_next)
         except SQLAlchemyError:
             db.session.rollback()
             flash('Account creation could not be confirmed. Try signing in if you already have an account; otherwise try again.', 'danger')
             return render_template('auth/register.html',role='user',subject='retire',next_url=rcm_next,values=values),503
         session.pop('reg_ctx',None)
         flash('Your AIT account is ready. Sign in to continue with your selected retirement-home path.', 'success')
-        # Always verify through shared Sign In, including an existing-account or
-        # concurrent signup result. Never log in based on a get-or-create result.
+        # Existing accounts and any unverified/inactive creation result still use
+        # shared Sign In. Registration never changes an existing password.
         return redirect(url_for('auth_bp.login',next=rcm_next))
 
     # confirm subject exists -> sid

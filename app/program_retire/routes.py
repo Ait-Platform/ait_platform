@@ -3,7 +3,7 @@ from functools import wraps
 from flask import abort, flash, g, redirect, render_template, url_for, request
 from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from wtforms import BooleanField, IntegerField, SelectField, StringField, SubmitField, TextAreaField
 from wtforms.validators import DataRequired, InputRequired, Length, NumberRange, Optional
 
@@ -146,12 +146,24 @@ def _create_home_for_founder(name):
 @login_required
 def register():
     from .token_pricing import BLOCKER,load_policy
-    try:initial_tokens=load_policy()['values']['initial_tokens']
-    except Exception:
-        db.session.rollback();initial_tokens=None
+    from .payments import ready, start_registration
     form=OrganisationRegistrationForm()
+    try:
+        initial_tokens=load_policy()['values']['initial_tokens']
+        available=ready()
+    except Exception:
+        db.session.rollback();initial_tokens=None;available=False
+    if form.validate_on_submit() and available:
+        try:
+            order_id=start_registration(form.name.data)
+        except SQLAlchemyError:
+            db.session.rollback()
+            flash('The home registration request could not be saved. No payment was started. Please try again or contact support.', 'danger')
+            return render_template('program_retire/register.html',form=form,commercial_blocker=BLOCKER,initial_tokens=initial_tokens),503
+        return redirect(url_for('retire_bp.payment_review',order_id=order_id))
     status=503 if form.validate_on_submit() else 200
-    return render_template('program_retire/register.html',form=form,commercial_blocker=BLOCKER,initial_tokens=initial_tokens),status
+    return render_template('program_retire/register.html',form=form,
+        commercial_blocker=None if available else BLOCKER,initial_tokens=initial_tokens),status
 
 
 @retire_bp.route("/join", methods=["GET", "POST"])
@@ -236,7 +248,7 @@ def owner_setup(organisation_id):
     return render_template("program_retire/setup.html", organisation=g.retirement_organisation)
 
 
-from . import waiting, authority  # noqa: E402, F401
+from . import waiting, authority, payments  # noqa: E402, F401
 
 
 @retire_bp.route('/pricing')

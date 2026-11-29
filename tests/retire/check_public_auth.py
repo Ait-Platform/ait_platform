@@ -103,8 +103,8 @@ class PublicAuthTests(unittest.TestCase):
         for i,path in enumerate(('/retire/register','/retire/other')):
             self.client=self.app.test_client();email=f'new{i}@example.org'
             page=self.client.get(path);self.assertEqual(page.status_code,302);self.assertIn('/register?next=',page.location)
-            response=self.signup(path,email);self.assertEqual(response.status_code,302,response.text);self.assertIn('/login?',response.location)
-            with self.client.session_transaction() as s:self.assertNotIn('_user_id',s)
+            response=self.signup(path,email);self.assertEqual(response.status_code,302,response.text);self.assertEqual(response.location,path)
+            with self.client.session_transaction() as s:self.assertTrue(s.get('_fresh'));self.assertTrue(s.get('_user_id'))
             user=self.User.query.filter_by(email=email).one();self.assertTrue(user.check_password('synthetic-password'))
             response=self.signin(path,email);self.assertEqual(response.location,path)
             self.assertIn('Selected',self.client.get(response.location).text)
@@ -117,6 +117,7 @@ class PublicAuthTests(unittest.TestCase):
 
     def test_duplicate_signup_cannot_change_password_or_authenticate_existing_user(self):
         self.signup('/retire/register');before=self.User.query.one().password_hash
+        self.client=self.app.test_client()
         self.signup('/retire/other',password='different-password')
         self.assertEqual(self.User.query.count(),1);self.assertEqual(self.User.query.one().password_hash,before)
         with self.client.session_transaction() as s:self.assertNotIn('_user_id',s)
@@ -127,6 +128,42 @@ class PublicAuthTests(unittest.TestCase):
         self.signup('/retire/register')
         self.assertEqual(self.User.query.count(),1);self.assertEqual(self.User.query.one().email,'New@Example.org')
         with self.client.session_transaction() as state:self.assertNotIn('_user_id',state)
+
+    def test_auto_signin_checks_persisted_password_and_active_account(self):
+        # Emulate the get-or-create race: another account appears between the
+        # initial lookup and helper result. Never trust the returned ID alone.
+        user=self.User(email='racing@example.org',name='Existing',password_hash=generate_password_hash('original-password'),is_active=1)
+        self.sessions.add(user);self.sessions.commit();uid=user.id
+        fake=types.SimpleNamespace(filter=lambda *args:types.SimpleNamespace(first=lambda:None))
+        with patch.object(self.User,'query',fake):
+            # The register function's helper is in its isolated globals.
+            registration=self.app.view_functions['auth_bp.register']
+            with patch.dict(registration.__globals__,{'_ensure_or_create_user_from_session':lambda *a,**kw:uid}):
+                response=self.signup('/retire/register',email='racing@example.org',password='different-password')
+        self.assertIn('/login?',response.location)
+        with self.client.session_transaction() as state:self.assertNotIn('_user_id',state)
+        user.is_active=0;self.sessions.commit()
+        with patch.object(self.User,'query',fake):
+            with patch.dict(registration.__globals__,{'_ensure_or_create_user_from_session':lambda *a,**kw:uid}):
+                response=self.signup('/retire/register',email='racing@example.org',password='original-password')
+        self.assertIn('/login?',response.location)
+        with self.client.session_transaction() as state:self.assertNotIn('_user_id',state)
+        self.assertEqual(self.User.query.count(),1)
+
+    def test_signup_preserves_stored_20_minimum_and_back_button_style(self):
+        import json
+        policy=dict(version=7,values=dict(initial_tokens='100',year_one='1.0000',year_two='1.5000',annual_increase='0.05',minimum_monthly='20'),history=[])
+        raw=json.dumps(policy,separators=(',',':'))
+        self.sessions.execute(sa.text("INSERT INTO system_settings(key,value) VALUES ('rcm_token_pricing_v1',:value)"),{'value':raw});self.sessions.commit()
+        self.signup('/retire/register')
+        self.assertEqual(self.conn.scalar(sa.text("SELECT value FROM system_settings WHERE key='rcm_token_pricing_v1'")),raw)
+        for path in ('/retire/about','/retire/pricing'):
+            tree=html.fromstring(self.client.get(path).text)
+            back=tree.xpath('//a[text()="Back"]')[0]
+            self.assertTrue({'rounded-lg','bg-slate-100','text-slate-700','hover:bg-slate-200'}.issubset(set(back.get('class').split())))
+        public=html.fromstring(self.client.get('/retire/pricing').text)
+        self.assertEqual(public.xpath('//tbody/tr/td[2]/text()')[-1],'20')
+        self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM ait_token_wallet')),0)
 
     def test_rcm_forms_have_no_application_prefilled_credentials(self):
         for path in ('/retire/register','/retire/other','http://localhost/retire/register'):
@@ -224,10 +261,6 @@ class PublicAuthTests(unittest.TestCase):
                         page.locator('[name=email]').fill(email)
                         page.locator('[name=password]').fill('synthetic-password')
                         page.get_by_role('button',name='Register',exact=True).click()
-                        page.wait_for_url('**/login?**')
-                        page.locator('[name=email]').fill(email)
-                        page.locator('[name=password]').fill('synthetic-password')
-                        page.locator('form [type=submit]').click()
                         page.wait_for_url(origin+target)
                         self.assertIn('Selected',page.locator('body').inner_text())
                         context.close()

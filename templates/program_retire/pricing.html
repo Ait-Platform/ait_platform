@@ -1,6 +1,6 @@
 {% extends 'layout.html' %}{% block title %}RCM Pricing{% endblock %}{% block flashes %}{% endblock %}
 {% block content %}<section class="overflow-hidden rounded-xl bg-white shadow text-slate-900"><div class="h-2 bg-teal-700"></div><div class="p-6 space-y-6">
-<div class="flex justify-between items-center"><h1 class="text-2xl font-bold">Retirement Centre Management Pricing</h1><a class="rounded border border-slate-300 px-4 py-2" href="{{ url_for('retire_bp.about') }}">Back</a></div>
+<div class="flex justify-between items-center"><h1 class="text-2xl font-bold">Retirement Centre Management Pricing</h1><a class="rounded-lg bg-slate-100 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-200" href="{{ url_for('retire_bp.about') }}">Back</a></div>
 {% include 'partials/flash_messages.html' %}
 <table class="w-full border-collapse"><thead><tr><th class="text-left border border-slate-300 p-3">Description</th><th class="text-right border border-slate-300 p-3">Tokens</th></tr></thead><tbody>
 {% for label in ['Individual AIT registration','Joining a registered home','Staff access','Resident access','Family and representative access'] %}<tr><td class="border border-slate-300 p-3">{{ label }}</td><td class="text-right border border-slate-300 p-3">Free</td></tr>{% endfor %}

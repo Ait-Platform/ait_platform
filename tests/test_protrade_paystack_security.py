@@ -31,7 +31,8 @@ class PaystackSecurityTests(unittest.TestCase):
         blueprint = Blueprint('paystack_bp', __name__)
         source = ast.parse((base.ROOT/'app/payments/paystack.py').read_text())
         names = {'success','webhook','fulfill_order','process_verified_payment','create_paystack_transaction'}
-        nodes = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name in names]
+        nodes = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name in names
+            or isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'COUNTRY_PRICE_SETTLEMENT_CURRENCY' for target in node.targets)]
         self.ns = dict(self.ns, User=base.models.User, PaystackPayment=Payment,
             AitTokenWallet=base.models.AitTokenWallet, AitTokenTransaction=base.TokenTransaction,
             paystack_bp=blueprint, csrf=SimpleNamespace(exempt=lambda function:function),

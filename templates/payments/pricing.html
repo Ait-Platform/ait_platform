@@ -29,6 +29,7 @@
     </div>
   {% endif %}
 
+  {% if rcm_order %}<p>{{ rcm_order.home_name }}: {{ rcm_order.tokens }} tokens, credited in full to this home after verified payment.</p>{% endif %}
   <!-- Country -->
   <div class="mt-6 space-y-2">
     <label class="block text-sm font-medium">
@@ -57,7 +58,8 @@
       </p>
     {% else %}
       <!-- Select country for first quote -->
-      <form id="country-form" method="post" action="{{ url_for('paystack_bp.pricing_lock') }}" class="space-y-2">
+      <form id="country-form" method="post" action="{{ url_for('retire_bp.payment_review',order_id=rcm_order.id) if rcm_order else url_for('paystack_bp.pricing_lock') }}" class="space-y-2">
+        {% if rcm_order %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
         <input type="hidden" name="subject_id" value="{{ subject_id }}">
         <select name="country"
                 class="w-full rounded border px-3 py-2 text-sm"
@@ -71,7 +73,7 @@
           {% endfor %}
         </select>
         <p class="text-xs text-slate-500">
-          Don’t see your country? Choose any country that uses your currency.
+          {% if rcm_order %}If your country is unavailable, contact Admin for its configured price.{% else %}Don’t see your country? Choose any country that uses your currency.{% endif %}
         </p>
       </form>
     {% endif %}
@@ -104,15 +106,17 @@
 
   <!-- Estimated ZAR charge -->
   <div class="mt-3">
-    <label class="block text-sm font-medium">Estimated PayFast charge (in ZAR)</label>
+    <label class="block text-sm font-medium">{% if rcm_order %}Paystack charge ({{ rcm_order.settlement_currency or 'settlement currency' }}){% else %}Estimated PayFast charge (in ZAR){% endif %}</label>
     <div class="flex gap-2">
       <input type="text" readonly
              class="w-full rounded border px-3 py-2 text-sm bg-white text-right"
              value="{% if price.has_quote and price.estimated_zar is not none %}{{ '%.2f' % price.estimated_zar }}{% endif %}">
-      <span class="inline-flex items-center rounded border px-3 text-sm">ZAR</span>
+      <span class="inline-flex items-center rounded border px-3 text-sm">{{ rcm_order.settlement_currency or '—' if rcm_order else 'ZAR' }}</span>
     </div>
     <p class="mt-1 text-xs text-slate-500">
-      {% if price.has_quote %}
+      {% if rcm_order %}
+        {% if price.has_quote %}The payable amount above is the configured global country price. Review it before confirming checkout.{% else %}Select your country to view its configured local and payable amounts.{% endif %}
+      {% elif price.has_quote %}
         Based on an estimated rate of
         1 {{ price.local_currency or 'ZAR' }} ≈ {{ '%.2f' % (price.fx_rate or 1.0) }} ZAR.
         Your bank’s final rate may differ slightly.
@@ -124,6 +128,7 @@
 
   <!-- Notes (only on first pricing page) -->
   {% if not price.is_discount %}
+    {% if rcm_order %}<p>No home is activated or tokens credited before payment is verified. Resident tokens per month: first year {{ rcm_order.pricing_values.year_one }}, second year {{ rcm_order.pricing_values.year_two }}; subsequent annual increase {{ (rcm_order.pricing_values.annual_increase | float) * 100 }}%. Minimum monthly charge per home: {{ rcm_order.pricing_values.minimum_monthly }} tokens.</p>{% else %}
     <div class="mt-4 rounded border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-700">
       <div class="font-semibold mb-1">About our value-based pricing</div>
       <ul class="list-disc pl-5 space-y-1">
@@ -134,6 +139,7 @@
         <li>By continuing, you agree to this pricing method and our Terms and Refund Policy.</li>
       </ul>
     </div>
+    {% endif %}
   {% endif %}
 
   <!-- Actions -->
@@ -143,8 +149,9 @@
 
   <div class="mt-4 flex items-center justify-between">
     <!-- Cancel left -->
-    <form method="post" action="{{ url_for('paystack_bp.checkout_cancel') }}">
+    <form method="post" action="{{ url_for('retire_bp.payment_cancel',order_id=rcm_order.id) if rcm_order else url_for('paystack_bp.checkout_cancel') }}">
       <input type="hidden" name="subject_id" value="{{ subject_id }}">
+      {% if rcm_order %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
       <input type="hidden" name="reason" value="price_too_high">
       <button {{ disabled_attr }}
               class="rounded border px-4 py-2 text-sm hover:bg-slate-50 {{ disabled_class }}">
@@ -153,6 +160,12 @@
     </form>
 
     <!-- Enrol right -->
+    {% if rcm_order %}
+    <form method="post" action="{{ url_for('retire_bp.payment_checkout',order_id=rcm_order.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button {{ disabled_attr }} class="rounded bg-blue-600 px-4 py-2 text-white font-semibold {{ disabled_class }}">Confirm and Continue to Paystack</button>
+    </form>
+    {% else %}
     <a
       href="{% if not loss_free and has_quote %}
               {{ url_for('auth_bp.start_registration',
@@ -171,10 +184,11 @@
       class="inline-flex items-center rounded bg-blue-600 px-4 py-2 text-white font-semibold hover:bg-blue-700 {{ disabled_class }}">
       {% if price.is_discount %}Enrol with 10% off{% else %}Enrol{% endif %}
     </a>
+    {% endif %}
 
   </div>
 
-  {% if price.has_quote and price.local_currency != 'ZAR' %}
+  {% if not rcm_order and price.has_quote and price.local_currency != 'ZAR' %}
     <div class="mt-3 text-xs text-slate-500 text-center">
       Charged in ZAR via PayFast • {{ session.get('pp_vat_note') or 'excl. VAT' }}
     </div>

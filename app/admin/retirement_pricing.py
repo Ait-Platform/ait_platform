@@ -1,0 +1,41 @@
+"""Admin Hub configuration for RCM token quantities; no wallet/payment actions."""
+import json
+from datetime import datetime,timezone
+from flask import abort,flash,redirect,render_template,request,url_for
+from flask_login import current_user,login_required
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from app.admin import admin_bp
+from app.extensions import db
+from app.utils.roles import is_admin
+from app.program_retire.token_pricing import KEY,LABELS,load_policy,validate
+
+
+@admin_bp.route('/retire/pricing',methods=['GET','POST'])
+@login_required
+def rcm_token_pricing():
+    if not is_admin(current_user):abort(403)
+    error=None;status=200
+    try:
+        if request.method=='POST':
+            db.session.execute(text("SET LOCAL lock_timeout='5s'"))
+            db.session.execute(text('SELECT pg_advisory_xact_lock(hashtextextended(:key,0))'),{'key':KEY})
+        policy=load_policy()
+        if request.method=='POST':
+            if request.form.get('version')!=str(policy['version']):abort(409,description='RCM pricing changed. Reload before saving.')
+            try:
+                values=validate({key:request.form.get(key,'') for key in LABELS})
+                reason=request.form.get('reason','').strip()
+                if not 4<=len(reason)<=400:raise ValueError('Enter a pricing approval reason (4-400 characters).')
+                if values==policy['values']:raise ValueError('No pricing parameters changed.')
+            except ValueError as exc:
+                db.session.rollback();error=str(exc);status=400
+            else:
+                history=list(policy.get('history',[]))+[dict(version=policy['version'],values=policy['values'])]
+                value=dict(version=policy['version']+1,values=values,history=history,actor=current_user.id,reason=reason,at=datetime.now(timezone.utc).isoformat())
+                db.session.execute(text('INSERT INTO system_settings (key,value) VALUES (:key,:value) ON CONFLICT(key) DO UPDATE SET value=excluded.value'),{'key':KEY,'value':json.dumps(value)})
+                db.session.commit();flash('RCM token parameters saved. Historical calculations remain unchanged. Payment and automatic billing are still unavailable.','success')
+                return redirect(url_for('admin_bp.rcm_token_pricing'))
+    except (KeyError,TypeError,ValueError,SQLAlchemyError):
+        db.session.rollback();abort(503,description='The RCM token configuration needs Admin review. No changes were confirmed.')
+    return render_template('admin/rcm_token_pricing.html',policy=policy,labels=LABELS,error=error),status

@@ -10,7 +10,7 @@ class Stage1Tests(unittest.TestCase):
     tearDown = Stage2Tests.tearDown
 
     def test_about_leads_to_fork(self):
-        self.assertIn(b'/retire/onboarding', self.client.get('/retire/about').data)
+        self.assertIn(b'/retire/pricing', self.client.get('/retire/about').data)
         page = self.client.get('/retire/onboarding')
         self.assertEqual(page.status_code, 200)
         self.assertIn(b'Register a Retirement Home', page.data)
@@ -25,31 +25,23 @@ class Stage1Tests(unittest.TestCase):
         self.session.add.assert_not_called()
         self.session.commit.assert_not_called()
 
-    def test_declaration_initially_unchecked(self):
-        import re
-        body = self.client.get('/retire/register').get_data(as_text=True)
-        field = re.search(r'<input[^>]*name="authority"[^>]*>', body).group()
-        self.assertNotIn('checked', field)
+    def test_no_authority_checkbox_and_registration_labels(self):
+        body=self.client.get('/retire/register').get_data(as_text=True)
+        self.assertNotIn('name="authority"',body)
+        self.assertIn('Retirement Home Name',body)
+        self.assertIn('Register Home',body)
 
-    def test_missing_or_false_declaration_writes_nothing(self):
-        for value in (None, '', 'false'):
-            data = {'name':'New home'}
-            if value is not None:
-                data['authority'] = value
-            self.assertEqual(self.client.post('/retire/register', data=data).status_code, 200)
-        self.session.add.assert_not_called()
-        self.session.commit.assert_not_called()
+    def test_unpaid_registration_is_blocked_without_writes(self):
+        response=self.client.post('/retire/register',data={'name':'New home'})
+        self.assertEqual(response.status_code,503)
+        self.assertIn(b'No home, payment obligation or token credit',response.data)
+        self.session.add.assert_not_called();self.session.commit.assert_not_called()
 
-    def test_existing_founder_can_create_and_client_cannot_set_authority(self):
-        response = self.client.post('/retire/register', data={
-            'name':self.org.name, 'authority':'y', 'owner_user_id':999,
-            'user_id':999, 'approved_role_id':5, 'organisation_id':1})
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.location.endswith('/organisations/3/setup'))
-        home, member = [c.args[0] for c in self.session.add.call_args_list]
-        self.assertIsNot(home, self.org)
-        self.assertEqual(home.owner_user_id, 10)
-        self.assertEqual((member.organisation_id,member.user_id,member.approved_role_id),(3,10,1))
+    def test_forged_payment_and_owner_fields_cannot_create_or_claim_home(self):
+        response=self.client.post('/retire/register',data={'name':self.org.name,'owner_user_id':999,'user_id':999,'approved_role_id':5,'organisation_id':1,'payment_verified':'yes','tokens':'100','reference':'forged'})
+        self.assertEqual(response.status_code,503)
+        self.session.add.assert_not_called();self.session.commit.assert_not_called()
+        self.assertEqual(self.org.owner_user_id,10)
 
     def test_anonymous_cannot_create(self):
         with patch.object(routes, 'current_user', AnonymousUserMixin()):

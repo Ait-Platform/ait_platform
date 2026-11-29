@@ -29,3 +29,6 @@ from .programs.billing import routes as _billing
 from .programs.loss import routes as _loss
 from .programs.home import routes as _home
 from .programs.grade12_core_math import routes as _math
+
+# RCM-only token policy controls; no commercial execution.
+from . import retirement_pricing as _retirement_pricing

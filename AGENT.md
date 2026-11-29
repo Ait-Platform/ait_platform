@@ -794,8 +794,10 @@ Those remain later stages.
 
 An authenticated user may create a NEW RCM organisation through the Owner path.
 
-The creator makes an explicit declaration that they are authorised to establish
-and administer that retirement home's RCM organisation.
+The authenticated Register Home action identifies the founding administrator.
+Do not require an authority-declaration checkbox or claim legal/statutory
+certification. New commercial registration completes only after the required
+verified token purchase has been credited to the home.
 
 That establishes the creator as founding Organisation Owner/Admin.
 
@@ -810,8 +812,8 @@ RCM organisation.
 MULTIPLE FOUNDED HOMES - FROZEN:
 
 The same authenticated AIT user may found more than one RCM retirement-home
-organisation. Each NEW home requires its own explicit founding-authority
-declaration.
+organisation. Each NEW home follows its own commercial registration and
+verified initial token purchase; balances and history belong to that home.
 
 Example:
     Graham -> Archoney House -> founding Owner/Admin
@@ -1332,3 +1334,52 @@ Before implementation:
 Do not silently modify UIP while implementing RCM or vice versa.
 
 Preserve the program-first rule and avoid unrelated platform cleanup.
+
+
+## RCM token commercial model - 29 November 2026
+
+This instruction supersedes the earlier authority-checkbox UI and unresolved RCM
+price decisions, without authorising Stage 4 or country-architecture redesign.
+
+- Public navigation: Welcome -> About -> Pricing -> RCM Hub. Do not mark the RCM
+  programme Free; individual access is free, home usage is paid. Retain programme
+  description/modules and font sizes; darken lighter RCM text. The hub offers
+  Register a Retirement Home, Join a Registered Home and My Retirement Homes.
+- Anonymous Register/Join starts at shared AIT signup with an Already have an AIT
+  account? Sign In link. Preserve the selected safe RCM destination. Authenticated
+  users proceed directly. No separate identity or authentication system.
+- Registration UI is Register a Retirement Home / Retirement Home Name / Register
+  Home. No authority checkbox or legal ownership certification. Stable authenticated
+  identity, founding Owner/Admin and home isolation remain mandatory.
+- Each new home must purchase 100 tokens initially, credited fully to its own
+  wallet only after verified payment. No separate token registration deduction,
+  free trial, personal-wallet substitute or fabricated activation is permitted.
+  Additional homes are independent; home wallets survive administrator changes.
+- Default monthly quantity is MAX(50, actual active residents x rate). Year 1 is
+  1.0000 per resident/month; year 2 is 1.5000; year 3 onwards compounds by 5% each
+  activation anniversary. Calculate per home, not per administrator or combined
+  residents. Treat the activation date as verified commercial data, never signup.
+- `token_pricing.py` calculates exact rational quantities and converts to Decimal
+  without cumulative rounding; it has no debit, resident-count or payment side
+  effect. Missing resident counts are errors, never assumed zero. The operational
+  resident register does not yet exist, so automatic deductions remain disabled.
+- Admin Hub's RCM Token Pricing page uses the existing `system_settings` store,
+  key `rcm_token_pricing_v1`, for validated versioned token parameters and retained
+  prior values. Optimistic version checks, serialised saves, authentication and
+  CSRF apply. Changes must never recalculate historical billing snapshots.
+- RCM specifies token quantities only. Existing global AIT PPP and approved
+  Paystack infrastructure must determine and verify money. Do not hardcode a
+  country/currency or build an RCM conversion engine.
+- CURRENT BLOCKER: global wallet topups are user-scoped and lock checkout to a
+  legacy settlement currency; the organisation wallet is integer-only and tied
+  to a different organisation model. No verified home-bound PPP token-order/
+  credit adapter or RCM home-wallet/billing schema exists. New home registration
+  is blocked visibly until these are integrated and verified; existing homes,
+  membership, relationships and roles remain usable. No checkout, wallet credit,
+  commercial activation or automated deduction is implemented by this change.
+- Future implementation requires durable home-bound orders, gateway verification,
+  atomic unique-reference credits/activation, immutable fractional home ledgers,
+  resident-register snapshots and unique home/month deductions. Prepare and obtain
+  approval for required production schema changes; do not stamp/replay historical
+  revisions. No trial balances or resident counts may be fabricated meanwhile.
+- Folder Management, Stage 4 and broader country-based architecture remain on HOLD.

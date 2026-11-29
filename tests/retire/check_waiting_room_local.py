@@ -48,7 +48,7 @@ db.init_app(app);login_manager.init_app(app);csrf.init_app(app)
 def load_user(value):return db.session.get(TestUser,int(value))
 @login_manager.unauthorized_handler
 def unauthorized():return ('Authentication required',401)
-for endpoint,path in [('public_bp.welcome','/'),('public_bp.contact','/contact'),('auth_bp.login','/login'),('auth_bp.logout','/logout')]:
+for endpoint,path in [('public_bp.welcome','/'),('public_bp.contact','/contact'),('auth_bp.login','/login'),('auth_bp.register','/register'),('auth_bp.logout','/logout')]:
     app.add_url_rule(path,endpoint,lambda:'test shell')
 app.jinja_env.globals['now']=lambda:datetime.now(timezone.utc)
 app.register_blueprint(retire_bp)
@@ -86,9 +86,13 @@ class WaitingTests(unittest.TestCase):
         return self.post(self.mary,'/retire/waiting-room',data)
 
     def home(self,client=None,name='Archoney House'):
-        response=self.post(client or self.owner,'/retire/register',{'name':name,'authority':'y'})
-        self.assertEqual(response.status_code,302)
-        return int(re.search(r'organisations/(\d+)/setup',response.location).group(1))
+        # Seed an EXISTING home fixture; do not simulate a successful commercial purchase.
+        from flask_login import login_user
+        from app.program_retire.routes import _create_home_for_founder
+        with (client or self.owner).session_transaction() as values:uid=int(values['_user_id'])
+        with app.test_request_context('/retire/register'):
+            login_user(TestUser(id=uid))
+            return _create_home_for_founder(name).id
 
     def path(self,home):
         return '/retire/organisations/%s/discovery/%s' % (home,self.rows('retirement_waiting_user')[0]['id'])
@@ -118,7 +122,9 @@ class WaitingTests(unittest.TestCase):
         self.assertFalse(self.rows('retirement_waiting_user'))
 
     def test_other_requires_authentication_and_creates_nothing(self):
-        self.assertEqual(app.test_client().get('/retire/other').status_code,401)
+        response=app.test_client().get('/retire/other')
+        self.assertEqual(response.status_code,302)
+        self.assertIn('/register?next=',response.location)
         response=self.mary.get('/retire/other')
         self.assertTrue(response.location.endswith('/waiting-room'))
         self.assertFalse(self.rows('retirement_waiting_user'))
@@ -309,7 +315,7 @@ class WaitingTests(unittest.TestCase):
         contender.config.update(SECRET_KEY='local-contender',TESTING=True,SQLALCHEMY_DATABASE_URI=engine.url,WTF_CSRF_ENABLED=True,
             SQLALCHEMY_ENGINE_OPTIONS={'connect_args':{'options':'-c search_path=public -c lock_timeout=250 -c statement_timeout=3000'}})
         db.init_app(contender);login_manager.init_app(contender);csrf.init_app(contender)
-        for endpoint,path in [('public_bp.welcome','/'),('public_bp.contact','/contact'),('auth_bp.login','/login'),('auth_bp.logout','/logout')]:
+        for endpoint,path in [('public_bp.welcome','/'),('public_bp.contact','/contact'),('auth_bp.login','/login'),('auth_bp.register','/register'),('auth_bp.logout','/logout')]:
             contender.add_url_rule(path,endpoint,lambda:'test shell')
         contender.jinja_env.globals['now']=lambda:datetime.now(timezone.utc)
         contender.register_blueprint(retire_bp)

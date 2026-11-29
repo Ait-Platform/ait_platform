@@ -1,3 +1,5 @@
+> Current token-pricing update: the existing `/retire/entry` home-list continuation also uses identity-only shared signup; it never starts a token purchase. Register/Join now present signup first. See `retirement_token_pricing_dependencies.md` for the blocked commercial registration status.
+
 # RCM public pages and shared authentication - 29 November 2026
 
 ## Navigation and UI

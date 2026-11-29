@@ -82,6 +82,7 @@
           Register
         </button>
       </form>
+      {% if subject == 'retire' %}<p class="mt-4 text-sm text-slate-900">Already have an AIT account? <a class="font-semibold underline" href="{{ url_for('auth_bp.login',next=next_url) }}">Sign In</a></p>{% endif %}
       
     </section>
  

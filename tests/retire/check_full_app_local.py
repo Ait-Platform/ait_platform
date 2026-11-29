@@ -63,11 +63,14 @@ try:
         assert response.status_code==302,(path,response.status_code)
         return response
     def home(client,name):
-        get(client,'/retire/about');get(client,'/retire/onboarding')
-        response=post(client,'/retire/register',{'name':name,'authority':'y'})
-        page=get(client,response.location)
-        assert b'Relationship management' in page.data
-        oid=int(re.search(r'organisations/(\d+)/setup',response.location).group(1))
+        # Existing-home authority fixture only: new commercial checkout is blocked.
+        from flask_login import login_user
+        from app.models.auth import User
+        from app.program_retire.routes import _create_home_for_founder
+        with client.session_transaction() as values:uid=int(values['_user_id'])
+        with app.test_request_context('/retire/register'):
+            login_user(db.session.get(User,uid))
+            oid=_create_home_for_founder(name).id
         get(client,f'/retire/organisations/{oid}/relationships');return oid
     stage='owner journey'
     a=home(owner,'Full app RCM smoke A');b=home(other,'Full app RCM smoke B')

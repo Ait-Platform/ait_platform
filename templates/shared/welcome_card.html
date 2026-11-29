@@ -9,7 +9,8 @@
     description='',
     color='slate',
     href='',
-    available=True
+    available=True,
+    dark_text=False
 ) -%}
 
 {% set colors = {
@@ -97,7 +98,7 @@
         </div>
 
         <!-- Description -->
-        <p class="mt-4 flex-1 text-sm leading-6 text-slate-600">
+        <p class="mt-4 flex-1 text-sm leading-6 {{ 'text-slate-800' if dark_text else 'text-slate-600' }}">
             {{ description }}
         </p>
 

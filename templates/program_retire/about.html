@@ -9,11 +9,12 @@
       <h1 class="text-2xl font-bold">About Retirement Centre Management</h1>
       <a href="/" class="rounded border border-slate-300 px-4 py-2">Back</a>
     </div>
-    <div class="flex justify-end"><a href="{{ url_for('retire_bp.onboarding') }}" 
+    <div class="flex justify-end"><a href="{{ url_for('retire_bp.pricing') }}"
       class="rounded bg-teal-700 px-4 py-2 font-semibold text-white">
-      Get Started</a></div>
+      Pricing</a></div>
     {% include 'partials/flash_messages.html' %}
 <p>An AIT program for organisations managing retirement centres, with support planned for:</p>
+    <section aria-labelledby="rcm-who-pays"><h2 id="rcm-who-pays" class="font-semibold">Who Pays?</h2><p>Individual AIT registration and access for staff, residents, family members and representatives are free of charge. Registered retirement homes pay for RCM programme usage through their own token wallets.</p></section>
     <ul class="list-disc space-y-2 pl-6">
       {% for module in modules %}<li>{{ module }}</li>{% endfor %}
     </ul>

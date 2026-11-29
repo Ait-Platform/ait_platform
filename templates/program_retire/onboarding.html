@@ -1,13 +1,13 @@
 {% extends 'layout.html' %}
-{% block title %}Retirement Home Registration{% endblock %}
+{% block title %}RCM Hub{% endblock %}
 {% block flashes %}{% endblock %}
 {% block content %}
 <section class="overflow-hidden rounded-xl bg-white shadow">
   <div class="h-2 bg-teal-700"></div>
   <div class="p-6 space-y-6 text-slate-900">
     <div class="flex items-center justify-between gap-4">
-      <h1 class="text-2xl font-bold">Retirement Home Registration</h1>
-      <a href="{{ url_for('retire_bp.about') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
+      <h1 class="text-2xl font-bold">RCM Hub</h1>
+      <a href="{{ url_for('retire_bp.pricing') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
     </div>
 
     <div class="flex justify-end gap-4">
@@ -20,10 +20,11 @@
         href="{{ url_for('retire_bp.other') }}">
         Join a Registered Home
       </a>
+      <a class="rounded border border-slate-300 px-4 py-2" href="{{ url_for('retire_bp.entry') }}">My Retirement Homes</a>
     </div>
 
     {% include 'partials/flash_messages.html' %}
-    <p>Register: I am authorised to establish and administer a retirement home's RCM organisation.</p><p>Join: I am a staff member, resident, family member or representative associated with an existing home.</p>
+    <p>Register: establish a new retirement home's RCM organisation. Only this action starts the home's commercial registration process.</p><p>Join: I am a staff member, resident, family member or representative associated with an existing home.</p>
   </div>
 </section>
 {% endblock %}

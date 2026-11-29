@@ -21,10 +21,9 @@ MODULES = (
 
 
 class OrganisationRegistrationForm(FlaskForm):
-    name = StringField("Organisation name", filters=[lambda value: value.strip() if value else value],
+    name = StringField("Retirement Home Name", filters=[lambda value: value.strip() if value else value],
                        validators=[DataRequired(), Length(max=200)])
-    authority = BooleanField("I am authorised to establish and administer this new retirement home on RCM", validators=[DataRequired()])
-    submit = SubmitField("Create new retirement home")
+    submit = SubmitField("Register Home")
 
 
 class OrganisationLookupForm(FlaskForm):
@@ -104,32 +103,49 @@ def entry():
     return render_template("program_retire/entry.html", memberships=memberships)
 
 
+@retire_bp.before_request
+def onboarding_authentication():
+    if request.method == 'GET' and request.endpoint in ('retire_bp.register','retire_bp.other') and not current_user.is_authenticated:
+        return redirect(url_for('auth_bp.register',next=request.path))
+
+
+def _create_home_for_founder(name):
+    """Preserved founder-record service; no public unpaid registration entry point.
+    Future commercial integration must bind a verified purchase before invoking it.
+    Existing-home test fixtures exercise ownership/isolation independently of checkout.
+    """
+    if not current_user.is_authenticated:abort(401)
+    owner_role = RetirementRole.query.filter_by(code="organisation_owner").first()
+    if owner_role is None:
+        abort(503, description="Retirement roles have not been provisioned.")
+    try:
+        organisation = RetirementOrganisation(name=name, owner_user_id=current_user.id)
+        db.session.add(organisation)
+        db.session.flush()
+        db.session.add(RetirementMembership(
+            organisation_id=organisation.id, user_id=current_user.id, status="active",
+            requested_role_id=None, approved_role_id=owner_role.id,
+            reviewed_at=None, reviewed_by_user_id=None,
+            association_approved_at=utcnow(), association_approved_by_user_id=current_user.id,
+        ))
+        db.session.commit()
+    except Exception:
+        # A flush is not a commit: discard all registration work on failure.
+        db.session.rollback()
+        raise
+    return organisation
+
+
 @retire_bp.route("/register", methods=["GET", "POST"])
 @login_required
 def register():
-    form = OrganisationRegistrationForm()
-    if form.validate_on_submit():
-        owner_role = RetirementRole.query.filter_by(code="organisation_owner").first()
-        if owner_role is None:
-            abort(503, description="Retirement roles have not been provisioned.")
-        try:
-            organisation = RetirementOrganisation(name=form.name.data, owner_user_id=current_user.id)
-            db.session.add(organisation)
-            db.session.flush()
-            db.session.add(RetirementMembership(
-                organisation_id=organisation.id, user_id=current_user.id, status="active",
-                requested_role_id=None, approved_role_id=owner_role.id,
-                reviewed_at=None, reviewed_by_user_id=None,
-                association_approved_at=utcnow(), association_approved_by_user_id=current_user.id,
-            ))
-            db.session.commit()
-        except Exception:
-            # A flush is not a commit: discard all registration work on failure.
-            db.session.rollback()
-            raise
-        flash("Organisation registered successfully.", "success")
-        return redirect(url_for("retire_bp.owner_setup", organisation_id=organisation.id))
-    return render_template("program_retire/register.html", form=form)
+    from .token_pricing import BLOCKER,load_policy
+    try:initial_tokens=load_policy()['values']['initial_tokens']
+    except Exception:
+        db.session.rollback();initial_tokens=None
+    form=OrganisationRegistrationForm()
+    status=503 if form.validate_on_submit() else 200
+    return render_template('program_retire/register.html',form=form,commercial_blocker=BLOCKER,initial_tokens=initial_tokens),status
 
 
 @retire_bp.route("/join", methods=["GET", "POST"])
@@ -214,3 +230,16 @@ def owner_setup(organisation_id):
 
 
 from . import waiting, authority  # noqa: E402, F401
+
+
+@retire_bp.route('/pricing')
+def pricing():
+    from decimal import Decimal
+    from .token_pricing import load_policy
+    try:policy=load_policy()
+    except Exception:
+        db.session.rollback()
+        abort(503,description='RCM pricing configuration is unavailable. No payment or registration was created.')
+    percent=format(Decimal(policy['values']['annual_increase'])*100,'f')
+    if '.' in percent:percent=percent.rstrip('0').rstrip('.')
+    return render_template('program_retire/pricing.html',policy=policy,prices=policy['values'],annual_percent=percent)

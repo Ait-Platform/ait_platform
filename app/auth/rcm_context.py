@@ -1,4 +1,4 @@
-"""Canonical, same-origin continuations for RCM's two shared-auth entry paths."""
+"""Canonical, same-origin continuations for RCM onboarding and home-list shared-auth paths."""
 from urllib.parse import urlsplit
 from flask import request
 
@@ -10,5 +10,5 @@ def rcm_auth_destination(value):
     except ValueError:return None
     if target.scheme or target.netloc:
         if target.scheme not in ('http','https') or target.netloc!=origin.netloc:return None
-    if target.path not in ('/retire/register','/retire/other'):return None
+    if target.path not in ('/retire/register','/retire/other','/retire/entry'):return None
     return target.path

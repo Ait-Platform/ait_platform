@@ -92,7 +92,8 @@ mx-auto max-w-7xl px-6 py-10
 
         {{ welcome_card(
             title='Property Management' if slug == 'billing' else programme_name(subj.name),
-            badge=subj.program_type,
+            badge='' if is_rcm else subj.program_type,
+            dark_text=is_rcm,
             description=info.desc,
             color=info.color,
             href=url_for('retire_bp.about') if is_rcm else url_for('sace_bp.sace_about') if slug in ['sace', 'sace_hub', 'sace_endorsement'] else subj.about_url,

@@ -1,0 +1,104 @@
+"""Exact token examples and guarded shared-settings administration; no billing jobs."""
+from pathlib import Path
+import importlib.util,json,sys,types,unittest
+from datetime import date
+from decimal import Decimal,localcontext
+from fractions import Fraction
+from flask import Blueprint
+import sqlalchemy as sa
+from check_public_auth import PublicAuthTests,ROOT
+spec=importlib.util.spec_from_file_location('rcm_token_math',ROOT/'app/program_retire/token_pricing.py')
+p=importlib.util.module_from_spec(spec);spec.loader.exec_module(p)
+
+class TokenMathTests(unittest.TestCase):
+    def test_requested_examples_and_per_home_minimum(self):
+        start=date(2026,11,29)
+        for count,one,two in ((18,50,50),(23,50,50),(50,50,75),(100,100,150)):
+            self.assertEqual(p.monthly_tokens(count,start,start),one)
+            self.assertEqual(p.monthly_tokens(count,start,date(2027,11,29)),two)
+        for when in (start,date(2027,11,29)):
+            self.assertEqual(sum(p.monthly_tokens(n,start,when) for n in (18,23)),100)
+        self.assertEqual(sum(p.monthly_tokens(50,start,start) for _ in range(4)),200)
+        self.assertEqual(sum(p.monthly_tokens(50,start,date(2027,11,29)) for _ in range(4)),300)
+
+    def test_exact_compounding_and_no_cumulative_rounding(self):
+        start=date(2026,1,1)
+        for year,rate in ((1,'1.0000'),(2,'1.5000'),(3,'1.5750'),(4,'1.65375'),(5,'1.7364375')):
+            self.assertEqual(p.resident_rate(start,date(2025+year,1,1)),Fraction(Decimal(rate)))
+        self.assertEqual(p.monthly_tokens(100,start,date(2030,1,1)),Decimal('173.6437500'))
+        with localcontext() as ctx:
+            ctx.prec=6
+            self.assertEqual(Fraction(p.monthly_tokens(100,start,date(2100,1,1))),100*Fraction(3,2)*Fraction(21,20)**73)
+
+    def test_activation_anniversaries_and_leap_dates(self):
+        self.assertEqual(p.anniversary_year(date(2026,11,29),date(2027,11,28)),1)
+        self.assertEqual(p.anniversary_year(date(2026,11,29),date(2027,11,29)),2)
+        self.assertEqual(p.anniversary_year(date(2024,2,29),date(2025,2,28)),2)
+        self.assertEqual(p.anniversary_year(date(2024,2,29),date(2028,2,28)),4)
+
+    def test_unknown_residents_and_bad_policies_are_rejected(self):
+        for count in (None,True,-1,'18',1.2):
+            with self.assertRaises(ValueError):p.monthly_tokens(count,date(2026,1,1),date(2026,1,1))
+        for value in ('NaN','Infinity','-1','1.123456789'):
+            with self.assertRaises(ValueError):p.validate(dict(p.DEFAULTS,year_one=value))
+        with self.assertRaises(ValueError):p.resident_rate(date(2026,1,2),date(2026,1,1))
+
+class PolicyAdminTests(PublicAuthTests):
+    def setUp(self):
+        super().setUp()
+        from app.program_retire import token_pricing
+        self.policy=token_pricing
+        admin=types.ModuleType('app.admin');admin.admin_bp=Blueprint('admin_bp',__name__,url_prefix='/admin')
+        sys.modules['app.admin']=admin
+        roles=types.ModuleType('app.utils.roles');roles.is_admin=lambda user:user.id==1
+        sys.modules['app.utils.roles']=roles
+        spec=importlib.util.spec_from_file_location('rcm_admin_price_test',ROOT/'app/admin/retirement_pricing.py')
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        self.app.register_blueprint(admin.admin_bp)
+        self.app.add_url_rule('/admin',endpoint='admin_bp.index',view_func=lambda:'Admin Hub')
+        self.signup('/retire/register','admin@example.org');self.signin('/retire/register','admin@example.org')
+
+    def test_admin_edit_versions_history_and_stale_update(self):
+        self.sessions.execute(sa.text("INSERT INTO system_settings(key,value) VALUES ('unrelated_program_price','preserve')"));self.sessions.commit()
+        before=self.conn.scalar(sa.text('SELECT count(*) FROM system_settings'))
+        self.client.get('/retire/pricing');self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM system_settings')),before)
+        page=self.client.get('/admin/retire/pricing');self.assertEqual(page.status_code,200)
+        values=dict(p.DEFAULTS,year_one='1.25',version='1',reason='Approved prospective schedule',csrf_token=self.token(page))
+        self.assertEqual(self.client.post('/admin/retire/pricing',data=values).status_code,302)
+        policy=json.loads(self.conn.scalar(sa.text('SELECT value FROM system_settings WHERE key=:key'),{'key':p.KEY}))
+        self.assertEqual(policy['version'],2);self.assertEqual(policy['history'][0]['values'],p.DEFAULTS)
+        self.assertEqual(policy['values']['year_one'],'1.25')
+        self.assertEqual(self.conn.scalar(sa.text("SELECT value FROM system_settings WHERE key='unrelated_program_price'")),'preserve')
+        start=date(2026,11,29)
+        self.assertEqual(p.monthly_tokens(100,start,start,policy['history'][0]['values']),100)
+        self.assertEqual(p.monthly_tokens(100,start,start,policy['values']),125)
+        self.assertEqual(self.client.post('/admin/retire/pricing',data=values).status_code,409)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM ait_token_transaction')),0)
+
+    def test_policy_mutations_require_admin_csrf_and_valid_decimals(self):
+        page=self.client.get('/admin/retire/pricing')
+        values=dict(p.DEFAULTS,year_one='NaN',version='1',reason='Testing validation',csrf_token=self.token(page))
+        self.assertEqual(self.client.post('/admin/retire/pricing',data=values).status_code,400)
+        values.pop('csrf_token');self.assertEqual(self.client.post('/admin/retire/pricing',data=values).status_code,400)
+        self.client=self.app.test_client();self.signup('/retire/other','other@example.org');self.signin('/retire/other','other@example.org')
+        self.assertEqual(self.client.get('/admin/retire/pricing').status_code,403)
+        self.sessions.execute(sa.text('INSERT INTO system_settings(key,value) VALUES (:key,:value)'),{'key':p.KEY,'value':'invalid-policy'});self.sessions.commit()
+        self.assertEqual(self.client.get('/retire/pricing').status_code,503)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT value FROM system_settings WHERE key=:key'),{'key':p.KEY}),'invalid-policy')
+
+    def test_public_schedule_is_readonly_and_has_no_payment_links(self):
+        response=self.client.get('/retire/pricing');self.assertEqual(response.status_code,200,response.text)
+        self.assertIn('100',response.text);self.assertIn('Free',response.text);self.assertIn('no payment obligation',response.text)
+        self.assertIn('automatic deductions are unavailable',response.text)
+        self.assertNotIn('paystack',response.text.lower());self.assertNotIn('ZAR',response.text)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM system_settings')),0)
+
+
+def load_tests(loader,tests,pattern):
+    suite=unittest.TestSuite()
+    for cls in (TokenMathTests,PolicyAdminTests):
+        for name in cls.__dict__:
+            if name.startswith('test_'):suite.addTest(cls(name))
+    return suite
+
+if __name__=='__main__':unittest.main()

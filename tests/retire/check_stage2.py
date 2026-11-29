@@ -163,7 +163,9 @@ class Stage2Tests(unittest.TestCase):
 
     def test_registration_is_one_transaction(self):
         Organisation.query = Query([])
-        self.assertEqual(self.client.post("/retire/register", data={"name": "New retirement", "authority": "y"}).status_code, 302)
+        # Existing founder persistence is tested independently of unavailable checkout.
+        with self.app.test_request_context('/retire/register'):
+            routes._create_home_for_founder('New retirement')
         additions = [call.args[0] for call in self.session.add.call_args_list]
         self.assertIsInstance(additions[0], Organisation)
         member = additions[1]
@@ -179,7 +181,8 @@ class Stage2Tests(unittest.TestCase):
         Organisation.query = Query([])
         self.session.commit.side_effect = IntegrityError("test", {}, Exception("test"))
         with self.assertRaises(IntegrityError):
-            self.client.post("/retire/register", data={"name": "New retirement", "authority": "y"})
+            with self.app.test_request_context('/retire/register'):
+                routes._create_home_for_founder('New retirement')
         self.session.rollback.assert_called_once()
 
     def test_registration_unexpected_precommit_failures_roll_back(self):
@@ -194,7 +197,8 @@ class Stage2Tests(unittest.TestCase):
                 else:
                     getattr(self.session, operation).side_effect = error
                 with self.assertRaises(RuntimeError) as caught:
-                    self.client.post("/retire/register", data={"name": "New retirement", "authority": "y"})
+                    with self.app.test_request_context('/retire/register'):
+                        routes._create_home_for_founder('New retirement')
                 self.assertIs(caught.exception, error)
                 self.session.rollback.assert_called_once()
                 if operation != "commit":

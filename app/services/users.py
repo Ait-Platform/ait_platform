@@ -4,10 +4,11 @@ from app.extensions import db
 
 
 
-def _ensure_or_create_user_from_session(ctx: dict) -> int:
+def _ensure_or_create_user_from_session(ctx: dict, *, award_signup_tokens: bool = True) -> int:
     """
     Make sure there's a user row for the staged registration context.
     Returns the user_id.
+    Identity-only RCM signup opts out of the existing welcome-token award.
     """
     email = (ctx.get("email") or "").strip().lower()
     if not email:
@@ -49,7 +50,7 @@ def _ensure_or_create_user_from_session(ctx: dict) -> int:
     # 50 tokens for BudgetCash (Welcome Bonus), 100 tokens for other subjects (Registration Trial Bonus).
     # Exclude SACE Endorsement and UIP users from receiving tokens/wallets
     subject = (ctx.get("subject") or "").strip().lower()
-    if not subject.startswith("sace") and subject != "uip":
+    if award_signup_tokens and not subject.startswith("sace") and subject != "uip":
         if subject == "budget":
             tokens = 50
             try:

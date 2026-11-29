@@ -69,6 +69,7 @@ mx-auto max-w-7xl px-6 py-10
 {% for subj in subjects %}
 
     {% set slug = subj.slug %}
+    {% set is_rcm = slug == 'retire' or subj.name in ['AIT Retirement Centre Management','Retirement Centre Management'] %}
 
     {# Hide admin systems #}
     {% if slug not in [
@@ -94,8 +95,8 @@ mx-auto max-w-7xl px-6 py-10
             badge=subj.program_type,
             description=info.desc,
             color=info.color,
-            href=url_for('sace_bp.sace_about') if slug in ['sace', 'sace_hub', 'sace_endorsement'] else subj.about_url,
-            available=slug in ['sace', 'sace_hub', 'sace_endorsement'] or subj.about_url is not none
+            href=url_for('retire_bp.about') if is_rcm else url_for('sace_bp.sace_about') if slug in ['sace', 'sace_hub', 'sace_endorsement'] else subj.about_url,
+            available=is_rcm or slug in ['sace', 'sace_hub', 'sace_endorsement'] or subj.about_url is not none
         ) }}
 
         

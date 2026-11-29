@@ -13,8 +13,8 @@ class Stage1Tests(unittest.TestCase):
         self.assertIn(b'/retire/onboarding', self.client.get('/retire/about').data)
         page = self.client.get('/retire/onboarding')
         self.assertEqual(page.status_code, 200)
-        self.assertIn(b'Create a New Home', page.data)
-        self.assertIn(b'Join an Existing Home', page.data)
+        self.assertIn(b'Register a Retirement Home', page.data)
+        self.assertIn(b'Join a Registered Home', page.data)
         self.assertIn(b'/retire/other', page.data)
 
     def test_other_redirects_to_waiting_without_creating_home(self):

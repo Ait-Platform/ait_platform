@@ -87,7 +87,7 @@ def _require_owner():
 def welcome():
     if current_user.is_authenticated:
         return redirect(url_for("retire_bp.entry"))
-    return render_template("program_retire/welcome.html")
+    return redirect(url_for("retire_bp.about"))
 
 
 @retire_bp.route("/about")

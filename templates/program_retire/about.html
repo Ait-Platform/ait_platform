@@ -4,14 +4,14 @@
 {% block content %}
 <section class="overflow-hidden rounded-xl bg-white shadow">
   <div class="h-2 bg-teal-700"></div>
-  <div class="p-6 space-y-6">
+  <div class="p-6 space-y-6 text-slate-900">
     <div class="flex items-center justify-between gap-4">
       <h1 class="text-2xl font-bold">About Retirement Centre Management</h1>
-      <a href="{{ url_for('retire_bp.welcome') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
+      <a href="/" class="rounded border border-slate-300 px-4 py-2">Back</a>
     </div>
     <div class="flex justify-end"><a href="{{ url_for('retire_bp.onboarding') }}" 
       class="rounded bg-teal-700 px-4 py-2 font-semibold text-white">
-      Create or Join a Home</a></div>
+      Get Started</a></div>
     {% include 'partials/flash_messages.html' %}
 <p>An AIT program for organisations managing retirement centres, with support planned for:</p>
     <ul class="list-disc space-y-2 pl-6">

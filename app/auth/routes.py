@@ -148,12 +148,16 @@ def start_registration():
 @auth_bp.route("/register", methods=["GET", "POST"])
 def register():
     from flask_login import current_user
+    from app.auth.rcm_context import rcm_auth_destination
+    rcm_next = rcm_auth_destination(request.values.get('next'))
     from app.program_sace.access import prepare_provisioning_auth
     prepare_provisioning_auth(request.values.get("next"))
     # HOME uses shared user identity, but its own pledge/authority/continuation.
     from app.sace_activity import explicit_activity, resolve_response
-    origin = explicit_activity(request.values.get('next'), request.values.get('subject'))
+    origin = None if rcm_next else explicit_activity(request.values.get('next'), request.values.get('subject'))
     if current_user.is_authenticated:
+        if rcm_next:
+            return redirect(rcm_next)
         activity_response = resolve_response(request.values.get('next'), request.values.get('subject'))
         if activity_response is not None:
             return activity_response
@@ -165,6 +169,8 @@ def register():
 
     # Helper to infer subject from next_url if it defaulted to loss
     def _infer_subject_from_next(subj: str, n_url: str) -> str:
+        if rcm_auth_destination(n_url):
+            return 'retire'
         if subj and subj != "loss":
             return subj
         if not n_url:
@@ -292,6 +298,27 @@ def register():
             next_url=next_url,
             values=values,
         )
+
+    # RCM creates shared AIT identity only. No individual programme purchase,
+    # enrolment, wallet bonus, home membership or role is established here.
+    rcm_next = rcm_auth_destination(next_url)
+    if rcm_next:
+        from sqlalchemy.exc import SQLAlchemyError
+        from app.models.auth import User
+        try:
+            existing = User.query.filter(db.func.lower(User.email) == email_norm).first()
+            if existing is None:
+                _ensure_or_create_user_from_session(dict(email=email_norm,full_name=full_name,
+                    password_hash=generate_password_hash(password),subject='retire'),award_signup_tokens=False)
+        except SQLAlchemyError:
+            db.session.rollback()
+            flash('Account creation could not be confirmed. Try signing in if you already have an account; otherwise try again.', 'danger')
+            return render_template('auth/register.html',role='user',subject='retire',next_url=rcm_next,values=values),503
+        session.pop('reg_ctx',None)
+        flash('Your AIT account is ready. Sign in to continue with your selected retirement-home path.', 'success')
+        # Always verify through shared Sign In, including an existing-account or
+        # concurrent signup result. Never log in based on a get-or-create result.
+        return redirect(url_for('auth_bp.login',next=rcm_next))
 
     # confirm subject exists -> sid
 
@@ -1008,6 +1035,10 @@ def login():
     # GET: prefill email for convenience (kept same behavior)
     if request.method == "GET":
         form.email.data = current_app.config.get("DEFAULT_LOGIN_EMAIL", "")
+        if '/retire/' in (request.args.get('next') or ''):
+            from app.auth.rcm_context import rcm_auth_destination
+            if rcm_auth_destination(request.args.get('next')):
+                form.email.data = ''
         return render_template("auth/login.html", form=form)
 
     # POST validation

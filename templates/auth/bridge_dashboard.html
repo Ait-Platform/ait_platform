@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% from 'macros/programme_name.html' import programme_name %}
 {% block content %}
 {% block flashes %}{% endblock %}
 
@@ -148,7 +149,7 @@
               {% if s.slug == 'admin' %}
                 Admin Hub
               {% else %}
-                {{ 'Property Management' if s.slug == 'billing' else s.name }}
+                {{ 'Property Management' if s.slug == 'billing' else programme_name(s.name) }}
               {% endif %}
             </h2>
 
@@ -199,10 +200,10 @@
               {% elif s.slug == 'budget' %}
                 <p>Manage your cashbook, financial accounts and reports.</p>
               {% else %}
-                <p>{% if is_admin %}Manage content, settings, and reports for {{ s.name }}.{% else %}Continue your learning in {{ s.name }}.{% endif %}</p>
+                <p>{% if is_admin %}Manage content, settings, and reports for {{ programme_name(s.name) }}.{% else %}Continue your learning in {{ programme_name(s.name) }}.{% endif %}</p>
               {% endif %}
             {% else %}
-              <p>You’re not registered for {{ s.name }}.</p>
+              <p>You’re not registered for {{ programme_name(s.name) }}.</p>
             {% endif %}
           </div>
 
@@ -253,12 +254,12 @@
       {% endif %}
     {% endif %}
     {% endfor %}
-    {% include 'franchisees/_bridge_tile.html' %}
+    {% if not platform_admin_bridge %}{% include 'franchisees/_bridge_tile.html' %}{% endif %}
   </div>
   {% endif %}
 
   {% endif %}
-  {% if single_budget or platform_admin_bridge %}
+  {% if single_budget and not platform_admin_bridge %}
   <div class="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{% include 'franchisees/_bridge_tile.html' %}</div>
   {% endif %}
 </div>

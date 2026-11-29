@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% from 'macros/programme_name.html' import programme_name %}
 {% from "shared/welcome_card.html" import welcome_card %}
 
 {% block title %}Welcome | AIT Platform{% endblock %}
@@ -89,7 +90,7 @@ mx-auto max-w-7xl px-6 py-10
         }) %}
 
         {{ welcome_card(
-            title='Property Management' if slug == 'billing' else subj.name,
+            title='Property Management' if slug == 'billing' else programme_name(subj.name),
             badge=subj.program_type,
             description=info.desc,
             color=info.color,

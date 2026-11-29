@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% from 'macros/programme_name.html' import programme_name %}
 {% block title %}Platform Modules Control{% endblock %}
 {% block flashes %}{% endblock %}
 
@@ -59,7 +60,7 @@
                                 {% if subject.slug not in ["admin_general", "spv", "tpx", "sms"] %}
                                 <tr class="hover:bg-gray-50">
                                     <td class="px-4 py-3 text-center text-gray-500">{{ loop.index }}</td>
-                                    <td class="px-4 py-3 font-semibold text-gray-800">{{ subject.name }}</td>
+                                    <td class="px-4 py-3 font-semibold text-gray-800">{{ programme_name(subject.name) }}</td>
                                     <td class="px-4 py-3 text-sm font-mono text-gray-500">{{ subject.slug }}</td>
                                     <td class="px-4 py-3 text-center">
                                         <input type="checkbox" name="show_on_bridge_{{ subject.slug }}" class="h-5 w-5 rounded border-gray-300 text-teal-600 focus:ring-teal-500" {% if not subject.is_hidden_on_bridge %}checked{% endif %}>

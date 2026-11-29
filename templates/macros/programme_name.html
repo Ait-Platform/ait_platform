@@ -1,0 +1,4 @@
+{# Presentation only: preserve stored names, slugs, routing and permissions. #}
+{% macro programme_name(value) -%}
+{{ 'Retirement Centre Management' if value == 'AIT Retirement Centre Management' else value }}
+{%- endmacro %}

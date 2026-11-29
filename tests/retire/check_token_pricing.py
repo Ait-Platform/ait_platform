@@ -86,12 +86,45 @@ class PolicyAdminTests(PublicAuthTests):
         self.assertEqual(self.client.get('/retire/pricing').status_code,503)
         self.assertEqual(self.conn.scalar(sa.text('SELECT value FROM system_settings WHERE key=:key'),{'key':p.KEY}),'invalid-policy')
 
-    def test_public_schedule_is_readonly_and_has_no_payment_links(self):
+    def test_public_schedule_is_readonly_and_shows_only_requested_content(self):
+        from lxml import html
         response=self.client.get('/retire/pricing');self.assertEqual(response.status_code,200,response.text)
-        self.assertIn('100',response.text);self.assertIn('Free',response.text);self.assertIn('no payment obligation',response.text)
-        self.assertIn('automatic deductions are unavailable',response.text)
+        tree=html.fromstring(response.text)
+        rows=[[c.text_content().strip() for c in r.xpath('td')] for r in tree.xpath('//tbody/tr')]
+        self.assertEqual(rows,[[label,'Free'] for label in ('Individual AIT registration','Joining a registered home','Staff access','Resident access','Family and representative access')]+[
+            ['Once-off retirement home registration','100'],['Initial token credit','100'],['Minimum monthly charge per home','50']])
+        self.assertEqual(tree.xpath('//section/div/p/text()'),[
+            'Retirement homes are charged according to the number of registered active residents, subject to a minimum monthly token charge.',
+            "Token purchase prices are adjusted according to the applicable country's purchasing power. Additional tokens can be purchased as required."])
+        for phrase in ('First 12 months','Second year','annual increase','Monthly tokens','schedule version','integration','database'):
+            self.assertNotIn(phrase,response.text)
+        self.assertTrue(tree.xpath('//a[@href="/retire/about"][text()="Back"]'))
+        self.assertTrue(tree.xpath('//a[@href="/retire/onboarding"][text()="Continue"]'))
+        self.assertEqual(len(tree.xpath('//tbody/tr/td[contains(@class,"text-right")]')),8)
         self.assertNotIn('paystack',response.text.lower());self.assertNotIn('ZAR',response.text)
         self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM system_settings')),0)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM ait_token_transaction')),0)
+
+    def test_all_admin_parameters_apply_without_redeployment_and_credit_stays_full(self):
+        from lxml import html
+        page=self.client.get('/admin/retire/pricing')
+        updated=dict(initial_tokens='175',year_one='2.25',year_two='3.75',annual_increase='0.08',minimum_monthly='65')
+        fields=dict(updated,version='1',reason='Verify prospective configurable parameters',csrf_token=self.token(page))
+        self.assertEqual(self.client.post('/admin/retire/pricing',data=fields).status_code,302)
+        # Same app/process: the very next GET reads the saved central policy.
+        public=self.client.get('/retire/pricing');tree=html.fromstring(public.text)
+        self.assertEqual(tree.xpath('//tbody/tr/td[2]/text()')[-3:],['175','175','65'])
+        for hidden in ('2.25','3.75','0.08','version 2'):
+            self.assertNotIn(hidden,public.text)
+        with self.app.test_request_context('/'):
+            policy=self.policy.load_policy()
+        self.assertEqual(policy['values'],updated)
+        self.assertEqual(policy['history'][0]['values'],p.DEFAULTS)
+        start=date(2026,11,29)
+        self.assertEqual(p.monthly_tokens(100,start,start,policy['values']),225)
+        self.assertEqual(p.monthly_tokens(100,start,date(2027,11,29),policy['values']),375)
+        self.assertEqual(p.monthly_tokens(100,start,date(2028,11,29),policy['values']),405)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM ait_token_transaction')),0)
 
 
 def load_tests(loader,tests,pattern):

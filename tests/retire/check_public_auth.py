@@ -197,7 +197,7 @@ class PublicAuthTests(unittest.TestCase):
                         page.goto(origin+'/')
                         page.get_by_role('link',name='Explore',exact=True).click()
                         page.get_by_role('link',name='Pricing',exact=True).click()
-                        self.assertIn('no payment obligation',page.locator('body').inner_text())
+                        self.assertIn('subject to a minimum monthly token charge',page.locator('body').inner_text())
                         page.get_by_role('link',name='Continue',exact=True).click()
                         page.get_by_role('link',name=label,exact=True).click()
                         page.wait_for_url('**/register?**')

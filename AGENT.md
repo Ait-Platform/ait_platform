@@ -1383,3 +1383,19 @@ price decisions, without authorising Stage 4 or country-architecture redesign.
   approval for required production schema changes; do not stamp/replay historical
   revisions. No trial balances or resident counts may be fabricated meanwhile.
 - Folder Management, Stage 4 and broader country-based architecture remain on HOLD.
+
+
+### RCM public pricing presentation - 29 November 2026
+
+The public pricing page shows only five free individual-access rows, the initial
+home registration purchase, the initial token credit and the minimum monthly
+charge per home. Numeric cells read the current central Admin token policy; no
+numeric prices belong in the public template. Purchase and initial credit share
+`initial_tokens` so the full purchase is credited without a separate fee. Admin
+changes take effect on the next request without redeployment. Approved defaults
+apply only until an Admin policy is saved; do not write settings during page views.
+Resident rates, annual increases, formulae, policy versions and integration details
+remain internal. Retain exact calculations and version history. When operational
+PPP checkout is introduced, disclose the applicable resident rate and commercial
+terms before a home commits to payment. This simplified display does not remove
+the commercial registration safety block or lift any existing HOLD.

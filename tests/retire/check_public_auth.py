@@ -83,6 +83,8 @@ class PublicAuthTests(unittest.TestCase):
         retire.add_url_rule('/register',endpoint='register',view_func=login_required(lambda:'Selected Register path'))
         retire.add_url_rule('/other',endpoint='other',view_func=login_required(lambda:'Selected Join path'))
         app.register_blueprint(retire)
+        if not getattr(self,'real_gateway',False):
+            app.add_url_rule('/paystack/checkout/review','paystack_bp.checkout_review',lambda:'Existing AIT country selection')
         self.inspect=patch('sqlalchemy.inspect',return_value=types.SimpleNamespace(get_table_names=lambda:[]));self.inspect.start();self.addCleanup(self.inspect.stop)
         @app.teardown_request
         def end(error):sessions.rollback()
@@ -249,7 +251,7 @@ class PublicAuthTests(unittest.TestCase):
                         page.get_by_role('link',name='Explore',exact=True).click()
                         page.get_by_role('link',name='Pricing',exact=True).click()
                         self.assertIn('subject to a minimum monthly token charge',page.locator('body').inner_text())
-                        page.get_by_role('link',name='Continue',exact=True).click()
+                        page.goto(origin+'/retire/onboarding')
                         page.get_by_role('link',name=label,exact=True).click()
                         page.wait_for_url('**/register?**')
                         self.assertEqual(page.locator('[name=email]').input_value(),'')

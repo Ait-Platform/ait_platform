@@ -1,0 +1,7 @@
+{% extends 'layout.html' %}{% block title %}RCM Commercial Account{% endblock %}{% block flashes %}{% endblock %}
+{% block content %}<section class="overflow-hidden rounded-xl bg-white shadow text-slate-900"><div class="h-2 bg-teal-700"></div><div class="p-6 space-y-6">
+<div class="flex justify-between items-center"><h1 class="text-2xl font-bold">RCM Commercial Account</h1><a class="rounded-lg bg-slate-100 px-4 py-2 font-semibold text-slate-700" href="{{ url_for('retire_bp.commercial_accounts') }}">Back</a></div>
+{% include 'partials/flash_messages.html' %}
+<p class="font-semibold">{{ account.name }}</p><p>Programme activation: verified.</p><p>Home wallet balance: {{ account.balance }} tokens.</p><p>Payment reference: {{ account.reference }}</p>
+<p>Commercial activation does not establish operational membership, staff relationships or access permissions. Those remain separate processes.</p>
+</div></section>{% endblock %}

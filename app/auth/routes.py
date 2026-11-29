@@ -317,7 +317,12 @@ def register():
                 if (user is not None and (user.email or '').lower() == email_norm
                         and user.is_active and user.password_hash
                         and check_password_hash(user.password_hash, password)):
+                    # Preserve only the selected public country, never prices,
+                    # account IDs or privileges, across the fresh sign-in.
+                    rcm_country=session.get('rcm_country')
                     session.clear()
+                    if isinstance(rcm_country,str) and len(rcm_country)==2 and rcm_country.isascii() and rcm_country.isalpha():
+                        session['rcm_country']=rcm_country.upper()
                     if login_user(user, remember=False, fresh=True):
                         session.update(is_authenticated=True, email=(user.email or '').lower(),
                             user_id=int(user.id), user_name=user.name or email_norm.split('@')[0],

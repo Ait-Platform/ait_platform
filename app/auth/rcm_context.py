@@ -10,5 +10,5 @@ def rcm_auth_destination(value):
     except ValueError:return None
     if target.scheme or target.netloc:
         if target.scheme not in ('http','https') or target.netloc!=origin.netloc:return None
-    if target.path not in ('/retire/register','/retire/other','/retire/entry'):return None
+    if target.path not in ('/retire/register','/retire/other','/retire/entry','/retire/commercial'):return None
     return target.path

@@ -72,6 +72,22 @@ try:
             login_user(db.session.get(User,uid))
             oid=_create_home_for_founder(name).id
         get(client,f'/retire/organisations/{oid}/relationships');return oid
+    stage='public subject-46 country route bypasses operational prerequisites'
+    from unittest.mock import patch
+    from app.program_retire import payments
+    from flask import url_for
+    with app.test_request_context('/'):
+        country_path=url_for('paystack_bp.checkout_review',subject_id=46,subject='retire')
+    with patch.object(payments,'country_selection',return_value='RCM_COUNTRY_SELECTOR') as country_view:
+        public_response=app.test_client().get(country_path)
+        assert public_response.status_code==200 and public_response.text=='RCM_COUNTRY_SELECTOR'
+        country_view.assert_called_once()
+    stage='commercial identity does not grant operational access'
+    commercial_home=conn.execute(sa.text('INSERT INTO retirement_organisation(name,owner_user_id) VALUES (:name,:uid) RETURNING id'),
+        {'name':'Commercial identity only - local isolation check','uid':users[0]}).scalar_one()
+    for suffix in ('dashboard','setup','members/pending'):
+        assert owner.get(f'/retire/organisations/{commercial_home}/{suffix}').status_code==403
+    assert conn.scalar(sa.text('SELECT count(*) FROM retirement_membership WHERE organisation_id=:id'),{'id':commercial_home})==0
     stage='owner journey'
     a=home(owner,'Full app RCM smoke A');b=home(other,'Full app RCM smoke B')
     stage='Other and discovery journey'

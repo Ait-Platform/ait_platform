@@ -7,8 +7,8 @@
 <div class="flex justify-between items-center"><h1 class="text-2xl font-bold">RCM Payment Confirmation</h1><a class="rounded-lg bg-slate-100 px-4 py-2 font-semibold text-slate-700" href="{{ url_for('retire_bp.onboarding') }}">Back</a></div>
 {% include 'partials/flash_messages.html' %}
 {% if order.status == 'paid' %}
-<p role="status">Payment verified. {{ order.home_name }} is active and {{ order.tokens }} tokens were credited in full to its own wallet.</p>
-<a class="rounded bg-teal-700 px-4 py-2 text-white" href="{{ url_for('retire_bp.dashboard',organisation_id=order.organisation_id) }}">Continue to RCM Dashboard</a>
+<p role="status">Payment verified. RCM commercial activation for {{ order.home_name }} is complete and {{ order.tokens }} tokens were credited in full to its own wallet. This is commercial programme activation; it grants no operational membership or permissions.</p>
+<a class="rounded bg-teal-700 px-4 py-2 text-white" href="{{ url_for('retire_bp.commercial_account',organisation_id=order.organisation_id) }}">View Commercial Account</a>
 {% else %}
 <p role="status">Payment has not been confirmed. No home or wallet has been activated. Cancelled, unsuccessful or interrupted checkouts do not grant access.</p>
 <p>Payment reference: {{ order.reference }}. Check this payment before starting another registration. If the status remains unresolved, contact support with this reference; do not pay again.</p>

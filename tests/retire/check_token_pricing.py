@@ -147,9 +147,9 @@ class PolicyAdminTests(PublicAuthTests):
         for phrase in ('First 12 months','Second year','annual increase','Monthly tokens','schedule version','integration','database'):
             self.assertNotIn(phrase,response.text)
         self.assertTrue(tree.xpath('//a[@href="/retire/about"][text()="Back"]'))
-        self.assertTrue(tree.xpath('//a[@href="/retire/onboarding"][text()="Continue"]'))
+        self.assertTrue(tree.xpath('//a[contains(@href,"/paystack/checkout/review?") and contains(@href,"subject_id=46")][text()="Continue"]'))
         self.assertEqual(len(tree.xpath('//tbody/tr/td[contains(@class,"text-right")]')),8)
-        self.assertNotIn('paystack',response.text.lower());self.assertNotIn('ZAR',response.text)
+        self.assertNotIn('paystack',tree.text_content().lower());self.assertNotIn('ZAR',tree.text_content())
         self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM system_settings')),0)
         self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM ait_token_transaction')),0)
 

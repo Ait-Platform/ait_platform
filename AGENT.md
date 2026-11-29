@@ -1608,3 +1608,63 @@ No production payment, migration or configuration write was performed. Actual
 Render/Paystack delivery and live settlement remain unverified until a separately
 supervised test after approved schema deployment. The earlier paused auth/style
 changes were reviewed and included within this specific authorisation.
+
+
+## RCM commercial payment separation and country-first navigation - 29 November 2026
+
+This instruction supersedes the earlier RCM payment sequence and any statement
+that verified payment creates an operational Owner/Admin membership. The HOLD is
+lifted only for the commercial payment flow. Other programmes' arrangements,
+Folder Management, broader country-based architecture and Stage 4 remain on HOLD.
+
+`/retire/pricing` retains its existing presentation and Admin token parameters.
+Continue opens the existing AIT country-selection route for subject ID 46 directly.
+Public country selection must work without login, a registered home, operational
+membership or installed home-payment tables. It reads global country prices and
+creates no registration/payment record. Do not introduce a PPP engine or change
+country prices. Shared signup/sign-in remains mandatory before a purchaser can
+register the intended commercial home and confirm checkout. Retain only the
+selected country across a new-account sign-in and revalidate prices server-side.
+
+The commercial registration path remains Register Retirement Home -> Select
+Country -> Subject 46 Country Price -> Local Currency and ZAR Display -> Paystack
+-> Verified Payment -> RCM Commercial Activation. Public Pricing allows country
+price discovery before commercial registration; neither route requires staff,
+resident, family/representative relationships, operational roles or Waiting Room
+processing. Preserve initial purchase/full credit 100, minimum monthly tokens 20,
+year-one rate 1, year-two rate 1.5 and annual increase 5%, all Admin-controlled.
+
+Reuse the existing stable `retirement_organisation` home identity, authenticated
+purchaser/order ownership, global pricing, shared country-selection template and
+Paystack verification. Payment activates the home's commercial account and full
+home-wallet credit atomically, with the existing unique reference/order locks,
+financial constraints and duplicate protection. It must not insert/update an
+operational membership, assign a role, create a staff relationship or grant
+operational permissions. Existing operational authority gates remain unchanged.
+Confirmation and subsequent commercial-account access use purchaser-owned views,
+not an operational dashboard. Retain pending orders for safe status checking.
+
+The original source coupling is verified: published `rcm_home_payment_002` checks
+role/membership prerequisites, and the former fulfillment inserted an active owner
+membership. Those dependencies are removed from the commercial application path.
+The exact missing production membership columns remain unverified; do not claim
+otherwise or undertake membership schema reconciliation as a payment prerequisite.
+Preserve previously captured records, permissions and historical payments.
+
+Published 002 remains unchanged. Its earlier execution/preflight plan is withdrawn
+for a fresh commercial rollout. Prepare target `rcm_commercial_payment_003` directly
+from `rcm_policy_storage_001` as an alternative sibling, not by applying 002 first.
+003 creates the same three financial tables/constraints and requires explicit
+`rcm_commercial_payment_approved=True`. It checks shared user/home identity and
+receipt prerequisites only, never operational membership or role columns.
+Existing/partial payment tables cause a stop for ancestry/schema review, never a
+reset, rebuild or stamp. If 002 is already applied, inspect and preserve that
+compatible schema and its records before deciding whether any migration is needed.
+The recorded identity, permissions, all-head ancestry, backup and transactional
+verification protocol remains mandatory. No production migration is executed here.
+
+See [RCM commercial payment flow](docs/rcm_payment_integration.md). Focused local
+verification includes anonymous country selection without any home/payment schema,
+commercial activation with incomplete membership columns and no operational role,
+CSRF/ownership isolation, duplicate protection and mocked Paystack browser flow.
+These tests do not establish live Render/Paystack delivery or production schema.

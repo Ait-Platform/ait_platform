@@ -15,7 +15,8 @@ from flask import (
     current_app,
     redirect,
     url_for,
-    jsonify
+    jsonify,
+    abort
 )
 from flask_login import current_user
 from sqlalchemy import text
@@ -29,8 +30,20 @@ from app.payments.pricing import get_subject_price, countries_from_ref_with_name
 
 paystack_bp = Blueprint("paystack_bp", __name__)
 
+def _rcm_country_request(values):
+    sid=values.get('subject_id');slug=values.get('subject')
+    if sid=='46' or slug=='retire':
+        if sid not in (None,'','46') or slug not in (None,'','retire'):
+            abort(400,description='Subject identity mismatch.')
+        return True
+    return False
+
+
 @paystack_bp.route("/checkout/review", endpoint="checkout_review")
 def checkout_review():
+    if _rcm_country_request(request.args):
+        from app.program_retire.payments import country_selection
+        return country_selection()
     subject_id, subject_slug = _resolve_subject_from_request()
     if not subject_slug:
         flash("Subject not specified.", "error")
@@ -76,6 +89,9 @@ def checkout_review():
 
 @paystack_bp.post("/pricing/lock", endpoint="pricing_lock")
 def pricing_lock():
+    if _rcm_country_request(request.form):
+        from app.program_retire.payments import country_selection_lock
+        return country_selection_lock()
     subject_id = request.form.get("subject_id")
     country = request.form.get("country")
     
@@ -91,6 +107,9 @@ def pricing_lock():
 
 @paystack_bp.post("/checkout/cancel", endpoint="checkout_cancel")
 def checkout_cancel():
+    if _rcm_country_request(request.form):
+        session.pop('rcm_country',None)
+        return redirect(url_for('retire_bp.pricing'))
     # Clear the quote lock
     session.pop("pp_country", None)
     session.pop("pp_discount", None)

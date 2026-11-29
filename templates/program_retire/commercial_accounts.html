@@ -1,0 +1,7 @@
+{% extends 'layout.html' %}{% block title %}RCM Commercial Accounts{% endblock %}{% block flashes %}{% endblock %}
+{% block content %}<section class="overflow-hidden rounded-xl bg-white shadow text-slate-900"><div class="h-2 bg-teal-700"></div><div class="p-6 space-y-6">
+<div class="flex justify-between items-center"><h1 class="text-2xl font-bold">RCM Commercial Accounts</h1><a class="rounded-lg bg-slate-100 px-4 py-2 font-semibold text-slate-700" href="{{ url_for('retire_bp.pricing') }}">Back</a></div>
+{% include 'partials/flash_messages.html' %}
+<ul>{% for account in accounts %}<li><a class="underline" href="{{ url_for('retire_bp.commercial_account',organisation_id=account.id) }}">{{ account.name }}</a></li>{% else %}<li>No commercially activated retirement homes are associated with your account.</li>{% endfor %}</ul>
+{% if pending %}<h2 class="font-semibold">Pending commercial registrations</h2><ul>{% for order in pending %}<li><a class="underline" href="{{ url_for('retire_bp.payment_review',order_id=order.id) }}">{{ order.home_name }}</a></li>{% endfor %}</ul>{% endif %}
+</div></section>{% endblock %}

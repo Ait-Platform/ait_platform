@@ -146,7 +146,7 @@ def _create_home_for_founder(name):
 @login_required
 def register():
     from .token_pricing import BLOCKER,load_policy
-    from .payments import ready, start_registration
+    from .payments import ready, start_registration, apply_selected_country
     form=OrganisationRegistrationForm()
     try:
         initial_tokens=load_policy()['values']['initial_tokens']
@@ -156,6 +156,7 @@ def register():
     if form.validate_on_submit() and available:
         try:
             order_id=start_registration(form.name.data)
+            apply_selected_country(order_id)
         except SQLAlchemyError:
             db.session.rollback()
             flash('The home registration request could not be saved. No payment was started. Please try again or contact support.', 'danger')

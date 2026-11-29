@@ -1,133 +1,146 @@
-# RCM existing Global Pricing and Paystack integration
+# RCM commercial pricing and payment flow
 
-29 November 2026. Implementation is prepared; production migration and real
-payment verification remain separate operational steps.
+29 November 2026. This is the commercial-only correction to the previous payment
+integration. **Do not use the earlier `rcm_home_payment_002` execution/preflight
+plan for a new commercial rollout.** That published revision remains unchanged.
+No production migration or payment has been executed by this correction.
 
-## Reused infrastructure
+## Public country selection before registration
 
-- Programme identity is `retire`, subject ID 46. No subject, country or price
-  records are inserted or changed by this implementation.
-- `app.payments.pricing.countries_from_ref_with_names` supplies country labels.
-  RCM filters selection to active configured subject-46 country prices.
-- `price_for_country(46, selected_country)` supplies the exact configured local
-  amount, currency and payable ZAR-equivalent amount. RCM requires exactly one
-  active matching country row before calling it, preventing its legacy fallback
-  from silently selecting another country. RCM performs no PPP/FX calculation,
-  price scaling, currency conversion, discount or tax adjustment.
-- Settlement currency reuses `COUNTRY_PRICE_SETTLEMENT_CURRENCY` from the shared
-  Paystack initializer. This names its pre-existing default/`zar_amount_cents`
-  contract without changing other callers. RCM introduces no currency default or
-  separate settlement rule and does not depend on a personal enrollment or an
-  enrollment-price anchor to purchase a home package.
-- The existing `templates/payments/pricing.html` supplies country selection,
-  local/payable amount display and confirmation. Only its RCM context changes
-  action URLs, adds CSRF tokens, identifies Paystack and displays the retained
-  token-policy disclosure. Its original non-RCM actions/text remain unchanged.
-- `create_paystack_transaction` still initializes checkout. Optional server-only
-  reference, callback URL and RCM order context support durable home orders;
-  existing callers retain the original defaults and payload behaviour.
-- Existing signed-order verification, reference verification, production-domain
-  checking, webhook HMAC and callback/webhook handling are reused. Only the
-  verified `retire` subject dispatches to RCM fulfillment. Direct generic RCM
-  checkout is redirected to registration to prevent personal-enrollment fallback.
+The informational `/retire/pricing` page retains its table, narrative, styling and
+Admin-controlled values. Only Continue changes: it opens the existing AIT
+`paystack_bp.checkout_review` page with subject ID 46 and subject `retire`.
 
-## Journey and financial invariants
+Country selection is public. It does not require an AIT account, registered home,
+payment tables, operational membership, staff/resident/family relationship,
+Waiting Room state or operational role. Selecting a country reads the configured
+Global Pricing Engine values and stores only the country in the signed browser
+session. It creates no order, home, payment, credit or membership.
 
-RCM Pricing (informational) -> shared AIT registration/automatic sign-in if
-needed -> Register Retirement Home -> shared country/pricing page -> explicit
-confirmation -> Paystack -> verified payment confirmation -> RCM Dashboard.
+The shared `payments/pricing.html` template and existing country selection/lock/
+cancel routes are reused. RCM dispatch is limited to subject 46; mismatched
+subject identities are rejected. Other programmes retain their original handlers,
+actions and payment arrangements. No alternative PPP/FX engine is introduced.
 
-New RCM account creation retains existing shared password, CSRF and inactive-user
-security. Automatic sign-in checks the persisted password and email, including a
-get-or-create race, and clears stale session state. Existing accounts still use
-shared Sign In; registration cannot replace their password. No personal welcome
-wallet, programme enrollment or home authority is awarded during account signup.
-Other programmes' registration branches are unchanged.
+After country selection, Continue to Registration uses shared AIT authentication
+and captures the retirement home's commercial identity. A newly created account
+signs in only after persisted-password/email and active-account checks. Retain
+only the chosen country across that session reset; re-read prices from the global
+engine before checkout. Never retain account IDs, privileges or trusted monetary
+amounts from a previous session. Existing accounts still use shared Sign In.
 
-A pending order holds the authenticated founder ID, home name, unique payment
-reference, initial token quantity, full Admin policy snapshot/version and locked
-country-price snapshot/version. Same-founder normalized home-name duplicates
-resume the same order; names do not grant access to another founder's home.
-Different founders can register same-named homes with independent IDs/wallets.
-No active home is created before verified payment.
+The home-registration entry also remains supported:
 
-The order is committed as `initializing` BEFORE the external initialization.
-Repeated submissions cannot initialize a second payment reference. A successful
-response stores its checkout URL for resumption. Uncertain initialization stays
-tracked under the original reference; support review may be necessary if no
-confirmation arrives. Never auto-retry with another reference or announce that a
-charge was cancelled merely because the user left checkout.
+Register Retirement Home -> Select Country -> Subject 46 Country Price -> Local
+Currency and ZAR Display -> Confirm -> Paystack -> Verified Payment -> RCM
+Commercial Activation.
 
-Fulfillment rechecks the required order signature, reference, subject, email,
-amount, currency, token quantity and order ID against the durable order. A shared
-reference advisory lock plus order-row lock serializes delivery. Home creation,
-founding Owner/Admin association, wallet activation, full purchased-token credit,
-credit ledger, shared Paystack receipt and order completion commit atomically.
-Any failure rolls everything back and permits later verification of the same
-reference. Unique keys/composite foreign keys prevent duplicate or misassociated
-credits. Browser returns and signed webhooks can complete the same order once;
-webhooks do not require the founder's browser session.
+Entering from public Pricing simply permits country-price discovery first. No
+payment can start until an authenticated purchasing administrator and intended
+home commercial order have been securely identified and the price confirmed.
 
-Wallet ownership is the stable retirement organisation ID, never the payer's
-personal wallet or the unrelated Core organisation model. Balances use exact
-PostgreSQL NUMERIC; this task adds initial purchase credits only, not monthly
-billing, resident-count inference, automatic deductions or Stage 4. No free trial,
-registration deduction, synthetic activation or historical home backfill occurs.
-The 20-token minimum and all other stored Admin parameters/history remain intact.
-New orders read the configured initial quantity (currently 100), credited in full.
+## Global pricing and payment reuse
 
-The public Join button queries paid orders with matching home wallet and credit
-records and `accepts_members=true`; it appears automatically after the first
-verified eligible activation. Legacy home existence alone never enables it.
-Existing home authority, Waiting Room, relationships and roles remain unchanged.
+Read active configured subject-46 rows through `price_for_country`. Require one
+exact active country row; do not silently substitute the global helper's legacy
+fallback country. Read country labels from the existing global country helper.
+Use the exact configured local and payable amounts without scaling, tax/discount
+adjustment or a per-token monetary assumption. Settlement currency reuses the
+existing shared Paystack country-price contract; there is no RCM currency default.
+Subject country prices and all token parameters/history remain unchanged.
 
-## Required production migration and configuration
+The initial quantity is read from the saved validated Admin token policy,
+currently 100 tokens, and credited in full. Preserve minimum monthly tokens 20,
+year-one rate 1, year-two rate 1.5 and annual increase 5%. No automatic billing or
+resident-count inference is implemented. Orders retain policy and price snapshots.
 
-Prepared revision: `rcm_home_payment_002`, parent `rcm_policy_storage_001`.
-It creates only:
+Use the existing Paystack initializer, signed-order verification, production
+live-domain check, webhook HMAC, shared receipt and global reference lock. Render
+checkout also requires the existing `paystack_mode_retire` setting to be live.
+No new credentials, gateway or programme activation environment flag is added.
+
+## Commercial ownership is separate from operational authority
+
+`retirement_organisation` is reused solely as the stable home identity. The
+commercial order binds the authenticated purchaser's user ID to that identity;
+the paid order remains the authority for viewing the commercial account. A home
+name or another user's operational owner/role does not confer commercial access.
+
+Verified fulfillment atomically creates the home identity, activates its separate
+home wallet, credits the full purchased quantity, writes the shared Paystack
+receipt and marks the order paid. It does NOT create/update memberships, assign
+Owner/Admin or staff roles, create relationships, process waiting users or grant
+operational access. Existing operational gates still require their independently
+established membership/role records; those gates have not been weakened.
+
+The previous implementation incorrectly checked `retirement_role` and missing
+`retirement_membership` columns and inserted an active owner membership during
+payment fulfillment. Those source dependencies are removed from the commercial
+path. The exact missing production columns remain unverified; no membership
+schema correction or historical replay is performed. Existing operational founder
+services/fixtures, records and permissions remain unchanged.
+
+Payment confirmation opens an authenticated, purchaser-owned Commercial Account
+view, not an operational dashboard. The commercial account list also retrieves
+that purchaser's pending orders for safe resumption after interrupted sign-in.
+Neither view queries operational membership, roles or Waiting Room tables.
+
+A unique durable order/reference is committed before gateway initialization.
+Duplicate submissions reuse it; ambiguous initialization never automatically
+creates a new reference. Callbacks and signed webhooks recheck signature, subject,
+reference, amount, currency, quantity, email and order ID against the locked
+order. Unique keys and composite foreign keys preserve exact home/credit mapping.
+Failures roll the complete financial activation back; no failed/cancelled/
+unconfirmed payment activates a home or grants tokens. Preserve the reference for
+verification/support review. Historical records and existing associations are
+never revoked, rewritten or backfilled by this change.
+
+The Join button continues to use verified paid-order/wallet/credit evidence. This
+commercial correction does not implement or reconcile operational joining,
+membership approval, staff permissions or unfinished modules.
+
+## Targeted migration for separate approval
+
+New target: `rcm_commercial_payment_003`.
+Parent: `rcm_policy_storage_001`.
+It is a sibling of published `rcm_home_payment_002`, not its descendant: applying
+002 first would reintroduce the unnecessary operational prerequisite checks.
+
+003 creates the same three commercial tables with the same financial constraints:
 
 - `retirement_registration_order`
 - `retirement_home_wallet`
 - `retirement_home_credit`
 
-It requires the explicit Alembic configuration/context flag
-`rcm_home_payment_approved=True`. Normal startup migration calls do not supply
-that approval. No migration or price configuration has been executed in
-production by this task. It is forward-only to protect financial records.
+It requires explicit `rcm_commercial_payment_approved=True`. It verifies only the
+existing shared user/home identity and payment-receipt schema; it does not query
+or migrate role/membership/Waiting Room tables. The home identity and authenticated
+owner foreign keys, home isolation and duplicate protections remain essential.
+An obsolete unique-owner restriction on home identities still requires explicit
+review rather than silent deletion or a weakened guard.
 
-Verify all production heads/ancestry and exact prerequisites, the recorded
-identity, effective-role DDL/DML/sequence permissions and a current recoverable
-backup before authorising any production upgrade. Preserve unrelated heads and
-use a single guarded transaction with lock/statement timeouts. The migration
-checks the physical RCM foundation, shared payment-receipt columns and the absence
-of an obsolete one-home-per-owner uniqueness restriction. Historical RCM sources
-are not replayed or stamped; a foundation mismatch requires separate review.
+Before executing anything, verify the production identity, all recorded heads,
+exact target-only plan, physical identity/receipt compatibility, effective-role
+permissions and current recoverable backup/PITR coverage. No blanket upgrade,
+stamp or historical migration replay is permitted. 003 refuses existing/partial
+payment tables so any earlier deployment/financial records can be investigated
+and preserved. If 002 is already genuinely applied, inspect its ancestry/schema
+before deciding whether a migration is needed at all; the application correction
+can use its compatible commercial tables without modifying old records.
 
-Before opening checkout, verify subject 46's `retire` identity, founder role,
-active configured global country prices, the shared settlement-currency contract,
-saved validated RCM Admin policy, existing Paystack credentials/mode and callback/
-webhook delivery. Reuse existing global Admin controls and credentials. Render
-fulfillment requires live gateway transactions; local mocked test success is not
-live-payment evidence. No RCM-specific credential or activation environment switch
-is introduced.
+The payment safety gate remains until the commercial tables and required global
+configuration exist. Public country selection remains available independently.
+Production migration requires separate authorisation and transactional post-checks.
 
-Missing payment schema retains the commercial registration safety block. Missing
-country, policy or Paystack configuration cannot create a charge/home
-credit. Previewing pricing never starts checkout. Do not weaken these gates to
-complete a deployment. Broader country architecture, Folder Management and Stage 4
-remain on HOLD.
+## Verification and limits
 
-## Verification
-
-`tests/retire/check_home_payments.py` uses loopback `ait_local_db` session-temporary
-tables and real RCM controllers, global price-reader functions, signed Paystack
-verification/initialization/webhook code, with gateway HTTP mocked. It covers the
-browser journey, dynamic prices/quantities, separate home wallets, duplicate
-submissions and replay, missing/changed prices, CSRF/isolation, cancellation,
-timeouts and eventual verification, tampering, late-write rollback, migration
-approval and transactional DDL. No real checkout or production migration occurs.
-Shared ProTrade/BudgetCash payment regressions and existing RCM auth/pricing,
-Waiting Room, Stage 2 and full-app authority/isolation smoke checks also pass.
-Full-app tests suppress existing startup maintenance and roll back fixtures.
-Real Render/Paystack delivery and settlement require a separately supervised live
-test after the approved migration; they are not claimed as verified here.
+Focused tests use verified loopback PostgreSQL temporary tables, real RCM/shared
+country controllers and Paystack verification code, with all gateway HTTP mocked.
+They exercise anonymous country selection with all home/payment/member tables
+absent; commercial activation with deliberately incomplete membership columns and
+no operational role; authenticated country retention; the browser journey;
+independent wallets; ownership isolation; duplicate replay; tampered payments;
+failed/uncertain payment recovery; rollback and approval-gated migration DDL.
+The old 002 prerequisite failure is reproduced locally without changing that file.
+This is not evidence of the exact production membership schema or a live payment.
+Broader country architecture, Folder Management and Stage 4 remain on HOLD.

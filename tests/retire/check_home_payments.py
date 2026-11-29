@@ -15,7 +15,7 @@ import hashlib, hmac, os, requests
 import sqlalchemy as sa
 from sqlalchemy import select,and_,or_
 from sqlalchemy.exc import SQLAlchemyError
-from flask import Blueprint,abort,current_app,flash,redirect,render_template,request,url_for
+from flask import Blueprint,abort,current_app,flash,redirect,render_template,request,session,url_for
 from flask_login import current_user,login_required
 from flask_wtf import FlaskForm
 from wtforms import StringField,SubmitField
@@ -24,6 +24,7 @@ from lxml import html
 from check_public_auth import PublicAuthTests,ROOT
 
 class HomePaymentTests(PublicAuthTests):
+    real_gateway=True
     def setUp(self):
         super().setUp()
         for name in ('app.program_retire.payment_storage','app.program_retire.payments','app.program_retire.commercial_access'):
@@ -36,10 +37,10 @@ class HomePaymentTests(PublicAuthTests):
             'CREATE TEMP TABLE subject_country_price(id integer PRIMARY KEY,subject_id integer,country_code text,local_amount_cents integer,zar_amount_cents integer,is_active boolean,price_version integer)',
             'CREATE TEMP TABLE retirement_organisation(id serial PRIMARY KEY,name varchar(200),owner_user_id integer REFERENCES pg_temp."user"(id))',
             'CREATE TEMP TABLE retirement_role(id integer PRIMARY KEY,code text)',
-            'CREATE TEMP TABLE retirement_membership(id serial PRIMARY KEY,organisation_id integer REFERENCES pg_temp.retirement_organisation(id),user_id integer REFERENCES pg_temp."user"(id),status text,approved_role_id integer,association_approved_at timestamptz,association_approved_by_user_id integer,requested_at timestamptz,UNIQUE(organisation_id,user_id))',
+            'CREATE TEMP TABLE retirement_membership(id serial PRIMARY KEY,organisation_id integer REFERENCES pg_temp.retirement_organisation(id),user_id integer REFERENCES pg_temp."user"(id),UNIQUE(organisation_id,user_id))',
             'CREATE TEMP TABLE "Paystack_payment"(id serial PRIMARY KEY,user_id integer,email text,subject_slug text,amount_cents integer,currency text,status text,checkout_id text UNIQUE,gateway_reference text,paid_at timestamp,created_at timestamp)']:
             self.conn.exec_driver_sql(ddl)
-        spec=importlib.util.spec_from_file_location('rcm_migration',ROOT/'migrations/versions/rcm_home_payment_002.py')
+        spec=importlib.util.spec_from_file_location('rcm_migration',ROOT/'migrations/versions/rcm_commercial_payment_003.py')
         migration=importlib.util.module_from_spec(spec);spec.loader.exec_module(migration);self.migration=migration
         for ddl in migration.DDL:
             self.conn.exec_driver_sql(ddl.replace('CREATE TABLE public.','CREATE TEMP TABLE pg_temp.').replace('public.','pg_temp.'))
@@ -48,7 +49,6 @@ class HomePaymentTests(PublicAuthTests):
         self.conn.exec_driver_sql("INSERT INTO auth_pricing VALUES (1,46,'user','enrollment','ZAR',9000,1,TIMESTAMP '2020-01-01',NULL)")
         self.conn.exec_driver_sql("INSERT INTO ref_country_currency VALUES ('GB','GBP',true),('ZA','ZAR',true),('XX','XXX',true)")
         self.conn.exec_driver_sql("INSERT INTO subject_country_price VALUES (1,46,'GB',4500,11500,true,3),(2,46,'ZA',9000,9000,true,2)")
-        self.conn.exec_driver_sql("INSERT INTO retirement_role VALUES (1,'organisation_owner')")
         policy=dict(version=8,values=dict(initial_tokens='100',year_one='1.0000',year_two='1.5000',annual_increase='0.05',minimum_monthly='20'),history=[])
         self.conn.execute(sa.text('INSERT INTO system_settings(key,value) VALUES (:key,:value)'),{'key':'rcm_token_pricing_v1','value':json.dumps(policy)})
         self.original_policy=json.dumps(policy)
@@ -80,7 +80,9 @@ class HomePaymentTests(PublicAuthTests):
             ('payment_checkout','/payments/<uuid:order_id>/checkout',['POST']),
             ('payment_check','/payments/<uuid:order_id>/check',['POST']),
             ('payment_return','/payments/return',['GET']),
-            ('payment_cancel','/payments/<uuid:order_id>/cancel',['POST'])]:
+            ('payment_cancel','/payments/<uuid:order_id>/cancel',['POST']),
+            ('commercial_accounts','/commercial',['GET']),
+            ('commercial_account','/commercial/<int:organisation_id>',['GET'])]:
             self.app.add_url_rule('/retire'+path,'retire_bp.'+endpoint,getattr(payments,endpoint),methods=methods)
         self.app.add_url_rule('/retire/organisations/<int:organisation_id>/dashboard','retire_bp.dashboard',lambda organisation_id:'Home dashboard')
         # Execute the actual registration form/controller, preserving CSRF/login.
@@ -93,11 +95,11 @@ class HomePaymentTests(PublicAuthTests):
         self.app.view_functions['retire_bp.register']=login_required(ns['register'])
         self.app.add_url_rule('/retire/register','retire_bp.register',methods=['POST'])
         gateway=types.ModuleType('app.payments.paystack');gateway.paystack_bp=Blueprint('paystack_bp',__name__)
-        gateway.__dict__.update(request=request,db=self.db,csrf=self.app.extensions['csrf'],current_app=current_app,
+        gateway.__dict__.update(request=request,session=session,abort=abort,db=self.db,csrf=self.app.extensions['csrf'],current_app=current_app,
             jsonify=__import__('flask').jsonify,requests=requests,os=os,hmac=hmac,hashlib=hashlib,json=json,uuid4=uuid4,url_for=url_for,
             get_paystack_secret=lambda *a:'sk_test_fixture',flash=flash,render_template=render_template,redirect=redirect)
         tree=ast.parse((ROOT/'app/payments/paystack.py').read_text(encoding='utf-8'))
-        nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('create_paystack_transaction','process_verified_payment','fulfill_order','webhook') or isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='COUNTRY_PRICE_SETTLEMENT_CURRENCY' for t in n.targets)]
+        nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('create_paystack_transaction','process_verified_payment','fulfill_order','webhook','_rcm_country_request','checkout_review','pricing_lock','checkout_cancel') or isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='COUNTRY_PRICE_SETTLEMENT_CURRENCY' for t in n.targets)]
         exec(compile(ast.Module(body=nodes,type_ignores=[]),'actual-paystack','exec'),gateway.__dict__)
         sys.modules['app.payments.paystack']=gateway;self.gateway=gateway
         self.app.register_blueprint(gateway.paystack_bp)
@@ -107,7 +109,7 @@ class HomePaymentTests(PublicAuthTests):
         self.post_gateway=patch.object(requests,'post',side_effect=self.initialize);self.post_gateway.start();self.addCleanup(self.post_gateway.stop)
         self.get_gateway=patch.object(requests,'get',side_effect=AssertionError('Unexpected external verification'));self.verify_get=self.get_gateway.start();self.addCleanup(self.get_gateway.stop)
         for endpoint,path in [('paystack_bp.pricing_lock','/global/lock'),('paystack_bp.checkout_cancel','/global/cancel'),('paystack_bp.checkout_review','/global/review'),('auth_bp.start_registration','/global/register')]:
-            self.app.add_url_rule(path,endpoint,lambda:'legacy action')
+            if endpoint not in self.app.view_functions:self.app.add_url_rule(path,endpoint,lambda:'legacy action')
         self.signup('/retire/register','owner@example.org')
         self.order_payloads=[]
 
@@ -156,7 +158,7 @@ class HomePaymentTests(PublicAuthTests):
         self.verify(self.transaction(order))
         confirmation=self.client.get('/retire/payments/return?reference='+order['reference'])
         self.assertEqual(confirmation.status_code,200,confirmation.text);self.assertIn('Payment verified',confirmation.text)
-        self.assertEqual(self.count('retirement_organisation'),1);self.assertEqual(self.count('retirement_membership'),1)
+        self.assertEqual(self.count('retirement_organisation'),1);self.assertEqual(self.count('retirement_membership'),0)
         self.assertEqual(self.conn.scalar(sa.text('SELECT balance FROM retirement_home_wallet')),100)
         self.assertEqual(self.count('retirement_home_credit'),1);self.assertEqual(self.count('"Paystack_payment"'),1)
         self.assertEqual(self.count('ait_token_wallet'),0)
@@ -167,6 +169,7 @@ class HomePaymentTests(PublicAuthTests):
         migration=self.migration
         inspector=sa.engine.reflection.Inspector(self.conn)
         adapter=types.SimpleNamespace(
+            has_table=lambda table,schema=None:inspector.has_table(table,schema=self.conn.scalar(sa.text('SELECT current_schema()'))),
             get_columns=lambda table,schema=None:inspector.get_columns(table,schema=self.conn.scalar(sa.text('SELECT current_schema()'))),
             get_unique_constraints=lambda table,schema=None:inspector.get_unique_constraints(table,schema=self.conn.scalar(sa.text('SELECT current_schema()'))),
             get_indexes=lambda table,schema=None:inspector.get_indexes(table,schema=self.conn.scalar(sa.text('SELECT current_schema()'))))
@@ -175,7 +178,12 @@ class HomePaymentTests(PublicAuthTests):
         op=types.SimpleNamespace(get_context=lambda:context,get_bind=lambda:self.conn,execute=execute)
         with patch.object(migration,'op',op):
             with self.assertRaisesRegex(RuntimeError,'authorisation'):migration.upgrade()
+            legacy_spec=importlib.util.spec_from_file_location('legacy_payment_002',ROOT/'migrations/versions/rcm_home_payment_002.py')
+            legacy=importlib.util.module_from_spec(legacy_spec);legacy_spec.loader.exec_module(legacy)
             context.opts['rcm_home_payment_approved']=True
+            with patch.object(legacy,'op',op),patch.object(legacy.sa,'inspect',return_value=adapter):
+                with self.assertRaisesRegex(RuntimeError,'retirement_membership'):legacy.upgrade()
+            context.opts['rcm_commercial_payment_approved']=True
             # Roll the entire DDL exercise back; original temporary schema remains.
             with self.conn.begin_nested() as tx:
                 self.conn.exec_driver_sql('DROP TABLE retirement_home_credit,retirement_home_wallet,retirement_registration_order')
@@ -215,7 +223,11 @@ class HomePaymentTests(PublicAuthTests):
                     page.route('**/*',lambda route: route.continue_() if route.request.url.startswith(origin+'/') else route.fulfill(status=200,content_type='text/html',body='Mock Paystack checkout'))
                     page.goto(origin+'/retire/pricing')
                     page.get_by_role('link',name='Continue',exact=True).click()
-                    page.get_by_role('link',name='Register a Retirement Home',exact=True).click()
+                    page.wait_for_url('**/checkout/review?**')
+                    self.assertFalse(page.locator('[name=name]').count())
+                    page.locator('select[name=country]').select_option('GB')
+                    page.wait_for_function("document.body.innerText.includes('Continue to Registration')")
+                    page.get_by_role('link',name='Continue to Registration',exact=True).click()
                     page.locator('[name=full_name]').fill('Browser founder')
                     page.locator('[name=email]').fill('browser@example.org')
                     page.locator('[name=password]').fill('synthetic-password')
@@ -234,11 +246,61 @@ class HomePaymentTests(PublicAuthTests):
                     self.verify(self.transaction(order))
                     page.goto(origin+'/retire/payments/return?reference='+order['reference'])
                     self.assertIn('Payment verified',page.locator('body').inner_text())
-                    page.get_by_role('link',name='Continue to RCM Dashboard').click()
-                    self.assertEqual(page.locator('body').inner_text(),'Home dashboard')
+                    page.get_by_role('link',name='View Commercial Account').click()
+                    self.assertIn('RCM Commercial Account',page.locator('body').inner_text())
+                    self.assertIn('100 tokens',page.locator('body').inner_text())
+                    self.assertEqual(self.count('retirement_membership'),0)
                 finally:browser.close()
         finally:server.shutdown();thread.join(timeout=5);server.server_close()
         self.assertEqual(self.count('retirement_home_credit'),1)
+
+    def test_public_country_selection_without_login_home_or_payment_schema(self):
+        self.client=self.app.test_client()
+        before=self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all()
+        with self.conn.begin_nested() as tx:
+            self.conn.exec_driver_sql('DROP TABLE retirement_home_credit,retirement_home_wallet,retirement_registration_order,retirement_membership,retirement_role,retirement_organisation')
+            pricing=html.fromstring(self.client.get('/retire/pricing').text)
+            target=pricing.xpath('//a[text()="Continue"]/@href')[0]
+            self.assertIn('/checkout/review?',target);self.assertIn('subject_id=46',target)
+            page=self.client.get(target);self.assertEqual(page.status_code,200,page.text)
+            self.assertIn('Select your country',page.text)
+            self.assertNotIn('organisation-registration',page.text)
+            tree=html.fromstring(page.text)
+            action=tree.xpath('//form[@id="country-form"]/@action')[0]
+            response=self.client.post(action,data={'country':'GB','subject_id':'46','csrf_token':self.token(page)})
+            self.assertEqual(response.status_code,302)
+            selected=self.client.get(response.location)
+            self.assertIn('45.00',selected.text);self.assertIn('115.00',selected.text)
+            with self.client.session_transaction() as state:self.assertNotIn('_user_id',state)
+            self.assertEqual(len(self.order_payloads),0)
+            self.assertEqual(self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all(),before)
+            tx.rollback()
+
+    def test_public_country_selection_retains_csrf_and_subject_identity_guards(self):
+        self.client=self.app.test_client()
+        self.assertEqual(self.client.get('/checkout/review?subject_id=46').status_code,200)
+        self.assertEqual(self.client.get('/checkout/review?subject_id=46&subject=reading').status_code,400)
+        self.assertEqual(self.client.post('/pricing/lock',data={'subject_id':'46','country':'GB'}).status_code,400)
+        self.assertEqual(self.count('retirement_registration_order'),0)
+        self.assertEqual(len(self.order_payloads),0)
+
+    def test_commercial_ownership_isolated_without_operational_membership(self):
+        order=self.create_order();self.select_country(order);self.checkout(order)
+        self.verify(self.transaction(order));self.client.get('/retire/payments/return?reference='+order['reference'])
+        home=self.conn.scalar(sa.text('SELECT organisation_id FROM retirement_registration_order WHERE id=:id'),{'id':order['id']})
+        path='/retire/commercial/'+str(home)
+        self.assertEqual(self.client.get(path).status_code,200)
+        self.assertEqual(self.count('retirement_membership'),0)
+        self.assertEqual(self.count('retirement_role'),0)
+        self.client=self.app.test_client();self.signup('/retire/register','other@example.org')
+        other=self.User.query.filter_by(email='other@example.org').one()
+        # Even an operational owner ID does not transfer the purchasing account.
+        self.sessions.execute(sa.text('UPDATE retirement_organisation SET owner_user_id=:uid WHERE id=:home'),{'uid':other.id,'home':home});self.sessions.commit()
+        self.assertEqual(self.client.get(path).status_code,404)
+        self.assertNotIn(order['home_name'],self.client.get('/retire/commercial').text)
+        self.client=self.app.test_client();self.signin('/retire/commercial','owner@example.org')
+        self.assertEqual(self.client.get(path).status_code,200)
+        self.assertEqual(self.count('retirement_membership'),0)
 
     def test_duplicate_order_checkout_callback_and_webhook_are_idempotent(self):
         order=self.create_order();again=self.create_order();self.assertEqual(order['id'],again['id'])
@@ -252,6 +314,23 @@ class HomePaymentTests(PublicAuthTests):
         self.assertEqual(self.client.post('/webhook',data=body,content_type='application/json',headers={'x-paystack-signature':signature}).status_code,200)
         self.assertEqual(self.count('retirement_organisation'),1);self.assertEqual(self.count('retirement_home_credit'),1)
         self.assertEqual(self.conn.scalar(sa.text('SELECT balance FROM retirement_home_wallet')),100)
+
+    def test_signed_webhook_and_signin_do_not_require_operational_membership(self):
+        order=self.create_order();self.select_country(order);self.checkout(order)
+        transaction=self.transaction(order);self.verify(transaction)
+        self.client=self.app.test_client()
+        body=json.dumps(dict(event='charge.success',data=transaction)).encode()
+        signature=hmac.new(b'sk_test_fixture',body,hashlib.sha512).hexdigest()
+        response=self.client.post('/webhook',data=body,content_type='application/json',headers={'x-paystack-signature':signature})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(self.count('retirement_home_credit'),1)
+        self.assertEqual(self.count('retirement_membership'),0)
+        self.assertEqual(self.count('retirement_role'),0)
+        callback=self.client.get('/retire/payments/return?reference='+order['reference'])
+        self.assertEqual(callback.status_code,302)
+        self.assertIn('/login?next=/retire/commercial',callback.location)
+        self.assertEqual(self.signin('/retire/commercial','owner@example.org').location,'/retire/commercial')
+        self.assertIn(order['home_name'],self.client.get('/retire/commercial').text)
 
     def test_dynamic_prices_initial_quantity_and_separate_home_wallets(self):
         for name,quantity,amount in [('Home A',100,11500),('Home B',175,13000)]:
@@ -289,8 +368,8 @@ class HomePaymentTests(PublicAuthTests):
             page=render_template('payments/pricing.html',subject_id=1,subject_slug='reading',countries=[],loss_free=False,
                 price=dict(has_quote=True,is_discount=False,country_code='GB',local_amount=45,local_currency='GBP',estimated_zar=115,fx_rate=2.5))
         tree=html.fromstring(page)
-        self.assertTrue(tree.xpath('//form[@id="country-form"][@action="/global/lock"]'))
-        self.assertTrue(tree.xpath('//form[@action="/global/cancel"]'))
+        self.assertTrue(tree.xpath('//form[@id="country-form"][@action="/pricing/lock"]'))
+        self.assertTrue(tree.xpath('//form[@action="/checkout/cancel"]'))
         self.assertTrue(tree.xpath('//a[contains(@href,"/global/register?")]'))
         self.assertNotIn('Confirm and Continue to Paystack',page)
         self.assertNotIn('Resident tokens per month',page)

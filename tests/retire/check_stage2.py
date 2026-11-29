@@ -286,7 +286,7 @@ class MemoryConnection:
 
 
 def load_migration():
-    spec = importlib.util.spec_from_file_location("retire_stage2_migration", ROOT / "migrations/versions/retire_02_membership.py")
+    spec = importlib.util.spec_from_file_location("retire_stage2_migration", ROOT / "migrations/retirement_sources/retire_02_membership.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -433,7 +433,7 @@ class ProvisioningTests(unittest.TestCase):
 
 class SourceTests(unittest.TestCase):
     def test_syntax_and_user_dependency(self):
-        for path in [ROOT / "app/models/retire.py", ROOT / "app/models/__init__.py", ROOT / "app/program_retire/routes.py", ROOT / "migrations/versions/retire_02_membership.py"]:
+        for path in [ROOT / "app/models/retire.py", ROOT / "app/models/__init__.py", ROOT / "app/program_retire/routes.py", ROOT / "migrations/retirement_sources/retire_02_membership.py"]:
             ast.parse(path.read_text(encoding="utf-8"))
         source = (ROOT / "app/models/auth.py").read_text(encoding="utf-8")
         self.assertIn('class User(', source)

@@ -13,7 +13,7 @@ from dotenv import dotenv_values
 ROOT = Path(__file__).resolve().parents[1]
 
 def migration_source():
-    path = ROOT / "migrations/versions/retire_02_membership.py"
+    path = ROOT / "migrations/retirement_sources/retire_02_membership.py"
     spec = importlib.util.spec_from_file_location("retirement_stage2_source", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

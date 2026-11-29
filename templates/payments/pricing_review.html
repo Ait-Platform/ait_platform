@@ -1,0 +1,23 @@
+{% extends "layout.html" %}
+{% block title %}Global Pricing Review{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-6xl p-6 text-slate-800">
+<div class="flex justify-between"><h1 class="text-xl font-semibold">Global Pricing Review</h1><a href="{{ url_for('admin_bp.manage_pricing') }}" class="rounded border px-4 py-2">Back</a></div>
+{% include "partials/flash_messages.html" %}
+<p class="my-4">Quarterly calculations remain drafts until Admin explicitly publishes them. Existing orders and token rules are unchanged.</p>
+<form method="post" class="space-y-3 border p-4 rounded">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="policy">
+<label class="block">Approved PPP / FX policy (JSON, including sources and dates)</label>
+<textarea name="policy" required rows="10" class="w-full border border-slate-300 rounded p-2">{{ policies[0].policy | tojson(indent=2) if policies else '' }}</textarea>
+<button class="rounded bg-teal-700 text-white px-4 py-2">Approve New Policy Version</button>
+</form>
+<form method="post" class="my-4"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="draft"><button class="rounded border px-4 py-2">Calculate Quarterly Draft</button></form>
+{% for review in reviews %}
+<section class="my-6 border rounded p-4"><h2 class="font-semibold">{{ review.period }} - Policy {{ review.policy_version }} - {{ review.status }}</h2>
+<table class="w-full my-3"><thead><tr><th>Programme</th><th>Product</th><th>Country</th><th>Currency</th><th class="text-right">Local</th><th class="text-right">ZAR</th></tr></thead><tbody>
+{% for row in review.proposal.entries %}<tr><td>{{ row.subject_id }}</td><td>{{ row.product }}</td><td>{{ row.country }}</td><td>{{ row.currency }}</td><td class="text-right">{{ '%.2f' % (row.local_cents/100) }}</td><td class="text-right">{{ '%.2f' % (row.zar_cents/100) }}</td></tr>{% endfor %}
+</tbody></table>
+{% if review.status == 'draft' %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="publish"><input type="hidden" name="id" value="{{ review.id }}"><label>Type PUBLISH to approve these live prices <input name="confirmation" required class="border rounded p-2"></label><button class="rounded bg-teal-700 text-white px-4 py-2">Publish Reviewed Prices</button></form>{% endif %}
+</section>{% else %}<p>No quarterly drafts exist.</p>{% endfor %}
+</div>
+{% endblock %}

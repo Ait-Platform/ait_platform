@@ -214,7 +214,7 @@ def fulfill_home_payment(email,transaction):
 
 def available_countries():
     from app.payments.pricing import countries_from_ref_with_names
-    configured=set(db.session.scalars(sql('SELECT p.country_code FROM {schema}.subject_country_price p JOIN {schema}.ref_country_currency c ON c.alpha2=p.country_code WHERE p.subject_id=:id AND p.is_active=true AND c.is_active=true'),{'id':SUBJECT_ID}))
+    configured=set(db.session.scalars(sql("SELECT p.country_code FROM {schema}.subject_country_price p JOIN {schema}.ref_country_currency c ON c.alpha2=p.country_code WHERE p.subject_id=:id AND p.is_active=true AND c.is_active=true AND COALESCE(to_jsonb(p)->>'product_code','programme')='programme'"),{'id':SUBJECT_ID}))
     return [c for c in countries_from_ref_with_names() if c['code'] in configured]
 
 

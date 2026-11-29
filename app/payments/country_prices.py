@@ -33,7 +33,7 @@ def money_to_cents(value):
     except (InvalidOperation, ValueError, TypeError) as exc:
         raise PricingError("Enter a positive price with at most two decimal places.") from exc
 
-def get_country_price(subject_id, country_code, *, session=None):
+def get_country_price(subject_id, country_code, *, session=None, product="programme"):
     if session is None:
         from app.extensions import db
         session = db.session
@@ -48,9 +48,11 @@ def get_country_price(subject_id, country_code, *, session=None):
         p.local_amount_cents, p.zar_amount_cents, p.local_currency,
         p.price_version, c.currency AS reference_currency
         FROM subject_country_price p JOIN ref_country_currency c ON c.alpha2=p.country_code
+        JOIN auth_subject s ON s.id=p.subject_id AND COALESCE(to_jsonb(s)->>'is_active','1') IN ('1','true')
         WHERE p.subject_id=:subject AND p.country_code=:country
-          AND p.is_active=true AND c.is_active=true"""),
-        {"subject": subject_id, "country": country}).mappings().all()
+          AND p.is_active=true AND c.is_active=true
+          AND COALESCE(to_jsonb(p)->>'product_code','programme')=:product"""),
+        {"subject": subject_id, "country": country, "product": product}).mappings().all()
     if len(rows) != 1:
         raise PricingError("An unambiguous active country price is required. Contact Admin.")
     row = dict(rows[0])
@@ -60,42 +62,57 @@ def get_country_price(subject_id, country_code, *, session=None):
         raise PricingError("Country price configuration requires Admin review.")
     return row
 
-def save_country_prices(session, subject_id, amounts):
+def save_country_prices(session, subject_id, amounts, *, product="programme", settlement_amounts=None):
     """Version only changed prices, atomically in the caller's transaction.
 
     amounts maps country codes to explicit local major-unit prices. No nominal
     local minimum, PPP inference, implicit publication or current-row deletion.
     """
     subject_id = int(subject_id)
+    session.execute(text("SET LOCAL lock_timeout='5s'"))
+    session.execute(text("SET LOCAL statement_timeout='30s'"))
     session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
                     {"key": "ait-country-price:" + str(subject_id)})
     if not session.scalar(text("SELECT EXISTS(SELECT 1 FROM auth_subject WHERE id=:id AND is_active=1)"), {"id": subject_id}):
         raise PricingError("Select an active programme.")
+    if product not in ('programme','wallet_topup','subscription','registration','subtopic','meter_base','meter_extra'):
+        raise PricingError("Select a supported commercial product.")
+    has_product = session.scalar(text("SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('subject_country_price') AND attname='product_code' AND NOT attisdropped)"))
+    if product != 'programme' and not has_product:
+        raise PricingError("The approved global product-price schema is not installed.")
     changed = 0
     for country, value in sorted(amounts.items()):
         local = money_to_cents(value)
         ref = session.execute(text("SELECT currency,fx_to_zar FROM ref_country_currency WHERE alpha2=:cc AND is_active=true"), {"cc": country}).mappings().one_or_none()
         if ref is None:
             raise PricingError("Country is unavailable: " + country)
-        rows = session.execute(text("SELECT * FROM subject_country_price WHERE subject_id=:sid AND country_code=:cc AND is_active=true FOR UPDATE"), {"sid": subject_id, "cc": country}).mappings().all()
+        rows = session.execute(text("SELECT * FROM subject_country_price WHERE subject_id=:sid AND country_code=:cc AND is_active=true AND COALESCE(to_jsonb(subject_country_price)->>'product_code','programme')=:product FOR UPDATE"), {"sid": subject_id, "cc": country, "product": product}).mappings().all()
         if len(rows) > 1:
             raise PricingError("Ambiguous active country price: " + country)
         old = rows[0] if rows else None
         # A no-op Save must preserve cents AND the approved stored ZAR value.
-        if old and old["local_amount_cents"] == local and old["local_currency"] == ref["currency"]:
+        if old and old["local_amount_cents"] == local and old["local_currency"] == ref["currency"] and (settlement_amounts is None or old["zar_amount_cents"] == settlement_amounts[country]):
             continue
         fx = Decimal(str(ref["fx_to_zar"])) if ref["fx_to_zar"] is not None else Decimal(0)
         if not fx.is_finite() or fx <= 0:
             raise PricingError("A valid settlement exchange rate is required for " + country)
         zar = int((local * fx).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-        validate_transaction(zar, "ZAR")
-        version = session.scalar(text("SELECT COALESCE(max(price_version),0)+1 FROM subject_country_price WHERE subject_id=:sid AND country_code=:cc"), {"sid": subject_id, "cc": country})
+        if settlement_amounts is not None:
+            zar = settlement_amounts[country]
+        if zar <= 0:
+            raise PricingError("The settlement amount must be positive.")
+        if product != "meter_extra":
+            validate_transaction(zar, "ZAR")
+        version = session.scalar(text("SELECT COALESCE(max(price_version),0)+1 FROM subject_country_price WHERE subject_id=:sid AND country_code=:cc AND COALESCE(to_jsonb(subject_country_price)->>'product_code','programme')=:product"), {"sid": subject_id, "cc": country, "product": product})
         if old:
             session.execute(text("UPDATE subject_country_price SET is_active=false WHERE id=:id"), {"id": old["id"]})
-        session.execute(text("""INSERT INTO subject_country_price
-            (subject_id,country_code,local_currency,local_amount_cents,zar_amount_cents,is_active,price_version)
-            VALUES (:sid,:cc,:currency,:local,:zar,true,:version)"""),
-            {"sid":subject_id,"cc":country,"currency":ref["currency"],"local":local,"zar":zar,"version":version})
+        columns = "subject_id,country_code,local_currency,local_amount_cents,zar_amount_cents,is_active,price_version"
+        values = ":sid,:cc,:currency,:local,:zar,true,:version"
+        if has_product:
+            columns += ",product_code"
+            values += ",:product"
+        session.execute(text(f"INSERT INTO subject_country_price ({columns}) VALUES ({values})"),
+            {"sid":subject_id,"cc":country,"currency":ref["currency"],"local":local,"zar":zar,"version":version,"product":product})
         changed += 1
     return changed
 
@@ -108,9 +125,40 @@ def selected_country():
     return (request.values.get('country') or session.get('country_code')
             or session.get('pp_country') or '').strip().upper() or None
 
-def subject_country_quote(subject_slug, country=None):
+def subject_country_quote(subject_slug, country=None, *, product="programme"):
     from app.extensions import db
     sid = db.session.scalar(text("SELECT id FROM auth_subject WHERE slug=:slug"), {'slug':subject_slug})
     if not sid:
         raise PricingError('Programme pricing requires Admin review.')
-    return get_country_price(sid, country or selected_country())
+    return get_country_price(sid, country or selected_country(), product=product)
+
+
+def programme_product_quote(subject_slug, product, country=None):
+    """Programme adapter: missing product configuration is explicit, never a fee fallback."""
+    from flask import abort
+    try:
+        quote = subject_country_quote(subject_slug, country, product=product)
+        if product != 'meter_extra':
+            validate_transaction(quote['zar_amount_cents'], 'ZAR')
+        return quote
+    except PricingError as exc:
+        abort(409, description=str(exc))
+
+
+def enabled_product_quote(subject_slug, product, country=None):
+    """Staged adoption: None means product rollout has NOT been published.
+
+    Once Admin publishes any active row for that explicit product, every country
+    must use the central service; missing/ambiguous country rows then fail closed.
+    This is not a fallback after a failed quote and never enables a new charge.
+    """
+    from app.extensions import db
+    if not db.session.scalar(text("SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('subject_country_price') AND attname='product_code' AND NOT attisdropped)")):
+        return None  # Staged programme adapters are dormant before approved schema.
+    enabled=db.session.scalar(text("""SELECT EXISTS(SELECT 1 FROM subject_country_price p
+        JOIN auth_subject s ON s.id=p.subject_id WHERE s.slug=:slug AND p.is_active=true
+        AND COALESCE(to_jsonb(p)->>'product_code','programme')=:product)"""),
+        {'slug':subject_slug,'product':product})
+    if not enabled:
+        return None
+    return programme_product_quote(subject_slug, product, country)

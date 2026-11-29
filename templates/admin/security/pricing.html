@@ -6,10 +6,12 @@
 {% block admin_color %}bg-teal-600{% endblock %}
 
 {% block admin_content %}
+<a href="{{ url_for('payment_bp.pricing_review') }}" class="inline-flex border rounded px-4 py-2 mb-4">Quarterly Pricing Review</a>
 <div class="mb-6 flex flex-col md:flex-row md:items-end gap-4">
     <div class="flex-1">
         <label class="block text-sm font-medium text-gray-700 mb-1">Select Program/Subject</label>
         <form id="subjectForm" method="GET" action="{{ url_for('admin_bp.manage_pricing') }}">
+            <label class="block">Commercial Product</label><select name="product" onchange="document.getElementById('subjectForm').submit()" class="border border-slate-300 rounded p-2">{% for code in ['programme','wallet_topup','subscription','registration','subtopic','meter_base','meter_extra'] %}<option value="{{ code }}" {% if product == code %}selected{% endif %}>{{ code | replace('_',' ') | title }}</option>{% endfor %}</select>
             <select name="subject_id" onchange="document.getElementById('subjectForm').submit()" class="w-full md:w-64 border border-slate-300 rounded-md shadow-sm p-2 focus:ring-2 focus:ring-teal-500 outline-none" autofocus>
                 {% for s in subjects %}
                     <option value="{{ s.id }}" {% if s.id == selected_subject_id %}selected{% endif %}>{{ s.name }} (ID: {{ s.id }} | Slug: {{ s.slug }})</option>
@@ -22,7 +24,7 @@
         <label class="block text-sm font-medium text-gray-700 mb-1">Set the Same Local Amount for All Countries</label>
         <form method="POST" action="{{ url_for('admin_bp.manage_pricing') }}" class="flex gap-2">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-            <input type="hidden" name="subject_id" value="{{ selected_subject_id }}">
+            <input type="hidden" name="subject_id" value="{{ selected_subject_id }}"><input type="hidden" name="product" value="{{ product }}">
             <input type="hidden" name="action" value="bulk_set">
             <input type="number" name="bulk_amount" step="0.01" min="0.01" placeholder="e.g. 100" required class="w-32 border border-slate-300 rounded-md shadow-sm p-2 focus:ring-2 focus:ring-teal-500 outline-none">
             <button type="submit" onclick="return confirm('This applies the same number in each local currency, not a PPP calculation. Review every country before publishing. Continue?')" class="px-4 py-2 bg-teal-600 text-white font-bold rounded-lg hover:bg-teal-700 transition shadow-sm">
@@ -35,7 +37,7 @@
 <div class="overflow-x-auto">
     <form method="POST" action="{{ url_for('admin_bp.manage_pricing') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-        <input type="hidden" name="subject_id" value="{{ selected_subject_id }}">
+        <input type="hidden" name="subject_id" value="{{ selected_subject_id }}"><input type="hidden" name="product" value="{{ product }}">
         <input type="hidden" name="action" value="multi_set">
         <table class="w-full text-left text-sm whitespace-nowrap">
             <thead class="bg-slate-50 border-b border-slate-200">

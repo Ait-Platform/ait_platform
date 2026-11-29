@@ -110,6 +110,11 @@ class HomePaymentTests(PublicAuthTests):
         self.get_gateway=patch.object(requests,'get',side_effect=AssertionError('Unexpected external verification'));self.verify_get=self.get_gateway.start();self.addCleanup(self.get_gateway.stop)
         for endpoint,path in [('paystack_bp.pricing_lock','/global/lock'),('paystack_bp.checkout_cancel','/global/cancel'),('paystack_bp.checkout_review','/global/review'),('auth_bp.start_registration','/global/register')]:
             if endpoint not in self.app.view_functions:self.app.add_url_rule(path,endpoint,lambda:'legacy action')
+        package.payment_bp=Blueprint('payment_bp',__name__)
+        sys.modules.pop('app.payments.pricing_review',None)
+        importlib.import_module('app.payments.pricing_review')
+        self.app.register_blueprint(package.payment_bp)
+        self.app.add_url_rule('/admin/pricing','admin_bp.manage_pricing',lambda:'prices')
         self.signup('/retire/register','owner@example.org')
         self.order_payloads=[]
 
@@ -440,6 +445,81 @@ class HomePaymentTests(PublicAuthTests):
             from werkzeug.exceptions import Conflict
             with self.assertRaises(Conflict):namespace['build_amount_quote']('retire','XX',False)
             with self.assertRaises(Conflict):sys.modules['app.payments.pricing'].price_for_country(46,'XX')
+
+    def global_review_fixture(self):
+        self.conn.exec_driver_sql('ALTER TABLE auth_subject ADD COLUMN is_active integer DEFAULT 1')
+        self.conn.exec_driver_sql('ALTER TABLE ref_country_currency ADD COLUMN fx_to_zar numeric DEFAULT 20')
+        self.conn.exec_driver_sql("ALTER TABLE subject_country_price ADD COLUMN product_code text NOT NULL DEFAULT 'programme'")
+        self.conn.exec_driver_sql("SELECT setval(pg_get_serial_sequence('pg_temp.subject_country_price','id'),2)")
+        self.conn.exec_driver_sql('CREATE TEMP TABLE global_pricing_policy(version integer PRIMARY KEY,policy json NOT NULL,approved_by integer NOT NULL,approved_at timestamptz DEFAULT now())')
+        self.conn.exec_driver_sql("CREATE TEMP TABLE global_pricing_review(id text PRIMARY KEY,period text,policy_version integer,baseline_hash text,policy json,proposal json,status text DEFAULT 'draft',approved_by integer,approved_at timestamptz,created_at timestamptz DEFAULT now(),UNIQUE(period,policy_version,baseline_hash))")
+        policy=dict(source='Admin-approved fixture only',as_of='2026-11-29',
+            products=[dict(subject_id=46,product='programme',base_zar_cents=15000)],
+            countries=dict(GB=dict(currency='GBP',ppp_multiplier='1',fx_to_zar='20',source='Synthetic fixture',as_of='2026-11-29')))
+        self.sessions.execute(sa.text('INSERT INTO global_pricing_policy(version,policy,approved_by) VALUES (1,CAST(:p AS json),1)'),{'p':json.dumps(policy)})
+        self.sessions.commit()
+        return policy
+
+    def test_quarterly_drafts_never_publish_and_explicit_publication_keeps_history(self):
+        self.global_review_fixture()
+        from app.payments.quarterly_prices import create_due_review,publish_review
+        before=self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all()
+        first=create_due_review(self.sessions)
+        self.assertEqual(create_due_review(self.sessions),first)
+        self.assertEqual(self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all(),before)
+        publish_review(self.sessions,first,1)
+        self.sessions.commit()
+        self.assertEqual(self.conn.scalar(sa.text("SELECT status FROM global_pricing_review WHERE id=:id"),{'id':first}),'published')
+        from app.payments.country_prices import get_country_price,PricingError
+        quote=get_country_price(46,'GB',session=self.sessions)
+        self.assertEqual((quote['local_amount_cents'],quote['zar_amount_cents'],quote['price_version']),(750,15000,4))
+        self.assertEqual(self.conn.scalar(sa.text('SELECT zar_amount_cents FROM subject_country_price WHERE id=1')),11500)
+        with self.assertRaises(PricingError):publish_review(self.sessions,first,1)
+        self.assertEqual(self.count('retirement_home_credit'),0)
+        self.assertEqual(self.conn.scalar(sa.text("SELECT value FROM system_settings WHERE key='rcm_token_pricing_v1'")),self.original_policy)
+
+    def test_quarterly_stale_draft_rejected_and_recalculation_preserves_old_draft(self):
+        self.global_review_fixture()
+        from app.payments.quarterly_prices import create_due_review,publish_review,calculate
+        from app.payments.country_prices import PricingError
+        first=create_due_review(self.sessions)
+        self.sessions.execute(sa.text('UPDATE subject_country_price SET zar_amount_cents=12000 WHERE id=1'))
+        with self.assertRaises(PricingError):publish_review(self.sessions,first,1)
+        second=create_due_review(self.sessions)
+        self.assertNotEqual(first,second)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM global_pricing_review')),2)
+        with self.assertRaises(PricingError):calculate({},[])
+
+    def test_product_adoption_is_explicit_and_countries_do_not_fallback(self):
+        self.global_review_fixture()
+        from app.payments.country_prices import enabled_product_quote,save_country_prices,get_country_price
+        from werkzeug.exceptions import Conflict
+        with self.app.test_request_context('/?country=GB'):
+            self.assertIsNone(enabled_product_quote('retire','wallet_topup','GB'))
+            save_country_prices(self.sessions,46,{'GB':'5.50'},product='wallet_topup')
+            self.assertEqual(enabled_product_quote('retire','wallet_topup','GB')['local_amount_cents'],550)
+            self.assertEqual(get_country_price(46,'GB',session=self.sessions)['local_amount_cents'],4500)
+            with self.assertRaises(Conflict):enabled_product_quote('retire','wallet_topup','ZA')
+        self.assertEqual(self.count('retirement_home_credit'),0)
+
+    def test_global_review_requires_admin_csrf_and_explicit_publication(self):
+        self.global_review_fixture()
+        path='/pricing/review'
+        self.assertEqual(self.client.get(path).status_code,403)
+        with self.client.session_transaction() as state:state['is_admin']=True
+        page=self.client.get(path);self.assertEqual(page.status_code,200,page.text)
+        self.assertEqual(self.client.post(path,data=dict(action='draft')).status_code,400)
+        result=self.client.post(path,data=dict(action='draft',csrf_token=self.token(page)))
+        self.assertEqual(result.status_code,302)
+        identity=self.conn.scalar(sa.text('SELECT id FROM global_pricing_review'))
+        before=self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all()
+        page=self.client.get(path)
+        self.client.post(path,data=dict(action='publish',id=identity,csrf_token=self.token(page)))
+        self.assertEqual(self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all(),before)
+        page=self.client.get(path)
+        self.client.post(path,data=dict(action='publish',id=identity,confirmation='PUBLISH',csrf_token=self.token(page)))
+        self.assertEqual(self.conn.scalar(sa.text('SELECT status FROM global_pricing_review')),'published')
+        self.assertEqual(self.count('retirement_home_credit'),0)
 
     def test_render_checkout_requires_existing_live_paystack_mode(self):
         order=self.create_order();self.select_country(order)

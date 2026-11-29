@@ -42,6 +42,7 @@ def manage_pricing():
 
     if request.method == "POST":
         from app.payments.country_prices import PricingError, save_country_prices
+        from sqlalchemy.exc import SQLAlchemyError
         try:
             subject_id = int(request.form.get("subject_id", ""))
             action = request.form.get("action")
@@ -54,13 +55,17 @@ def manage_pricing():
                            if key.startswith("amount_") and value.strip()}
             else:
                 raise PricingError("Select a supported pricing action.")
-            count = save_country_prices(db.session, subject_id, amounts)
+            count = save_country_prices(db.session, subject_id, amounts, product=request.form.get("product", "programme"))
             db.session.commit()
             flash(f"Country prices saved: {count} changed. Existing versions retained.", "success")
         except (PricingError, ValueError, TypeError) as exc:
             db.session.rollback()
             flash(str(exc), "error")
-        return redirect(url_for("admin_bp.manage_pricing", subject_id=request.form.get("subject_id")))
+        except SQLAlchemyError as exc:
+            db.session.rollback()
+            current_app.logger.warning("Country price save failed: %s", type(exc).__name__)
+            flash("Country prices were not saved. Admin must review the database schema and constraints.", "error")
+        return redirect(url_for("admin_bp.manage_pricing", subject_id=request.form.get("subject_id"), product=request.form.get("product", "programme")))
 
     # GET request
     subjects = AuthSubject.query.filter_by(is_active=1).order_by(AuthSubject.name).all()
@@ -68,23 +73,24 @@ def manage_pricing():
     if not selected_subject_id and subjects:
         selected_subject_id = subjects[0].id
 
+    product = request.args.get("product", "programme")
     prices = []
     if selected_subject_id:
         prices = db.session.execute(
             text("""
                 SELECT c.alpha2 as country_code, c.name as country_name, c.currency, p.local_amount_cents, p.zar_amount_cents, p.price_version
                 FROM ref_country_currency c
-                LEFT JOIN subject_country_price p ON c.alpha2 = p.country_code AND p.subject_id = :sid AND p.is_active = true
+                LEFT JOIN subject_country_price p ON c.alpha2 = p.country_code AND p.subject_id = :sid AND p.is_active = true AND COALESCE(to_jsonb(p)->>'product_code','programme')=:product
                 WHERE c.is_active = true
                 ORDER BY c.name
-            """), {"sid": selected_subject_id}
+            """), {"sid": selected_subject_id, "product": product}
         ).mappings().all()
 
     return render_template(
         "admin/security/pricing.html",
         subjects=subjects,
         selected_subject_id=selected_subject_id,
-        prices=prices
+        prices=prices, product=product
     )
 
 @admin_bp.route("/settings", methods=["GET", "POST"])

@@ -37,5 +37,25 @@ def ensure_for_manager(session,manager_id):
 
 def resolve(session,manager_id,reference):
     """Read-only, manager-scoped lookup for rental allocation and reconciliation."""
+    if re.fullmatch('[0-9A-Z]{6}',reference or ''):
+        identifier=int(reference,36)
+        if not 0<identifier<=2147483647:return None
+        return session.execute(text('SELECT id,name,manager_id FROM bil_tenant WHERE manager_id=:u AND id=:id'),{'u':manager_id,'id':identifier}).mappings().one_or_none()
     tag=marker(reference)
     return session.execute(text("SELECT id,name,manager_id FROM bil_tenant WHERE manager_id=:u AND strpos(coalesce(notes,''),:marker)>0"),{'u':manager_id,'marker':tag}).mappings().one_or_none()
+
+
+def account_number(identifier):
+    """Injective six-character base36 display for PostgreSQL positive int IDs.
+
+    Existing TR bank references and all foreign keys remain unchanged.
+    """
+    if type(identifier) is not int or not 0<identifier<=2147483647:
+        raise ValueError('A valid PM tenant identifier is required.')
+    alphabet='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';result=''
+    while identifier:
+        identifier,remainder=divmod(identifier,36);result=alphabet[remainder]+result
+    return result.rjust(6,'0')
+
+
+def archived(notes):return '[AIT Debtor Archived]' in (notes or '').splitlines()

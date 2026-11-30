@@ -36,7 +36,7 @@ class PMTenantLedgerTests(unittest.TestCase):
         actions=tree.xpath('//tbody/tr[td[contains(.,"Natural Lessee")]]/td[last()]/a')
         self.assertEqual(len(actions),1);self.assertEqual(actions[0].text_content(),'Open Ledger →');self.assertEqual(actions[0].get('href'),self.path())
         response=self.client.get(self.path(),headers=self.headers);self.assertEqual(response.status_code,200,response.text)
-        self.assertIn('Synthetic property',response.text);self.assertIn('Natural Lessee',response.text);self.assertIn('PM tenant account 11',response.text)
+        self.assertIn('Synthetic property',response.text);self.assertIn('Natural Lessee',response.text);self.assertIn('00000B',response.text)
         self.assertIn('No transactions recorded for this tenant.',response.text);self.assertNotIn('<form',response.text)
         self.assertEqual(self.client.post(self.path(),headers=self.headers).status_code,405)
         self.assertEqual(self.session.execute(text('SELECT count(*) FROM bil_tenant_ledger')).scalar(),0)
@@ -74,7 +74,7 @@ class PMTenantLedgerTests(unittest.TestCase):
         self.session.execute(text("INSERT INTO bil_tenant(id,manager_id,property_id,party_type,name,identity_number) VALUES (12,644,NULL,'natural_person','Marelise van der Merwe','TEST-12')"))
         self.session.execute(text('UPDATE bil_lease_draft SET manager_id=644,items=CAST(:items AS jsonb)'),dict(items=json.dumps({'_parties':{'lessees':[{'tenant_id':12}]}})));self.session.commit()
         page=self.client.get(self.path(26,12),headers=self.headers);self.assertEqual(page.status_code,200,page.text)
-        self.assertIn('Almond',page.text);self.assertIn('Marelise van der Merwe',page.text);self.assertIn('PM tenant account 12',page.text)
+        self.assertIn('Almond',page.text);self.assertIn('Marelise van der Merwe',page.text);self.assertIn('00000C',page.text)
         self.assertIn('No transactions recorded for this tenant.',page.text)
 
     def posting_form(self,kind='charge',property_id=26,tenant_id=11,**changes):

@@ -3152,8 +3152,11 @@ def pm_soa_branding(property_id):
             error='Branding could not be saved to private storage. Existing selections remain unchanged.';status=503
         else:
             flash(message,'success');return redirect(url_for('billing_bp.pm_soa_branding',property_id=property_id))
+    edit=request.args.get('edit')
+    editing=next((r for r in branding.rows(property_id) if str(r['id'])==edit),None) if edit else None
+    if edit and editing is None:abort(404)
     return render_template('program_billing/pm_soa_branding.html',property=prop,branding_rows=branding.rows(property_id),
-        branding_ready=branding.ready(),form_key=branding.form_key(property_id),error=error),status
+        branding_ready=branding.ready(),form_key=branding.form_key(property_id),branding_edit=editing,error=error),status
 
 
 @billing_bp.get('/manager/tenant_accounts/<int:property_id>/branding/<uuid:identifier>/preview',endpoint='pm_soa_brand_asset')
@@ -3223,6 +3226,9 @@ def pm_soa_ledger(property_id,tenant_id,error=None,status=200):
         return redirect(url_for('billing_bp.pm_soa_fixed_page',property_id=property_id,tenant_id=tenant_id,
             **{key:request.args[key] for key in ('fixed_add','fixed_edit') if key in request.args}))
     entries=transactions(tenant_id)
+    opening_view=request.args.get('opening')=='1' or bool(correction and (correction['kind'] in ('opening_balance','opening_adjustment') or (correction['description'] or '').strip().lower()=='opening balance'))
+    openings=[r for r in entries if not r['corrected'] and r['correction_role']!='reversal' and (r['kind'] in ('opening_balance','opening_adjustment') or (r['description'] or '').strip().lower()=='opening balance')]
+    recorded_opening=openings[-1] if openings else None
     visible=request.args.get('visible',default=5,type=int)
     if visible is None or visible<5 or visible%5:abort(400)
     from .lease_soa_branding import selected
@@ -3230,7 +3236,7 @@ def pm_soa_ledger(property_id,tenant_id,error=None,status=200):
         entries=entries,visible_entries=entries[-visible:],visible_count=visible,has_more=len(entries)>visible,
         posting=kind,values=values,posting_error=error,
         correction=correction,correction_opening=bool(correction and (correction['kind'] in ('opening_balance','opening_adjustment') or (correction['description'] or '').strip().lower()=='opening balance')),
-        opening_recorded=has_opening(tenant_id),
+        opening_view=opening_view,recorded_opening=recorded_opening,opening_recorded=has_opening(tenant_id),
         descriptions=DEBIT_DESCRIPTIONS[6:] if kind=='charge' else CREDIT_DESCRIPTIONS),status
 
 
@@ -3245,6 +3251,23 @@ def pm_soa_save_debtor(property_id,tenant_id):
     authorise(property_id,tenant_id)
     prop=db.session.query(BilProperty.id,BilProperty.name).filter(BilProperty.id==property_id,BilProperty.manager_id==current_user.id,BilProperty.is_archived==False).first()
     tenant=next(t for t in tenants_for(property_id) if t['id']==tenant_id)
+    if request.form.get('action') in ('delete','archive'):
+        from .lease_soa_debtors import remove
+        try:
+            message=remove(property_id,request.form);db.session.commit()
+        except HTTPException as exc:
+            db.session.rollback()
+            if exc.code!=409:raise
+            return workspace(prop,tenant,errors=[exc.description],status=409)
+        except SQLAlchemyError:
+            db.session.rollback()
+            return workspace(prop,tenant,errors=['Debtor removal could not be confirmed. Existing records were preserved.'],status=503)
+        flash(message,'success')
+        remaining=tenants_for(property_id)
+        if remaining:
+            target=next((t['id'] for t in remaining if t['id']==tenant_id),remaining[0]['id'])
+            return redirect(url_for('billing_bp.pm_soa_ledger',property_id=property_id,tenant_id=target,debtors='1'))
+        return redirect(url_for('billing_bp.tenant_accounts',property_id=property_id,workflow='ledger'))
     try:
         identifier,data,errors=save(property_id,request.form)
         if errors:

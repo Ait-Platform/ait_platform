@@ -34,7 +34,7 @@ class DebtorWorkspaceTests(unittest.TestCase):
         rows=tree.xpath('//*[@id="pm-debtor-register"]/tbody/tr')
         self.assertEqual([r[2].text_content() for r in rows],['R 80.05','R 15.25'])
         self.assertTrue(all('text-right' in r[2].get('class','') for r in rows))
-        self.assertFalse(tree.xpath('//*[@id="ledger-transactions"]|//form'))
+        self.assertFalse(tree.xpath('//*[@id="ledger-transactions"]|//form[@id="pm-debtor-details"]'))
         self.assertNotIn('Entity Lessee',page.text);self.assertNotIn('Private Tenant',page.text)
         close=tree.xpath('//a[text()="Close"]/@href')[0]
         self.assertEqual(close,self.path())

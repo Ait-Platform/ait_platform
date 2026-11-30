@@ -91,7 +91,7 @@ class PMCorrectionTests(unittest.TestCase):
         self.assertEqual(self.session.execute(text('SELECT sum(amount) FROM bil_tenant_ledger')).scalar(),Decimal('0.00'))
         self.assertEqual(self.submit(self.posting_form('opening_balance')).status_code,409)
         page=self.client.get(self.path(),headers=self.headers)
-        self.assertTrue(html.fromstring(page.data).xpath('//button[@disabled][text()="Opening Balance"]'))
+        self.assertTrue(html.fromstring(page.data).xpath('//a[text()="Opening Balance"][contains(@href,"opening=1")]'))
     def test_already_corrected_source_and_audit_reversal_cannot_be_corrected_again(self):
         row_id=self.seed()
         first=self.edit_form(row_id)

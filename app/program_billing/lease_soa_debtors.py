@@ -11,6 +11,8 @@ def account(property_id,identifier):
     from .tenant_register import selected
     authorise(property_id,identifier)
     record=selected(identifier,allow_incomplete=True)
+    from .tenant_reference import account_number
+    record['account_number']=account_number(identifier)
     record['representative_name']=record.get('signatory_name') or ''
     record['representative_identity_number']=record.get('signatory_identity_number') or ''
     return record
@@ -21,7 +23,8 @@ def workspace(prop,tenant,*,data=None,errors=None,status=200):
     from .lease_soa import tenants_for
     from .lease_soa_ledger import transactions
     problem=readiness()
-    identifier=request.form.get('debtor_id',type=int) if request.method=='POST' else request.args.get('debtor_edit',type=int)
+    detail_post=request.method=='POST' and request.form.get('action') not in ('delete','archive')
+    identifier=(request.form.get('debtor_id',type=int) if detail_post else None) if request.method=='POST' else request.args.get('debtor_edit',type=int)
     if request.values.get('debtor_edit') and identifier is None:abort(400)
     record=account(prop.id,identifier) if identifier is not None else None
     rows=[]
@@ -30,7 +33,7 @@ def workspace(prop,tenant,*,data=None,errors=None,status=200):
         rows.append(dict(row,outstanding=ledger[-1]['balance'] if ledger else Decimal('0.00')))
     response=current_app.make_response((render_template('program_billing/pm_soa_ledger.html',property=prop,tenant=tenant,
         debtor_workspace=True,debtors=rows,debtor_record=record,
-        debtor_form=bool(record or request.args.get('debtor_add')=='1' or request.method=='POST'),
+        debtor_form=bool(record or request.args.get('debtor_add')=='1' or detail_post),
         debtor_data=data if data is not None else record or {},debtor_fields=FIELDS,
         debtor_errors=errors or [],debtor_problem=problem),status))
     response.headers['Cache-Control']='private, no-store'
@@ -85,3 +88,74 @@ def save(property_id,form):
                 abort(409,description='That debtor is linked to another property. No existing account or ledger was changed.')
         db.session.execute(text('UPDATE bil_tenant SET property_id=:p WHERE id=:t AND manager_id=:u AND property_id IS NULL'),{'p':property_id,'t':identifier,'u':current_user.id})
     return identifier,data,[]
+
+
+def recorded_use(identifier):
+    """Conservative PM dependency scan, including legacy tables without FKs."""
+    from sqlalchemy import inspect
+    catalog=inspect(db.session.connection());schema=db.session.scalar(text('SELECT current_schema()'))
+    quote=db.session.connection().dialect.identifier_preparer.quote
+    tables=db.session.scalars(text("SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=:schema AND c.relkind IN ('r','p')"),{'schema':schema}).all()
+    def mentions(value):
+        if isinstance(value,dict):
+            for key,item in value.items():
+                if key in ('tenant_id','tenant_ids'):
+                    candidates=item if isinstance(item,list) else [item]
+                    if any((type(v) in (int,float) and v==identifier) or (isinstance(v,str) and v.isdecimal() and int(v)==identifier) for v in candidates):return True
+                if mentions(item):return True
+        elif isinstance(value,list):return any(mentions(v) for v in value)
+        return False
+    for table in tables:
+        if table=='bil_tenant_identity':
+            if db.session.scalar(text('SELECT EXISTS(SELECT 1 FROM '+quote(schema)+'.bil_tenant_identity WHERE tenant_id=:t AND manager_id IS DISTINCT FROM :u)'),{'t':identifier,'u':current_user.id}):return True
+            continue
+        if not table.startswith(('bil_','pm_')):continue
+        columns={c['name'] for c in catalog.get_columns(table,schema=schema)}
+        if 'tenant_id' in columns and db.session.scalar(text('SELECT EXISTS(SELECT 1 FROM '+quote(schema)+'.'+quote(table)+' WHERE tenant_id=:t)'),{'t':identifier}):return True
+        if table=='bil_lease_draft' and 'items' in columns:
+            for items in db.session.scalars(text('SELECT items FROM '+quote(schema)+'.'+quote(table))):
+                if mentions(items):return True
+    # Include arbitrary/composite referenced keys, not only tenant_id. Also
+    # preserve records referencing a representative that would otherwise cascade.
+    for parent,scope in (('bil_tenant','id'),('bil_tenant_identity','tenant_id')):
+        refs=db.session.execute(text("""SELECT n.nspname,t.relname,
+            array_agg(a.attname ORDER BY k.ord) AS local_columns,
+            array_agg(target.attname ORDER BY k.ord) AS parent_columns
+            FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid
+            JOIN pg_namespace n ON n.oid=t.relnamespace
+            JOIN LATERAL unnest(c.conkey,c.confkey) WITH ORDINALITY k(local_col,foreign_col,ord) ON true
+            JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.local_col
+            JOIN pg_attribute target ON target.attrelid=c.confrelid AND target.attnum=k.foreign_col
+            WHERE c.contype='f' AND c.confrelid=to_regclass(:parent)
+            GROUP BY c.oid,n.nspname,t.relname"""),{'parent':schema+'.'+parent}).all()
+        for namespace,table,local_cols,parent_cols in refs:
+            pairs=set(zip(local_cols,parent_cols))
+            if parent=='bil_tenant' and namespace==schema and table=='bil_tenant_identity' and ('tenant_id','id') in pairs and pairs<={('tenant_id','id'),('manager_id','manager_id')}:continue
+            join=' AND '.join('child.'+quote(local)+'=parent.'+quote(remote) for local,remote in zip(local_cols,parent_cols))
+            query='SELECT EXISTS(SELECT 1 FROM '+quote(namespace)+'.'+quote(table)+' child JOIN '+quote(schema)+'.'+quote(parent)+' parent ON '+join+' WHERE parent.'+quote(scope)+'=:id)'
+            if db.session.scalar(text(query),{'id':identifier}):return True
+    return False
+
+
+def remove(property_id,form):
+    from .tenant_reference import lock_allocation,archived
+    try:identifier=int(form.get('debtor_id',''))
+    except (ValueError,TypeError):abort(400)
+    action=form.get('action')
+    if action not in ('delete','archive') or form.get('confirmation')!=action.upper():
+        abort(400,description='Confirm the requested debtor action.')
+    db.session.execute(text("SET LOCAL lock_timeout='5s'"))
+    db.session.execute(text("SET LOCAL statement_timeout='30s'"))
+    lock_allocation(db.session)
+    account(property_id,identifier)
+    row=db.session.execute(text('SELECT notes FROM bil_tenant WHERE id=:t AND manager_id=:u FOR UPDATE'),{'t':identifier,'u':current_user.id}).one()
+    if action=='archive':
+        if not archived(row.notes):
+            notes=(row.notes or '')+'\n[AIT Debtor Archived]'
+            db.session.execute(text('UPDATE bil_tenant SET notes=:notes WHERE id=:t AND manager_id=:u'),{'notes':notes,'t':identifier,'u':current_user.id})
+        return 'Debtor archived. All financial records remain available.'
+    if recorded_use(identifier):
+        abort(409,description='This debtor has financial or linked records and cannot be deleted. Use Archive instead.')
+    db.session.execute(text('DELETE FROM bil_tenant_identity WHERE tenant_id=:t AND manager_id=:u'),{'t':identifier,'u':current_user.id})
+    db.session.execute(text('DELETE FROM bil_tenant WHERE id=:t AND manager_id=:u'),{'t':identifier,'u':current_user.id})
+    return 'Unused debtor permanently deleted.'

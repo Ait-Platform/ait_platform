@@ -35,7 +35,7 @@ class OpeningBalanceTests(unittest.TestCase):
             self.assertEqual(row['posting_notes'],'Opening reconciliation')
             page=self.client.get(self.path(prop,tenant),headers=self.headers)
             tree=html.fromstring(page.data)
-            self.assertEqual(len(tree.xpath('//button[@disabled][text()="Opening Balance"]')),1)
+            self.assertEqual(len(tree.xpath('//a[text()="Opening Balance"][contains(@href,"opening=1")]')),1)
             self.assertNotIn('Opening reconciliation',page.text);self.assertIn(reference,page.text)
             self.assertEqual(tree.xpath('string(//*[@id="ledger-summary"]/tbody/tr/td[4])'),'R '+format(expected,',.2f'))
             self.assertEqual(self.submit(data,prop,tenant).status_code,302) # identical retry

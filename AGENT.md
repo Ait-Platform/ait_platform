@@ -2362,3 +2362,65 @@ migrations or real payment transactions were executed.
 
 Existing private/no-store Sign In response protection also covers shared-login
 responses returned from RCM registration, including invalid-credential retry forms.
+
+
+## PM account lifecycle, opening corrections and branding history - 30 November 2026
+
+PM debtor Account Number is now a six-character uppercase base36 encoding of the
+existing positive PostgreSQL INTEGER tenant ID, zero-padded. This is an injective
+mapping over the entire supported ID range (1..2147483647); the existing primary
+key guarantees uniqueness, with no new sequence, pricing/account table or migration.
+Newly created debtors receive it automatically when their ID is assigned; edits
+and archival never change it. Existing long TR references remain untouched in
+notes and continue resolving. Account lookup accepts the new compact number under
+the same manager scope. Do not rewrite old transaction references or issued files.
+
+Opening Balance now opens its current recorded amount/date, with Edit and Close.
+Edit preloads the amount/date and uses the existing pm_soa_002 controlled correction
+engine: required reason, signed scope/stale checks, original immutable entry,
+linked reversal/replacement, actor/timestamp audit and retry protection. Save uses
+that engine; the outstanding balance is read again from the existing ledger.
+Original opening markers and duplicate-opening constraints remain intact. Repeat
+corrections target the latest uncorrected replacement rather than the original.
+No balance column is manually overwritten and no new posting engine was added.
+
+The SOA letterhead/logo register is table-based with Select, Clear selection,
+Edit and confirmed Delete. Editing creates a new branding version and records its
+predecessor, preserving old text/images and private asset bytes. Selected versions
+transfer selection only after a successful new save. Delete logically retires the
+register entry and clears current selection; it never removes historical private
+files or rewrites issued statements. Historical asset URLs remain ownership- and
+integrity-checked. Image replacement reuses existing image/PDF validation and R2
+storage; no folder-system work or public asset exposure is introduced.
+
+Debtor Delete requires explicit confirmation and is limited to genuinely unused,
+unlinked accounts. Under the existing account-allocation and row locks, scan PM
+financial/legacy tenant links, recursive lease/draft/history snapshots and incoming
+foreign keys (including unknown dependencies). Any recorded use blocks deletion
+and offers Archive. Only an unused debtor and its owned representative rows may
+be permanently deleted. Cross-manager/property actions remain forbidden. Failure
+rolls back all deletion writes. A deleted current account returns to another owned
+account or the property selection page, never a nonexistent ledger.
+
+Archive is separate reserved tenant-note metadata, not the operational is_active
+flag used by utilities. It retains IDs, references, all transactions, schedules,
+lease records and document access. The register marks archived debtors; financial
+rules/contracts/scheduled charges are not silently cancelled by archival. Deleting
+an archived account is still blocked whenever it has recorded use. Keep METSOA,
+tariffs, calculations and existing SOA generation unchanged.
+
+No new migrations, production writes or physical historical-file deletions were
+performed. Existing controlled-correction/branding schema prerequisites remain;
+never auto-run migrations to enable a form. RCM/Stage4, Folder Management and
+unrelated architecture HOLDs remain unchanged.
+
+Verification:78 focused PM tests and11 subtests passed. Coverage includes six-
+character uniqueness across10001 sample/boundary IDs and legacy/new manager-scoped
+reference resolution; browser-confirmed cancel/accept deletion; blocked financial,
+legacy schedule, historical draft, arbitrary/composite-key and representative
+cascade dependencies; archival without ledger changes; repeated audited opening
+corrections and legacy validation errors; versioned image/text branding, selection
+clearing, confirmed removal and byte-identical retained historical assets. Existing
+ledger, fixed-charge, correction, statement and navigation regressions pass.
+Python/Jinja syntax and diff checks pass. Live production/Windows confirmation is
+still outstanding; no production migration, record or historical file was changed.

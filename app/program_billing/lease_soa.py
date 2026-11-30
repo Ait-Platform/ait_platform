@@ -4,7 +4,7 @@ from flask_login import current_user
 from flask import abort
 from app.extensions import db
 from .lease_certificate import selected_tenants
-from .tenant_reference import read as tenant_reference
+from .tenant_reference import read as tenant_reference,account_number,archived
 
 
 def tenants_for(property_id, manager_id=None):
@@ -49,5 +49,5 @@ def tenants_for(property_id, manager_id=None):
         abort(503,description='Tenant manager ownership cannot be verified in the available PM register schema.')
     manager_scope=' AND manager_id=:u'
     for row in db.session.execute(text('SELECT id,name,email,phone,notes FROM bil_tenant WHERE id=ANY(:ids)'+manager_scope+' ORDER BY name,id'),dict(u=owner,ids=list(identifiers))).mappings():
-        entry=dict(row);entry['tenant_reference']=tenant_reference(entry.pop('notes'));entry['draft_id']=identifiers[row['id']];result.append(entry)
+        entry=dict(row);entry['account_number']=account_number(row['id']);entry['archived']=archived(row['notes']);entry['tenant_reference']=tenant_reference(entry.pop('notes'));entry['draft_id']=identifiers[row['id']];result.append(entry)
     return result

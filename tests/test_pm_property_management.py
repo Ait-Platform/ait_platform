@@ -55,11 +55,15 @@ class PropertyManagementTests(unittest.TestCase):
         login = LoginManager(self.app)
         login.user_loader(lambda identifier: Identity(int(identifier)))
         modules = {}
-        for name in ('app','app.models','app.program_billing','app.extensions','app.models.billing','app.program_billing.routes','app.program_billing.lease_management'):
+        for name in ('app','app.models','app.program_billing','app.extensions','app.models.billing','app.program_billing.routes','app.program_billing.lease_management','app.program_billing.directory_register'):
             modules[name] = types.ModuleType(name)
             modules[name].__path__ = []
+        # Let current PM helper modules resolve within this isolated package.
+        modules['app.program_billing'].__path__ = [str(ROOT/'app/program_billing')]
         modules['app.extensions'].db = types.SimpleNamespace(session=self.session)
         modules['app.models.billing'].BilProperty = Property
+        # Isolate the existing folder module: these fixtures test properties/leases.
+        blueprint.add_url_rule('/fixture/folders',endpoint='directory_register',view_func=lambda:'Existing Folders')
         modules['app.program_billing.routes'].billing_bp = blueprint
         modules['app.program_billing.lease_management'].render_pm_template = render_template
         module_patch = patch.dict(sys.modules, modules);module_patch.start();self.addCleanup(module_patch.stop)

@@ -37,7 +37,7 @@ def rows():
         entry=party(dict(row));entry['tenant_reference']=read(entry.pop('notes',None));result.append(entry)
     return result
 
-def selected(identifier,assign_reference=False):
+def selected(identifier,assign_reference=False,*,allow_incomplete=False):
     problem=readiness()
     if problem:abort(503,description=problem)
     try:identifier=int(identifier)
@@ -50,7 +50,7 @@ def selected(identifier,assign_reference=False):
     from .lease_text import party
     from .tenant_reference import read
     result=party(dict(row));result['tenant_reference']=read(result.pop('notes',None))
-    if result['party_type']=='juristic_person' and not result['representative_id']:
+    if result['party_type']=='juristic_person' and not result['representative_id'] and not allow_incomplete:
         abort(409,description='The selected juristic tenant has no saved representative.')
     if result['party_type']=='natural_person':
         for key in ('signatory_name','signatory_identity_number','signatory_capacity','representative_phone','representative_email'):result[key]=''
@@ -103,7 +103,7 @@ def units(property_id):
     if not {'id','name','property_id'}<=columns:return []
     return db.session.execute(text('SELECT u.id,u.name FROM bil_sectional_unit u JOIN bil_property p ON p.id=u.property_id WHERE p.id=:p AND p.manager_id=:u AND p.is_archived=false ORDER BY u.name,u.id'),{'p':property_id,'u':current_user.id}).mappings().all()
 
-def save(data):
+def save(data, *, complete_manager_references=True):
     from .tenant_reference import lock_allocation,ensure_for_manager
     lock_allocation(db.session)
     params={k:data[k] for k in ('party_type','identity_number','address','email','phone')}
@@ -123,7 +123,7 @@ def save(data):
                 'i':data['representative_identity_number'],'p':data['representative_phone'],'e':data['representative_email']})
     from .tenant_reference import ensure
     ensure(db.session,tenant_id,current_user.id)
-    ensure_for_manager(db.session,current_user.id)
+    if complete_manager_references:ensure_for_manager(db.session,current_user.id)
     return tenant_id
 
 @billing_bp.route('/billing/leases/property/<int:property_id>/tenants/select',methods=['GET','POST'],endpoint='lease_select_tenants')

@@ -6,7 +6,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../app/static/js/pm_tena
 assert.equal(representative.hidden,true);assert.equal(representative.disabled,true);assert.equal(identityLabel.textContent,"ID Number");
 type.value='juristic_person';type.change();assert.equal(representative.hidden,false);assert.equal(representative.disabled,false);assert.equal(identityLabel.textContent,"Registration Number");
 type.value='natural_person';type.change();assert.equal(representative.hidden,true);assert.equal(representative.disabled,true);assert.equal(identityLabel.textContent,"ID Number");
-const html=fs.readFileSync(path.join(__dirname,'../templates/program_billing/lease_tenants.html'),'utf8');
+const html=fs.readFileSync(path.join(__dirname,'../templates/program_billing/lease_tenants.html'),'utf8')+fs.readFileSync(path.join(__dirname,'../templates/program_billing/tenant_details_fields.html'),'utf8');
 assert.ok(html.includes('>Representative</legend>'));
 assert.ok(!html.includes('Property / unit assignment'));
 assert.ok(!html.includes('name="property_id"'));assert.ok(!html.includes('name="sectional_unit_id"'));

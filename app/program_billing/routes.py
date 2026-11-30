@@ -3197,6 +3197,9 @@ def pm_soa_ledger(property_id,tenant_id,error=None,status=200):
     if prop is None:abort(404)
     tenant=next((row for row in tenants_for(property_id) if row['id']==tenant_id),None)
     if tenant is None:abort(404)
+    if request.args.get('debtors')=='1':
+        from .lease_soa_debtors import workspace
+        return workspace(prop,tenant)
     from .lease_soa_posting import token,has_opening,DEBIT_DESCRIPTIONS,CREDIT_DESCRIPTIONS
     from .lease_soa_dates import today,effective_date
     correction=None
@@ -3229,6 +3232,37 @@ def pm_soa_ledger(property_id,tenant_id,error=None,status=200):
         correction=correction,correction_opening=bool(correction and (correction['kind'] in ('opening_balance','opening_adjustment') or (correction['description'] or '').strip().lower()=='opening balance')),
         opening_recorded=has_opening(tenant_id),
         descriptions=DEBIT_DESCRIPTIONS[6:] if kind=='charge' else CREDIT_DESCRIPTIONS),status
+
+
+@billing_bp.route('/manager/tenant_accounts/<int:property_id>/tenant/<int:tenant_id>/ledger/debtors',methods=['POST'],endpoint='pm_soa_save_debtor')
+@login_required
+def pm_soa_save_debtor(property_id,tenant_id):
+    from .lease_soa_posting import authorise
+    from .lease_soa_debtors import save,workspace
+    from .lease_soa import tenants_for
+    from sqlalchemy.exc import IntegrityError,SQLAlchemyError
+    from werkzeug.exceptions import HTTPException
+    authorise(property_id,tenant_id)
+    prop=db.session.query(BilProperty.id,BilProperty.name).filter(BilProperty.id==property_id,BilProperty.manager_id==current_user.id,BilProperty.is_archived==False).first()
+    tenant=next(t for t in tenants_for(property_id) if t['id']==tenant_id)
+    try:
+        identifier,data,errors=save(property_id,request.form)
+        if errors:
+            db.session.rollback()
+            return workspace(prop,tenant,data=data,errors=errors,status=400)
+        db.session.commit()
+    except HTTPException:
+        db.session.rollback();raise
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        original=getattr(exc,'orig',None)
+        code=getattr(original,'sqlstate',None) or getattr(original,'pgcode',None)
+        if isinstance(exc,IntegrityError) and code=='23505':
+            return workspace(prop,tenant,data=request.form.to_dict(),errors=['Another registered debtor already uses those identity details. Existing accounts were preserved.'],status=409)
+        current_app.logger.error('PM debtor details save failed: class=%s sqlstate=%s',type(exc).__name__,code or 'none')
+        return workspace(prop,tenant,data=request.form.to_dict(),errors=['Debtor details could not be saved. No success was confirmed; retry or contact support.'],status=503)
+    flash('Debtor details saved. Financial transactions remain unchanged.','success')
+    return redirect(url_for('billing_bp.pm_soa_ledger',property_id=property_id,tenant_id=tenant_id,debtors='1'))
 
 
 @billing_bp.route('/manager/tenant_accounts/<int:property_id>/tenant/<int:tenant_id>/ledger/post',methods=['POST'],endpoint='pm_soa_post')

@@ -2259,3 +2259,60 @@ privileges, duplicate/inactive accounts, CSRF, full194-country displayed-name so
 and unchanged exclusions. Python/Jinja parsing and diff checks pass. No real payment,
 production price change or migration was performed; live user confirmation of the
 registration/payment continuation remains outstanding.
+
+
+## Temporary RCM HOLD and PM month-end debtor management - 30 November 2026
+
+**RCM development is temporarily on HOLD at the user's request. Prioritise PM
+month-end processing.** Preserve all completed RCM and Global Pricing work; do not
+resume RCM development under earlier autonomous authority until explicitly lifted.
+Folder Management, broader country architecture and Stage4 HOLDs remain unchanged.
+
+PM Tenant Ledger now starts with Debtors, then Charges, Payment, Fixed Charges,
+Opening Balance, Letterhead and SOA. Debtors opens one collapsible work area within
+the same ledger hub. Add Debtor and Edit open shared tenant fields there; Cancel
+returns to the register and Close collapses the area back to the ledger. Opening
+a posting action closes the debtor work area. The table shows Registered Debtor,
+Account Number, right-aligned Outstanding Balance and Edit. Select the registered
+name to open that debtor's existing ledger.
+
+Reuse `bil_tenant`, `bil_tenant_identity`, the existing tenant validation/natural-
+juristic representative controls, account-reference allocator and PM ledger reader.
+Do not use the cross-programme `debtor` table or create another ledger/accounting
+engine. Distinct new accounts are property-linked and receive stable references;
+repeated creation of the same identity reuses its existing account. Cross-property
+registered identities are not moved, copied or silently merged. Existing identity
+uniqueness remains enforced. Detail edits preserve IDs, property/unit links,
+existing reference/notes and financial rows. Incomplete representative details may
+be repaired in debtor management without relaxing strict lease-selection validation.
+Creating/editing a debtor never posts an opening balance, charge, payment or fixed
+schedule and never rewrites saved lease/document snapshots or historic transactions.
+
+Every GET/POST verifies the authenticated manager and authorised property/account;
+CSRF and database duplicate guards remain active. Saves commit tenant and
+representative together, roll back on failure and show meaningful errors. Only the
+selected account receives a missing reference; do not backfill unrelated properties'
+records from this workflow. Sensitive work-area responses are private/no-store.
+
+Follow PM Tailwind/hub conventions: subject strip, title/Back, light visible field
+and working-area borders, soft coloured buttons, one work area and table registers.
+METSOA calculations, tariffs, existing SOA generation and PM Folder Management
+application code remain unchanged. No new migration or production database action.
+
+Test-only fixture compatibility now stubs the already existing PM folder module/
+endpoint and resolves existing PM helper modules; this does not lift any HOLD or
+change folder functionality. Existing shared tenant form fields were extracted to
+one partial, with the representative JavaScript reused unchanged.
+
+Verification:62 focused PM tests and11 subtests passed, covering debtor browser
+Add/Edit/Close, representative toggle/repair, CSRF/property/manager isolation,
+duplicate identity and replay protection, stable account references, unchanged
+transactions/lease snapshots, failed-save rollback and existing ledger/posting/
+opening/fixed-charge/correction/SOA/navigation behaviour. Four existing lease
+register integration tests explicitly skipped because their prepared migration
+worktree is unavailable. No migrations were executed to enable those tests.
+The existing standalone Node harness could not run (Node CLI absent); equivalent
+representative behaviour was verified in the browser using the original JS.
+Python/Jinja syntax and diff checks pass. Live Windows/production confirmation
+remains outstanding. No production records were modified; unrelated local work
+remains preserved.

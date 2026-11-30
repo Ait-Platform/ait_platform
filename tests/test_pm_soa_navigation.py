@@ -40,7 +40,7 @@ class LedgerNavigationTests(unittest.TestCase):
         tree=html.fromstring(dashboard.data)
         self.assertFalse(tree.xpath('//nav[@aria-label="Property Management"]/a[text()="Ledger"]'))
         self.assertEqual(tree.xpath('//nav/a[@aria-current="page"]/text()'),['Property & Owner'])
-        self.assertEqual(tree.xpath('//nav[@aria-label="Property Management"]/a/text()'),['Property & Owner','Lease','Property Portfolio'])
+        self.assertEqual(tree.xpath('//nav[@aria-label="Property Management"]/a/text()'),['Property & Owner','Lease','Property Portfolio','Folders'])
         self.assertNotIn('Unrelated property',dashboard.text)
         self.assertFalse(tree.xpath('//select[@id="soa-property"]|//input[@type="radio"]|//form[@id="property-ledger-form"]|//button[text()="Open Ledger"]'))
         rows=tree.xpath('//*[@id="my-properties-table"]/tbody/tr')
@@ -70,7 +70,7 @@ class LedgerNavigationTests(unittest.TestCase):
         for link in links:
             ledger=self.client.get(link,headers=self.headers)
             self.assertEqual(ledger.status_code,200)
-            self.assertEqual(html.fromstring(ledger.data).xpath('//*[@id="ledger-actions"]/*/text()'),['Charges','Payment','Fixed Charges','Opening Balance','Letterhead','SOA'])
+            self.assertEqual(html.fromstring(ledger.data).xpath('//*[@id="ledger-actions"]/*/text()'),['Debtors','Charges','Payment','Fixed Charges','Opening Balance','Letterhead','SOA'])
         self.assertEqual(self.session.execute(text('SELECT * FROM bil_tenant_ledger')).all(),before)
     def test_permissions_direct_urls_and_legacy_bookmarks_are_preserved(self):
         self.assertEqual(self.client.get(self.url+'?property_id=28&workflow=ledger',headers=self.headers).status_code,404)

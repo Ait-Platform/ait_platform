@@ -38,7 +38,7 @@ class RecentSOATests(unittest.TestCase):
         env=dict(__package__='app.program_billing',billing_bp=types.SimpleNamespace(route=lambda *args,**kw:lambda f:f,get=lambda *args,**kw:lambda f:f),login_required=authenticated,abort=abort,db=self.db,BilProperty=Property,current_user=self.user,request=request,render_template=render_template,flash=flash,redirect=redirect,url_for=url_for,current_app=current_app)
         fixture.functions('app/program_billing/routes.py',{'tenant_accounts','pm_soa_ledger','pm_soa_post','pm_soa_correct','pm_soa_save_fixed','pm_soa_fixed_page','pm_soa_rent_plan_action','pm_soa_rent_page','pm_soa_utilities_page','pm_soa_rent_later','pm_soa_post_utility','pm_soa_branding','pm_soa_brand_asset','pm_soa_statement'},env)
         self.app._got_first_request=False;self.app.add_url_rule('/manager/tenant_accounts',endpoint='billing_bp.tenant_accounts',view_func=env['tenant_accounts'])
-        for endpoint in ('learner_dashboard','utilities_hub','property_portfolio','lease_live_view'):
+        for endpoint in ('learner_dashboard','utilities_hub','property_portfolio','lease_live_view','directory_register'):
             if 'billing_bp.'+endpoint not in self.app.view_functions:self.app.add_url_rule('/soa-test/'+endpoint,endpoint='billing_bp.'+endpoint,view_func=lambda:'Existing PM action')
         self.app.add_url_rule('/manager/leases',endpoint='billing_bp.pm_lease_management',defaults={'property_id':None},view_func=self.app.view_functions['billing_bp.pm_lease_management'])
         self.app.add_url_rule('/manager/tenant_accounts/<int:property_id>/tenant/<int:tenant_id>/ledger',endpoint='billing_bp.pm_soa_ledger',view_func=env['pm_soa_ledger'])

@@ -183,4 +183,6 @@ def append_entry(tenant_id, txn_date, description, kind, amount, key, digest, no
     db.session.execute(text("""UPDATE bil_tenant_ledger
         SET posting_key=:key,posting_hash=:digest,posting_notes=:notes WHERE id=:id"""),
         dict(key=key,digest=digest,notes=notes or None,id=entry.id))
+    from .pm_debtor_lifecycle import mark_test_record
+    mark_test_record(tenant_id,entry.id)
     return entry.id

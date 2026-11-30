@@ -2366,6 +2366,10 @@ responses returned from RCM registration, including invalid-credential retry for
 
 ## PM account lifecycle, opening corrections and branding history - 30 November 2026
 
+Historical implementation at `5d352e48`: the base36 display and metadata-only
+archive semantics below are superseded by the Customer/Debtor Code and PM
+lifecycle standard recorded later. Opening corrections and branding remain valid.
+
 PM debtor Account Number is now a six-character uppercase base36 encoding of the
 existing positive PostgreSQL INTEGER tenant ID, zero-padded. This is an injective
 mapping over the entire supported ID range (1..2147483647); the existing primary
@@ -2471,3 +2475,100 @@ confirmation and stale-country tabs fail before creating an order; changed-price
 failed-payment and duplicate-credit regressions pass. Python/Jinja parsing and
 patch formatting pass. Production live verification of the revised screens and
 real payment completion remains outstanding; no real gateway payment was made.
+
+
+## Reusable AIT Customer/Debtor Code and PM lifecycle standard - 30 November 2026
+
+Customer/Debtor Code is the first three letters of the registered debtor name,
+uppercase, followed by the complete decimal database ID padded to a MINIMUM of
+three digits. Examples: Marelise1 -> MAR001; Marelise11 -> MAR011; Marelise12 ->
+MAR012; Warner Beach Hospital25 -> WAR025; Graham123 -> GRA123; Graham1234 ->
+GRA1234. Do not truncate IDs above999. PM preserves name letters (including accented letters), removes punctuation/
+spacing for the prefix and pads short/letterless prefixes with X (Li -> LIX).
+The fixed three-letter prefix plus the globally unique full PM ID prevents code
+collisions. Assign once, persist and never rename the code when details change.
+This is the reusable architectural standard; only PM is implemented by this task.
+
+Prepared forward migration `pm_debtor_lifecycle_001` follows `pm_soa_004` and
+requires `pm_tenant_002`. It adds customer_code, pm_archived_at, append-only
+pm_lifecycle_history and creation-only pm_test_origin to bil_tenant; a unique
+constraint, format/ID check and trigger enforce permanent automatic codes.
+It backfills codes from each existing name/ID without changing IDs, TR bank
+references, foreign keys, financial rows, issued documents or account balances.
+The code appears in the active/archived register, ledger, account chooser and
+newly generated SOA; original TR payment references remain separately visible.
+Saved historic documents are never rewritten. Existing base36 aliases remain a
+legacy reader only; they are no longer the assigned customer-code standard.
+
+Archive is now a confirmed lifecycle action, removing the account from the active
+Debtor Register. Archived Debtors opens a separate table within the same hub:
+Registered Debtor, Debtor Code, Archived Date, Outstanding Balance, Ledger/Restore.
+Close returns to the active register. Record actor, timestamp and local effective
+date for archive/restore under row locks. Earlier archive markers have no known
+date: display Not recorded (legacy archive), never fabricate a date.
+
+Archive suspends both current PM fixed schedules and legacy recurring definitions.
+Every existing PM automatic materializer checks archival status before inserting
+or rewriting anything; fixed postings serialize on the debtor row and reject dates
+inside recorded archive intervals. The operational is_active flag used by METSOA
+is NOT changed. Preserve all historic ledger rows, lease/document records and debt.
+Archived accounts retain manual payment collection, ledger and historical SOA
+access. Restore requires confirmation, returns the account to the active register
+and does NOT automatically resume schedules or catch up charges. Managers must
+review and explicitly re-enable appropriate schedules; no debt is written off.
+
+### Controlled PM test-data cleanup
+
+Ordinary unused debtor deletion retains the existing conservative dependency guard.
+Used-account deletion is Admin-only, limited to newly provisioned test debtors
+with immutable Admin/manager/property/timestamp provenance assigned at INSERT.
+There is no action to relabel a live or existing unverified account as test data.
+Legacy used test accounts without trusted original provenance remain protected;
+names, small balances and an Admin checkbox are not proof of historical test use.
+
+Admin explicitly labels each simulated manual posting/correction as test data.
+Only those unchanged rows receive per-record fingerprints in bil_pm_test_record.
+Ordinary receipts, imports, bank allocations, automatic/metered postings, leases,
+historical draft snapshots, statutory/shared records and unknown dependencies
+block cleanup. Actual live financial records cannot be swept up by a debtor flag.
+The review lists every discovered record/dependency before enabling deletion.
+Recheck ownership/Admin permission, CSRF, immutable provenance, exact row hashes,
+all incoming foreign keys including arbitrary/composite/cascade references, legacy
+no-FK debtor aliases and historic draft JSON. A signed15-minute review, typed exact
+code, reason and explicit browser confirmation are required. Changed records or
+unrecognised links fail closed. Delete only eligible tenant, owned representative,
+explicit simulation rows and their provenance links in ONE transaction, retaining
+a separate bil_pm_test_cleanup inventory/actor/reason audit. Never cascade-delete
+unknown/shared data, remove files, reset references/sequences or use manual SQL.
+A failure rolls back identity, simulation rows and audit together.
+
+### Deployment and preservation
+
+The prepared migration has NOT been applied in production. Durable code assignment,
+archive/restore and Admin test cleanup require that approved schema. Existing
+ordinary create/edit, payment and read workflows remain compatible through
+to_jsonb field discovery and stable legacy base36 display until the approved
+schema supplies permanent codes, with a visible migration notice. Never run
+startup DDL or a migration automatically. Deploy this
+schema-dependent functionality in coordination with separately authorised migration.
+No production debtor has been deleted or reclassified. RCM changes after5d352e48,
+unrelated local work, opening-balance corrections, branding, METSOA calculations,
+tariffs, other programmes and all unrelated HOLDs remain preserved.
+
+
+Verification:125 focused PM tests and11 subtests passed on identity-guarded LOCAL
+PostgreSQL TEMP tables. Coverage includes unique full-ID name codes, permanent
+name-edit assignment and database guards; legacy references; confirmed archive/
+restore, suspended current/legacy recurring paths, retained balances, payment
+collection and actual historical SOA rendering; Admin-only creation/provenance,
+reviewed simulation cleanup, protected bank/statutory/FK/historical dependencies,
+stale/forged confirmations and complete cleanup rollback with audit preservation.
+Browser tests verify archive/restore and test-deletion cancel/confirm flows and
+one work area. Prepared migration backfill and transactional DDL rollback pass.
+Existing financial corrections, branding, fixed/utilities/rent plans, navigation
+and METSOA transfer regressions pass. A missing-migration regression confirms
+ordinary creation/editing/payment-compatible ledger reads remain available while
+new lifecycle actions fail closed. Python/Jinja parsing and diff checks pass.
+These are automated local results, not live Windows/production verification.
+The new production migration and any actual production deletion await separate
+explicit approval; no production data, migration, payment or files were changed.

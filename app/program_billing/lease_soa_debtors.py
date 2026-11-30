@@ -11,8 +11,9 @@ def account(property_id,identifier):
     from .tenant_register import selected
     authorise(property_id,identifier)
     record=selected(identifier,allow_incomplete=True)
-    from .tenant_reference import account_number
-    record['account_number']=account_number(identifier)
+    from .tenant_reference import customer_code,account_number
+    assigned=db.session.scalar(text("SELECT to_jsonb(t)->>'customer_code' FROM bil_tenant t WHERE id=:t AND manager_id=:u"),{'t':identifier,'u':current_user.id})
+    record['account_number']=customer_code(identifier,record['legal_name'],assigned) if assigned else account_number(identifier)
     record['representative_name']=record.get('signatory_name') or ''
     record['representative_identity_number']=record.get('signatory_identity_number') or ''
     return record
@@ -23,7 +24,7 @@ def workspace(prop,tenant,*,data=None,errors=None,status=200):
     from .lease_soa import tenants_for
     from .lease_soa_ledger import transactions
     problem=readiness()
-    detail_post=request.method=='POST' and request.form.get('action') not in ('delete','archive')
+    detail_post=request.method=='POST' and request.form.get('action') not in ('delete','archive','restore','test_delete')
     identifier=(request.form.get('debtor_id',type=int) if detail_post else None) if request.method=='POST' else request.args.get('debtor_edit',type=int)
     if request.values.get('debtor_edit') and identifier is None:abort(400)
     record=account(prop.id,identifier) if identifier is not None else None
@@ -31,8 +32,15 @@ def workspace(prop,tenant,*,data=None,errors=None,status=200):
     for row in tenants_for(prop.id):
         ledger=transactions(row['id'])
         rows.append(dict(row,outstanding=ledger[-1]['balance'] if ledger else Decimal('0.00')))
+    from .pm_debtor_lifecycle import ready,is_admin
+    archived_view=request.args.get('archived_debtors')=='1' or request.form.get('action')=='restore'
+    review=None
+    if request.args.get('test_delete'):
+        from .pm_debtor_test_cleanup import review as review_test
+        review=review_test(prop.id,request.args.get('test_delete',type=int))
     response=current_app.make_response((render_template('program_billing/pm_soa_ledger.html',property=prop,tenant=tenant,
-        debtor_workspace=True,debtors=rows,debtor_record=record,
+        debtor_workspace=True,debtors=[r for r in rows if r['archived']==archived_view],debtor_record=record,
+        archived_debtors=archived_view,lifecycle_ready=ready(),debtor_admin=is_admin(),test_deletion_review=review,
         debtor_form=bool(record or request.args.get('debtor_add')=='1' or detail_post),
         debtor_data=data if data is not None else record or {},debtor_fields=FIELDS,
         debtor_errors=errors or [],debtor_problem=problem),status))
@@ -57,6 +65,7 @@ def save(property_id,form):
     lock_allocation(db.session)
     raw=form.get('debtor_id','').strip()
     if raw:
+        if form.get('create_test'):abort(409,description='An existing debtor cannot be reclassified as test data.')
         try:identifier=int(raw)
         except ValueError:abort(400)
         account(property_id,identifier)
@@ -77,7 +86,9 @@ def save(property_id,form):
             AND party_type=:party_type AND lower(replace(identity_number,' ',''))=lower(replace(:identity_number,' ','')) FOR UPDATE"""),dict(data,u=current_user.id))
         if existing is not None and not any(t['id']==existing for t in tenants_for(property_id)):
             abort(409,description='That identity already has a registered account outside this property. No account was moved or copied.')
-        identifier=register.save(data,complete_manager_references=False)
+        from .pm_debtor_lifecycle import test_origin
+        origin=test_origin(property_id,form)
+        identifier=register.save(data,complete_manager_references=False,**({'test_origin':origin} if origin else {}))
         row=db.session.execute(text('SELECT property_id FROM bil_tenant WHERE id=:t AND manager_id=:u FOR UPDATE'),{'t':identifier,'u':current_user.id}).one()
         if row.property_id not in (None,property_id):
             abort(409,description='That registered debtor belongs to another property. No account was moved or copied.')
@@ -142,18 +153,19 @@ def remove(property_id,form):
     try:identifier=int(form.get('debtor_id',''))
     except (ValueError,TypeError):abort(400)
     action=form.get('action')
-    if action not in ('delete','archive') or form.get('confirmation')!=action.upper():
+    if action not in ('delete','archive','restore','test_delete') or form.get('confirmation')!=action.upper():
         abort(400,description='Confirm the requested debtor action.')
     db.session.execute(text("SET LOCAL lock_timeout='5s'"))
     db.session.execute(text("SET LOCAL statement_timeout='30s'"))
     lock_allocation(db.session)
     account(property_id,identifier)
     row=db.session.execute(text('SELECT notes FROM bil_tenant WHERE id=:t AND manager_id=:u FOR UPDATE'),{'t':identifier,'u':current_user.id}).one()
-    if action=='archive':
-        if not archived(row.notes):
-            notes=(row.notes or '')+'\n[AIT Debtor Archived]'
-            db.session.execute(text('UPDATE bil_tenant SET notes=:notes WHERE id=:t AND manager_id=:u'),{'notes':notes,'t':identifier,'u':current_user.id})
-        return 'Debtor archived. All financial records remain available.'
+    if action in ('archive','restore'):
+        from .pm_debtor_lifecycle import change_archive
+        return change_archive(identifier,action)
+    if action=='test_delete':
+        from .pm_debtor_test_cleanup import delete
+        return delete(property_id,identifier,form)
     if recorded_use(identifier):
         abort(409,description='This debtor has financial or linked records and cannot be deleted. Use Archive instead.')
     db.session.execute(text('DELETE FROM bil_tenant_identity WHERE tenant_id=:t AND manager_id=:u'),{'t':identifier,'u':current_user.id})

@@ -103,7 +103,7 @@ def units(property_id):
     if not {'id','name','property_id'}<=columns:return []
     return db.session.execute(text('SELECT u.id,u.name FROM bil_sectional_unit u JOIN bil_property p ON p.id=u.property_id WHERE p.id=:p AND p.manager_id=:u AND p.is_archived=false ORDER BY u.name,u.id'),{'p':property_id,'u':current_user.id}).mappings().all()
 
-def save(data, *, complete_manager_references=True):
+def save(data, *, complete_manager_references=True, test_origin=None):
     from .tenant_reference import lock_allocation,ensure_for_manager
     lock_allocation(db.session)
     params={k:data[k] for k in ('party_type','identity_number','address','email','phone')}
@@ -113,9 +113,16 @@ def save(data, *, complete_manager_references=True):
     columns={c['name'] for c in inspect(db.session.connection()).get_columns('bil_tenant')}
     for key,value in {'rent_includes_metro':0,'email_statements':False,'is_active':True}.items():
         if key in columns:params[key]=value
-    statement='INSERT INTO bil_tenant ('+', '.join(params)+') VALUES ('+', '.join(':'+k for k in params)+") ON CONFLICT (manager_id,party_type,lower(replace(identity_number,' ',''))) DO NOTHING RETURNING id"
+    if test_origin is not None:
+        from .pm_debtor_lifecycle import require_schema,is_admin
+        if not is_admin() or test_origin.get('manager_id')!=current_user.id:abort(403)
+        require_schema()
+        import json
+        params['pm_test_origin']=json.dumps(test_origin)
+    statement='INSERT INTO bil_tenant ('+', '.join(params)+') VALUES ('+', '.join('CAST(:pm_test_origin AS json)' if k=='pm_test_origin' else ':'+k for k in params)+") ON CONFLICT (manager_id,party_type,lower(replace(identity_number,' ',''))) DO NOTHING RETURNING id"
     tenant_id=db.session.execute(text(statement),params).scalar_one_or_none()
     if tenant_id is None:
+        if test_origin is not None:abort(409,description='Existing accounts cannot be adopted or reclassified as test debtors.')
         tenant_id=db.session.execute(text("SELECT id FROM bil_tenant WHERE manager_id=:manager_id AND party_type=:party_type AND lower(replace(identity_number,' ',''))=lower(replace(:identity_number,' ','')) FOR UPDATE"),params).scalar_one()
     if data['party_type']=='juristic_person':
         db.session.execute(text("""INSERT INTO bil_tenant_identity (tenant_id,manager_id,legal_name,identity_number,phone,email)

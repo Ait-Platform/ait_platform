@@ -2873,6 +2873,9 @@ def materialize_recurring_for_month_sql(tenant_id: int, month_ym: str):
     Ensure recurring rows are inserted into bil_tenant_ledger for this month.
     No ORM, only SQL.
     """
+    from app.program_billing.pm_debtor_lifecycle import recurring_allowed
+    from datetime import date as lifecycle_date
+    if not recurring_allowed(db.session,tenant_id,lifecycle_date.fromisoformat(month_ym+'-01')):return
     from datetime import date
     import calendar
 
@@ -2954,6 +2957,9 @@ def ensure_recurring_materialized(tenant_id: int, period_month: str) -> None:
     for the given month (YYYY-MM). Uses deterministic ref 'AUTO:REC:<rec_id>:YYYY-MM'
     to prevent duplicates. Charges are +amount; credits/payments are -amount.
     """
+    from app.program_billing.pm_debtor_lifecycle import recurring_allowed
+    from datetime import date as lifecycle_date
+    if not recurring_allowed(db.session,tenant_id,lifecycle_date.fromisoformat(period_month+'-01')):return
     y, m = [int(x) for x in period_month.split("-")]
     month_start, month_end = _bh_month_bounds(period_month)
 

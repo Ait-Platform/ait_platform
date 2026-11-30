@@ -30,7 +30,7 @@ class DebtorWorkspaceTests(unittest.TestCase):
         self.assertEqual(page.status_code,200,page.text)
         tree=html.fromstring(page.data)
         self.assertEqual(tree.xpath('//*[@id="ledger-actions"]/a/text()'),['Debtors','Charges','Payment','Fixed Charges','Opening Balance','Letterhead','SOA'])
-        self.assertEqual(tree.xpath('//*[@id="pm-debtor-register"]/thead/tr/th/text()'),['Registered Debtor','Account Number','Outstanding Balance','Actions'])
+        self.assertEqual(tree.xpath('//*[@id="pm-debtor-register"]/thead/tr/th/text()'),['Registered Debtor','Debtor Code','Outstanding Balance','Actions'])
         rows=tree.xpath('//*[@id="pm-debtor-register"]/tbody/tr')
         self.assertEqual([r[2].text_content() for r in rows],['R 80.05','R 15.25'])
         self.assertTrue(all('text-right' in r[2].get('class','') for r in rows))

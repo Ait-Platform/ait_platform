@@ -16,19 +16,21 @@ class AccountLifecycleTests(unittest.TestCase):
     path=debtors.DebtorWorkspaceTests.path
     post=debtors.DebtorWorkspaceTests.post
     debtor_payload=debtors.DebtorWorkspaceTests.debtor_payload
-    def test_six_character_unique_account_and_original_reference_resolution(self):
-        from app.program_billing.tenant_reference import account_number,resolve,read
-        codes=[account_number(i) for i in range(1,10001)]+[account_number(2147483647)]
-        self.assertEqual(len(set(codes)),len(codes));self.assertTrue(all(len(v)==6 for v in codes))
+    def test_permanent_name_code_and_original_reference_resolution(self):
+        from app.program_billing.tenant_reference import customer_code,resolve,read
+        codes=[customer_code(i,'Marelise') for i in range(1,10001)]+[customer_code(2147483647,'Marelise')]
+        self.assertEqual(len(set(codes)),len(codes))
+        for name,identifier,expected in [('Marelise',1,'MAR001'),('Marelise',11,'MAR011'),('Marelise',12,'MAR012'),('Warner Beach Hospital',25,'WAR025'),('Graham',123,'GRA123'),('Graham',1234,'GRA1234')]:
+            self.assertEqual(customer_code(identifier,name),expected)
         self.assertEqual(self.post(self.debtor_payload()).status_code,302)
-        row=self.session.execute(text("SELECT id,notes FROM bil_tenant WHERE identity_number='NEW-100'")).one()
-        code=account_number(row.id)
+        row=self.session.execute(text("SELECT id,notes,customer_code FROM bil_tenant WHERE identity_number='NEW-100'")).one()
+        code=row.customer_code
         self.assertEqual(resolve(self.session,7,code)['id'],row.id)
         self.assertEqual(resolve(self.session,7,read(row.notes))['id'],row.id)
         self.assertIsNone(resolve(self.session,8,code))
-        page=self.client.get(self.path()+'?debtors=1',headers=self.headers)
-        refs=html.fromstring(page.data).xpath('//*[@id="pm-debtor-register"]/tbody/tr/td[2]/text()')
-        self.assertTrue(all(len(ref)==6 for ref in refs))
+        self.assertEqual(self.post(self.debtor_payload(debtor_id=str(row.id),legal_name='Renamed Person')).status_code,302)
+        self.assertEqual(self.session.scalar(text('SELECT customer_code FROM bil_tenant WHERE id=:t'),{'t':row.id}),code)
+        self.assertIn(code,self.client.get(self.path()+'?debtors=1',headers=self.headers).text)
     def test_confirmed_unused_delete_financial_archive_and_dependency_protection(self):
         self.post(self.debtor_payload())
         identifier=self.session.execute(text("SELECT id FROM bil_tenant WHERE identity_number='NEW-100'")).scalar()
@@ -41,7 +43,8 @@ class AccountLifecycleTests(unittest.TestCase):
         blocked=self.post(dict(action,debtor_id='11',confirmation='DELETE'))
         self.assertEqual(blocked.status_code,409);self.assertIn('Use Archive',blocked.text)
         self.assertEqual(self.post(dict(action,debtor_id='11',action='archive',confirmation='ARCHIVE')).status_code,302)
-        self.assertIn('Archived',self.client.get(self.path()+'?debtors=1',headers=self.headers).text)
+        self.assertNotIn('Natural Lessee',html.fromstring(self.client.get(self.path()+'?debtors=1',headers=self.headers).text).xpath('string(//*[@id="pm-debtor-register"])'))
+        self.assertIn('Natural Lessee',self.client.get(self.path()+'?debtors=1&archived_debtors=1',headers=self.headers).text)
         self.assertEqual(self.session.execute(text('SELECT * FROM bil_tenant_ledger')).all(),history)
         self.assertEqual(self.post(dict(action,debtor_id='22',confirmation='DELETE')).status_code,404)
         self.assertEqual(self.post(dict(action,debtor_id='44',confirmation='DELETE')).status_code,302)
@@ -121,7 +124,17 @@ class AccountLifecycleTests(unittest.TestCase):
                     self.assertIn('Use Archive',page.locator('body').inner_text())
                     page.once('dialog',lambda dialog:dialog.accept())
                     page.locator('#pm-debtor-register tbody tr').filter(has_text='Natural Lessee').get_by_role('button',name='Archive',exact=True).click()
-                    self.assertIn('Archived',page.locator('#pm-debtor-register').inner_text())
+                    self.assertNotIn('Natural Lessee',page.locator('#pm-debtor-register').inner_text())
+                    page.get_by_role('link',name='Archived Debtors',exact=True).click()
+                    self.assertIn('Natural Lessee',page.locator('#pm-debtor-register').inner_text())
+                    page.once('dialog',lambda dialog:dialog.dismiss())
+                    page.get_by_role('button',name='Restore',exact=True).click()
+                    self.assertIn('Natural Lessee',page.locator('#pm-debtor-register').inner_text())
+                    page.once('dialog',lambda dialog:dialog.accept())
+                    page.get_by_role('button',name='Restore',exact=True).click()
+                    self.assertEqual(page.get_by_role('heading',name='Debtor Register',exact=True).count(),1)
+                    self.assertIn('Natural Lessee',page.locator('#pm-debtor-register').inner_text())
+
                 finally:browser.close()
         finally:server.shutdown();thread.join(timeout=5);server.server_close()
         self.assertEqual(self.session.execute(text('SELECT sum(amount) FROM bil_tenant_ledger')).scalar(),50)

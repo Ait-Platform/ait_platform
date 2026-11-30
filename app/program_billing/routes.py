@@ -3232,7 +3232,8 @@ def pm_soa_ledger(property_id,tenant_id,error=None,status=200):
     visible=request.args.get('visible',default=5,type=int)
     if visible is None or visible<5 or visible%5:abort(400)
     from .lease_soa_branding import selected
-    return render_template('program_billing/pm_soa_ledger.html',property=prop,tenant=tenant,branding_rows=selected(property_id),
+    from .pm_debtor_lifecycle import is_admin
+    return render_template('program_billing/pm_soa_ledger.html',property=prop,tenant=tenant,branding_rows=selected(property_id),test_simulation_allowed=is_admin(),
         entries=entries,visible_entries=entries[-visible:],visible_count=visible,has_more=len(entries)>visible,
         posting=kind,values=values,posting_error=error,
         correction=correction,correction_opening=bool(correction and (correction['kind'] in ('opening_balance','opening_adjustment') or (correction['description'] or '').strip().lower()=='opening balance')),
@@ -3251,7 +3252,7 @@ def pm_soa_save_debtor(property_id,tenant_id):
     authorise(property_id,tenant_id)
     prop=db.session.query(BilProperty.id,BilProperty.name).filter(BilProperty.id==property_id,BilProperty.manager_id==current_user.id,BilProperty.is_archived==False).first()
     tenant=next(t for t in tenants_for(property_id) if t['id']==tenant_id)
-    if request.form.get('action') in ('delete','archive'):
+    if request.form.get('action') in ('delete','archive','restore','test_delete'):
         from .lease_soa_debtors import remove
         try:
             message=remove(property_id,request.form);db.session.commit()

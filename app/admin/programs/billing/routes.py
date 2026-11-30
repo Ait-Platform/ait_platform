@@ -796,6 +796,9 @@ def _ensure_month_charges(tenant_id: int, month: str):
     """
 
     # 1) Rent (from bil_rent_schedule if present)
+    from app.program_billing.pm_debtor_lifecycle import recurring_allowed
+    from datetime import date as lifecycle_date
+    if not recurring_allowed(db.session,tenant_id,lifecycle_date.fromisoformat(month+'-01')):return
     db.session.execute(text("""
         INSERT INTO bil_tenant_ledger
           (tenant_id, month, txn_date, description, kind, amount, created_at)
@@ -1169,6 +1172,9 @@ def materialize_recurring_for_month_sql(tenant_id: int, month_ym: str):
     using a deterministic ref 'AUTO:REC:<rec_id>:YYYY-MM' to avoid duplicates.
     Pure SQL; no ORM models required.
     """
+    from app.program_billing.pm_debtor_lifecycle import recurring_allowed
+    from datetime import date as lifecycle_date
+    if not recurring_allowed(db.session,tenant_id,lifecycle_date.fromisoformat(month_ym+'-01')):return
     start_d, end_d = _month_bounds(month_ym)
     y, m = start_d.year, start_d.month
 
@@ -1642,6 +1648,9 @@ def apply_recurring_to_ledger(tenant_id: int, period_month: str) -> None:
     We tag auto rows with ref like 'AUTO:REC:<rec_id>'.
     """
     # wipe old auto rows for that month
+    from app.program_billing.pm_debtor_lifecycle import recurring_allowed
+    from datetime import date as lifecycle_date
+    if not recurring_allowed(db.session,tenant_id,lifecycle_date.fromisoformat(period_month+'-01')):return
     db.session.execute(
         text("""
             DELETE FROM bil_tenant_ledger

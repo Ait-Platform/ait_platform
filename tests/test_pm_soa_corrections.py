@@ -65,7 +65,7 @@ class PMCorrectionTests(unittest.TestCase):
         self.assertEqual(rows[0]['correction_group'],rows[1]['correction_group'])
         page=self.client.get(self.path(),headers=self.headers);tree=html.fromstring(page.data)
         self.assertEqual(tree.xpath('//*[@id="ledger-summary"]/thead/tr/th/text()'),
-            ['Property','Registered tenant','Tenant account','Outstanding Balance'])
+            ['Property','Registered tenant','Debtor Code','Outstanding Balance'])
         self.assertEqual(tree.xpath('string(//*[@id="ledger-summary"]/tbody/tr/td[4])'),'R 125.50')
         self.assertNotIn('Outstanding balance: R',page.text)
         self.assertEqual(len(tree.xpath('//*[@id="ledger-transactions"]//tbody/tr')),3)

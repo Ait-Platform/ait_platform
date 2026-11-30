@@ -4,7 +4,7 @@ from flask_login import current_user
 from flask import abort
 from app.extensions import db
 from .lease_certificate import selected_tenants
-from .tenant_reference import read as tenant_reference,account_number,archived
+from .tenant_reference import read as tenant_reference,customer_code,account_number,archived
 
 
 def tenants_for(property_id, manager_id=None):
@@ -48,6 +48,8 @@ def tenants_for(property_id, manager_id=None):
     if 'manager_id' not in tenant_columns:
         abort(503,description='Tenant manager ownership cannot be verified in the available PM register schema.')
     manager_scope=' AND manager_id=:u'
-    for row in db.session.execute(text('SELECT id,name,email,phone,notes FROM bil_tenant WHERE id=ANY(:ids)'+manager_scope+' ORDER BY name,id'),dict(u=owner,ids=list(identifiers))).mappings():
-        entry=dict(row);entry['account_number']=account_number(row['id']);entry['archived']=archived(row['notes']);entry['tenant_reference']=tenant_reference(entry.pop('notes'));entry['draft_id']=identifiers[row['id']];result.append(entry)
+    for row in db.session.execute(text("SELECT id,name,email,phone,notes,to_jsonb(t)->>'customer_code' AS customer_code,to_jsonb(t)->>'pm_archived_at' AS archived_at,to_jsonb(t)->'pm_test_origin' AS test_origin,to_jsonb(t)->'pm_lifecycle_history' AS lifecycle_history FROM bil_tenant t WHERE id=ANY(:ids)"+manager_scope+' ORDER BY name,id'),dict(u=owner,ids=list(identifiers))).mappings():
+        entry=dict(row)
+        entry['archived_date']=next((e['date'] for e in reversed(entry.pop('lifecycle_history') or []) if e.get('action')=='archive' and not e.get('legacy_date_unknown')),None)
+        entry['account_number']=customer_code(row['id'],row['name'],row['customer_code']) if row['customer_code'] else account_number(row['id']);entry['archived']=bool(row['archived_at']) or archived(row['notes']);entry['tenant_reference']=tenant_reference(entry.pop('notes'));entry['draft_id']=identifiers[row['id']];result.append(entry)
     return result

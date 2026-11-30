@@ -134,5 +134,7 @@ def correct(property_id, tenant_id, row_id, form):
                 correction_recorded_at=CURRENT_TIMESTAMP,correction_reason=:reason
             WHERE id=:id"""),dict(key=key,digest=digest,original=row_id,role=role,
                 group=scope[4],actor=current_user.id,reason=reason,id=entry.id))
+        from .pm_debtor_lifecycle import mark_test_record
+        mark_test_record(tenant_id,entry.id)
     db.session.commit()
     return True

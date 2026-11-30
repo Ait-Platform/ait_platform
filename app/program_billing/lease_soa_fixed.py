@@ -84,6 +84,9 @@ def save(property_id,tenant_id,form,commit=True):
     if charge_type!='rent' and not agreed:
         raise ValueError('Only an explicitly agreed fixed monthly utility amount may be scheduled. Variable utilities cannot be automated.')
     amount,start,end,day,active=parse(form)
+    from .pm_debtor_lifecycle import recurring_allowed
+    if active and not recurring_allowed(db.session,tenant_id):
+        abort(409,description='Restore this archived debtor before enabling recurring charges.')
     try:
         scope=posting.signer().loads(form.get('posting_key',''))
         if (not isinstance(scope,list) or len(scope)!=5 or
@@ -167,6 +170,10 @@ def due_dates(schedule,as_of):
 def post_due(schedule_id,due):
     """Background-only entry; dates and manager scope come from the locked schedule."""
     utilities=require_schema()
+    tenant_id=db.session.scalar(text('SELECT tenant_id FROM bil_tenant_recurring WHERE id=:id AND pm_rent_schedule'),dict(id=schedule_id))
+    from .pm_debtor_lifecycle import recurring_allowed
+    if tenant_id is None or not recurring_allowed(db.session,tenant_id,due):
+        db.session.commit();return False
     row=db.session.execute(text('SELECT * FROM bil_tenant_recurring WHERE id=:id AND pm_rent_schedule FOR UPDATE'),
         dict(id=schedule_id)).mappings().first()
     if row is None or not row['pm_active']:

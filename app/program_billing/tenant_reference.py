@@ -37,6 +37,8 @@ def ensure_for_manager(session,manager_id):
 
 def resolve(session,manager_id,reference):
     """Read-only, manager-scoped lookup for rental allocation and reconciliation."""
+    if re.fullmatch(r'[^\W\d_]{3}[0-9]{3,}',reference or ''):
+        return session.execute(text("SELECT id,name,manager_id FROM bil_tenant t WHERE manager_id=:u AND to_jsonb(t)->>'customer_code'=:code"),{'u':manager_id,'code':reference}).mappings().one_or_none()
     if re.fullmatch('[0-9A-Z]{6}',reference or ''):
         identifier=int(reference,36)
         if not 0<identifier<=2147483647:return None
@@ -46,7 +48,9 @@ def resolve(session,manager_id,reference):
 
 
 def account_number(identifier):
-    """Injective six-character base36 display for PostgreSQL positive int IDs.
+    """Legacy six-character base36 alias for PostgreSQL positive int IDs.
+
+    Use persisted customer_code after the approved PM lifecycle rollout.
 
     Existing TR bank references and all foreign keys remain unchanged.
     """
@@ -59,3 +63,11 @@ def account_number(identifier):
 
 
 def archived(notes):return '[AIT Debtor Archived]' in (notes or '').splitlines()
+
+
+def customer_code(identifier,name,assigned=None):
+    """Reusable format; persistence/immutability is enforced by the PM database."""
+    if type(identifier) is not int or identifier<=0:raise ValueError('Positive debtor ID required.')
+    if assigned:return assigned
+    prefix=''.join(char for char in (name or '') if char.isalpha()).upper()[:3].ljust(3,'X')
+    return prefix+str(identifier).zfill(3)

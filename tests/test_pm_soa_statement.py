@@ -27,6 +27,15 @@ class TenantStatementTests(unittest.TestCase):
             (11,'2026-11-01','Future Charge','charge',999,'D0012',NULL),
             (22,'2026-10-01','Other tenant private debt','charge',9999,'D0013',NULL)"""));self.session.commit()
     def statement_url(self,p=26,t=11):return '/manager/tenant_accounts/'+str(p)+'/tenant/'+str(t)+'/statement'
+    def test_archived_account_still_generates_historical_soa_with_permanent_code(self):
+        from app.program_billing.pm_debtor_lifecycle import change_archive
+        original=self.session.execute(text('SELECT * FROM bil_tenant_ledger ORDER BY id')).all()
+        with self.app.test_request_context():change_archive(11,'archive');self.session.commit()
+        page=self.client.get(self.statement_url(),headers=self.headers)
+        self.assertEqual(page.status_code,200,page.text)
+        self.assertIn('NAT011',page.text);self.assertIn('R 1,300.00',page.text)
+        self.assertEqual(self.session.execute(text('SELECT * FROM bil_tenant_ledger ORDER BY id')).all(),original)
+
     def test_default_month_opening_period_and_closing_balances(self):
         before=self.session.execute(text('SELECT * FROM bil_tenant_ledger ORDER BY id')).all();queries=[]
         def capture(conn,cursor,statement,params,context,many):queries.append(statement.lower())

@@ -53,7 +53,11 @@ def checkout_review():
     
     country = session.get("pp_country")
     discounted = session.get("pp_discount", False)
-    
+    if country and country not in {row['code'] for row in countries}:
+        session.pop('pp_country',None);session.pop('pp_discount',None)
+        country=None;discounted=False
+        flash('The previously selected country is unavailable for new payments. Please select an available country.','warning')
+
     price_obj = {
         "has_quote": False,
         "is_discount": discounted,

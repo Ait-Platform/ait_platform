@@ -213,27 +213,21 @@ def apply_percentage_discount(sess, pct: float) -> None:
 # payments/pricing.py
 
 def countries_from_ref() -> list[dict]:
-    rows = db.session.execute(
-        db.text("SELECT alpha2, currency FROM ref_country_currency ORDER BY alpha2")
-    ).fetchall()
-    # If you don't want names, show codes; totally DB-driven
-    return [{"code": r.alpha2, "label": r.alpha2, "currency": r.currency} for r in rows]
+    from app.payments.country_prices import country_settlement_register
+    return [dict(code=r['alpha2'],label=r['alpha2'],currency=r['currency'])
+            for r in country_settlement_register(db.session) if r['settlement_issue'] is None]
+
 
 def countries_from_ref_with_names() -> list[dict]:
-    rows = db.session.execute(
-        db.text("SELECT alpha2, currency FROM ref_country_currency ORDER BY alpha2")
-    ).fetchall()
-
-    # name lookup only (for label); currency still comes from DB
+    from app.payments.country_prices import country_settlement_register
     try:
         from app.utils.country_list import _name_code_iter, COUNTRIES
     except ImportError:
         from utils.country_list import _name_code_iter, COUNTRIES
+    code_to_name={(cd or '').upper():nm for nm,cd in _name_code_iter(COUNTRIES)}
+    return [dict(code=r['alpha2'].upper(),name=r['name'] or code_to_name.get(r['alpha2'].upper(),r['alpha2']),currency=r['currency'])
+            for r in country_settlement_register(db.session) if r['settlement_issue'] is None]
 
-    code_to_name = { (cd or "").upper(): nm for nm, cd in _name_code_iter(COUNTRIES) }
-    return [{"code": r.alpha2.upper(),
-             "name": code_to_name.get(r.alpha2.upper(), r.alpha2.upper()),
-             "currency": r.currency} for r in rows]
 
 def currency_for_country_code(code: str) -> str | None:
     """

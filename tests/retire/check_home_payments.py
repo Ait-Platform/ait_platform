@@ -34,7 +34,7 @@ class HomePaymentTests(PublicAuthTests):
         for ddl in [
             'CREATE TEMP TABLE auth_subject(id integer PRIMARY KEY,slug text UNIQUE)',
             'CREATE TEMP TABLE auth_pricing(id integer PRIMARY KEY,subject_id integer,role text,plan text,currency text,amount_cents integer,is_active integer,active_from timestamp,active_to timestamp)',
-            'CREATE TEMP TABLE ref_country_currency(alpha2 text PRIMARY KEY,currency text,is_active boolean)',
+            'CREATE TEMP TABLE ref_country_currency(alpha2 text PRIMARY KEY,currency text,is_active boolean,fx_to_zar numeric DEFAULT 1)',
             'CREATE TEMP TABLE subject_country_price(id serial PRIMARY KEY,subject_id integer,country_code text,local_amount_cents integer,zar_amount_cents integer,is_active boolean,price_version integer,local_currency text)',
             'CREATE TEMP TABLE retirement_organisation(id serial PRIMARY KEY,name varchar(200),owner_user_id integer REFERENCES pg_temp."user"(id))',
             'CREATE TEMP TABLE retirement_role(id integer PRIMARY KEY,code text)',
@@ -48,7 +48,7 @@ class HomePaymentTests(PublicAuthTests):
         self.conn.exec_driver_sql('ALTER TABLE pg_temp.system_settings ALTER COLUMN value TYPE text')
         self.conn.exec_driver_sql("INSERT INTO auth_subject VALUES (46,'retire')")
         self.conn.exec_driver_sql("INSERT INTO auth_pricing VALUES (1,46,'user','enrollment','ZAR',9000,1,TIMESTAMP '2020-01-01',NULL)")
-        self.conn.exec_driver_sql("INSERT INTO ref_country_currency VALUES ('GB','GBP',true),('ZA','ZAR',true),('XX','XXX',true)")
+        self.conn.exec_driver_sql("INSERT INTO ref_country_currency(alpha2,currency,is_active) VALUES ('GB','GBP',true),('ZA','ZAR',true),('XX','XXX',true)")
         self.conn.exec_driver_sql("INSERT INTO subject_country_price VALUES (1,46,'GB',4500,11500,true,3,'GBP'),(2,46,'ZA',9000,9000,true,2,'ZAR')")
         policy=dict(version=8,values=dict(initial_tokens='100',year_one='1.0000',year_two='1.5000',annual_increase='0.05',minimum_monthly='20'),history=[])
         self.conn.execute(sa.text('INSERT INTO system_settings(key,value) VALUES (:key,:value)'),{'key':'rcm_token_pricing_v1','value':json.dumps(policy)})
@@ -420,7 +420,7 @@ class HomePaymentTests(PublicAuthTests):
     def test_central_writer_decimals_versions_minimum_and_noop(self):
         from app.payments.country_prices import save_country_prices,PricingError,get_country_price
         self.conn.exec_driver_sql('ALTER TABLE auth_subject ADD COLUMN is_active integer DEFAULT 1')
-        self.conn.exec_driver_sql('ALTER TABLE ref_country_currency ADD COLUMN fx_to_zar numeric DEFAULT 1')
+        self.conn.exec_driver_sql('ALTER TABLE ref_country_currency ADD COLUMN IF NOT EXISTS fx_to_zar numeric DEFAULT 1')
         self.conn.exec_driver_sql("SELECT setval(pg_get_serial_sequence('pg_temp.subject_country_price','id'),2)")
         self.assertEqual(save_country_prices(self.sessions,46,{'GB':'45.00'}),0)
         self.assertEqual(get_country_price(46,'GB',session=self.sessions)['zar_amount_cents'],11500)
@@ -443,7 +443,7 @@ class HomePaymentTests(PublicAuthTests):
         from sqlalchemy.exc import IntegrityError
         self.conn.exec_driver_sql('ALTER TABLE subject_country_price ADD CONSTRAINT subject_country_price_subject_id_country_code_key UNIQUE(subject_id,country_code)')
         self.conn.exec_driver_sql('ALTER TABLE auth_subject ADD COLUMN is_active integer DEFAULT 1')
-        self.conn.exec_driver_sql('ALTER TABLE ref_country_currency ADD COLUMN fx_to_zar numeric DEFAULT 1')
+        self.conn.exec_driver_sql('ALTER TABLE ref_country_currency ADD COLUMN IF NOT EXISTS fx_to_zar numeric DEFAULT 1')
         self.conn.exec_driver_sql("UPDATE ref_country_currency SET fx_to_zar=21.81 WHERE alpha2='GB'")
         self.conn.exec_driver_sql("INSERT INTO ref_country_currency VALUES ('IN','INR',true,0.1),('AA','USD',true,18)")
         self.conn.exec_driver_sql("SELECT setval(pg_get_serial_sequence('pg_temp.subject_country_price','id'),2)")
@@ -478,6 +478,76 @@ class HomePaymentTests(PublicAuthTests):
         self.assertEqual(self.conn.scalar(sa.text(constraint_sql)),constraint)
         for t,rows in history.items():self.assertEqual(self.conn.execute(sa.text('SELECT * FROM '+t)).all(),rows)
 
+    def test_complete_194_country_register_supported_save_exclusions_and_payment_guards(self):
+        from app.payments.country_prices import country_settlement_register,save_supported_country_prices,get_country_price,PricingError
+        from sqlalchemy.exc import IntegrityError
+        fixture=json.loads((ROOT/'tests/retire/fixtures/country_settlement_register_20261130.json').read_text(encoding='utf-8'))['countries']
+        self.assertEqual(len(fixture),194)
+        old=self.create_order('Historical before exclusions');self.select_country(old);self.checkout(old)
+        transaction=self.transaction(old);self.verify(transaction)
+        self.client.get('/retire/payments/return?reference='+old['reference'])
+        tables=('retirement_registration_order','retirement_home_wallet','retirement_home_credit','"Paystack_payment"')
+        history={t:self.conn.execute(sa.text('SELECT * FROM '+t)).all() for t in tables}
+        self.conn.exec_driver_sql('ALTER TABLE ref_country_currency ADD COLUMN name text')
+        self.conn.exec_driver_sql('ALTER TABLE auth_subject ADD COLUMN is_active integer DEFAULT 1')
+        self.conn.exec_driver_sql('ALTER TABLE subject_country_price ADD CONSTRAINT subject_country_price_subject_id_country_code_key UNIQUE(subject_id,country_code)')
+        self.conn.exec_driver_sql('DELETE FROM ref_country_currency')
+        self.conn.execute(sa.text('INSERT INTO ref_country_currency(alpha2,name,currency,is_active,fx_to_zar) VALUES (:alpha2,:name,:currency,:is_active,:fx_to_zar)'),fixture)
+        self.conn.exec_driver_sql("SELECT setval(pg_get_serial_sequence('pg_temp.subject_country_price','id'),2)")
+        self.conn.execute(sa.text("INSERT INTO subject_country_price(subject_id,country_code,local_amount_cents,zar_amount_cents,is_active,price_version,local_currency) VALUES (46,:alpha2,15000,15000,true,1,:currency) ON CONFLICT(subject_id,country_code) DO NOTHING"),fixture)
+        self.sessions.commit()
+        self.assertEqual(self.count('subject_country_price'),194)
+        original_ids=dict(self.conn.execute(sa.text('SELECT country_code,id FROM subject_country_price')).all())
+        kp=self.conn.execute(sa.text("SELECT * FROM subject_country_price WHERE country_code='KP'")).one()
+        validation_scans=[]
+        def observe(conn,cursor,statement,parameters,context,executemany):
+            if 'FROM ref_country_currency c ORDER BY alpha2' in statement:validation_scans.append(statement)
+        sa.event.listen(self.conn,'before_cursor_execute',observe)
+        try:report=save_supported_country_prices(self.sessions,46,'110')
+        finally:sa.event.remove(self.conn,'before_cursor_execute',observe)
+        self.assertEqual(len(validation_scans),1)
+        self.sessions.commit()
+        self.assertEqual(report['updated'],193)
+        self.assertEqual([r['country'] for r in report['excluded']],['KP'])
+        self.assertEqual(len(country_settlement_register(self.sessions)),194)
+        self.assertEqual(self.conn.execute(sa.text("SELECT * FROM subject_country_price WHERE country_code='KP'")).one(),kp)
+        selector=sys.modules['app.payments.pricing'].countries_from_ref_with_names
+        self.assertNotIn('KP',{r['code'] for r in selector()})
+        with self.assertRaises(PricingError):get_country_price(46,'KP',session=self.sessions)
+        # Stale browser selections must recover to a working selector, not a500.
+        with self.client.session_transaction() as state:state['rcm_country']='KP'
+        page=self.client.get('/checkout/review?subject_id=46&subject=retire')
+        self.assertEqual(page.status_code,200,page.text)
+        self.assertNotIn('KP',html.fromstring(page.text).xpath('//select[@name="country"]/option/@value'))
+        for cc,rate in [('AD',None),('AE','0'),('AF','-1'),('AG','NaN')]:
+            self.sessions.execute(sa.text('UPDATE ref_country_currency SET fx_to_zar=:fx WHERE alpha2=:cc'),{'cc':cc,'fx':rate})
+        self.sessions.execute(sa.text("UPDATE ref_country_currency SET is_active=false WHERE alpha2='AL'"))
+        self.sessions.execute(sa.text("UPDATE ref_country_currency SET currency='XXX' WHERE alpha2='AM'"))
+        self.sessions.commit()
+        excluded={'KP','AD','AE','AF','AG','AL','AM'}
+        excluded_before={cc:self.conn.execute(sa.text('SELECT * FROM subject_country_price WHERE country_code=:cc'),{'cc':cc}).one() for cc in excluded}
+        for base in ('125','110','110'):
+            report=save_supported_country_prices(self.sessions,46,base);self.sessions.commit()
+            self.assertEqual({r['country'] for r in report['excluded']},excluded)
+            self.assertEqual(len(report['supported']),187)
+            self.assertEqual(report['updated']+report['unchanged'],187)
+            for cc,row in excluded_before.items():
+                self.assertEqual(self.conn.execute(sa.text('SELECT * FROM subject_country_price WHERE country_code=:cc'),{'cc':cc}).one(),row)
+            self.assertEqual(dict(self.conn.execute(sa.text('SELECT country_code,id FROM subject_country_price')).all()),original_ids)
+        self.assertEqual(report['updated'],0)
+        self.assertTrue(excluded.isdisjoint({r['code'] for r in selector()}))
+        with self.app.test_request_context('/'):
+            self.assertTrue(excluded.isdisjoint({r['code'] for r in self.payments.available_countries()}))
+        for cc in excluded:
+            with self.assertRaises(PricingError):get_country_price(46,cc,session=self.sessions)
+        before=self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all()
+        self.conn.exec_driver_sql("ALTER TABLE subject_country_price ADD CHECK(country_code<>'ZA' OR local_amount_cents<20000)")
+        with self.assertRaises(IntegrityError):save_supported_country_prices(self.sessions,46,'300')
+        self.assertEqual(self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all(),before)
+        for table,rows in history.items():self.assertEqual(self.conn.execute(sa.text('SELECT * FROM '+table)).all(),rows)
+        self.verify(transaction);self.client.get('/retire/payments/return?reference='+old['reference'])
+        self.assertEqual(self.count('retirement_home_credit'),1)
+
     def test_shared_quote_reader_uses_country_record_and_retains_discount(self):
         source=ast.parse((ROOT/'app/payments/quote.py').read_text(encoding='utf-8'))
         node=next(n for n in source.body if isinstance(n,ast.FunctionDef) and n.name=='build_amount_quote')
@@ -496,7 +566,7 @@ class HomePaymentTests(PublicAuthTests):
 
     def global_review_fixture(self):
         self.conn.exec_driver_sql('ALTER TABLE auth_subject ADD COLUMN is_active integer DEFAULT 1')
-        self.conn.exec_driver_sql('ALTER TABLE ref_country_currency ADD COLUMN fx_to_zar numeric DEFAULT 20')
+        self.conn.exec_driver_sql('UPDATE ref_country_currency SET fx_to_zar=20')
         self.conn.exec_driver_sql("ALTER TABLE subject_country_price ADD COLUMN product_code text NOT NULL DEFAULT 'programme'")
         self.conn.exec_driver_sql("SELECT setval(pg_get_serial_sequence('pg_temp.subject_country_price','id'),2)")
         self.conn.exec_driver_sql('CREATE TEMP TABLE global_pricing_policy(version integer PRIMARY KEY,policy json NOT NULL,approved_by integer NOT NULL,approved_at timestamptz DEFAULT now())')
@@ -716,7 +786,7 @@ class HomePaymentTests(PublicAuthTests):
         # replaced by isolated catalogue fixtures. No factory/startup SQL.
         self.conn.exec_driver_sql('ALTER TABLE subject_country_price ADD CONSTRAINT subject_country_price_subject_id_country_code_key UNIQUE(subject_id,country_code)')
         self.conn.exec_driver_sql('ALTER TABLE auth_subject ADD COLUMN is_active integer DEFAULT 1')
-        self.conn.exec_driver_sql('ALTER TABLE ref_country_currency ADD COLUMN fx_to_zar numeric DEFAULT 1')
+        self.conn.exec_driver_sql('ALTER TABLE ref_country_currency ADD COLUMN IF NOT EXISTS fx_to_zar numeric DEFAULT 1')
         self.conn.exec_driver_sql("UPDATE ref_country_currency SET fx_to_zar=21.81 WHERE alpha2='GB'")
         self.conn.exec_driver_sql("SELECT setval(pg_get_serial_sequence('pg_temp.subject_country_price','id'),2)")
         class Query:
@@ -739,6 +809,7 @@ class HomePaymentTests(PublicAuthTests):
             session['is_admin']=True
             login_user(self.sessions.query(self.User).first())
             response=ns['manage_pricing']()
+            self.assertTrue(any('2 updated, 0 unchanged, 1 excluded' in message for category,message in session.get('_flashes',[])))
         self.assertEqual(response.status_code,302)
         self.assertEqual([row.id for row in self.conn.execute(sa.text('SELECT id FROM subject_country_price ORDER BY id'))],[row.id for row in before])
         self.assertEqual(self.conn.execute(sa.text('SELECT local_amount_cents,zar_amount_cents FROM subject_country_price WHERE country_code=\'GB\' AND is_active')).one(),(11000,239910))
@@ -752,8 +823,15 @@ class HomePaymentTests(PublicAuthTests):
             with patch.object(auth,'AuthSubject',object,create=True), patch.dict(sys.modules,{'app.models.payment':payment}), self.app.test_request_context('/admin/security/pricing',method='POST',data=dict(subject_id='46',product='registration',action='bulk_set',bulk_amount='111' if bad_fx else '110')):
                 session['is_admin']=True;login_user(self.sessions.query(self.User).first())
                 self.assertEqual(ns['manage_pricing']().status_code,302)
-            self.assertEqual(self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all(),snapshot)
-            self.assertEqual(self.conn.scalar(sa.text('SELECT value FROM system_settings WHERE key=:key'),{'key':key}),base_before)
+                if bad_fx:self.assertTrue(any('1 updated, 0 unchanged, 2 excluded' in message for category,message in session.get('_flashes',[])))
+            if not bad_fx:
+                self.assertEqual(self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all(),snapshot)
+            else:
+                self.assertEqual(self.conn.scalar(sa.text("SELECT local_amount_cents FROM subject_country_price WHERE country_code='GB'")),11100)
+                self.assertEqual(self.conn.scalar(sa.text("SELECT local_amount_cents FROM subject_country_price WHERE country_code='ZA'")),11000)
+            if not bad_fx:self.assertEqual(self.conn.scalar(sa.text('SELECT value FROM system_settings WHERE key=:key'),{'key':key}),base_before)
+            else:
+                self.assertEqual(json.loads(self.conn.scalar(sa.text('SELECT value FROM system_settings WHERE key=:key'),{'key':key}))['base_local_cents'],11100)
         self.assertEqual(self.count('retirement_home_credit'),0)
 
     def test_existing_initialized_110_token_order_keeps_original_terms(self):

@@ -35,6 +35,7 @@
     </div>
 </div>
 
+{% if exclusions %}<section class="mb-4 rounded border border-slate-300 bg-amber-50 p-4" role="status"><h2 class="font-semibold">{{ exclusions|length }} countries excluded from new payments - Admin review required</h2><ul class="list-disc pl-5">{% for country in exclusions %}<li>{{ country.alpha2 }} - {{ country.name or country.alpha2 }} ({{ country.currency }}): {{ country.settlement_issue }}</li>{% endfor %}</ul><p>Existing prices and historical records are retained. No replacement exchange rate or currency is used.</p></section>{% endif %}
 <div class="overflow-x-auto">
     <form method="POST" action="{{ url_for('admin_bp.manage_pricing') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
@@ -46,6 +47,7 @@
                     <th class="px-4 py-3 font-medium text-slate-600">Country Code</th>
                     <th class="px-4 py-3 font-medium text-slate-600">Country Name</th>
                     <th class="px-4 py-3 font-medium text-slate-600">Currency</th>
+                    <th class="px-4 py-3 font-medium text-slate-600">Settlement Status</th>
                     <th class="px-4 py-3 font-medium text-slate-600">Configured Local Price</th>
                     <th class="px-4 py-3 font-medium text-slate-600">ZAR Equivalent (For Paystack)</th>
                 </tr>
@@ -56,6 +58,7 @@
                     <td class="px-4 py-3 text-slate-500 font-mono">{{ p.country_code }}</td>
                     <td class="px-4 py-3 text-gray-700">{{ p.country_name }}</td>
                     <td class="px-4 py-3 font-semibold text-teal-600">{{ p.currency }}</td>
+                    <td class="px-4 py-3">{{ p.settlement_issue or 'Rate available' }}</td>
                     <td class="px-4 py-3">
                         {% if p.local_amount_cents %}{{ '%.2f' % (p.local_amount_cents / 100) }}{% else %}-{% endif %}
                     </td>
@@ -65,7 +68,7 @@
                 </tr>
                 {% else %}
                 <tr>
-                    <td colspan="4" class="px-4 py-6 text-center text-gray-500">No active countries found.</td>
+                    <td colspan="6" class="px-4 py-6 text-center text-gray-500">No active countries found.</td>
                 </tr>
                 {% endfor %}
             </tbody>

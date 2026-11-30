@@ -2158,3 +2158,51 @@ credits, and complete rollback of earlier updates/inserts on validation or SQL
 failure. Actual Admin Save and shared styling regressions also pass. Production
 Save still requires user live verification after deployment; no production write,
 price publication, payment or migration was executed by this correction.
+
+
+## Complete-register settlement eligibility - 30 November 2026
+
+Production Save reported unavailable FX forKP after uniqueness was corrected.
+Bulk Admin Save now validates the ENTIRE country register in one shared pass,
+collecting every exclusion before calling the existing atomic in-place writer
+for supported countries. Missing, zero, negative, NaN/non-finite FX, disabled
+countries and missing/invalid/no-currency codes require Admin review. No guessed
+FX, borrowed currency or hardcoded country blacklist is used. Existing active
+country configuration is the current settlement permission gate; this is not a
+new sanctions/country-policy engine. Never describe a valid FX rate alone as
+proof of gateway acceptance or regulatory permission.
+
+Admin shows updated/unchanged/excluded counts and a complete named exclusion list
+with reasons, including disabled countries. Full details are rendered from the
+register, not packed into session cookies. Both shared country selectors and RCM
+selection exclude unsupported entries; direct new-price lookup also fails closed.
+Stale saved country selections recover to the selector. Existing initialized/paid
+orders continue to verify their original stored terms and are not recalculated.
+
+Supported-country updates remain atomic under the same subject lock, bounded
+statement/lock timeouts and savepoint. Any genuine SQL failure rolls back all
+supported changes. Excluded price rows are untouched: preserve their IDs, values,
+versions and history, not deletion, currency replacement or automatic repricing.
+The subject/country unique constraint, local-number FX methodology, exact R20 ZAR
+floor, base-input history and shared Admin styling remain intact. No new table,
+migration or production publication is required or authorised by this correction.
+
+The regression fixture captures ALL194 entries from the guarded LOCAL country
+register on30Nov2026. Its only missing/nonpositive FX isKP; this is not a claim
+that production's complete country data/rates were queried. Runtime validation
+reads the full deployed register afresh, so every production exclusion is reported
+together. Full-register tests also inject simultaneous null/zero/negative/NaN FX,
+inactive-country and no-currency cases, preserve excluded rows and historical
+receipts/wallets/credits, test repeated adjustments and complete SQL rollback.
+No production price, database record, migration or real payment was executed.
+All existing unrelated HOLDs and production approval requirements remain unchanged.
+
+Verification:38 focused RCM/global pricing/payment/browser tests and24 shared
+ProTrade/BudgetCash payment-wallet regressions passed (62 total). The194-country
+test observes exactly one complete validation scan,193 supported /1 excluded in
+the actual local snapshot, then187 supported /7 simultaneous exclusions after
+injected faults. It checks unchanged excluded rows and historic transactions,
+repeated adjustments, stable IDs/uniqueness, R20, selectors/direct quote guards,
+stale-session recovery and all-supported-row rollback on SQL failure. Admin
+summary messages and shared styling remain covered. Python/Jinja syntax and
+`git diff --check` pass. Production live Save remains for user verification.

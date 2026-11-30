@@ -69,6 +69,45 @@ def admin_price_product(subject_id, product, has_product):
         raise PricingError('This separate product requires the approved product-price schema. Programme prices can be managed now.')
     return product
 
+
+def settlement_issue(row):
+    """Existing active-country configuration is the permission gate; never guess FX."""
+    if not row.get('is_active'):
+        return 'Country disabled for settlement'
+    currency=row.get('currency') or ''
+    if len(currency)!=3 or not currency.isalpha() or currency!=currency.upper() or currency in ('XXX','XTS'):
+        return 'Currency requires Admin review'
+    try:
+        fx=Decimal(str(row.get('fx_to_zar')))
+        if not fx.is_finite() or fx<=0:
+            return 'Settlement exchange rate unavailable or invalid'
+    except (InvalidOperation,ValueError,TypeError):
+        return 'Settlement exchange rate unavailable or invalid'
+    return None
+
+
+def country_settlement_register(session, *, lock=False):
+    """One complete-register validation pass, including disabled countries."""
+    rows=session.execute(text("""SELECT alpha2,currency,is_active,
+        to_jsonb(c)->>'name' AS name,to_jsonb(c)->>'fx_to_zar' AS fx_to_zar
+        FROM ref_country_currency c ORDER BY alpha2"""+(' FOR SHARE' if lock else ''))).mappings().all()
+    return [dict(row,settlement_issue=settlement_issue(row)) for row in rows]
+
+
+def save_supported_country_prices(session,subject_id,base_local,*,product='programme'):
+    """Validation adapter for the single atomic writer; exclusions are read-only."""
+    money_to_cents(base_local)
+    with session.begin_nested():
+        session.execute(text("SET LOCAL lock_timeout='5s'"))
+        session.execute(text("SET LOCAL statement_timeout='30s'"))
+        register=country_settlement_register(session,lock=True)
+        if not register:raise PricingError('No countries are configured. No prices were changed.')
+        supported=[r['alpha2'] for r in register if r['settlement_issue'] is None]
+        excluded=[dict(country=r['alpha2'],currency=r['currency'],reason=r['settlement_issue'])
+                  for r in register if r['settlement_issue'] is not None]
+        changed=save_country_prices(session,subject_id,{cc:base_local for cc in supported},product=product,recalculate=True)
+        return dict(updated=changed,unchanged=len(supported)-changed,supported=supported,excluded=excluded)
+
 def get_country_price(subject_id, country_code, *, session=None, product="programme"):
     if session is None:
         from app.extensions import db
@@ -82,7 +121,7 @@ def get_country_price(subject_id, country_code, *, session=None, product="progra
         raise PricingError("Select a configured country.")
     rows = session.execute(text("""SELECT p.id, p.subject_id, p.country_code,
         p.local_amount_cents, p.zar_amount_cents, p.local_currency,
-        p.price_version, c.currency AS reference_currency
+        p.price_version, c.currency AS reference_currency, to_jsonb(c)->>'fx_to_zar' AS settlement_fx
         FROM subject_country_price p JOIN ref_country_currency c ON c.alpha2=p.country_code
         JOIN auth_subject s ON s.id=p.subject_id AND COALESCE(to_jsonb(s)->>'is_active','1') IN ('1','true')
         WHERE p.subject_id=:subject AND p.country_code=:country
@@ -92,6 +131,9 @@ def get_country_price(subject_id, country_code, *, session=None, product="progra
     if len(rows) != 1:
         raise PricingError("An unambiguous active country price is required. Contact Admin.")
     row = dict(rows[0])
+    issue=settlement_issue(dict(currency=row['reference_currency'],is_active=True,fx_to_zar=row.pop('settlement_fx')))
+    if issue:
+        raise PricingError('Country unavailable for new payments: '+country+'. '+issue+'. Contact Admin.')
     if (row["local_currency"] != row.pop("reference_currency")
             or not row["local_currency"] or row["local_amount_cents"] <= 0
             or row["zar_amount_cents"] <= 0 or not row["price_version"]):

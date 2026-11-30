@@ -246,6 +246,11 @@ class HomePaymentTests(PublicAuthTests):
                     self.assertIn('115.00',page.content())
                     self.assertNotIn('Resident tokens per month',page.locator('body').inner_text())
                     self.assertIn('border-slate-300',page.locator('select[name=country]').get_attribute('class'))
+                    self.assertEqual(page.locator('select[name=country]').evaluate('(e)=>getComputedStyle(e).borderTopColor'),'rgb(148, 163, 184)')
+                    self.assertEqual(page.locator('.ait-helper').first.evaluate('(e)=>getComputedStyle(e).color'),'rgb(71, 85, 105)')
+                    buttons=page.locator('.ait-pricing-button').evaluate_all('(items)=>items.map(e=>({size:getComputedStyle(e).fontSize,radius:getComputedStyle(e).borderRadius,height:getComputedStyle(e).minHeight}))')
+                    self.assertTrue(all(b==buttons[0] for b in buttons))
+                    self.assertEqual(buttons[0]['height'],'40px')
                     page.get_by_role('button',name='Confirm and Continue to Paystack',exact=True).click()
                     page.wait_for_url('https://checkout.paystack.com/fixture')
                     order=dict(self.conn.execute(sa.text("SELECT * FROM retirement_registration_order WHERE home_name='Browser Home'")).mappings().one())
@@ -626,6 +631,43 @@ class HomePaymentTests(PublicAuthTests):
         self.sessions.execute(sa.text("INSERT INTO system_settings(key,value) VALUES ('paystack_mode_retire','live')"));self.sessions.commit()
         self.assertEqual(report()[0],'ambiguous')
         self.assertIn('duplicate',report()[1])
+
+    def test_global_policy_v1_ppp_fx_and_floor_are_draft_only(self):
+        from app.payments.ppp_policy import prepare_review
+        from app.payments.quarterly_prices import calculate
+        from decimal import Decimal
+        indicator=lambda code,value,year='2025':dict(indicator=dict(id='PA.NUS.PRVT.PP'),countryiso3code=code,value=value,date=year)
+        observations=[{'lastupdated':'2026-11-11'},[indicator('ZAF','10'),indicator('GBR','0.5'),indicator('IND','20'),indicator('JPN','100')]]
+        metadata=[{},[dict(id=code,iso2Code=cc,region=dict(id='REG')) for code,cc in [('ZAF','ZA'),('GBR','GB'),('IND','IN'),('JPN','JP'),('XXX','XX')]]]
+        scope=[dict(alpha2=cc,name=cc,currency=cur,is_active=True) for cc,cur in [('ZA','ZAR'),('GB','GBP'),('IN','INR'),('JP','JPY'),('XX','XXX')]]
+        xml='<root><Cube time="2026-11-27"><Cube currency="ZAR" rate="20"/><Cube currency="GBP" rate="1"/><Cube currency="INR" rate="1000"/></Cube></root>'
+        before=self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all()
+        review=prepare_review(observations,metadata,xml,scope,subject_id=46,reference_country='ZA',reference_zar_cents=11000,policy_version='1.0',policy_date='2026-11-30',retrieval_date='2026-11-30')
+        rows={r['country']:r for r in review['rows']}
+        self.assertEqual((rows['ZA']['local_cents'],rows['ZA']['zar_cents']),(11000,11000))
+        self.assertEqual((rows['GB']['local_cents'],rows['GB']['zar_cents']),(550,11000))
+        self.assertEqual((rows['IN']['local_cents'],rows['IN']['zar_cents']),(100000,2000))
+        self.assertTrue(rows['IN']['minimum_applied'])
+        self.assertIsNone(rows['JP']['local_cents']);self.assertIn('ECB',rows['JP']['flags'][0])
+        self.assertEqual(rows['XX']['status'],'requires_admin_review_missing_data')
+        self.assertEqual(review['policy_version'],'1.0');self.assertFalse(review['publication_ready'])
+        self.assertEqual(self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all(),before)
+        # Non-divisible FX: floor local minor units upward so ZAR never becomes 19.99.
+        policy=dict(source='fixture',as_of='2026-11-30',products=[dict(subject_id=46,product='programme',base_zar_cents=11000)],countries=dict(IN=dict(currency='INR',ppp_multiplier='0.01',fx_to_zar='0.19',source='fixture',as_of='2026-11-27')))
+        q=calculate(policy,[])['entries'][0]
+        self.assertEqual((q['local_cents'],q['zar_cents']),(10527,2000))
+        self.assertTrue(q['minimum_applied'])
+
+    def test_shared_country_page_keeps_monetary_prices_dynamic(self):
+        source=(ROOT/'templates/payments/pricing.html').read_text(encoding='utf-8')
+        self.assertNotIn('110',source)
+        self.sessions.execute(sa.text("UPDATE subject_country_price SET local_amount_cents=12345,zar_amount_cents=12345 WHERE country_code='ZA'"));self.sessions.commit()
+        self.client=self.app.test_client()
+        page=self.client.get('/checkout/review?subject_id=46&subject=retire')
+        response=self.client.post('/pricing/lock',data=dict(subject_id=46,country='ZA',csrf_token=self.token(page)))
+        self.assertEqual(response.status_code,302)
+        self.assertIn('123.45',self.client.get(response.location).text)
+        self.assertEqual(self.conn.scalar(sa.text("SELECT value FROM system_settings WHERE key='rcm_token_pricing_v1'")),self.original_policy)
 
     def test_render_checkout_requires_existing_live_paystack_mode(self):
         order=self.create_order();self.select_country(order)

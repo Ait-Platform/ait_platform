@@ -1,6 +1,6 @@
 # Global Pricing Engine - implementation and rollout record
 
-Updated 29 November 2026. This permanent global module is partially implemented.
+Updated 30 November 2026. This permanent global module is partially implemented.
 Local development is authorised. The RCM migration pair below is confirmed
 completed in production; further production changes, publication and real payments
 still require explicit approval. Folder Management, unrelated country architecture and Stage 4
@@ -145,9 +145,9 @@ python scripts/global_pricing_quarterly.py --allow-production-drafts
 This command is for a separately approved job deployment, not an instruction to
 execute now. It can run only after schema approval and an Admin-approved PPP/FX
 policy exists. The current country-price/FX tables alone do not supply a verified
-purchasing-power dataset. Choosing/configuring that source and maintaining fresh
-inputs are outstanding; do not invent factors or call the old nominal-local rule
-PPP. Admin must separately approve live publication. No production job is active.
+purchasing-power dataset. Policy V1.0 now identifies World Bank private-consumption PPP and ECB rates;
+Admin ratification, missing-data decisions and deployment/refresh remain outstanding.
+Do not invent factors or call the old nominal-local rule PPP. Admin must separately approve live publication. No production job is active.
 
 ## Verification and blockers
 
@@ -169,3 +169,32 @@ approved product prices; verified PPP/FX input policy/source; and approved
 scheduler deployment. The RCM owner004/commercial003 migrations are completed,
 not outstanding. Their preservation checks passed. This documentation/diagnostic
 update performs no production changes or payment. All other HOLDs remain.
+
+
+## Global Pricing Policy V1.0 and RCM R110 review - 30 November 2026
+
+The user specifies World Bank `PA.NUS.PRVT.PP` private-consumption PPP and ECB
+exchange references, latest published observations, with actual observation dates,
+source/retrieval metadata and policy version recorded. Policy V1.0 is proposed
+subject to Admin approval, not published configuration. Use the South African
+reference times the country/ZA PPP ratio, then ECB cross conversion to ZAR and
+the R20 floor. Missing data is flagged, never invented.
+
+The new reusable source adapter feeds the existing calculator. The R110 intended
+ZA monetary reference is an offline draft; current price rows and historical
+snapshots remain unchanged. Initial tokens110, monthly minimum20 and token-policy
+v4/history remain separate. No value is hardcoded into checkout.
+
+[Admin review artifacts](pricing/rcm_2026-11-30/README.md): 194-country local scope,
+60 calculated and 134 missing-data rows; five calculated rows have differing latest
+PPP years. Retained ECB date27Nov2026 and WB update11Nov2026, retrieved30Nov2026.
+Draft ZA R110.00; UK GBP9.97/ZAR226.79; India INR281.95/ZAR52.56. Review the full
+CSV/JSON, production scope, currency presentation and missing-data decisions before
+approval/publication. The artifact is explicitly not publication-ready.
+
+Shared country-page styling is corrected without changing the payment endpoints.
+Source snapshots/checksums and a database-free reproduction script are retained.
+No completed migration was rerun, no Global Pricing migration was applied, no
+price was published and no payment was initiated. Outstanding: Admin ratification,
+coverage/currency reconciliation, approved publishing infrastructure and supervised
+live payment verification. All unrelated HOLDs remain unchanged.

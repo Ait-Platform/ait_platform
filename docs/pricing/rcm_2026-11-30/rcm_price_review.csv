@@ -1,0 +1,195 @@
+﻿country,name,currency,status,local_amount,zar_amount,minimum_applied,ppp_value,ppp_observation_year,reference_ppp_value,reference_ppp_year,fx_units_per_eur,ecb_zar_per_eur,fx_to_zar,fx_observation_date,retrieval_date,policy_version,flags
+AD,Andorra,EUR,awaiting_admin_review,9.08,172.47,False,0.639068841934204,2021,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,Latest PPP observation years differ; Admin review required
+AE,United Arab Emirates,AED,requires_admin_review_missing_data,,,False,2.52698744753984,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+AF,Afghanistan,AFN,requires_admin_review_missing_data,,,False,13.9880484201057,2024,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+AG,Antigua and Barbuda,XCD,requires_admin_review_missing_data,,,False,2.19148067125984,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+AL,Albania,ALL,requires_admin_review_missing_data,,,False,47.1177467318046,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+AM,Armenia,AMD,requires_admin_review_missing_data,,,False,158.529692605185,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+AO,Angola,AOA,requires_admin_review_missing_data,,,False,364.102689305425,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+AR,Argentina,ARS,requires_admin_review_missing_data,,,False,42.9862403869629,2021,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+AT,Austria,EUR,awaiting_admin_review,10.66,202.49,False,0.750352,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+AU,Australia,AUD,awaiting_admin_review,20.81,240.57,False,1.464593,2025,7.73995922531754,2025,1.6431,18.9949,11.56040411417442638914247459,2026-11-27,2026-11-30,1.0,
+AZ,Azerbaijan,AZN,requires_admin_review_missing_data,,,False,0.54294611878008,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BA,Bosnia and Herzegovina,BAM,requires_admin_review_missing_data,,,False,0.769029781854437,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BB,Barbados,BBD,requires_admin_review_missing_data,,,False,2.63730001449585,2021,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BD,Bangladesh,BDT,requires_admin_review_missing_data,,,False,34.9406280714449,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BE,Belgium,EUR,awaiting_admin_review,10.97,208.37,False,0.771758,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+BF,Burkina Faso,XOF,requires_admin_review_missing_data,,,False,193.107323578259,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BG,Bulgaria,BGN,requires_admin_review_missing_data,,,False,0.414616944167498,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BH,Bahrain,BHD,requires_admin_review_missing_data,,,False,0.183461312143218,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BI,Burundi,BIF,requires_admin_review_missing_data,,,False,1344.64114331702,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BJ,Benin,XOF,requires_admin_review_missing_data,,,False,196.180920904833,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BN,Brunei Darussalam,BND,requires_admin_review_missing_data,,,False,0.52703824446847,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BO,Bolivia,BOB,requires_admin_review_missing_data,,,False,2.69923478338386,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BR,Brazil,BRL,awaiting_admin_review,36.69,115.68,False,2.58149013637328,2025,7.73995922531754,2025,6.0246,18.9949,3.152889818411180825283006341,2026-11-27,2026-11-30,1.0,
+BS,Bahamas,BSD,requires_admin_review_missing_data,,,False,1.08962882849925,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BT,Bhutan,BTN,requires_admin_review_missing_data,,,False,21.052320263116,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BW,Botswana,BWP,requires_admin_review_missing_data,,,False,5.31072994497821,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BY,Belarus,BYN,requires_admin_review_missing_data,,,False,0.848605879235487,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+BZ,Belize,BZD,requires_admin_review_missing_data,,,False,1.08762083040378,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+CA,Canada,CAD,awaiting_admin_review,17.91,217.96,False,1.260483,2025,7.73995922531754,2025,1.5608,18.9949,12.16997693490517683239364428,2026-11-27,2026-11-30,1.0,
+CD,"Congo, Democratic Republic of the",CDF,requires_admin_review_missing_data,,,False,928.602478027344,2021,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+CF,Central African Republic,XAF,requires_admin_review_missing_data,,,False,259.01465535587,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+CG,Congo,XAF,requires_admin_review_missing_data,,,False,231.265389642547,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+CH,Switzerland,CHF,awaiting_admin_review,15.14,314.06,False,1.065544,2025,7.73995922531754,2025,0.9157,18.9949,20.74358414327836627716501037,2026-11-27,2026-11-30,1.0,
+CI,Côte d'Ivoire,XOF,requires_admin_review_missing_data,,,False,228.256988332928,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+CL,Chile,CLP,requires_admin_review_missing_data,,,False,486.878432,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+CM,Cameroon,XAF,requires_admin_review_missing_data,,,False,209.008402147982,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+CN,China,CNY,awaiting_admin_review,49.17,128.10,False,3.45955804342707,2025,7.73995922531754,2025,7.2912,18.9949,2.605181588764538073293833662,2026-11-27,2026-11-30,1.0,
+CO,Colombia,COP,requires_admin_review_missing_data,,,False,1665.592955,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+CR,Costa Rica,CRC,requires_admin_review_missing_data,,,False,314.538731,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+CU,Cuba,CUP,requires_admin_review_missing_data,,,False,,,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,World Bank private-consumption PPP unavailable; ECB currency reference unavailable
+CV,Cabo Verde,CVE,requires_admin_review_missing_data,,,False,52.9795427569347,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+CY,Cyprus,EUR,awaiting_admin_review,8.42,159.94,False,0.592250926360917,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+CZ,Czech Republic,CZK,awaiting_admin_review,208.31,161.93,False,14.65771,2025,7.73995922531754,2025,24.435,18.9949,0.7773644362594638837732760385,2026-11-27,2026-11-30,1.0,
+DE,Germany,EUR,awaiting_admin_review,10.22,194.13,False,0.718883,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+DJ,Djibouti,DJF,requires_admin_review_missing_data,,,False,88.5485984189414,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+DK,Denmark,DKK,awaiting_admin_review,98.37,250.01,False,6.921663,2025,7.73995922531754,2025,7.4737,18.9949,2.541565757255442418079398424,2026-11-27,2026-11-30,1.0,
+DM,Dominica,XCD,requires_admin_review_missing_data,,,False,1.55795723176331,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+DO,Dominican Republic,DOP,requires_admin_review_missing_data,,,False,23.8084706913572,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+DZ,Algeria,DZD,requires_admin_review_missing_data,,,False,41.7362435844431,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+EC,Ecuador,USD,awaiting_admin_review,6.27,108.70,False,0.441506220037219,2025,7.73995922531754,2025,1.0957,18.9949,17.33585835538924888199324633,2026-11-27,2026-11-30,1.0,
+EE,Estonia,EUR,awaiting_admin_review,9.55,181.40,False,0.671741,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+EG,Egypt,EGP,requires_admin_review_missing_data,,,False,7.72184322430442,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+ER,Eritrea,ERN,requires_admin_review_missing_data,,,False,5.19667768478394,2021,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+ES,Spain,EUR,awaiting_admin_review,8.64,164.12,False,0.607856,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+ET,Ethiopia,ETB,requires_admin_review_missing_data,,,False,27.0057314452968,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+FI,Finland,EUR,awaiting_admin_review,11.40,216.54,False,0.80201,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+FJ,Fiji,FJD,requires_admin_review_missing_data,,,False,0.889449806452223,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+FM,Micronesia,USD,awaiting_admin_review,13.17,228.31,False,0.92667607675169,2022,7.73995922531754,2025,1.0957,18.9949,17.33585835538924888199324633,2026-11-27,2026-11-30,1.0,Latest PPP observation years differ; Admin review required
+FR,France,EUR,awaiting_admin_review,10.41,197.74,False,0.732501,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+GA,Gabon,XAF,requires_admin_review_missing_data,,,False,280.849994724835,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+GB,United Kingdom,GBP,awaiting_admin_review,9.97,226.79,False,0.701529,2025,7.73995922531754,2025,0.83504,18.9949,22.74729354282429584211534777,2026-11-27,2026-11-30,1.0,
+GD,Grenada,XCD,requires_admin_review_missing_data,,,False,1.66796585492046,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+GE,Georgia,GEL,requires_admin_review_missing_data,,,False,1.08749274580271,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+GH,Ghana,GHS,requires_admin_review_missing_data,,,False,5.24995407961752,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+GM,Gambia,GMD,requires_admin_review_missing_data,,,False,19.3888347432862,2024,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+GN,Guinea,GNF,requires_admin_review_missing_data,,,False,3614.22517193223,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+GQ,Equatorial Guinea,XAF,requires_admin_review_missing_data,,,False,275.679106178901,2024,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+GR,Greece,EUR,awaiting_admin_review,8.24,156.52,False,0.580055,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+GT,Guatemala,GTQ,requires_admin_review_missing_data,,,False,3.43217668006573,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+GW,Guinea-Bissau,XOF,requires_admin_review_missing_data,,,False,224.853869936627,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+GY,Guyana,GYD,requires_admin_review_missing_data,,,False,97.8050035061513,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+HN,Honduras,HNL,requires_admin_review_missing_data,,,False,12.6170007962754,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+HR,Croatia,EUR,awaiting_admin_review,7.40,140.56,False,0.520776807666999,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+HT,Haiti,HTG,requires_admin_review_missing_data,,,False,133.532589656196,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+HU,Hungary,HUF,awaiting_admin_review,2906.92,149.34,False,204.540733,2025,7.73995922531754,2025,369.73,18.9949,0.05137505747437319124766721662,2026-11-27,2026-11-30,1.0,
+ID,Indonesia,IDR,awaiting_admin_review,71997.35,67.91,False,5065.96899445827,2025,7.73995922531754,2025,20136.83,18.9949,0.0009432914713984276571833799064,2026-11-27,2026-11-30,1.0,
+IE,Ireland,EUR,awaiting_admin_review,12.85,244.08,False,0.903963,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+IL,Israel,ILS,awaiting_admin_review,51.96,272.19,False,3.655759,2025,7.73995922531754,2025,3.6261,18.9949,5.238382835553349328479633766,2026-11-27,2026-11-30,1.0,
+IN,India,INR,awaiting_admin_review,281.95,52.56,False,19.8389160640447,2025,7.73995922531754,2025,101.9040,18.9949,0.1863999450463181033129219658,2026-11-27,2026-11-30,1.0,
+IQ,Iraq,IQD,requires_admin_review_missing_data,,,False,545.986386588537,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+IR,Iran,IRR,requires_admin_review_missing_data,,,False,157796.04848244,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+IS,Iceland,ISK,awaiting_admin_review,2367.70,327.80,False,166.598924,2025,7.73995922531754,2025,137.20,18.9949,0.1384467930029154518950437318,2026-11-27,2026-11-30,1.0,
+IT,Italy,EUR,awaiting_admin_review,9.16,173.99,False,0.644824,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+JM,Jamaica,JMD,requires_admin_review_missing_data,,,False,98.2417402226459,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+JO,Jordan,JOD,requires_admin_review_missing_data,,,False,0.318288385857298,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+JP,Japan,JPY,awaiting_admin_review,1468.62,159.58,False,103.33658,2025,7.73995922531754,2025,174.81,18.9949,0.1086602597105428751215605515,2026-11-27,2026-11-30,1.0,
+KE,Kenya,KES,requires_admin_review_missing_data,,,False,44.9843822337387,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+KG,Kyrgyzstan,KGS,requires_admin_review_missing_data,,,False,29.3215861329518,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+KH,Cambodia,KHR,requires_admin_review_missing_data,,,False,1472.80130650375,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+KI,Kiribati,AUD,awaiting_admin_review,13.77,159.19,False,0.969124708696521,2025,7.73995922531754,2025,1.6431,18.9949,11.56040411417442638914247459,2026-11-27,2026-11-30,1.0,
+KM,Comoros,KMF,requires_admin_review_missing_data,,,False,253.731980130596,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+KN,Saint Kitts and Nevis,XCD,requires_admin_review_missing_data,,,False,2.14611782745285,2023,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+KP,"Korea, North",KPW,requires_admin_review_missing_data,,,False,,,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,World Bank private-consumption PPP unavailable; ECB currency reference unavailable
+KR,"Korea, South",KRW,awaiting_admin_review,12508.31,162.44,False,880.125358,2025,7.73995922531754,2025,1462.65,18.9949,0.01298663384951970738043961303,2026-11-27,2026-11-30,1.0,
+KW,Kuwait,KWD,requires_admin_review_missing_data,,,False,0.183187259430518,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+KZ,Kazakhstan,KZT,requires_admin_review_missing_data,,,False,190.877039756978,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+LA,Lao PDR,LAK,requires_admin_review_missing_data,,,False,5870.11046725051,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+LB,Lebanon,LBP,requires_admin_review_missing_data,,,False,58470.1387395484,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+LC,Saint Lucia,XCD,requires_admin_review_missing_data,,,False,1.59470755573368,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+LI,Liechtenstein,CHF,requires_admin_review_missing_data,,,False,,,7.73995922531754,2025,0.9157,18.9949,,2026-11-27,2026-11-30,1.0,World Bank private-consumption PPP unavailable
+LK,Sri Lanka,LKR,requires_admin_review_missing_data,,,False,81.1323218295842,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+LR,Liberia,LRD,requires_admin_review_missing_data,,,False,0.533478423712667,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+LS,Lesotho,LSL,requires_admin_review_missing_data,,,False,6.23295294045791,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+LT,Lithuania,EUR,awaiting_admin_review,7.81,148.35,False,0.549622,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+LU,Luxembourg,EUR,awaiting_admin_review,12.41,235.73,False,0.873002,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+LV,Latvia,EUR,awaiting_admin_review,7.85,149.11,False,0.552125,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+LY,Libya,LYD,requires_admin_review_missing_data,,,False,1.7924854497322,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+MA,Morocco,MAD,requires_admin_review_missing_data,,,False,3.95964860930538,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+MC,Monaco,EUR,requires_admin_review_missing_data,,,False,,,7.73995922531754,2025,1,18.9949,,2026-11-27,2026-11-30,1.0,World Bank private-consumption PPP unavailable
+MD,Moldova,MDL,requires_admin_review_missing_data,,,False,8.77294960538378,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+ME,Montenegro,EUR,awaiting_admin_review,6.24,118.53,False,0.43894822001994,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+MG,Madagascar,MGA,requires_admin_review_missing_data,,,False,1315.38474116167,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+MH,Marshall Islands,USD,awaiting_admin_review,13.53,234.55,False,0.952069344766988,2021,7.73995922531754,2025,1.0957,18.9949,17.33585835538924888199324633,2026-11-27,2026-11-30,1.0,Latest PPP observation years differ; Admin review required
+MK,North Macedonia,MKD,requires_admin_review_missing_data,,,False,22.3925017926221,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+ML,Mali,XOF,requires_admin_review_missing_data,,,False,193.448767309696,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+MM,Myanmar,MMK,requires_admin_review_missing_data,,,False,499.697723388672,2021,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+MN,Mongolia,MNT,requires_admin_review_missing_data,,,False,1180.7249400766,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+MR,Mauritania,MRU,requires_admin_review_missing_data,,,False,12.1923421371596,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+MT,Malta,EUR,awaiting_admin_review,8.67,164.69,False,0.610362616091725,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+MU,Mauritius,MUR,requires_admin_review_missing_data,,,False,20.1054902867367,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+MV,Maldives,MVR,requires_admin_review_missing_data,,,False,9.57426755093755,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+MW,Malawi,MWK,requires_admin_review_missing_data,,,False,627.167408780094,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+MX,Mexico,MXN,awaiting_admin_review,160.72,142.79,False,11.308778,2025,7.73995922531754,2025,21.3794,18.9949,0.8884674032012123820125915601,2026-11-27,2026-11-30,1.0,
+MY,Malaysia,MYR,awaiting_admin_review,20.33,85.49,False,1.43063372521877,2025,7.73995922531754,2025,4.5170,18.9949,4.205202568076156741199911446,2026-11-27,2026-11-30,1.0,
+MZ,Mozambique,MZN,requires_admin_review_missing_data,,,False,25.49891404431,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+NA,Namibia,NAD,requires_admin_review_missing_data,,,False,7.37916795801793,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+NE,Niger,XOF,requires_admin_review_missing_data,,,False,199.580023538792,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+NG,Nigeria,NGN,requires_admin_review_missing_data,,,False,318.059578030611,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+NI,Nicaragua,NIO,requires_admin_review_missing_data,,,False,13.5337691271875,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+NL,Netherlands,EUR,awaiting_admin_review,10.91,207.23,False,0.767344,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+NO,Norway,NOK,awaiting_admin_review,142.14,252.68,False,10.001321,2025,7.73995922531754,2025,10.6850,18.9949,1.777716424894712213383247543,2026-11-27,2026-11-30,1.0,
+NP,Nepal,NPR,requires_admin_review_missing_data,,,False,35.2703228981617,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+NR,Nauru,AUD,awaiting_admin_review,16.25,187.86,False,1.14345096549451,2021,7.73995922531754,2025,1.6431,18.9949,11.56040411417442638914247459,2026-11-27,2026-11-30,1.0,Latest PPP observation years differ; Admin review required
+NZ,New Zealand,NZD,awaiting_admin_review,21.73,206.48,False,1.529087,2025,7.73995922531754,2025,1.9990,18.9949,9.502201100550275137568784392,2026-11-27,2026-11-30,1.0,
+OM,Oman,OMR,requires_admin_review_missing_data,,,False,0.18186478314875,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+PA,Panama,PAB,requires_admin_review_missing_data,,,False,0.496705983132614,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+PE,Peru,PEN,requires_admin_review_missing_data,,,False,1.92703167944646,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+PG,Papua New Guinea,PGK,requires_admin_review_missing_data,,,False,2.76190379488816,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+PH,Philippines,PHP,awaiting_admin_review,291.82,79.38,False,20.5335464484259,2025,7.73995922531754,2025,69.828,18.9949,0.2720241164002978747780260068,2026-11-27,2026-11-30,1.0,
+PK,Pakistan,PKR,requires_admin_review_missing_data,,,False,65.3961460407031,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+PL,Poland,PLN,awaiting_admin_review,29.32,124.65,False,2.063158,2025,7.73995922531754,2025,4.4678,18.9949,4.251510810689824969783786204,2026-11-27,2026-11-30,1.0,
+PT,Portugal,EUR,awaiting_admin_review,8.17,155.19,False,0.574713,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+PW,Palau,USD,awaiting_admin_review,13.69,237.33,False,0.963317720533897,2025,7.73995922531754,2025,1.0957,18.9949,17.33585835538924888199324633,2026-11-27,2026-11-30,1.0,
+PY,Paraguay,PYG,requires_admin_review_missing_data,,,False,2874.55964196731,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+QA,Qatar,QAR,requires_admin_review_missing_data,,,False,2.75548696215787,2024,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+RO,Romania,RON,awaiting_admin_review,30.99,110.16,False,2.18053324965105,2025,7.73995922531754,2025,5.3437,18.9949,3.554634429327993712221868743,2026-11-27,2026-11-30,1.0,
+RS,Serbia,RSD,requires_admin_review_missing_data,,,False,52.9296870508475,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+RU,Russian Federation,RUB,requires_admin_review_missing_data,,,False,30.7531677427565,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+RW,Rwanda,RWF,requires_admin_review_missing_data,,,False,372.708064661891,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+SA,Saudi Arabia,SAR,requires_admin_review_missing_data,,,False,1.87073473450826,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+SB,Solomon Islands,SBD,requires_admin_review_missing_data,,,False,7.64775147548682,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+SC,Seychelles,SCR,requires_admin_review_missing_data,,,False,8.4502912981264,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+SD,Sudan,SDG,requires_admin_review_missing_data,,,False,224.283499405374,2022,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+SE,Sweden,SEK,awaiting_admin_review,126.33,214.10,False,8.889005,2025,7.73995922531754,2025,11.2080,18.9949,1.694762669521770164168451106,2026-11-27,2026-11-30,1.0,
+SG,Singapore,SGD,awaiting_admin_review,14.55,195.57,False,1.02381459225381,2025,7.73995922531754,2025,1.4132,18.9949,13.44105575997735635437305406,2026-11-27,2026-11-30,1.0,
+SI,Slovenia,EUR,awaiting_admin_review,8.42,159.94,False,0.592804,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+SK,Slovakia,EUR,awaiting_admin_review,8.04,152.72,False,0.565748,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+SL,Sierra Leone,SLL,requires_admin_review_missing_data,,,False,6.92562829658789,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+SM,San Marino,EUR,awaiting_admin_review,10.46,198.69,False,0.735981567763683,2025,7.73995922531754,2025,1,18.9949,18.9949,2026-11-27,2026-11-30,1.0,
+SN,Senegal,XOF,requires_admin_review_missing_data,,,False,226.51433937531,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+SO,Somalia,SOS,requires_admin_review_missing_data,,,False,10392.2489678791,2021,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+SR,Suriname,SRD,requires_admin_review_missing_data,,,False,15.6295611371594,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+SS,South Sudan,SSP,requires_admin_review_missing_data,,,False,158.052139282227,2021,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+ST,Sao Tome and Principe,STN,requires_admin_review_missing_data,,,False,14.6989139133246,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+SV,El Salvador,USD,awaiting_admin_review,6.66,115.46,False,0.468846458572408,2025,7.73995922531754,2025,1.0957,18.9949,17.33585835538924888199324633,2026-11-27,2026-11-30,1.0,
+SY,Syrian Arab Republic,SYP,requires_admin_review_missing_data,,,False,506.863739013672,2021,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+SZ,Eswatini,SZL,requires_admin_review_missing_data,,,False,6.18902730941772,2021,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+TD,Chad,XAF,requires_admin_review_missing_data,,,False,222.761021776199,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+TG,Togo,XOF,requires_admin_review_missing_data,,,False,218.390674232123,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+TH,Thailand,THB,awaiting_admin_review,150.74,77.02,False,10.6062585640682,2025,7.73995922531754,2025,37.177,18.9949,0.5109314898996691502810877693,2026-11-27,2026-11-30,1.0,
+TJ,Tajikistan,TJS,requires_admin_review_missing_data,,,False,3.19819075121835,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+TL,Timor-Leste,USD,awaiting_admin_review,6.33,109.74,False,0.445647699325509,2025,7.73995922531754,2025,1.0957,18.9949,17.33585835538924888199324633,2026-11-27,2026-11-30,1.0,
+TM,Turkmenistan,TMT,requires_admin_review_missing_data,,,False,1.57215428352356,2021,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+TN,Tunisia,TND,requires_admin_review_missing_data,,,False,0.980303631223316,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+TO,Tonga,TOP,requires_admin_review_missing_data,,,False,1.87686427610127,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+TR,Türkiye,TRY,awaiting_admin_review,252.18,86.08,False,17.744381,2025,7.73995922531754,2025,55.6474,18.9949,0.3413438902805881317006724483,2026-11-27,2026-11-30,1.0,
+TT,Trinidad and Tobago,TTD,requires_admin_review_missing_data,,,False,3.84086021913745,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+TV,Tuvalu,AUD,awaiting_admin_review,18.40,212.71,False,1.2944100347858,2021,7.73995922531754,2025,1.6431,18.9949,11.56040411417442638914247459,2026-11-27,2026-11-30,1.0,Latest PPP observation years differ; Admin review required
+TW,Taiwan,TWD,requires_admin_review_missing_data,,,False,,,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,World Bank private-consumption PPP unavailable; ECB currency reference unavailable
+TZ,Tanzania,TZS,requires_admin_review_missing_data,,,False,661.495628388571,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+UA,Ukraine,UAH,requires_admin_review_missing_data,,,False,11.8646230019295,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+UG,Uganda,UGX,requires_admin_review_missing_data,,,False,1337.11009292042,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+US,United States,USD,awaiting_admin_review,14.21,246.34,False,1,2025,7.73995922531754,2025,1.0957,18.9949,17.33585835538924888199324633,2026-11-27,2026-11-30,1.0,
+UY,Uruguay,UYU,requires_admin_review_missing_data,,,False,29.8551247863115,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+UZ,Uzbekistan,UZS,requires_admin_review_missing_data,,,False,3573.27374115116,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+VC,Saint Vincent and the Grenadines,XCD,requires_admin_review_missing_data,,,False,1.67810944021708,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+VE,Venezuela,VES,requires_admin_review_missing_data,,,False,2.94362664222717E-11,2011,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+VN,Viet Nam,VND,requires_admin_review_missing_data,,,False,7203.369608085,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+VU,Vanuatu,VUV,requires_admin_review_missing_data,,,False,122.238166921348,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+WS,Samoa,WST,requires_admin_review_missing_data,,,False,1.88169860703258,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+YE,Yemen,YER,requires_admin_review_missing_data,,,False,90.3601684570313,2013,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+ZA,South Africa,ZAR,awaiting_admin_review,110.00,110.00,False,7.73995922531754,2025,7.73995922531754,2025,18.9949,18.9949,1,2026-11-27,2026-11-30,1.0,
+ZM,Zambia,ZMW,requires_admin_review_missing_data,,,False,8.39252772382653,2025,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable
+ZW,Zimbabwe,ZWL,requires_admin_review_missing_data,,,False,0.0289887770676613,2021,7.73995922531754,2025,,18.9949,,2026-11-27,2026-11-30,1.0,ECB currency reference unavailable

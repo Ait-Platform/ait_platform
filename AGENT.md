@@ -1787,7 +1787,7 @@ Mandatory outstanding requirements, maintained until fully implemented:
 | RCM activation | Exact subject46 pricing and membership-independent home wallets locally verified; owner004/commercial003 committed in production with preservation checks passed; live mode/credential presence confirmed | Separately authorised supervised registration/payment, 110-token credit, duplicate callback and home-isolation verification remain |
 | Current monetary core | Central exact-country reader; decimal-safe versioned writer; no 150-local-unit clamp; R20 validation; stale reader contracts corrected | Production per-programme compatibility and current constraints/data verification |
 | Programme adoption | Shared reader adapters; staged explicit-product adapters for wallet bundles, HDS, Advanced Maths, SMS, Practice and municipal platform fees | Separately approved product schema and Admin product-price publication; legacy fee paths remain until each product is enabled; sponsorship-package review outstanding |
-| Quarterly review | Local draft calculation, idempotent quarter generation, Admin/CSRF/explicit-publication guards, stale-draft rejection and historical price versions tested | Approve `global_pricing_review_001`; supply approved PPP/FX policy and input source; approve scheduler deployment; no production job active |
+| Quarterly review | Local draft calculation, idempotent quarter generation, Admin/CSRF/explicit-publication guards, stale-draft rejection and historical price versions tested | Approve `global_pricing_review_001`; Admin-ratify proposed Policy V1.0 (World Bank/ECB) and its coverage; approve scheduler deployment; no production job active |
 | Records and token rules | Existing price rows/financial records not rewritten; unchanged policy/history and duplicate-credit protection tested | Continue preservation regressions for each programme before rollout |
 
 Maintain this table and [implementation record](docs/global_pricing_implementation.md)
@@ -1950,3 +1950,49 @@ Diagnostic correction verification: all 29 focused local RCM checks passed,
 including mixed-case key/value, malformed whitespace, duplicate-case detection
 and unchanged settings. No production migration, setting change or payment was
 performed by this update; production completion is recorded from the user report.
+
+
+## Global Pricing Policy V1.0 - proposed for Admin approval (30 November 2026)
+
+The user adopts this reusable policy for preparation, subject to Admin approval:
+World Bank private-consumption PPP `PA.NUS.PRVT.PP` (LCU/international dollar),
+latest non-empty published observation per country; ECB daily reference FX,
+latest available published date. Record actual observation periods/dates, source,
+retrieval date and policy version. Missing PPP or FX must be flagged for Admin
+review, never replaced with guessed factors or a fixed local minimum.
+
+For RCM subject46, the intended South African monetary reference is R110.00.
+This changes the proposed reference only, not live `subject_country_price` or the
+independent token policy: 110 initial tokens, minimum monthly20 and v4/history
+remain unchanged. Checkout must continue reading approved monetary rows; never
+hardcode 110 in its page or derive money from tokens.
+
+Local price = ZA reference * country PPP / ZA PPP. FX to ZAR = ECB ZAR/EUR divided
+by ECB local currency/EUR. Apply the R20 minimum to the converted proposal,
+rounding local cents upward only when needed and visibly marking the draft floor.
+The existing global calculator performs this arithmetic; `ppp_policy.py` adapts
+source inputs rather than creating a competing pricing engine. Actual checkout
+never silently rounds up an approved price. Use Decimal and retain provenance.
+
+[RCM Admin review](docs/pricing/rcm_2026-11-30/README.md) contains unpublished JSON
+and CSV for the existing local 194-country scope: 60 calculated, 134 missing-data
+flags. WB last-update11Nov2026, ZA PPP2025 and ECB27Nov2026 were retrieved30Nov2026.
+Country-specific periods and five mixed-year warnings are retained. Reconcile the
+local reference scope with production and review currency presentation before
+publication; no live price, policy approval or baseline is implied by this file.
+The separately approved Global Pricing review schema/publishing workflow is not
+assumed deployed. No publication, migration or payment is authorised here.
+
+Shared country page now uses the AIT card/colour strip, Back button, darker text,
+visible outlined inputs and consistent action buttons. Existing RCM/non-RCM
+endpoints, dynamic prices, authentication, CSRF and calculations remain intact.
+Completed production owner004/commercial003 must NOT be rerun. Unrelated HOLDs
+remain unchanged. Quarterly live deployment and actual publication remain separate
+approval gates; source choice is now defined by V1.0, not an outstanding guess.
+
+Verification for Policy V1.0/shared-country styling: all 31 local focused checks
+passed, including browser-computed borders/helper text/button sizing, unchanged
+payment routing, dynamic database prices, PPP direction, missing-data flags and
+R20 rounding. The retained JSON/CSV reproduced exactly without database access;
+source hashes, 194-row scope and draft-only status were verified. No completed
+production migration was rerun, no price was published and no payment initiated.

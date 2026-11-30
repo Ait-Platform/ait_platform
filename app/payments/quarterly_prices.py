@@ -6,10 +6,10 @@ factor, programme fee or country is invented by the scheduled job.
 import hashlib
 import json
 from datetime import date
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, ROUND_CEILING
 from uuid import uuid4
 from sqlalchemy import text
-from .country_prices import PricingError, validate_transaction, save_country_prices
+from .country_prices import PricingError, validate_transaction, save_country_prices, AIT_MINIMUM_ZAR_CENTS
 
 def period_for(day):
     return f"{day.year}-Q{(day.month-1)//3+1}"
@@ -50,7 +50,13 @@ def calculate(policy, baseline):
                 # FX then expresses that target in the country's local currency.
                 local=int((Decimal(product['base_zar_cents'])*factor/fx).quantize(Decimal(1),rounding=ROUND_HALF_UP))
                 zar=int((Decimal(local)*fx).quantize(Decimal(1),rounding=ROUND_HALF_UP))
+                minimum_applied = False
                 if product['product'] != 'meter_extra':
+                    if zar < AIT_MINIMUM_ZAR_CENTS:
+                        # Proposed prices only: publish still requires explicit Admin approval.
+                        local = int((Decimal(AIT_MINIMUM_ZAR_CENTS)/fx).to_integral_value(rounding=ROUND_CEILING))
+                        zar = int((Decimal(local)*fx).quantize(Decimal(1),rounding=ROUND_HALF_UP))
+                        minimum_applied = True
                     validate_transaction(zar,'ZAR')
                 if local<=0 or len(country['currency'])!=3:
                     raise PricingError('Country currency/amount requires review.')
@@ -59,7 +65,7 @@ def calculate(policy, baseline):
                     raise PricingError('Duplicate programme/product/country in policy.')
                 seen.add(key)
                 entries.append(dict(subject_id=product['subject_id'],product=product['product'],country=cc,
-                    currency=country['currency'],local_cents=local,zar_cents=zar))
+                    currency=country['currency'],local_cents=local,zar_cents=zar,minimum_applied=minimum_applied))
         return dict(baseline=baseline,baseline_hash=fingerprint(baseline),entries=entries)
     except (InvalidOperation, KeyError, TypeError, ValueError) as exc:
         if isinstance(exc,PricingError):raise

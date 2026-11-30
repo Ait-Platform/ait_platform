@@ -1,18 +1,42 @@
 {% extends "layout.html" %}
 {% block title %}Price · AIT{% endblock %}
 
+{% block flashes %}{% endblock %}
 {% block content %}
 {% set rcm_payment = rcm_order or rcm_country_review %}
-<div class="mx-auto max-w-xl mt-10 bg-white p-6 rounded shadow">
+{% set button_class = 'ait-pricing-button inline-flex min-h-[40px] items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2' %}
+{% set primary_class = 'ait-pricing-primary bg-teal-700 hover:bg-teal-800 focus:ring-teal-600 text-white' if rcm_payment else 'ait-pricing-primary bg-blue-600 hover:bg-blue-700 focus:ring-blue-500 text-white' %}
+<style>
+  .ait-country-pricing { color: #0f172a; }
+  .ait-country-pricing input:not([type="hidden"]), .ait-country-pricing select {
+    border: 1px solid #94a3b8; border-radius: .5rem; color: #0f172a;
+  }
+  .ait-country-pricing .ait-helper { color: #475569; }
+  .ait-country-pricing .ait-pricing-button {
+    display: inline-flex; min-height: 40px; align-items: center; justify-content: center;
+    border: 1px solid #cbd5e1; border-radius: .5rem; padding: .5rem 1rem;
+    font-family: inherit; font-size: .875rem; line-height: 1.25rem; font-weight: 600;
+    background: #f1f5f9; color: #0f172a; text-decoration: none;
+  }
+  .ait-country-pricing .ait-pricing-primary {
+    color: #fff; background: {{ '#0f766e' if rcm_payment else '#2563eb' }};
+    border-color: {{ '#0f766e' if rcm_payment else '#2563eb' }};
+  }
+  .ait-country-pricing .ait-pricing-button:focus-visible { outline: 2px solid #64748b; outline-offset: 2px; }
+  .ait-country-pricing .ait-pricing-button:disabled,
+  .ait-country-pricing .pointer-events-none { opacity: .5; pointer-events: none; }
+</style>
+<div class="ait-country-pricing mx-auto max-w-xl mt-10 overflow-hidden rounded-xl bg-white shadow text-slate-900">
+  <div class="h-2 {{ 'bg-teal-700' if rcm_payment else 'bg-blue-600' }}"></div>
+  <div class="p-6">
 
-  <!-- Top bar -->
-  <!-- Top bar -->
-  <!-- Heading: parity price -->
+  <!-- Standard AIT header -->
   <div class="flex items-center justify-between mb-4">
-    <h2 class="text-base font-semibold text-slate-800">
+    <h2 class="text-base font-semibold text-slate-900">
       {% if rcm_payment %}Select Country{% else %}Parity price{% endif %}
     </h2>
-    {% if not rcm_payment %}<div class="text-xs text-slate-500">Value-based parity pricing</div>{% endif %}
+    <a href="{{ url_for('retire_bp.pricing') if rcm_payment else url_for('public_bp.welcome') }}"
+       class="{{ button_class }} border border-slate-300 bg-slate-100 text-slate-900 hover:bg-slate-200 focus:ring-slate-400">Back</a>
   </div>
 
 
@@ -20,20 +44,22 @@
   <!-- Header text (only for discount screen) -->
   {% if price.is_discount %}
     <div class="mt-4">
-      <h2 class="text-base font-semibold text-slate-800">Almost there</h2>
-      <p class="mt-1 text-sm text-slate-600">
+      <h2 class="text-base font-semibold text-slate-900">Almost there</h2>
+      <p class="mt-1 text-sm text-slate-700">
         Sorry to see you go. As a thank you for exploring the Loss course, we’ve unlocked a
         <span class="font-semibold">10% discount</span> on your enrollment.
       </p>
     </div>
   {% endif %}
 
+  {% include "partials/flash_messages.html" %}
+
   {% if rcm_payment %}<p>{{ rcm_offer.home_name or 'Retirement Centre Management' }}</p>{% endif %}
   <!-- Country -->
   <div class="mt-6 space-y-2">
     <label class="block text-sm font-medium">
       Country
-      <span class="text-xs font-normal text-slate-400">
+      <span class="text-xs font-normal text-slate-600">
         {% if price.is_discount %}
           (locked for this quote)
         {% else %}
@@ -44,15 +70,15 @@
 
     {% if price.is_discount %}
       <!-- Locked country display on discount page -->
-      <div class="flex items-center gap-2 rounded border bg-slate-50 px-3 py-2 text-sm text-slate-700">
+      <div class="flex items-center gap-2 rounded border bg-slate-50 px-3 py-2 text-sm text-slate-800">
         <div class="flex-1">
           {{ price.country_code or session.get('pp_country') or '—' }}
         </div>
-        <span class="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
+        <span class="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
           {{ price.country_code or session.get('pp_country') or '—' }}
         </span>
       </div>
-      <p class="text-xs text-slate-500">
+      <p class="ait-helper text-xs text-slate-700">
         This country was selected on the pricing page. Changing country would require starting a new quote.
       </p>
     {% else %}
@@ -61,7 +87,7 @@
         {% if rcm_payment %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
         <input type="hidden" name="subject_id" value="{{ subject_id }}">
         <select name="country"
-                class="w-full rounded border border-slate-300 px-3 py-2 text-sm" style="border: 1px solid #cbd5e1;"
+                class="w-full rounded border border-slate-300 px-3 py-2 text-sm" autofocus
                 onchange="document.getElementById('country-form').submit()">
           <option value="" {% if not price.has_quote %}selected{% endif %} disabled>Select your country</option>
           {% for c in countries %}
@@ -71,7 +97,7 @@
             </option>
           {% endfor %}
         </select>
-        <p class="text-xs text-slate-500">
+        <p class="ait-helper text-xs text-slate-700">
           {% if rcm_payment %}If your country is unavailable, please contact support.{% else %}Don’t see your country? Choose any country that uses your currency.{% endif %}
         </p>
       </form>
@@ -89,15 +115,15 @@
     </label>
     <div class="flex gap-2">
       <input type="text" readonly
-             class="w-full rounded border px-3 py-2 text-sm bg-slate-50 text-right"
+             class="w-full rounded border border-slate-300 px-3 py-2 text-sm bg-slate-50 text-right"
              value="{% if price.has_quote and price.local_amount is not none %}{{ '%.2f' % price.local_amount }}{% endif %}">
-      <span class="inline-flex items-center rounded border px-3 text-sm">
+      <span class="inline-flex items-center rounded border border-slate-300 px-3 text-sm">
         {{ price.local_currency or '—' }}
       </span>
     </div>
 
     {% if price.is_discount %}
-      <p class="mt-1 text-xs text-emerald-600">
+      <p class="mt-1 text-xs text-emerald-800">
         10% discount already applied to the standard course price.
       </p>
     {% endif %}
@@ -105,14 +131,14 @@
 
   <!-- Estimated ZAR charge -->
   <div class="mt-3">
-    <label class="block text-sm font-medium">{% if rcm_payment %}Paystack charge ({{ rcm_offer.settlement_currency or 'settlement currency' }}){% else %}Estimated PayFast charge (in ZAR){% endif %}</label>
+    <label class="block text-sm font-medium">{% if rcm_payment %}Paystack charge ({{ rcm_offer.settlement_currency or 'settlement currency' }}){% else %}Estimated Paystack charge (in ZAR){% endif %}</label>
     <div class="flex gap-2">
       <input type="text" readonly
-             class="w-full rounded border px-3 py-2 text-sm bg-white text-right"
+             class="w-full rounded border border-slate-300 px-3 py-2 text-sm bg-white text-right"
              value="{% if price.has_quote and price.estimated_zar is not none %}{{ '%.2f' % price.estimated_zar }}{% endif %}">
-      <span class="inline-flex items-center rounded border px-3 text-sm">{{ rcm_offer.settlement_currency or '—' if rcm_payment else 'ZAR' }}</span>
+      <span class="inline-flex items-center rounded border border-slate-300 px-3 text-sm">{{ rcm_offer.settlement_currency or '—' if rcm_payment else 'ZAR' }}</span>
     </div>
-    <p class="mt-1 text-xs text-slate-500">
+    <p class="ait-helper mt-1 text-xs text-slate-700">
       {% if rcm_payment %}
         {% if price.has_quote %}Review the amount above before continuing.{% else %}Select your country to view the price.{% endif %}
       {% elif price.has_quote %}
@@ -128,11 +154,11 @@
   <!-- Notes (only on first pricing page) -->
   {% if not price.is_discount %}
     {% if not rcm_payment %}
-    <div class="mt-4 rounded border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-700">
+    <div class="mt-4 rounded border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-800">
       <div class="font-semibold mb-1">About our value-based pricing</div>
       <ul class="list-disc pl-5 space-y-1">
         <li>You’ll see a locked price in your country’s currency for clarity.</li>
-        <li>Payment is processed in ZAR via PayFast. The ZAR amount above is our best estimate based on reference rates.</li>
+        <li>Payment is processed in ZAR via Paystack. The ZAR amount above is our best estimate based on reference rates.</li>
         <li>Prices are exclusive of VAT unless stated otherwise; any applicable taxes are shown before you pay.</li>
         <li>Refunds are issued in ZAR for the ZAR amount charged; your bank’s exchange rate may differ from the display currency.</li>
         <li>By continuing, you agree to this pricing method and our Terms and Refund Policy.</li>
@@ -146,14 +172,14 @@
   {% set disabled_attr  = '' if has_quote else 'disabled' %}
   {% set disabled_class = '' if has_quote else 'opacity-50 cursor-not-allowed pointer-events-none' %}
 
-  <div class="mt-4 flex items-center justify-between">
+  <div class="mt-4 flex flex-wrap items-center justify-end gap-3">
     <!-- Cancel left -->
     <form method="post" action="{{ url_for('retire_bp.payment_cancel',order_id=rcm_order.id) if rcm_order else url_for('paystack_bp.checkout_cancel') }}">
       <input type="hidden" name="subject_id" value="{{ subject_id }}">
       {% if rcm_payment %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
       <input type="hidden" name="reason" value="price_too_high">
       <button {{ '' if rcm_payment else disabled_attr }}
-              class="rounded border px-4 py-2 text-sm hover:bg-slate-50 {{ disabled_class }}">
+              class="{{ button_class }} border border-slate-300 bg-slate-100 text-slate-900 hover:bg-slate-200 focus:ring-slate-400 {{ '' if rcm_payment else disabled_class }}">
         Cancel
       </button>
     </form>
@@ -162,10 +188,10 @@
     {% if rcm_order %}
     <form method="post" action="{{ url_for('retire_bp.payment_checkout',order_id=rcm_order.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button {{ disabled_attr }} class="rounded bg-blue-600 px-4 py-2 text-white font-semibold {{ disabled_class }}">Confirm and Continue to Paystack</button>
+      <button {{ disabled_attr }} class="{{ button_class }} {{ primary_class }} {{ disabled_class }}">Confirm and Continue to Paystack</button>
     </form>
     {% elif rcm_country_review %}
-    <a href="{{ url_for('retire_bp.register') if has_quote else '#' }}" class="inline-flex items-center rounded bg-blue-600 px-4 py-2 text-white font-semibold {{ disabled_class }}">Continue to Registration</a>
+    <a href="{{ url_for('retire_bp.register') if has_quote else '#' }}" class="{{ button_class }} {{ primary_class }} {{ disabled_class }}">Continue to Registration</a>
     {% else %}
     <a
       href="{% if not loss_free and has_quote %}
@@ -182,7 +208,7 @@
                           subject='loss',
                           next=url_for('auth_bp.bridge_dashboard')) }}
             {% else %}#{% endif %}"
-      class="inline-flex items-center rounded bg-blue-600 px-4 py-2 text-white font-semibold hover:bg-blue-700 {{ disabled_class }}">
+      class="{{ button_class }} {{ primary_class }} {{ disabled_class }}">
       {% if price.is_discount %}Enrol with 10% off{% else %}Enrol{% endif %}
     </a>
     {% endif %}
@@ -190,11 +216,12 @@
   </div>
 
   {% if not rcm_payment and price.has_quote and price.local_currency != 'ZAR' %}
-    <div class="mt-3 text-xs text-slate-500 text-center">
-      Charged in ZAR via PayFast • {{ session.get('pp_vat_note') or 'excl. VAT' }}
+    <div class="mt-3 text-xs text-slate-700 text-center">
+      Charged in ZAR via Paystack • {{ session.get('pp_vat_note') or 'excl. VAT' }}
     </div>
   {% endif %}
 
+  </div>
 </div>
 {% endblock %}
 

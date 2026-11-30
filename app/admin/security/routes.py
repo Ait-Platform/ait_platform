@@ -75,7 +75,7 @@ def manage_pricing():
                     actor=current_user.id,at=datetime.now(timezone.utc).isoformat(),standard='local-base-fx-2026-11-30')
                 db.session.execute(text('INSERT INTO system_settings(key,value) VALUES (:key,:value) ON CONFLICT(key) DO UPDATE SET value=excluded.value'),{'key':key,'value':json.dumps(value)})
             db.session.commit()
-            flash(f"Country prices saved: {count} changed. Existing versions retained.", "success")
+            flash(f"Country prices saved: {count} changed. Existing payment amounts retained.", "success")
         except (PricingError, ValueError, TypeError) as exc:
             db.session.rollback()
             flash(str(exc), "error")

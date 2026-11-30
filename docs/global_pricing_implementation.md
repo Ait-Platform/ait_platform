@@ -214,7 +214,7 @@ superseded, and rejected by the active calculator/publisher.
 
 | Area | Completed locally | Remaining production work |
 | --- | --- | --- |
-| Monetary source | `subject_country_price` reader and versioned writer; one local base; dated FX; exact R20 settlement floor/reverse local amount | Admin review and explicit price publication; no live rows changed |
+| Monetary source | `subject_country_price` reader and in-place writer with version counter; one local base; dated FX; exact R20 settlement floor/reverse local amount | Admin review and explicit price publication; no live rows changed |
 | RCM Admin Save | Confirmed `registration` product guard was the failure; map subject46 registration to existing `programme` rows; hide unavailable product slots | Deploy and verify Save manually; no product migration needed for this correction |
 | Admin input history | Versioned `global_price_base:<subject>:<product>` settings record calculation inputs, never checkout fallbacks | Inputs are created only on explicit Admin Save |
 | RCM consumption | Two controls: resident monthly rate and home minimum; legacy v4 projected read-only; full previous snapshot appended on Save | Explicit Admin Save creates the simplified version; retain minimum20 and complete v4 history |
@@ -277,3 +277,26 @@ Until Admin publishes revised prices, new purchases continue using existing
 published country amounts. For example, the last verified ZA R150 row would yield
 150 standard tokens under the new rule; an already issued110-token order keeps110.
 The110-base proposal has not been published by this work.
+
+
+## Production constraint correction - 30 November 2026
+
+The production subject/country unique key rejected ffd634da's replacement-row
+INSERT with23505. Existing rows must be updated, not deactivated/reinserted.
+The corrected writer retains row IDs and the unique constraint, increments the
+current version counter, inserts only missing slots, and uses a savepoint for
+all-or-nothing batch rollback. Historical payment/credit snapshots stay unchanged.
+No migration, constraint removal or new pricing table is needed. Prior references
+to retaining old country prices as separate rows are superseded; Admin input and
+quarterly approval histories remain intact. Admin styling and monetary calculations
+are unchanged. No production write or price publication performed.
+
+Verification: all37 focused RCM/global payment-pricing/browser tests passed on
+local temporary PostgreSQL tables. Regression coverage enforces the exact named
+production unique constraint with existing subject46 GB/ZA rows, repeated110 /
+125 /110 adjustments and no-op Save, inactive-row reuse, missing-country insertion,
+R20 floor, unchanged original IDs/constraint, preserved orders/receipts/wallets/
+credits, and complete rollback of earlier updates/inserts on validation or SQL
+failure. Actual Admin Save and shared styling regressions also pass. Production
+Save still requires user live verification after deployment; no production write,
+price publication, payment or migration was executed by this correction.

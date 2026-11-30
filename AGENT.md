@@ -2115,3 +2115,46 @@ Until Admin publishes revised prices, new purchases continue using existing
 published country amounts. For example, the last verified ZA R150 row would yield
 150 standard tokens under the new rule; an already issued110-token order keeps110.
 The110-base proposal has not been published by this work.
+
+
+## Country-price uniqueness correction - 30 November 2026
+
+Production verification of ffd634da identified SQLSTATE23505 on
+`subject_country_price_subject_id_country_code_key`. This supersedes earlier
+claims that changed current prices could be stored as additional inactive/active
+rows. The unique subject/country key includes inactive rows. The prior fixture
+contained existing subject46 rows but omitted this production constraint, allowing
+the faulty deactivate-and-insert writer to pass. This was a repository writer/test
+defect, not grounds to remove the production key or add another pricing table.
+
+The central writer now locks and updates an existing subject/country/product row
+in place (including an inactive row), preserving its ID and incrementing its
+`price_version` only when changed/reactivated. It inserts only missing slots and
+refuses ambiguous pre-existing matches. Existing uniqueness is untouched. The
+caller owns final COMMIT; a nested transaction rolls back the complete country
+batch on validation or SQL failure, including any earlier updates/inserts. Admin
+base-input history remains in the same outer transaction as the country update.
+
+Original order/receipt local and ZAR amounts, price version snapshots, token
+credits and balances remain unchanged; payment verification uses those stored
+transaction terms, not updated current-price values. Price IDs stay valid. Old
+country-row values are not appended as duplicate records; existing Admin input
+history and quarterly approval snapshots are retained. Do not claim the current
+price table itself contains a row for every former version. No new pricing table
+or constraint/schema change is needed or authorised for this fix.
+
+The local-number/FX methodology and exact R20 ZAR minimum/reverse conversion are
+unchanged. Shared Admin CSS/layout are unchanged. Separate-product and quarterly
+schema work remains pending its own review/approval; this correction does not
+remove legacy uniqueness to enable those future features. All existing HOLDs and
+production migration/price-publication approval gates remain in effect.
+
+Verification: all37 focused RCM/global payment-pricing/browser tests passed on
+local temporary PostgreSQL tables. Regression coverage enforces the exact named
+production unique constraint with existing subject46 GB/ZA rows, repeated110 /
+125 /110 adjustments and no-op Save, inactive-row reuse, missing-country insertion,
+R20 floor, unchanged original IDs/constraint, preserved orders/receipts/wallets/
+credits, and complete rollback of earlier updates/inserts on validation or SQL
+failure. Actual Admin Save and shared styling regressions also pass. Production
+Save still requires user live verification after deployment; no production write,
+price publication, payment or migration was executed by this correction.

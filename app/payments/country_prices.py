@@ -99,11 +99,17 @@ def get_country_price(subject_id, country_code, *, session=None, product="progra
     return row
 
 def save_country_prices(session, subject_id, amounts, *, product="programme", settlement_amounts=None, recalculate=False):
-    """Version only changed prices, atomically in the caller's transaction.
+    """Update current rows in place; insert only absent programme/country slots.
 
-    amounts maps country codes to explicit local major-unit prices. No nominal
-    local minimum, PPP inference, implicit publication or current-row deletion.
+    Preserve row identities, uniqueness and immutable payment snapshots. The
+    savepoint rolls back the entire batch on failure; caller owns final COMMIT.
     """
+    with session.begin_nested():
+        return _save_country_prices(session, subject_id, amounts, product=product,
+            settlement_amounts=settlement_amounts, recalculate=recalculate)
+
+
+def _save_country_prices(session, subject_id, amounts, *, product, settlement_amounts, recalculate):
     subject_id = int(subject_id)
     session.execute(text("SET LOCAL lock_timeout='5s'"))
     session.execute(text("SET LOCAL statement_timeout='30s'"))
@@ -122,12 +128,12 @@ def save_country_prices(session, subject_id, amounts, *, product="programme", se
         ref = session.execute(text("SELECT currency,fx_to_zar FROM ref_country_currency WHERE alpha2=:cc AND is_active=true"), {"cc": country}).mappings().one_or_none()
         if ref is None:
             raise PricingError("Country is unavailable: " + country)
-        rows = session.execute(text("SELECT * FROM subject_country_price WHERE subject_id=:sid AND country_code=:cc AND is_active=true AND COALESCE(to_jsonb(subject_country_price)->>'product_code','programme')=:product FOR UPDATE"), {"sid": subject_id, "cc": country, "product": product}).mappings().all()
+        rows = session.execute(text("SELECT * FROM subject_country_price WHERE subject_id=:sid AND country_code=:cc AND COALESCE(to_jsonb(subject_country_price)->>'product_code','programme')=:product FOR UPDATE"), {"sid": subject_id, "cc": country, "product": product}).mappings().all()
         if len(rows) > 1:
-            raise PricingError("Ambiguous active country price: " + country)
+            raise PricingError("Ambiguous existing country price: " + country)
         old = rows[0] if rows else None
         # A no-op Save must preserve cents AND the approved stored ZAR value.
-        if not recalculate and old and old["local_amount_cents"] == local and old["local_currency"] == ref["currency"] and (settlement_amounts is None or old["zar_amount_cents"] == settlement_amounts[country]):
+        if not recalculate and old and old["is_active"] and old["local_amount_cents"] == local and old["local_currency"] == ref["currency"] and (settlement_amounts is None or old["zar_amount_cents"] == settlement_amounts[country]):
             continue
         fx = Decimal(str(ref["fx_to_zar"])) if ref["fx_to_zar"] is not None else Decimal(0)
         if not fx.is_finite() or fx <= 0:
@@ -138,22 +144,27 @@ def save_country_prices(session, subject_id, amounts, *, product="programme", se
             zar = settlement_amounts[country]
             if type(zar) is not int:
                 raise PricingError('Settlement must be integer cents.')
-        if old and old['local_amount_cents']==local and old['zar_amount_cents']==zar and old['local_currency']==ref['currency']:
+        if old and old['is_active'] and old['local_amount_cents']==local and old['zar_amount_cents']==zar and old['local_currency']==ref['currency']:
             continue
         if zar <= 0:
             raise PricingError("The settlement amount must be positive.")
         if product != "meter_extra":
             validate_transaction(zar, "ZAR")
         version = session.scalar(text("SELECT COALESCE(max(price_version),0)+1 FROM subject_country_price WHERE subject_id=:sid AND country_code=:cc AND COALESCE(to_jsonb(subject_country_price)->>'product_code','programme')=:product"), {"sid": subject_id, "cc": country, "product": product})
+        params={"sid":subject_id,"cc":country,"currency":ref["currency"],"local":local,"zar":zar,"version":version,"product":product}
         if old:
-            session.execute(text("UPDATE subject_country_price SET is_active=false WHERE id=:id"), {"id": old["id"]})
-        columns = "subject_id,country_code,local_currency,local_amount_cents,zar_amount_cents,is_active,price_version"
-        values = ":sid,:cc,:currency,:local,:zar,true,:version"
-        if has_product:
-            columns += ",product_code"
-            values += ",:product"
-        session.execute(text(f"INSERT INTO subject_country_price ({columns}) VALUES ({values})"),
-            {"sid":subject_id,"cc":country,"currency":ref["currency"],"local":local,"zar":zar,"version":version,"product":product})
+            # The deployed (subject_id,country_code) key covers inactive rows too.
+            # Reuse the original ID so existing references remain valid.
+            session.execute(text("""UPDATE subject_country_price SET local_currency=:currency,
+                local_amount_cents=:local,zar_amount_cents=:zar,is_active=true,
+                price_version=:version WHERE id=:id"""),dict(params,id=old['id']))
+        else:
+            columns = "subject_id,country_code,local_currency,local_amount_cents,zar_amount_cents,is_active,price_version"
+            values = ":sid,:cc,:currency,:local,:zar,true,:version"
+            if has_product:
+                columns += ",product_code"
+                values += ",:product"
+            session.execute(text(f"INSERT INTO subject_country_price ({columns}) VALUES ({values})"),params)
         changed += 1
     return changed
 

@@ -12,3 +12,24 @@ def rcm_auth_destination(value):
         if target.scheme not in ('http','https') or target.netloc!=origin.netloc:return None
     if target.path not in ('/retire/register','/retire/other','/retire/entry','/retire/commercial'):return None
     return target.path
+
+
+def rcm_payment_snapshot(value, country):
+    """Only public server-issued commercial terms may cross a fresh session.
+
+    This is not payment authority. The order adapter revalidates current stored
+    prices before accepting these terms, and verification uses durable orders.
+    """
+    from decimal import Decimal
+    keys={'subject_id','subject','country_code','local_currency','local_cents',
+          'settlement_currency','amount_cents','price_id','price_version','tokens'}
+    if not isinstance(value,dict) or set(value)!=keys:return None
+    if value['subject_id']!=46 or value['subject']!='retire' or value['country_code']!=country:return None
+    if not isinstance(country,str) or len(country)!=2 or not country.isascii() or not country.isalpha():return None
+    for key in ('local_cents','amount_cents','price_id','price_version'):
+        if type(value[key]) is not int or value[key]<=0:return None
+    if value['settlement_currency']!='ZAR' or value['amount_cents']<2000:return None
+    currency=value['local_currency']
+    if not isinstance(currency,str) or len(currency)!=3 or not currency.isascii() or not currency.isalpha():return None
+    if value['tokens']!=str(Decimal(value['local_cents'])/100):return None
+    return dict(value)

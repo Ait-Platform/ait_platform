@@ -231,6 +231,7 @@ class HomePaymentTests(PublicAuthTests):
                     page.get_by_role('link',name='Continue',exact=True).click()
                     page.wait_for_url('**/checkout/review?**')
                     self.assertFalse(page.locator('[name=name]').count())
+                    self.assertIn('text-2xl',page.get_by_role('heading',name='Select Country',exact=True).get_attribute('class'))
                     page.locator('select[name=country]').select_option('GB')
                     page.wait_for_function("document.body.innerText.includes('Continue to Registration')")
                     page.get_by_role('link',name='Continue to Registration',exact=True).click()
@@ -242,8 +243,8 @@ class HomePaymentTests(PublicAuthTests):
                     page.locator('[name=name]').fill('Browser Home')
                     page.get_by_role('button',name='Register Home',exact=True).click()
                     page.wait_for_url('**/review')
-                    page.locator('select[name=country]').select_option('GB')
-                    page.wait_for_function("document.querySelector('button').disabled === false")
+                    self.assertEqual(page.locator('select[name=country]').input_value(),'GB')
+                    self.assertIn('Tokens included: 45',page.locator('body').inner_text())
                     self.assertIn('115.00',page.content())
                     self.assertNotIn('Resident tokens per month',page.locator('body').inner_text())
                     self.assertIn('border-slate-300',page.locator('select[name=country]').get_attribute('class'))
@@ -265,6 +266,84 @@ class HomePaymentTests(PublicAuthTests):
                 finally:browser.close()
         finally:server.shutdown();thread.join(timeout=5);server.server_close()
         self.assertEqual(self.count('retirement_home_credit'),1)
+
+    def test_existing_account_browser_signs_in_once_and_resumes_payment(self):
+        import threading
+        from playwright.sync_api import sync_playwright
+        from werkzeug.serving import make_server,WSGIRequestHandler
+        class Quiet(WSGIRequestHandler):
+            def log_request(self,*a,**kw):pass
+        server=make_server('127.0.0.1',0,self.app,request_handler=Quiet)
+        origin=f'http://127.0.0.1:{server.server_port}'
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        try:
+            with sync_playwright() as runtime:
+                browser=runtime.chromium.launch(headless=True)
+                try:
+                    page=browser.new_page()
+                    page.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.fulfill(status=200,content_type='text/html',body='Mock gateway'))
+                    page.goto(origin+'/checkout/review?subject_id=46&subject=retire')
+                    names=page.locator('select[name=country] option').all_text_contents()[1:]
+                    self.assertEqual([n.strip().casefold() for n in names],sorted(n.strip().casefold() for n in names))
+                    page.locator('select[name=country]').select_option('GB')
+                    page.get_by_role('link',name='Continue to Registration',exact=True).click()
+                    page.get_by_role('link',name='Sign In',exact=True).click()
+                    page.locator('[name=email]').fill('owner@example.org')
+                    page.locator('[name=password]').fill('synthetic-password')
+                    page.get_by_role('button',name='Sign in',exact=True).click()
+                    page.wait_for_url(origin+'/retire/register')
+                    page.locator('[name=name]').fill('Existing account home')
+                    page.get_by_role('button',name='Register Home',exact=True).click()
+                    page.wait_for_url('**/review')
+                    self.assertEqual(page.locator('select[name=country]').input_value(),'GB')
+                    self.assertIn('115.00',page.content())
+                    self.assertIn('Tokens included: 45',page.locator('body').inner_text())
+                    self.assertEqual(self.count('retirement_home_wallet'),0)
+                    page.get_by_role('button',name='Confirm and Continue to Paystack',exact=True).click()
+                    page.wait_for_url('https://checkout.paystack.com/fixture')
+                    order=dict(self.conn.execute(sa.text("SELECT * FROM retirement_registration_order WHERE home_name='Existing account home'")).mappings().one())
+                    self.assertEqual(order['owner_user_id'],self.User.query.filter_by(email='owner@example.org').one().id)
+                    self.assertEqual((order['country_code'],order['amount_cents'],order['tokens']),('GB',11500,45))
+                    self.verify(self.transaction(order))
+                    page.goto(origin+'/retire/payments/return?reference='+order['reference'])
+                    self.assertIn('Payment verified',page.locator('body').inner_text())
+                    self.assertEqual(self.count('retirement_home_credit'),1)
+                    self.assertEqual(self.User.query.count(),1)
+                finally:browser.close()
+        finally:server.shutdown();thread.join(timeout=5);server.server_close()
+
+    def test_registration_retains_quote_and_rejects_price_change_without_payment(self):
+        self.client=self.app.test_client()
+        page=self.client.get('/checkout/review?subject_id=46&subject=retire')
+        self.client.post('/pricing/lock',data=dict(subject_id='46',country='GB',csrf_token=self.token(page),amount_cents='1',tokens='99999'))
+        page=self.client.get('/checkout/review?subject_id=46&subject=retire')
+        target=html.fromstring(page.text).xpath('//a[text()="Continue to Registration"]/@href')[0]
+        self.assertIn('/register?',target);self.assertIn('subject=retire',target)
+        with self.client.session_transaction() as state:
+            original=dict(state['rcm_purchase_quote']);state['is_admin']=True;state['user_id']=999
+        self.assertEqual((original['subject_id'],original['local_cents'],original['amount_cents'],original['tokens']),(46,4500,11500,'45'))
+        form=self.client.get(target)
+        self.sessions.execute(sa.text('UPDATE subject_country_price SET zar_amount_cents=12000,price_version=4 WHERE id=1'));self.sessions.commit()
+        created=self.client.post('/register',data=dict(next='/retire/register',subject='retire',full_name='New founder',email='continuation@example.org',password='synthetic-password',csrf_token=self.token(form),amount_cents='1',tokens='99999'))
+        self.assertEqual(created.location,'/retire/register')
+        with self.client.session_transaction() as state:
+            self.assertTrue(state['_fresh']);self.assertEqual(state['rcm_country'],'GB')
+            self.assertEqual(state['rcm_purchase_quote'],original)
+            self.assertFalse(state['is_admin']);self.assertNotEqual(state['user_id'],999)
+        form=self.client.get(created.location)
+        response=self.client.post('/retire/register',data=dict(name='Price changed home',csrf_token=self.token(form)))
+        self.assertEqual(response.status_code,409)
+        self.assertIn('pricing changed',response.text)
+        self.assertEqual(len(self.order_payloads),0);self.assertEqual(self.count('retirement_home_wallet'),0)
+        self.client.get('/checkout/review?subject_id=46&subject=retire')
+        form=self.client.get('/retire/register')
+        self.assertEqual(self.client.post('/retire/register',data=dict(name='Price changed home',csrf_token=self.token(form))).status_code,302)
+        row=self.conn.execute(sa.text("SELECT country_code,amount_cents,tokens FROM retirement_registration_order WHERE home_name='Price changed home'")).one()
+        self.assertEqual(tuple(row),('GB',12000,45))
+        self.assertEqual(self.count('retirement_registration_order'),1)
+        from app.auth.rcm_context import rcm_payment_snapshot
+        self.assertIsNone(rcm_payment_snapshot(dict(original,owner_user_id=1),'GB'))
+        self.assertIsNone(rcm_payment_snapshot(dict(original,tokens='99999'),'GB'))
 
     def test_public_country_selection_without_login_home_or_payment_schema(self):
         self.client=self.app.test_client()
@@ -512,6 +591,8 @@ class HomePaymentTests(PublicAuthTests):
         self.assertEqual(len(country_settlement_register(self.sessions)),194)
         self.assertEqual(self.conn.execute(sa.text("SELECT * FROM subject_country_price WHERE country_code='KP'")).one(),kp)
         selector=sys.modules['app.payments.pricing'].countries_from_ref_with_names
+        displayed=[r['name'].casefold() for r in selector()]
+        self.assertEqual(displayed,sorted(displayed))
         self.assertNotIn('KP',{r['code'] for r in selector()})
         with self.assertRaises(PricingError):get_country_price(46,'KP',session=self.sessions)
         # Stale browser selections must recover to a working selector, not a500.

@@ -225,8 +225,9 @@ def countries_from_ref_with_names() -> list[dict]:
     except ImportError:
         from utils.country_list import _name_code_iter, COUNTRIES
     code_to_name={(cd or '').upper():nm for nm,cd in _name_code_iter(COUNTRIES)}
-    return [dict(code=r['alpha2'].upper(),name=r['name'] or code_to_name.get(r['alpha2'].upper(),r['alpha2']),currency=r['currency'])
+    countries=[dict(code=r['alpha2'].upper(),name=r['name'] or code_to_name.get(r['alpha2'].upper(),r['alpha2']),currency=r['currency'])
             for r in country_settlement_register(db.session) if r['settlement_issue'] is None]
+    return sorted(countries,key=lambda row:(row['name'].casefold(),row['code']))
 
 
 def currency_for_country_code(code: str) -> str | None:

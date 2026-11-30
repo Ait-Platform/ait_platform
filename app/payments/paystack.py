@@ -113,6 +113,7 @@ def pricing_lock():
 def checkout_cancel():
     if _rcm_country_request(request.form):
         session.pop('rcm_country',None)
+        session.pop('rcm_purchase_quote',None)
         return redirect(url_for('retire_bp.pricing'))
     # Clear the quote lock
     session.pop("pp_country", None)

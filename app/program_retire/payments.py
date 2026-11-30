@@ -105,6 +105,7 @@ def payment_review(order_id):
         country=request.form.get('country','').strip().upper()
         if len(country)!=2:abort(400,description='Select a configured country.')
         quote=configured_quote(country)
+        remember_country_quote(quote)
         quote['tokens']=quoted_tokens(quote)
         db.session.execute(sql('UPDATE {schema}.retirement_registration_order SET '+','.join(k+'=:'+k for k in quote)+' WHERE id=:id'),dict(quote,id=order['id']))
         db.session.commit()
@@ -260,9 +261,10 @@ def country_selection():
     countries=available_countries()
     country=session.get('rcm_country')
     if country and country not in {r['code'] for r in countries}:
-        session.pop('rcm_country',None);country=None
+        session.pop('rcm_country',None);session.pop('rcm_purchase_quote',None);country=None
         flash('The previously selected country is unavailable for new payments. Please select an available country.','warning')
     quote=configured_quote(country) if country else None
+    if quote:remember_country_quote(quote)
     policy=load_policy()
     offer=dict(home_name=None,tokens=str(Decimal(quote['local_cents'])/100) if quote else None,pricing_values=policy['values'],
         settlement_currency=COUNTRY_PRICE_SETTLEMENT_CURRENCY)
@@ -275,10 +277,26 @@ def country_selection():
         rcm_country_review=True,rcm_offer=offer)
 
 
+
+def remember_country_quote(quote):
+    session['rcm_purchase_quote']=dict(quote,subject_id=SUBJECT_ID,subject=SUBJECT,
+        tokens=str(Decimal(quote['local_cents'])/100))
+
+
+def selected_country_quote(country):
+    """Never replace a pre-authentication price silently on return from auth."""
+    from app.auth.rcm_context import rcm_payment_snapshot
+    snapshot=rcm_payment_snapshot(session.get('rcm_purchase_quote'),country)
+    quote=configured_quote(country)
+    if snapshot and any(snapshot[key]!=value for key,value in quote.items()):
+        abort(409,description='Country pricing changed while you registered or signed in. Return to Select Country and review the current price before continuing. No payment was started.')
+    return quote
+
 def country_selection_lock():
     country=request.form.get('country','').strip().upper()
     if len(country)!=2:abort(400,description='Select a configured country.')
-    configured_quote(country) # Revalidate against the global engine; never trust a posted amount.
+    quote=configured_quote(country) # Never trust a posted amount or token quantity.
+    remember_country_quote(quote)
     session['rcm_country']=country
     return redirect(url_for('paystack_bp.checkout_review',subject_id=SUBJECT_ID,subject=SUBJECT))
 
@@ -289,7 +307,7 @@ def apply_selected_country(order_id):
     if not country:return
     order=order_for(order_id,lock=True)
     if order['status']!='draft':return
-    quote=configured_quote(country)
+    quote=selected_country_quote(country)
     quote['tokens']=quoted_tokens(quote)
     db.session.execute(sql('UPDATE {schema}.retirement_registration_order SET '+','.join(k+'=:'+k for k in quote)+' WHERE id=:id'),dict(quote,id=order_id))
     db.session.commit()

@@ -317,12 +317,15 @@ def register():
                 if (user is not None and (user.email or '').lower() == email_norm
                         and user.is_active and user.password_hash
                         and check_password_hash(user.password_hash, password)):
-                    # Preserve only the selected public country, never prices,
-                    # account IDs or privileges, across the fresh sign-in.
+                    # Retain only validated public commercial terms, never prior
+                    # account IDs/roles. Payment revalidates against stored prices.
+                    from app.auth.rcm_context import rcm_payment_snapshot
                     rcm_country=session.get('rcm_country')
+                    rcm_quote=rcm_payment_snapshot(session.get('rcm_purchase_quote'),rcm_country)
                     session.clear()
                     if isinstance(rcm_country,str) and len(rcm_country)==2 and rcm_country.isascii() and rcm_country.isalpha():
                         session['rcm_country']=rcm_country.upper()
+                        if rcm_quote:session['rcm_purchase_quote']=rcm_quote
                     if login_user(user, remember=False, fresh=True):
                         session.update(is_authenticated=True, email=(user.email or '').lower(),
                             user_id=int(user.id), user_name=user.name or email_norm.split('@')[0],
@@ -334,7 +337,7 @@ def register():
             flash('Account creation could not be confirmed. Try signing in if you already have an account; otherwise try again.', 'danger')
             return render_template('auth/register.html',role='user',subject='retire',next_url=rcm_next,values=values),503
         session.pop('reg_ctx',None)
-        flash('Your AIT account is ready. Sign in to continue with your selected retirement-home path.', 'success')
+        flash('Sign in once to continue your selected retirement-home journey. If this email already has an AIT account, use its existing password.', 'info')
         # Existing accounts and any unverified/inactive creation result still use
         # shared Sign In. Registration never changes an existing password.
         return redirect(url_for('auth_bp.login',next=rcm_next))

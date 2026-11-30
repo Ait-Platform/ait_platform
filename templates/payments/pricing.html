@@ -32,9 +32,9 @@
 
   <!-- Standard AIT header -->
   <div class="flex items-center justify-between mb-4">
-    <h2 class="text-base font-semibold text-slate-900">
-      {% if rcm_payment %}Select Country{% else %}Parity price{% endif %}
-    </h2>
+    <h1 class="text-2xl font-bold tracking-tight text-slate-900">
+      Select Country
+    </h1>
     <a href="{{ url_for('retire_bp.pricing') if rcm_payment else url_for('public_bp.welcome') }}"
        class="{{ button_class }} border border-slate-300 bg-slate-100 text-slate-900 hover:bg-slate-200 focus:ring-slate-400">Back</a>
   </div>
@@ -192,7 +192,7 @@
       <button {{ disabled_attr }} class="{{ button_class }} {{ primary_class }} {{ disabled_class }}">Confirm and Continue to Paystack</button>
     </form>
     {% elif rcm_country_review %}
-    <a href="{{ url_for('retire_bp.register') if has_quote else '#' }}" class="{{ button_class }} {{ primary_class }} {{ disabled_class }}">Continue to Registration</a>
+    <a href="{{ (url_for('retire_bp.register') if current_user.is_authenticated else url_for('auth_bp.register',subject='retire',role='user',next=url_for('retire_bp.register'))) if has_quote else '#' }}" class="{{ button_class }} {{ primary_class }} {{ disabled_class }}">Continue to Registration</a>
     {% else %}
     <a
       href="{% if not loss_free and has_quote %}

@@ -348,3 +348,56 @@ repeated adjustments, stable IDs/uniqueness, R20, selectors/direct quote guards,
 stale-session recovery and all-supported-row rollback on SQL failure. Admin
 summary messages and shared styling remain covered. Python/Jinja syntax and
 `git diff --check` pass. Production live Save remains for user verification.
+
+
+## Country heading and authenticated RCM payment continuation - 30 November 2026
+
+User confirms production Global Pricing Save is now working. Preserve that engine,
+its uniqueness, local-number/FX methodology, R20 floor and exclusion handling.
+This confirmation supersedes previous pending live-Save notes; it does not confirm
+a real Paystack payment, RCM activation or token credit.
+
+The shared country page now uses the standard AIT h1 (text-2xl, bold, dark text).
+Country options sort by the actual displayed country name (case-insensitive, code
+as tie-breaker), retaining every existing unsupported-country exclusion.
+
+The anonymous RCM Continue link explicitly targets shared AIT registration with
+subject `retire` and canonical `next=/retire/register`, instead of relying on the
+protected home route's indirect redirect. Authenticated users resume that route.
+Existing account holders use the shared Sign In link with the same continuation.
+Do not route this handoff via generic programme registration/dashboard flows.
+The repository already contained guarded RCM auto-sign-in; no production trace
+was available proving why a particular live registration needed Sign In (an
+existing account deliberately requires it). The explicit handoff and full browser
+coverage resolve the route ambiguity without claiming an unverified root cause.
+
+Country selection stores a server-generated public quote in the signed session:
+subject46/retire, country/currency, local and stored ZAR cents, price ID/version
+and one-to-one token entitlement. Across fresh registration-session clearing,
+retain only a strictly validated public quote/country; never old account IDs,
+roles or privileges. Ignore posted amounts/token claims. Newly created active
+accounts auto-sign-in only after checking the persisted identity/password and
+Flask-Login accepting the account. Existing-account registration cannot overwrite
+passwords or authenticate that identity; Sign In remains required exactly once.
+Shared security/verification requirements are unchanged.
+
+Commercial home setup binds the chosen country to an owned durable order and
+resumes payment review without re-selecting country. Compare the retained quote
+with authoritative current prices on return: a changed price/version requires
+explicit country-price review before checkout. Cancel/unsupported stale-country
+recovery clears the snapshot. No home wallet, operational permission or token
+credit is created by account registration or merely viewing prices. Only verified
+payment fulfils the original signed durable order, with duplicate-credit guards.
+No new authentication system, migration or pricing-engine change was introduced.
+All existing unrelated HOLDs remain unchanged.
+
+Verification:40 RCM/global payment/browser tests,11 shared RCM authentication
+security tests and24 shared ProTrade/BudgetCash payment regressions passed (75).
+Headless browser tests cover country selection through actual shared registration
+or existing-account Sign In, preserved country/quote without re-selection, commercial
+home setup, mocked Paystack checkout and verified test credit. Tests also cover
+changed-price rejection/review recovery, ignored posted money/tokens, erased stale
+privileges, duplicate/inactive accounts, CSRF, full194-country displayed-name sorting
+and unchanged exclusions. Python/Jinja parsing and diff checks pass. No real payment,
+production price change or migration was performed; live user confirmation of the
+registration/payment continuation remains outstanding.

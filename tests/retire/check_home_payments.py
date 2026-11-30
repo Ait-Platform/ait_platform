@@ -268,6 +268,12 @@ class HomePaymentTests(PublicAuthTests):
         self.assertEqual(self.count('retirement_home_credit'),1)
 
     def test_existing_account_browser_signs_in_once_and_resumes_payment(self):
+        self.existing_account_browser(via_registration=False)
+
+    def test_existing_account_registration_browser_continues_without_login(self):
+        self.existing_account_browser(via_registration=True)
+
+    def existing_account_browser(self,via_registration):
         import threading
         from playwright.sync_api import sync_playwright
         from werkzeug.serving import make_server,WSGIRequestHandler
@@ -287,10 +293,12 @@ class HomePaymentTests(PublicAuthTests):
                     self.assertEqual([n.strip().casefold() for n in names],sorted(n.strip().casefold() for n in names))
                     page.locator('select[name=country]').select_option('GB')
                     page.get_by_role('link',name='Continue to Registration',exact=True).click()
-                    page.get_by_role('link',name='Sign In',exact=True).click()
+                    if via_registration:
+                        page.locator('[name=full_name]').fill('Existing founder')
+                    else:page.get_by_role('link',name='Sign In',exact=True).click()
                     page.locator('[name=email]').fill('owner@example.org')
                     page.locator('[name=password]').fill('synthetic-password')
-                    page.get_by_role('button',name='Sign in',exact=True).click()
+                    page.get_by_role('button',name='Register' if via_registration else 'Sign in',exact=True).click()
                     page.wait_for_url(origin+'/retire/register')
                     page.locator('[name=name]').fill('Existing account home')
                     page.get_by_role('button',name='Register Home',exact=True).click()

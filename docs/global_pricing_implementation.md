@@ -401,3 +401,15 @@ privileges, duplicate/inactive accounts, CSRF, full194-country displayed-name so
 and unchanged exclusions. Python/Jinja parsing and diff checks pass. No real payment,
 production price change or migration was performed; live user confirmation of the
 registration/payment continuation remains outstanding.
+
+
+## RCM shared-auth handoff correction - 30 November 2026
+
+The reproduced existing-email registration detour is corrected by delegating to
+AIT's real shared Sign In handler, with its credential/security and permission
+setup. [ProTrade comparison and tests](rcm_shared_auth_payment_recovery.md) cover
+all three entry journeys through mocked Paystack and verified test credit (77
+focused checks passed). ProTrade, Global Pricing calculations/writer, current
+country prices and RCM home fulfillment are unchanged. No production migration,
+price publication or payment executed. Scope is the explicitly resumed commercial
+handoff only; unrelated HOLDs and PM month-end implementation are preserved.

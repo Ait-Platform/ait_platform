@@ -4,7 +4,7 @@ No factory, migration, production record, payment or real email is used.
 import ast
 from pathlib import Path
 import sys, types, unittest
-from unittest.mock import patch
+from unittest.mock import patch,Mock
 from urllib.parse import urlencode
 from datetime import datetime,timezone
 import sqlalchemy as sa
@@ -70,7 +70,7 @@ class PublicAuthTests(unittest.TestCase):
         exec(compile(ast.Module(body=[n for n in helper.body if isinstance(n,ast.FunctionDef) and n.name=='_ensure_or_create_user_from_session'],type_ignores=[]),'actual-shared-account-helper','exec'),ns)
         self.create_account=ns['_ensure_or_create_user_from_session']
         tree=ast.parse((ROOT/'app/auth/routes.py').read_text(encoding='utf-8-sig'))
-        exec(compile(ast.Module(body=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('register','login','_save_reg_ctx')],type_ignores=[]),'actual-shared-auth','exec'),ns)
+        exec(compile(ast.Module(body=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('register','login','_save_reg_ctx','protect_login_response')],type_ignores=[]),'actual-shared-auth','exec'),ns)
         app.register_blueprint(auth)
         app.add_url_rule('/',endpoint='public_bp.welcome',view_func=lambda:render_template('public/welcome.html',subjects=[types.SimpleNamespace(slug='retire',name='AIT Retirement Centre Management',program_type='free',about_url='/old-welcome')]))
         app.add_url_rule('/dashboard',endpoint='auth_bp.bridge_dashboard',view_func=lambda:'AIT Bridge')
@@ -117,7 +117,7 @@ class PublicAuthTests(unittest.TestCase):
         for name in ('ait_token_wallet','ait_token_transaction'):
             self.assertEqual(self.conn.scalar(sa.text('SELECT count(*) FROM '+name)),0)
 
-    def test_duplicate_signup_cannot_change_password_or_authenticate_existing_user(self):
+    def test_existing_signup_cannot_change_password_and_requires_correct_credentials(self):
         self.signup('/retire/register');before=self.User.query.one().password_hash
         self.client=self.app.test_client()
         self.signup('/retire/other',password='different-password')
@@ -129,27 +129,46 @@ class PublicAuthTests(unittest.TestCase):
         user=self.User.query.one();user.email='New@Example.org';self.sessions.commit()
         self.signup('/retire/register')
         self.assertEqual(self.User.query.count(),1);self.assertEqual(self.User.query.one().email,'New@Example.org')
-        with self.client.session_transaction() as state:self.assertNotIn('_user_id',state)
+        with self.client.session_transaction() as state:self.assertEqual(state.get('_user_id'),str(user.id))
+
+    def test_existing_registration_credentials_resume_rcm_without_second_signin(self):
+        register=self.app.view_functions['auth_bp.register']
+        shared=self.app.view_functions['auth_bp.login']
+        delegate=Mock(wraps=shared)
+        with patch.dict(register.__globals__,{'login':delegate}):
+            self.assertEqual(self.signup('/retire/register','existing-flow@example.org').location,'/retire/register')
+        delegate.assert_called_once()
+        before=self.User.query.one().password_hash
+        self.client=self.app.test_client();delegate.reset_mock()
+        with patch.dict(register.__globals__,{'login':delegate}):
+            response=self.signup('/retire/register','existing-flow@example.org')
+        delegate.assert_called_once()
+        self.assertEqual(response.status_code,302)
+        self.assertEqual(response.location,'/retire/register')
+        self.assertIn('no-store',response.headers.get('Cache-Control',''))
+        with self.client.session_transaction() as state:self.assertTrue(state.get('_fresh'));self.assertTrue(state.get('_user_id'))
+        self.assertEqual(self.User.query.count(),1)
+        self.assertEqual(self.User.query.one().password_hash,before)
 
     def test_auto_signin_checks_persisted_password_and_active_account(self):
-        # Emulate the get-or-create race: another account appears between the
-        # initial lookup and helper result. Never trust the returned ID alone.
         user=self.User(email='racing@example.org',name='Existing',password_hash=generate_password_hash('original-password'),is_active=1)
         self.sessions.add(user);self.sessions.commit();uid=user.id
-        fake=types.SimpleNamespace(filter=lambda *args:types.SimpleNamespace(first=lambda:None))
-        with patch.object(self.User,'query',fake):
-            # The register function's helper is in its isolated globals.
-            registration=self.app.view_functions['auth_bp.register']
-            with patch.dict(registration.__globals__,{'_ensure_or_create_user_from_session':lambda *a,**kw:uid}):
-                response=self.signup('/retire/register',email='racing@example.org',password='different-password')
-        self.assertIn('/login?',response.location)
-        with self.client.session_transaction() as state:self.assertNotIn('_user_id',state)
-        user.is_active=0;self.sessions.commit()
-        with patch.object(self.User,'query',fake):
-            with patch.dict(registration.__globals__,{'_ensure_or_create_user_from_session':lambda *a,**kw:uid}):
-                response=self.signup('/retire/register',email='racing@example.org',password='original-password')
-        self.assertIn('/login?',response.location)
-        with self.client.session_transaction() as state:self.assertNotIn('_user_id',state)
+        registration=self.app.view_functions['auth_bp.register']
+        # Simulate concurrent get-or-create: registration initially sees no row;
+        # shared Sign In must still load and verify the persisted real identity.
+        def query_for_race():
+            results=iter((None,user))
+            return types.SimpleNamespace(filter=lambda *args:types.SimpleNamespace(first=lambda:next(results)))
+        for password,active in [('different-password',1),('original-password',0)]:
+            self.client=self.app.test_client();user.is_active=active;self.sessions.commit()
+            with patch.object(self.User,'query',query_for_race()):
+                with patch.dict(registration.__globals__,{'_ensure_or_create_user_from_session':lambda *a,**kw:uid}):
+                    response=self.signup('/retire/register',email='racing@example.org',password=password)
+            self.assertEqual(response.status_code,200)
+            self.assertIn('no-store',response.headers.get('Cache-Control',''))
+            tree=html.fromstring(response.text)
+            self.assertIn('next=/retire/register',tree.xpath('//form/@action')[0])
+            with self.client.session_transaction() as state:self.assertNotIn('_user_id',state)
         self.assertEqual(self.User.query.count(),1)
 
     def test_signup_preserves_stored_20_minimum_and_back_button_style(self):
@@ -175,7 +194,7 @@ class PublicAuthTests(unittest.TestCase):
             create=tree.xpath('//a[contains(@href,"/register")]/@href')[0]
             signup=html.fromstring(self.client.get(create).text)
             self.assertEqual(signup.xpath('//input[@name="subject"]/@value'),['retire'])
-            self.assertEqual(signup.xpath('//input[@name="next"]/@value'),[path])
+            self.assertEqual(signup.xpath('//input[@name="next"]/@value'),[__import__('urllib.parse',fromlist=['urlsplit']).urlsplit(path).path])
         ordinary=html.fromstring(self.client.get('/login').text)
         self.assertEqual(ordinary.xpath('//input[@name="email"]/@value'),['configured@example.org'])
 

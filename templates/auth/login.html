@@ -6,6 +6,7 @@
   <title>Sign In</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
+{% set auth_next = next_url if next_url is defined and next_url else request.args.get('next') %}
 <body class="min-h-screen bg-slate-50 text-slate-900">
   <main class="flex items-center justify-center min-h-screen px-4">
     <section class="w-full max-w-sm bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 p-6">
@@ -35,7 +36,7 @@
       {% endwith %}
 
       <!-- Form -->
-      <form method="POST" action="{% if request.args.get('next') %}{{ url_for('auth_bp.login', next=request.args.get('next')) }}{% else %}{{ url_for('auth_bp.login') }}{% endif %}" class="mt-6 space-y-4">
+      <form method="POST" action="{% if auth_next %}{{ url_for('auth_bp.login', next=auth_next) }}{% else %}{{ url_for('auth_bp.login') }}{% endif %}" class="mt-6 space-y-4">
         {{ form.hidden_tag() }} {# CSRF + hidden fields #}
 
         <!-- Email -->
@@ -106,7 +107,7 @@
       <p class="mt-4 text-center text-sm text-slate-600">
         Don’t have an account?
         <a
-          href="{{ url_for('auth_bp.register', next=request.args.get('next')) }}"
+          href="{{ url_for('auth_bp.register', next=auth_next) }}"
           class="text-sky-600 hover:underline font-bold"
         >Create one</a>
       </p>

@@ -2316,3 +2316,49 @@ representative behaviour was verified in the browser using the original JS.
 Python/Jinja syntax and diff checks pass. Live Windows/production confirmation
 remains outstanding. No production records were modified; unrelated local work
 remains preserved.
+
+
+## RCM commercial authentication recovery - 30 November 2026
+
+The latest user instruction authorises resuming RCM only to correct the failed
+commercial authentication/payment continuation, using working ProTrade as reference.
+The temporary HOLD otherwise remains: no broader RCM/Stage4, Folder Management or
+unrelated country-architecture development. Preserve completed PM month-end work.
+
+[Direct ProTrade/RCM trace](docs/rcm_shared_auth_payment_recovery.md) records the
+confirmed divergence: RCM registration unconditionally sent every existing email
+to Login even with correct credentials, whereas generic/ProTrade registration
+checks those credentials and continues. A regression reproduced that exact detour
+before the fix. Earlier existing-user browser coverage chose Sign In and missed
+existing credentials submitted on registration. Do not assume a production email
+was genuinely new without a trace; the new source diagnostics report only safe
+created/existing handoff and canonical continuation, not credentials or quote data.
+
+RCM registration now delegates credential verification and authenticated session/
+role setup to the EXISTING shared `login()` handler for both new and existing
+accounts. This supersedes the earlier RCM-only rule always forcing existing
+registrants to another Sign In form: correct persisted credentials are sufficient,
+account creation or a returned user ID alone is not. Preserve password checks,
+legacy upgrades, inactive-account rejection, CSRF and database-driven permissions.
+Bad credentials retry on the shared Sign In form with the canonical continuation.
+RCM session rotation happens after credential validation; only its validated public
+country/quote survives, never stale account IDs/roles. Non-RCM authentication and
+all ProTrade payment/gateway/pricing code remain unchanged.
+
+The existing RCM commercial adapter still owns home/order isolation, exact stored
+subject46 monetary terms and entitlement, shared Paystack initialization/verification,
+duplicate protection and verified home activation/wallet credit. Do not copy
+ProTrade's trial/personal-wallet entitlements or introduce another gateway/auth
+system. Global Pricing and PM code were not changed. No new migration is required.
+
+Verification:41 RCM/global payment/browser tests,12 auth/security tests and24 shared
+ProTrade/BudgetCash payment regressions passed (77). Browser journeys cover new
+registration, existing registration credentials and existing Sign In through mocked
+Paystack checkout and verified test home credit, without re-selecting country.
+The reproduced detour now passes; wrong/inactive credentials, preserved amounts/
+entitlement, strict continuations, changed-price rejection and replay safety pass.
+Production live confirmation remains outstanding; no production prices, records,
+migrations or real payment transactions were executed.
+
+Existing private/no-store Sign In response protection also covers shared-login
+responses returned from RCM registration, including invalid-credential retry forms.

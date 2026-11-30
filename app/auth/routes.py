@@ -308,40 +308,16 @@ def register():
         try:
             existing = User.query.filter(db.func.lower(User.email) == email_norm).first()
             if existing is None:
-                user_id = _ensure_or_create_user_from_session(dict(email=email_norm,full_name=full_name,
+                _ensure_or_create_user_from_session(dict(email=email_norm,full_name=full_name,
                     password_hash=generate_password_hash(password),subject='retire'),award_signup_tokens=False)
-                # The helper may return a concurrently created account. Verify
-                # the submitted password against the persisted shared identity;
-                # get-or-create alone never proves authentication.
-                user = db.session.get(User, user_id)
-                if (user is not None and (user.email or '').lower() == email_norm
-                        and user.is_active and user.password_hash
-                        and check_password_hash(user.password_hash, password)):
-                    # Retain only validated public commercial terms, never prior
-                    # account IDs/roles. Payment revalidates against stored prices.
-                    from app.auth.rcm_context import rcm_payment_snapshot
-                    rcm_country=session.get('rcm_country')
-                    rcm_quote=rcm_payment_snapshot(session.get('rcm_purchase_quote'),rcm_country)
-                    session.clear()
-                    if isinstance(rcm_country,str) and len(rcm_country)==2 and rcm_country.isascii() and rcm_country.isalpha():
-                        session['rcm_country']=rcm_country.upper()
-                        if rcm_quote:session['rcm_purchase_quote']=rcm_quote
-                    if login_user(user, remember=False, fresh=True):
-                        session.update(is_authenticated=True, email=(user.email or '').lower(),
-                            user_id=int(user.id), user_name=user.name or email_norm.split('@')[0],
-                            is_admin=False, admin_subjects=[], enrolled_subjects=[], subjects_access=[])
-                        flash('Your AIT account is ready.', 'success')
-                        return redirect(rcm_next)
+                # Creation is identity persistence only. The same shared Sign In
+                # handler used by AIT verifies credentials and establishes access.
+            current_app.logger.info('RCM account handoff: identity=%s; using shared Sign In','existing' if existing is not None else 'created')
+            return login()
         except SQLAlchemyError:
             db.session.rollback()
             flash('Account creation could not be confirmed. Try signing in if you already have an account; otherwise try again.', 'danger')
             return render_template('auth/register.html',role='user',subject='retire',next_url=rcm_next,values=values),503
-        session.pop('reg_ctx',None)
-        flash('Sign in once to continue your selected retirement-home journey. If this email already has an AIT account, use its existing password.', 'info')
-        # Existing accounts and any unverified/inactive creation result still use
-        # shared Sign In. Registration never changes an existing password.
-        return redirect(url_for('auth_bp.login',next=rcm_next))
-
     # confirm subject exists -> sid
 
     sid = db.session.execute(
@@ -1019,7 +995,9 @@ def register_decision():
 
 @auth_bp.after_request
 def protect_login_response(response):
-    if request.endpoint == "auth_bp.login":
+    from app.auth.rcm_context import rcm_auth_destination
+    rcm_registration=(request.endpoint=='auth_bp.register' and rcm_auth_destination(request.values.get('next')))
+    if request.endpoint == "auth_bp.login" or rcm_registration:
         # A form token belongs to one session; never cache/reuse login responses.
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
         response.headers["Pragma"] = "no-cache"
@@ -1032,6 +1010,8 @@ def protect_login_response(response):
 def login():
     from app.program_sace.access import prepare_provisioning_auth
     prepare_provisioning_auth(request.args.get("next"))
+    from app.auth.rcm_context import rcm_auth_destination
+    rcm_next=rcm_auth_destination(request.values.get('next'))
     form = LoginForm()
 
     # GET: prefill email for convenience (kept same behavior)
@@ -1041,21 +1021,22 @@ def login():
             from app.auth.rcm_context import rcm_auth_destination
             if rcm_auth_destination(request.args.get('next')):
                 form.email.data = ''
-        return render_template("auth/login.html", form=form)
+        return render_template("auth/login.html", form=form,next_url=rcm_next or request.args.get("next"))
 
     # POST validation
     if not form.validate_on_submit():
         flash("Please correct the errors below.", "warning")
-        return render_template("auth/login.html", form=form), 200
+        return render_template("auth/login.html", form=form,next_url=rcm_next or request.args.get("next")), 200
 
     # Normalize inputs
     email = (form.email.data or "").strip().lower()
     password_attempt = form.password.data or ""
 
-    user = User.query.filter_by(email=email).first()
+    user = (User.query.filter(db.func.lower(User.email)==email).first() if rcm_next
+            else User.query.filter_by(email=email).first())
     if not user:
         flash("Invalid email or password.", "danger")
-        return render_template("auth/login.html", form=form), 200
+        return render_template("auth/login.html", form=form,next_url=rcm_next or request.args.get("next")), 200
 
     # --- Password verification + legacy upgrade ---
     from werkzeug.security import check_password_hash, generate_password_hash
@@ -1107,7 +1088,7 @@ def login():
 
     if not is_ok:
         flash("Invalid email or password.", "danger")
-        return render_template("auth/login.html", form=form), 200
+        return render_template("auth/login.html", form=form,next_url=rcm_next or request.args.get("next")), 200
 
     # ── Auth success ─────────────────────────────────────────
     # purge old session keys to avoid stale state bleed
@@ -1129,10 +1110,21 @@ def login():
     elif hasattr(form, "remember_me"):
         remember_flag = bool(getattr(form.remember_me, "data", False))
 
+    if rcm_next:
+        # Validation has completed, so rotate the prior session now. Carry only
+        # the public selected quote, never another account's IDs or privileges.
+        from app.auth.rcm_context import rcm_payment_snapshot
+        country=session.get('rcm_country')
+        quote=rcm_payment_snapshot(session.get('rcm_purchase_quote'),country)
+        session.clear()
+        if isinstance(country,str) and len(country)==2 and country.isascii() and country.isalpha():
+            session['rcm_country']=country.upper()
+            if quote:session['rcm_purchase_quote']=quote
+
     if not login_user(user, remember=remember_flag, fresh=True):
         logout_user()
         flash("This account cannot sign in. Please contact support.", "danger")
-        return render_template("auth/login.html", form=form), 200
+        return render_template("auth/login.html", form=form,next_url=rcm_next or request.args.get("next")), 200
 
     # ── Identity scaffold (we'll set admin AFTER we compute it) ──
     session["is_authenticated"] = True
@@ -1260,7 +1252,7 @@ def login():
             and (ref.netloc == test.netloc)
         )
 
-    next_url = request.args.get("next")
+    next_url = request.args.get("next") or rcm_next
     
     # Intercept legacy Paystack_start redirects (from cached URLs) to use register_decision instead
     if next_url and "Paystack_start" in next_url and "spv" not in next_url:
@@ -1274,6 +1266,7 @@ def login():
     if activity_response is not None:
         return activity_response
     if next_url and _is_safe_url(next_url) and urlparse(next_url).path != "/sace/provisioning":
+        if rcm_next:current_app.logger.info('RCM shared Sign In succeeded; continuation=%s',rcm_next)
         return redirect(next_url)
     return redirect(url_for("auth_bp.bridge_dashboard"))
 

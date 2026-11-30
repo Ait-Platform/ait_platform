@@ -1,0 +1,9 @@
+<table class="w-full border-collapse font-bold text-slate-900" aria-label="Selected payment summary">
+  <thead><tr><th scope="col" class="border-b border-slate-300 py-2 text-left">Description</th><th scope="col" class="border-b border-slate-300 py-2 text-right">Amount</th></tr></thead>
+  <tbody>
+    {% if summary.country %}<tr><th scope="row" class="py-2 text-left">Country</th><td class="py-2 text-right">{{ summary.country }}</td></tr>{% endif %}
+    <tr><th scope="row" class="py-2 text-left">Price (your currency)</th><td class="py-2 text-right">{{ '%.2f' % summary.local_amount }} {{ summary.local_currency }}</td></tr>
+    <tr><th scope="row" class="py-2 text-left">Tokens included</th><td class="py-2 text-right">{{ summary.tokens }}</td></tr>
+    <tr><th scope="row" class="py-2 text-left">Paystack charge ({{ summary.settlement_currency }})</th><td class="py-2 text-right">{{ '%.2f' % summary.settlement_amount }} {{ summary.settlement_currency }}</td></tr>
+  </tbody>
+</table>

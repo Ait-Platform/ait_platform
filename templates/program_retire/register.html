@@ -9,12 +9,19 @@
       <h1 class="text-2xl font-bold">Register a Retirement Home</h1>
       <a href="{{ url_for('retire_bp.about') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
     </div>
-    <div class="flex justify-end"><button type="submit" form="organisation-registration" class="rounded bg-teal-700 px-4 py-2 font-semibold text-white" {% if commercial_blocker %}disabled{% endif %}>Register Home</button></div>
+    {% if payment_summary or commercial_blocker %}
+    <div class="flex justify-end"><button type="submit" form="organisation-registration" class="rounded bg-teal-700 px-4 py-2 font-semibold text-white" {% if commercial_blocker %}disabled{% endif %}>Confirm and Continue to Paystack</button></div>
+    {% else %}<div class="flex justify-end"><a href="{{ url_for('paystack_bp.checkout_review',subject_id=46,subject='retire') }}" class="rounded bg-teal-700 px-4 py-2 font-semibold text-white">Select Country</a></div>{% endif %}
     {% include 'partials/flash_messages.html' %}
 <p>AIT provides management software and does not certify legal ownership or statutory registration.</p>
     {% if commercial_blocker %}<p role="alert">{{ commercial_blocker }}</p>{% endif %}<p>The selected country's published local price determines the purchased tokens, credited in full to that home's wallet after verified payment. There is no separate registration deduction or free trial.</p>
+    {% if payment_summary %}
+    {% set summary = payment_summary %}
+    {% include 'program_retire/payment_summary.html' %}
+    {% endif %}
     <form id="organisation-registration" method="post" class="space-y-4">
       {{ form.hidden_tag() }}
+      {% if payment_summary %}<input type="hidden" name="payment_confirmation" value="{{ payment_summary.confirmation }}">{% endif %}
       {{ form.name.label(class="block font-medium") }}
       {{ form.name(class="w-full rounded border border-slate-300 px-3 py-2", maxlength=200, autofocus=true, required=true, aria_describedby="name-errors") }}
       <div id="name-errors" class="text-red-700" role="alert">

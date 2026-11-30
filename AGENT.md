@@ -2424,3 +2424,50 @@ clearing, confirmed removal and byte-identical retained historical assets. Exist
 ledger, fixed-charge, correction, statement and navigation regressions pass.
 Python/Jinja syntax and diff checks pass. Live production/Windows confirmation is
 still outstanding; no production migration, record or historical file was changed.
+
+
+## RCM Tokens and direct home payment confirmation - 30 November 2026
+
+User live verification reached Paystack checkout at the correct R100 charge.
+Preserve the working payment mechanism; this does not establish completed live
+payment, home activation or wallet credit. Monetary amounts and token entitlement
+remain dynamic authoritative country-price values, never hardcoded examples.
+
+About now links to Tokens at the existing /retire/pricing route. Its heading is
+Retirement Centre Management Tokens and Select Country retains the existing
+subject46 country-selection destination. Keep alphabetical displayed-name ordering
+and unsupported-country exclusions. RCM country prices display as bold plain text
+in a table with right-aligned amounts: Price (your currency), Tokens included and
+Paystack charge (ZAR). The same presentation partial supplies home confirmation.
+Other programmes retain their existing price display and payment behaviour.
+
+The authorised journey is About -> Tokens -> Select Country -> shared AIT account
+registration/authentication if needed -> Register a Retirement Home -> Confirm and
+Continue to Paystack -> verified payment -> commercial activation/home wallet.
+The home form captures its name and displays the selected named country, local
+price/currency, token entitlement and stored ZAR charge. Confirmation reuses the
+existing owned-order checkout handler directly, without another country selector.
+Direct unquoted home-page visits offer Select Country; old unquoted drafts retain
+the existing review recovery endpoint. No home or operational membership is created
+merely by a form submission; verified payment remains the activation/credit gate.
+
+A user-bound signed confirmation expires after30minutes and must match the retained
+validated session quote. Missing/tampered confirmations or a country/price change
+in another tab require review before any new order/payment. Authoritative current
+price/version is rechecked before creating the quoted order and again by existing
+checkout. Submitted amounts/tokens never set payment authority. Preserve existing
+reference locks, ownership isolation, payment snapshots and duplicate-credit guards.
+Global Pricing calculations, one-to-one local amount/token entitlement, R20 ZAR
+floor and ProTrade payment application code are unchanged. No migration, live price
+publication, real payment or production record modification is part of this task.
+All unrelated HOLDs remain unchanged.
+
+Verification:54 focused RCM/payment/authentication tests and13 shared ProTrade/
+BudgetCash payment regressions passed (67 total). Headless browser journeys cover
+About/Tokens/country display, a new AIT account and both existing-account entry
+paths, the home summary and direct mocked Paystack checkout without repeating
+country selection, followed by verified test activation/credit. Tampered/missing
+confirmation and stale-country tabs fail before creating an order; changed-price,
+failed-payment and duplicate-credit regressions pass. Python/Jinja parsing and
+patch formatting pass. Production live verification of the revised screens and
+real payment completion remains outstanding; no real gateway payment was made.

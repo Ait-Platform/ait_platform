@@ -146,24 +146,29 @@ def _create_home_for_founder(name):
 @login_required
 def register():
     from .token_pricing import BLOCKER
-    from .payments import ready, start_registration, apply_selected_country
+    from .payments import ready, start_registration, apply_selected_country, registration_summary, selected_country_quote, payment_checkout, verify_registration_confirmation
     form=OrganisationRegistrationForm()
     try:
         available=ready()
     except Exception:
         db.session.rollback();available=False
+    summary=registration_summary() if available else None
     if form.validate_on_submit() and available:
         try:
+            if summary:
+                verify_registration_confirmation()
+                selected_country_quote(summary['country_code'])
             order_id=start_registration(form.name.data)
             apply_selected_country(order_id)
         except SQLAlchemyError:
             db.session.rollback()
             flash('The home registration request could not be saved. No payment was started. Please try again or contact support.', 'danger')
             return render_template('program_retire/register.html',form=form,commercial_blocker=BLOCKER),503
+        if summary:return payment_checkout(order_id)
         return redirect(url_for('retire_bp.payment_review',order_id=order_id))
     status=503 if form.validate_on_submit() else 200
     return render_template('program_retire/register.html',form=form,
-        commercial_blocker=None if available else BLOCKER),status
+        commercial_blocker=None if available else BLOCKER,payment_summary=summary),status
 
 
 @retire_bp.route("/join", methods=["GET", "POST"])

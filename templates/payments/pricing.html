@@ -104,6 +104,14 @@
     {% endif %}
   </div>
 
+  {% if rcm_payment %}
+    {% if price.has_quote %}
+      {% set summary = dict(local_amount=price.local_amount,local_currency=price.local_currency,
+        tokens=rcm_offer.tokens,settlement_amount=price.estimated_zar,
+        settlement_currency=rcm_offer.settlement_currency) %}
+      {% include 'program_retire/payment_summary.html' %}
+    {% else %}<p class="ait-helper mt-4">Select your country to view the price.</p>{% endif %}
+  {% else %}
   <!-- Price (local) -->
   <div class="mt-4">
     <label class="block text-sm font-medium">
@@ -151,6 +159,8 @@
       {% endif %}
     </p>
   </div>
+
+  {% endif %}
 
   <!-- Notes (only on first pricing page) -->
   {% if not price.is_discount %}

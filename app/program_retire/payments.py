@@ -301,6 +301,40 @@ def country_selection_lock():
     return redirect(url_for('paystack_bp.checkout_review',subject_id=SUBJECT_ID,subject=SUBJECT))
 
 
+def registration_summary():
+    """Display only the validated server-generated selection retained through auth.
+
+    Checkout still revalidates every term against the authoritative price row.
+    """
+    from app.auth.rcm_context import rcm_payment_snapshot
+    snapshot=rcm_payment_snapshot(session.get('rcm_purchase_quote'),session.get('rcm_country'))
+    if not snapshot:return None
+    countries={row['code']:row['name'] for row in available_countries()}
+    if snapshot['country_code'] not in countries:return None
+    from itsdangerous import URLSafeTimedSerializer
+    confirmation=URLSafeTimedSerializer(current_app.secret_key,salt='rcm-home-confirmation').dumps(
+        dict(owner=current_user.id,quote=snapshot))
+    return dict(confirmation=confirmation,country=countries[snapshot['country_code']],country_code=snapshot['country_code'],
+        local_amount=Decimal(snapshot['local_cents'])/100,
+        local_currency=snapshot['local_currency'],tokens=snapshot['tokens'],
+        settlement_amount=Decimal(snapshot['amount_cents'])/100,
+        settlement_currency=snapshot['settlement_currency'])
+
+
+def verify_registration_confirmation():
+    """Bind the submitted confirmation to the price actually displayed on this form."""
+    from itsdangerous import URLSafeTimedSerializer, BadData
+    from app.auth.rcm_context import rcm_payment_snapshot
+    try:
+        value=URLSafeTimedSerializer(current_app.secret_key,salt='rcm-home-confirmation').loads(
+            request.form.get('payment_confirmation',''),max_age=1800)
+    except BadData:
+        abort(409,description='Payment summary expired or could not be verified. Reload the home registration page and review the selected price. No payment was started.')
+    expected=dict(owner=current_user.id,quote=rcm_payment_snapshot(session.get('rcm_purchase_quote'),session.get('rcm_country')))
+    if value!=expected:
+        abort(409,description='The selected country or price changed in another tab. Reload the home registration page and review the selected price. No payment was started.')
+
+
 def apply_selected_country(order_id):
     """Continue a commercial registration with a fresh quote for the chosen country."""
     country=session.get('rcm_country')

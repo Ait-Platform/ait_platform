@@ -1,0 +1,3 @@
+# Preserve audited pricing source and CSV bytes across Windows and Render.
+docs/pricing/**/sources/* -text whitespace=cr-at-eol
+docs/pricing/**/*.csv -text whitespace=cr-at-eol

@@ -108,3 +108,7 @@ python scripts/prepare_global_price_review.py \
 The script verifies retained-source checksums and provenance, reuses the central
 calculator and writes JSON/CSV only. It never connects to production, migrates,
 publishes prices, creates a payment or changes token configuration.
+
+Audited source snapshots and review CSVs use byte-preserving Git attributes so
+Windows/Render checkout conversion cannot invalidate source checksums or alter
+the reproducible CSV. JSON proposal comparisons remain semantic.

@@ -33,6 +33,42 @@ def money_to_cents(value):
     except (InvalidOperation, ValueError, TypeError) as exc:
         raise PricingError("Enter a positive price with at most two decimal places.") from exc
 
+
+def local_base_quote(base_local, fx_to_zar):
+    """Definitive local-number policy. FX is ZAR per one local major unit.
+
+    Round display amounts to cents; after the floor the stored settlement is
+    exactly R20, not a second conversion of the rounded local display amount.
+    """
+    local = money_to_cents(base_local)
+    try:
+        fx = Decimal(str(fx_to_zar))
+        if not fx.is_finite() or fx <= 0:
+            raise PricingError('A positive finite exchange rate is required.')
+        converted=local * fx
+        zar = int(converted.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+        floor = converted < AIT_MINIMUM_ZAR_CENTS
+        if floor:
+            zar = AIT_MINIMUM_ZAR_CENTS
+            local = int((Decimal(zar) / fx).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+        if local <= 0:
+            raise PricingError('The local display amount requires Admin review.')
+        return dict(local_cents=local, zar_cents=zar, minimum_applied=floor,
+                    tokens=str(Decimal(local) / 100))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        if isinstance(exc, PricingError): raise
+        raise PricingError('A positive finite exchange rate is required.') from exc
+
+
+def admin_price_product(subject_id, product, has_product):
+    # RCM commercial registration uses the existing authoritative programme
+    # rows consumed by checkout. Never create a second registration price slot.
+    if subject_id is not None and int(subject_id) == 46 and product == 'registration':
+        return 'programme'
+    if product != 'programme' and not has_product:
+        raise PricingError('This separate product requires the approved product-price schema. Programme prices can be managed now.')
+    return product
+
 def get_country_price(subject_id, country_code, *, session=None, product="programme"):
     if session is None:
         from app.extensions import db
@@ -62,7 +98,7 @@ def get_country_price(subject_id, country_code, *, session=None, product="progra
         raise PricingError("Country price configuration requires Admin review.")
     return row
 
-def save_country_prices(session, subject_id, amounts, *, product="programme", settlement_amounts=None):
+def save_country_prices(session, subject_id, amounts, *, product="programme", settlement_amounts=None, recalculate=False):
     """Version only changed prices, atomically in the caller's transaction.
 
     amounts maps country codes to explicit local major-unit prices. No nominal
@@ -91,14 +127,19 @@ def save_country_prices(session, subject_id, amounts, *, product="programme", se
             raise PricingError("Ambiguous active country price: " + country)
         old = rows[0] if rows else None
         # A no-op Save must preserve cents AND the approved stored ZAR value.
-        if old and old["local_amount_cents"] == local and old["local_currency"] == ref["currency"] and (settlement_amounts is None or old["zar_amount_cents"] == settlement_amounts[country]):
+        if not recalculate and old and old["local_amount_cents"] == local and old["local_currency"] == ref["currency"] and (settlement_amounts is None or old["zar_amount_cents"] == settlement_amounts[country]):
             continue
         fx = Decimal(str(ref["fx_to_zar"])) if ref["fx_to_zar"] is not None else Decimal(0)
         if not fx.is_finite() or fx <= 0:
             raise PricingError("A valid settlement exchange rate is required for " + country)
-        zar = int((local * fx).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        calculated = local_base_quote(Decimal(local) / 100, fx)
+        local, zar = calculated['local_cents'], calculated['zar_cents']
         if settlement_amounts is not None:
             zar = settlement_amounts[country]
+            if type(zar) is not int:
+                raise PricingError('Settlement must be integer cents.')
+        if old and old['local_amount_cents']==local and old['zar_amount_cents']==zar and old['local_currency']==ref['currency']:
+            continue
         if zar <= 0:
             raise PricingError("The settlement amount must be positive.")
         if product != "meter_extra":

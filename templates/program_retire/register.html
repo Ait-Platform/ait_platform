@@ -12,7 +12,7 @@
     <div class="flex justify-end"><button type="submit" form="organisation-registration" class="rounded bg-teal-700 px-4 py-2 font-semibold text-white" {% if commercial_blocker %}disabled{% endif %}>Register Home</button></div>
     {% include 'partials/flash_messages.html' %}
 <p>AIT provides management software and does not certify legal ownership or statutory registration.</p>
-    {% if commercial_blocker %}<p role="alert">{{ commercial_blocker }}</p>{% endif %}<p>A new home requires an initial {{ initial_tokens or 'configured' }}-token purchase, credited in full to that home's wallet after verified payment. There is no separate registration deduction or free trial.</p>
+    {% if commercial_blocker %}<p role="alert">{{ commercial_blocker }}</p>{% endif %}<p>The selected country's published local price determines the purchased tokens, credited in full to that home's wallet after verified payment. There is no separate registration deduction or free trial.</p>
     <form id="organisation-registration" method="post" class="space-y-4">
       {{ form.hidden_tag() }}
       {{ form.name.label(class="block font-medium") }}

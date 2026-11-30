@@ -1952,7 +1952,7 @@ and unchanged settings. No production migration, setting change or payment was
 performed by this update; production completion is recorded from the user report.
 
 
-## Global Pricing Policy V1.0 - proposed for Admin approval (30 November 2026)
+## SUPERSEDED - Global Pricing Policy V1.0 proposal (30 November 2026)
 
 The user adopts this reusable policy for preparation, subject to Admin approval:
 World Bank private-consumption PPP `PA.NUS.PRVT.PP` (LCU/international dollar),
@@ -1996,3 +1996,122 @@ payment routing, dynamic database prices, PPP direction, missing-data flags and
 R20 rounding. The retained JSON/CSV reproduced exactly without database access;
 source hashes, 194-row scope and draft-only status were verified. No completed
 production migration was rerun, no price was published and no payment initiated.
+
+
+## Definitive AIT Global Pricing Standard - 30 November 2026
+
+This standard SUPERSEDES the proposed World Bank PPP Policy V1.0 above and all
+conflicting economic-PPP calculations. Retain those proposals/source snapshots as
+historical evidence only; never publish them. Global Pricing Engine is a permanent
+shared AIT module alongside Output, Email, Folder Management and Franchise.
+
+- Admin sets one base local-currency number per programme/product. Initially use
+  that same number in every country's local currency.
+- Convert local to ZAR with a valid applicable FX rate (ZAR per local major unit).
+  If the unrounded conversion is below R20, store ZAR exactly20 and reverse-calculate
+  the local amount at that rate. Round displayed/stored local amounts to two
+  decimal places, half-up; never reconvert the rounded display amount at checkout.
+- Store final local and ZAR cents in `subject_country_price`, the sole authority
+  for current monetary country prices. Checkout reads these approved stored rows;
+  Paystack receives stored ZAR cents without another conversion. Historical
+  transactions retain their original amounts, price identities and versions.
+- Standard token entitlement equals the final local major-unit amount one-to-one,
+  including decimals. Promotional bonus tokens may add to that entitlement, with
+  explicit audited terms; never silently round/truncate purchased tokens.
+- Programme consumption rules remain independent. No economic PPP factors, guessed
+  exchange rates or fixed local-currency minimum. R20 is AIT's minimum, not an
+  asserted Paystack minimum: official supported-currency docs list ZAR R1.00
+  (checked30Nov2026, https://paystack.com/docs/v2/api/supported-currencies).
+- Retain quarterly dated FX review, Admin approval before publication, historical
+  price versions, original payment snapshots and duplicate-credit protection.
+  Recalculation creates drafts; scheduling and live publication require approval.
+- `system_settings` keys `global_price_base:<subject>:<product>` hold versioned
+  Admin calculation inputs only. They are never a checkout monetary fallback.
+  Dated quarterly policy/review snapshots retain separate approval evidence.
+
+### RCM priority and confirmed save failure
+
+User-supplied Render evidence confirms the Admin Save error was the deliberate
+product-schema guard: `registration` was submitted before `product_code` existed.
+HTTP302/200 is the flash-and-redirect path, not proof of a saved price. No SQLSTATE
+or constraint failure was reported. RCM checkout already reads subject46's
+`programme` rows. Admin now resolves its registration action to that same slot;
+unsupported separate products remain blocked and unavailable in the selector
+before the approved product schema. No migration is needed for this RCM fix.
+
+Admin accepts one base, calculates final FX/floor amounts atomically and versions
+changed rows; independent country override controls are retired. The central
+writer's old below-R20 rejection is replaced by the exact floor/reverse calculation.
+No-op saves retain versions. Invalid/missing FX or ambiguous prices fail closed.
+SQL failure diagnostics report exception class, SQLSTATE and constraint name only.
+
+RCM Admin now exposes only monthly tokens per active resident and minimum monthly
+tokens per home. Read-only projection of legacy v4 uses its first-year resident
+rate and existing minimum20, with no active year-two escalation. An explicit Admin
+Save appends a new policy version with the full prior snapshot/history; deployment
+never rewrites v4. Historical calculations with an explicit legacy snapshot retain
+its original year-two/annual rules. Registration purchase quantity is no longer an
+RCM consumption setting: newly reviewed orders derive tokens from stored country
+local cents. Existing initialized/paid orders and signed integer terms remain valid.
+New draft placeholders are not entitlements and cannot proceed without a quote.
+The public informational table defers purchase entitlement to country selection.
+
+`rcm_token_precision_005` is PREPARED ONLY: integer order/credit token columns become
+numeric(20,2), retaining the exact validated composite credit FK, positive checks,
+unique keys and all existing values. It merges the already applied003/004 heads;
+no002, Global Pricing or unrelated migration belongs in that targeted plan.
+Fractional new quotes stop clearly until this migration is separately approved.
+Whole-token quotes and historical payment verification remain compatible with003.
+Never rerun completed003/004. Guarded production preflight, current backup/PITR,
+explicit authorisation and transaction/post-verification are still required.
+
+`global_pricing_review_001` remains useful and pending: product discrimination plus
+versioned Admin policy/quarterly draft/approval tables. It contains no mandatory
+World Bank fields. It is NOT required for RCM's existing programme-price Save;
+it IS needed for the currently prepared separate-product/quarterly database
+workflow. Check legacy uniqueness/dependencies before separate approval. Do not
+alter published migrations, stamp heads or run it implicitly with the RCM change.
+
+The [implementation register](docs/global_pricing_implementation.md) tracks rollout.
+The replacement [offline review](docs/pricing/rcm_2026-11-30/rcm_local_base_review.json)
+uses the existing local194-country scope and retained ECB27Nov2026 source retrieved
+30Nov2026: 62 calculated,132 missing-FX flags. Base local110 gives ZA110/ZAR110,
+GB110/ZAR2502.20, IN110/ZAR20.50, JP184.06/ZAR20.00 (184.06 tokens).
+These are drafts, not published prices or production scope verification. Missing
+FX and production reconciliation require Admin review. Current live subject46
+prices and historical policy v4 were not changed by this work.
+
+### Reusable Admin styling standard
+
+All AIT Admin screens use the established layout/Tailwind structure with scoped
+`app/static/css/ait_admin.css`: varied soft teal/blue/lilac/amber menu tiles,
+visible light slate borders on tiles, fields, dropdowns and working areas, darker
+labels/helper/table text, consistent button radius/padding/alignment and visible
+keyboard focus. Preserve font sizes, existing semantic colours, responsive layouts,
+links, forms, CSRF and permissions. Scope styles to Admin paths and Global Pricing
+Review, including Security and Programme Administration; ordinary programme pages
+must retain their own styling. Reuse this stylesheet, not per-programme copies.
+
+### Outstanding rollout and HOLDs
+
+No production prices, settings, payments or migrations were changed. Still needed:
+separate approval for precision005 and global review schema, live Admin/checkout
+verification, reconciliation of missing FX and production country scope, approved
+quarterly scheduling/publication, and remaining programme ledger/entitlement reviews
+(including integer personal-wallet top-ups and legacy ZAR-based token fallback).
+Do not claim all programmes' wallets have migrated to fractional entitlements.
+Promotion administration remains a future audited extension, not a hidden bonus.
+Folder Management, broader unrelated country architecture and Stage4 HOLDs remain.
+
+Verification completed30Nov2026:36 RCM/global payment-pricing checks,11 RCM
+policy/history checks and24 shared ProTrade/BudgetCash payment-wallet regressions
+passed (71 total). Includes local temporary PostgreSQL migration/rollback checks
+and headless browser styling at mobile/desktop widths. Python/Jinja sources parse;
+Alembic graph plan from003/004 contains005 only. Existing deprecation warnings
+remain. These checks do not establish a live payment or Windows deployment test.
+Unrelated local work remains unstaged and preserved.
+
+Until Admin publishes revised prices, new purchases continue using existing
+published country amounts. For example, the last verified ZA R150 row would yield
+150 standard tokens under the new rule; an already issued110-token order keeps110.
+The110-base proposal has not been published by this work.

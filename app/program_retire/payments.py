@@ -41,7 +41,7 @@ def start_registration(name):
         abort(409,description='This home identity already exists. Open your commercial accounts or contact support. No new payment was started.')
     if not db.session.scalar(sql("SELECT EXISTS(SELECT 1 FROM {schema}.system_settings WHERE key='rcm_token_pricing_v1')")):
         abort(503,description='Admin must save the current RCM token policy before home purchases can start.')
-    policy=load_policy();tokens=int(Decimal(policy['values']['initial_tokens']))
+    policy=load_policy();tokens=1  # Unquoted draft placeholder; never used at checkout.
     order_id=str(uuid4())
     db.session.execute(sql("""INSERT INTO {schema}.retirement_registration_order
         (id,owner_user_id,home_name,name_key,email,tokens,policy_version,pricing_values,reference)
@@ -50,6 +50,35 @@ def start_registration(name):
              tokens=tokens,version=policy['version'],pricing=json.dumps(policy['values']),reference='rcm-'+uuid4().hex))
     db.session.commit()
     return order_id
+
+
+
+def token_metadata(value):
+    amount=Decimal(str(value))
+    return int(amount) if amount==amount.to_integral_value() else format(amount,'f')
+
+
+def valid_token_metadata(value, expected):
+    # Historical integer metadata remains byte-for-byte signature compatible.
+    if type(value) is int:return value>0 and Decimal(value)==expected
+    if not isinstance(value,str):return False
+    try:
+        amount=Decimal(value)
+        return amount.is_finite() and amount>0 and amount==expected and token_metadata(amount)==value
+    except Exception:return False
+
+
+def quoted_tokens(quote):
+    from .payment_storage import SCHEMA
+    tokens=Decimal(quote['local_cents'])/100
+    if tokens!=tokens.to_integral_value():
+        supported=db.session.scalar(sql("""SELECT count(*)=2 AND bool_and(data_type='numeric' AND
+            (numeric_scale IS NULL OR numeric_scale>=2)) FROM information_schema.columns
+            WHERE table_schema=:schema AND table_name IN ('retirement_registration_order','retirement_home_credit') AND column_name='tokens'"""),
+            {'schema':db.session.scalar(sql('SELECT current_schema()')) if SCHEMA=='pg_temp' else 'public'})
+        if not supported:
+            abort(503,description='Fractional purchase entitlements require the separately approved RCM token precision migration. No checkout was started.')
+    return tokens
 
 
 def configured_quote(country):
@@ -76,6 +105,7 @@ def payment_review(order_id):
         country=request.form.get('country','').strip().upper()
         if len(country)!=2:abort(400,description='Select a configured country.')
         quote=configured_quote(country)
+        quote['tokens']=quoted_tokens(quote)
         db.session.execute(sql('UPDATE {schema}.retirement_registration_order SET '+','.join(k+'=:'+k for k in quote)+' WHERE id=:id'),dict(quote,id=order['id']))
         db.session.commit()
         return redirect(url_for('retire_bp.payment_review',order_id=order['id']))
@@ -101,6 +131,7 @@ def payment_checkout(order_id):
     if order['status']!='draft':abort(409,description='Payment initialization is unresolved. Check payment status; do not start another payment.')
     if not order['country_code']:abort(400,description='Select your country and review the price first.')
     latest=configured_quote(order['country_code'])
+    latest['tokens']=quoted_tokens(latest)
     if any(order[k]!=v for k,v in latest.items()):
         abort(409,description='Admin pricing changed. Select the country again and review the current price before paying.')
     if os.environ.get('RENDER')=='true':
@@ -115,7 +146,7 @@ def payment_checkout(order_id):
     db.session.commit()
     from app.payments.paystack import create_paystack_transaction
     url,reference,error=create_paystack_transaction(order['amount_cents'],order['home_name'],SUBJECT,order['email'],
-        currency_code=order['settlement_currency'],tokens_purchased=order['tokens'],
+        currency_code=order['settlement_currency'],tokens_purchased=token_metadata(order['tokens']),
         reference=order['reference'],callback_url=url_for('retire_bp.payment_return',_external=True),
         order_context={'rcm_order_id':order['id']})
     if error or reference!=order['reference'] or not url:
@@ -190,7 +221,7 @@ def fulfill_home_payment(email,transaction):
     if row is None:raise ValueError('Unknown RCM payment reference')
     order=dict(row)
     if (metadata.get('rcm_order_id')!=order['id'] or email!=order['email']
-        or type(metadata.get('tokens_purchased')) is not int or metadata['tokens_purchased']!=order['tokens']
+        or not valid_token_metadata(metadata.get('tokens_purchased'),order['tokens'])
         or transaction['amount']!=order['amount_cents'] or transaction['currency']!=order['settlement_currency']):
         raise ValueError('Verified payment does not match durable home order')
     if order['status']=='paid':
@@ -229,7 +260,7 @@ def country_selection():
     country=session.get('rcm_country')
     quote=configured_quote(country) if country else None
     policy=load_policy()
-    offer=dict(home_name=None,tokens=policy['values']['initial_tokens'],pricing_values=policy['values'],
+    offer=dict(home_name=None,tokens=str(Decimal(quote['local_cents'])/100) if quote else None,pricing_values=policy['values'],
         settlement_currency=COUNTRY_PRICE_SETTLEMENT_CURRENCY)
     price=dict(has_quote=bool(quote),is_discount=False,country_code=country,
         local_amount=Decimal(quote['local_cents'])/100 if quote else None,
@@ -255,6 +286,7 @@ def apply_selected_country(order_id):
     order=order_for(order_id,lock=True)
     if order['status']!='draft':return
     quote=configured_quote(country)
+    quote['tokens']=quoted_tokens(quote)
     db.session.execute(sql('UPDATE {schema}.retirement_registration_order SET '+','.join(k+'=:'+k for k in quote)+' WHERE id=:id'),dict(quote,id=order_id))
     db.session.commit()
 

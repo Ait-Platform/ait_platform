@@ -41,7 +41,7 @@ def manage_pricing():
     from app.models.payment import SubjectCountryPrice, RefCountryCurrency
 
     if request.method == "POST":
-        from app.payments.country_prices import PricingError, save_country_prices
+        from app.payments.country_prices import PricingError, save_country_prices, admin_price_product, money_to_cents
         from sqlalchemy.exc import SQLAlchemyError
         try:
             subject_id = int(request.form.get("subject_id", ""))
@@ -55,7 +55,25 @@ def manage_pricing():
                            if key.startswith("amount_") and value.strip()}
             else:
                 raise PricingError("Select a supported pricing action.")
-            count = save_country_prices(db.session, subject_id, amounts, product=request.form.get("product", "programme"))
+            if not amounts:
+                raise PricingError('No active countries are configured. No prices were changed.')
+            has_product = db.session.scalar(text("SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('subject_country_price') AND attname='product_code' AND NOT attisdropped)"))
+            product = admin_price_product(subject_id, request.form.get('product','programme'), has_product)
+            if action != 'bulk_set':
+                raise PricingError('Set one base local amount for this programme/product. Country overrides are retired.')
+            count = save_country_prices(db.session, subject_id, amounts, product=product, recalculate=True)
+            import json
+            from datetime import datetime, timezone
+            from flask_login import current_user
+            key=f'global_price_base:{subject_id}:{product}'
+            previous=db.session.scalar(text('SELECT value FROM system_settings WHERE key=:key'),{'key':key})
+            stored=json.loads(previous) if previous else None
+            base=money_to_cents(request.form.get('bulk_amount'))
+            if stored is None or stored['base_local_cents']!=base:
+                value=dict(version=stored['version']+1 if stored else 1,base_local_cents=base,
+                    history=(stored.get('history',[])+[{k:v for k,v in stored.items() if k!='history'}]) if stored else [],
+                    actor=current_user.id,at=datetime.now(timezone.utc).isoformat(),standard='local-base-fx-2026-11-30')
+                db.session.execute(text('INSERT INTO system_settings(key,value) VALUES (:key,:value) ON CONFLICT(key) DO UPDATE SET value=excluded.value'),{'key':key,'value':json.dumps(value)})
             db.session.commit()
             flash(f"Country prices saved: {count} changed. Existing versions retained.", "success")
         except (PricingError, ValueError, TypeError) as exc:
@@ -63,7 +81,10 @@ def manage_pricing():
             flash(str(exc), "error")
         except SQLAlchemyError as exc:
             db.session.rollback()
-            current_app.logger.warning("Country price save failed: %s", type(exc).__name__)
+            original=getattr(exc,'orig',None)
+            code=getattr(original,'sqlstate',None) or getattr(original,'pgcode',None)
+            constraint=getattr(getattr(original,'diag',None),'constraint_name',None)
+            current_app.logger.warning("Country price save failed: class=%s sqlstate=%s constraint=%s", type(exc).__name__,code or 'none',constraint or 'none')
             flash("Country prices were not saved. Admin must review the database schema and constraints.", "error")
         return redirect(url_for("admin_bp.manage_pricing", subject_id=request.form.get("subject_id"), product=request.form.get("product", "programme")))
 
@@ -73,7 +94,12 @@ def manage_pricing():
     if not selected_subject_id and subjects:
         selected_subject_id = subjects[0].id
 
-    product = request.args.get("product", "programme")
+    from app.payments.country_prices import admin_price_product, PricingError
+    has_product = db.session.scalar(text("SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('subject_country_price') AND attname='product_code' AND NOT attisdropped)"))
+    try:
+        product = admin_price_product(selected_subject_id, request.args.get('product','programme'), has_product)
+    except PricingError as exc:
+        flash(str(exc),'error'); product='programme'
     prices = []
     if selected_subject_id:
         prices = db.session.execute(
@@ -86,11 +112,14 @@ def manage_pricing():
             """), {"sid": selected_subject_id, "product": product}
         ).mappings().all()
 
+    import json
+    base_raw=db.session.scalar(text('SELECT value FROM system_settings WHERE key=:key'),{'key':f'global_price_base:{selected_subject_id}:{product}'})
+    base_local_cents=json.loads(base_raw)['base_local_cents'] if base_raw else None
     return render_template(
         "admin/security/pricing.html",
         subjects=subjects,
         selected_subject_id=selected_subject_id,
-        prices=prices, product=product
+        prices=prices, product=product, has_product=has_product, base_local_cents=base_local_cents
     )
 
 @admin_bp.route("/settings", methods=["GET", "POST"])

@@ -7,7 +7,7 @@
 <p class="my-4">Quarterly calculations remain drafts until Admin explicitly publishes them. Existing orders and token rules are unchanged.</p>
 <form method="post" class="space-y-3 border p-4 rounded">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="policy">
-<label class="block">Approved PPP / FX policy (JSON, including sources and dates)</label>
+<label class="block">Approved local-base / FX policy (JSON, including sources and dates)</label>
 <textarea name="policy" required rows="10" class="w-full border border-slate-300 rounded p-2">{{ policies[0].policy | tojson(indent=2) if policies else '' }}</textarea>
 <button class="rounded bg-teal-700 text-white px-4 py-2">Approve New Policy Version</button>
 </form>

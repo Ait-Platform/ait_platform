@@ -9,6 +9,7 @@ import types
 import unittest
 from copy import deepcopy
 from datetime import datetime, timezone
+from decimal import Decimal
 from unittest.mock import Mock, patch
 from uuid import uuid4
 import hashlib, hmac, os, requests
@@ -158,13 +159,13 @@ class HomePaymentTests(PublicAuthTests):
         self.assertIn('45.00',page.text);self.assertIn('115.00',page.text);self.assertIn('GBP',page.text)
         self.assertNotIn('PayFast',page.text)
         response=self.checkout(order);self.assertEqual(response.location,'https://checkout.paystack.com/fixture')
-        payload=self.order_payloads[-1];self.assertEqual((payload['amount'],payload['currency'],payload['metadata']['tokens_purchased']),(11500,'ZAR',100))
+        payload=self.order_payloads[-1];self.assertEqual((payload['amount'],payload['currency'],payload['metadata']['tokens_purchased']),(11500,'ZAR',45))
         self.assertEqual(self.count('retirement_home_wallet'),0)
         self.verify(self.transaction(order))
         confirmation=self.client.get('/retire/payments/return?reference='+order['reference'])
         self.assertEqual(confirmation.status_code,200,confirmation.text);self.assertIn('Payment verified',confirmation.text)
         self.assertEqual(self.count('retirement_organisation'),1);self.assertEqual(self.count('retirement_membership'),0)
-        self.assertEqual(self.conn.scalar(sa.text('SELECT balance FROM retirement_home_wallet')),100)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT balance FROM retirement_home_wallet')),45)
         self.assertEqual(self.count('retirement_home_credit'),1);self.assertEqual(self.count('"Paystack_payment"'),1)
         self.assertEqual(self.count('ait_token_wallet'),0)
         self.assertIn('Join a Registered Home',self.client.get('/retire/onboarding').text)
@@ -259,7 +260,7 @@ class HomePaymentTests(PublicAuthTests):
                     self.assertIn('Payment verified',page.locator('body').inner_text())
                     page.get_by_role('link',name='View Commercial Account').click()
                     self.assertIn('RCM Commercial Account',page.locator('body').inner_text())
-                    self.assertIn('100 tokens',page.locator('body').inner_text())
+                    self.assertIn('45 tokens',page.locator('body').inner_text())
                     self.assertEqual(self.count('retirement_membership'),0)
                 finally:browser.close()
         finally:server.shutdown();thread.join(timeout=5);server.server_close()
@@ -324,7 +325,7 @@ class HomePaymentTests(PublicAuthTests):
         signature=hmac.new(b'sk_test_fixture',body,hashlib.sha512).hexdigest()
         self.assertEqual(self.client.post('/webhook',data=body,content_type='application/json',headers={'x-paystack-signature':signature}).status_code,200)
         self.assertEqual(self.count('retirement_organisation'),1);self.assertEqual(self.count('retirement_home_credit'),1)
-        self.assertEqual(self.conn.scalar(sa.text('SELECT balance FROM retirement_home_wallet')),100)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT balance FROM retirement_home_wallet')),45)
 
     def test_signed_webhook_and_signin_do_not_require_operational_membership(self):
         order=self.create_order();self.select_country(order);self.checkout(order)
@@ -352,7 +353,7 @@ class HomePaymentTests(PublicAuthTests):
             order=self.create_order(name);self.select_country(order);self.checkout(order)
             self.assertEqual(self.order_payloads[-1]['amount'],amount)
             self.verify(self.transaction(order));self.client.get('/retire/payments/return?reference='+order['reference'])
-        self.assertEqual(sorted(self.conn.scalars(sa.text('SELECT balance FROM retirement_home_wallet'))),[100,175])
+        self.assertEqual(sorted(self.conn.scalars(sa.text('SELECT balance FROM retirement_home_wallet'))),[45,45])
         self.assertEqual(self.count('retirement_organisation'),2);self.assertEqual(self.count('ait_token_transaction'),0)
 
     def test_cancel_failure_timeout_and_recovery_keep_the_same_reference(self):
@@ -369,8 +370,8 @@ class HomePaymentTests(PublicAuthTests):
         self.assertEqual(self.count('retirement_organisation'),0)
         # Provider eventually confirms the original initialized reference.
         with self.app.test_request_context('/'):
-            token=self.security.signed_order(order['reference'],order['email'],'retire',11500,'ZAR',100)
-        transaction=dict(reference=order['reference'],status='success',amount=11500,currency='ZAR',domain='test',metadata=dict(subject='retire',email=order['email'],tokens_purchased=100,order_token=token,rcm_order_id=order['id']))
+            token=self.security.signed_order(order['reference'],order['email'],'retire',11500,'ZAR',45)
+        transaction=dict(reference=order['reference'],status='success',amount=11500,currency='ZAR',domain='test',metadata=dict(subject='retire',email=order['email'],tokens_purchased=45,order_token=token,rcm_order_id=order['id']))
         self.verify(transaction);self.client.get('/retire/payments/return?reference='+order['reference'])
         self.assertEqual(self.count('retirement_home_credit'),1)
 
@@ -403,7 +404,7 @@ class HomePaymentTests(PublicAuthTests):
         self.assertEqual(self.checkout(order).status_code,302)
         self.verify(self.transaction(order))
         self.assertEqual(self.client.get('/retire/payments/return?reference='+order['reference']).status_code,200)
-        self.assertEqual(self.conn.scalar(sa.text('SELECT balance FROM retirement_home_wallet')),110)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT balance FROM retirement_home_wallet')),45)
         self.assertEqual(self.conn.scalar(sa.text("SELECT value FROM system_settings WHERE key='rcm_token_pricing_v1'")),raw)
         self.assertEqual(self.count('retirement_membership'),0)
         with self.app.app_context():
@@ -429,7 +430,8 @@ class HomePaymentTests(PublicAuthTests):
         self.assertEqual((price['local_amount_cents'],price['zar_amount_cents'],price['price_version']),(150,3272,4))
         self.assertEqual(self.conn.scalar(sa.text("SELECT count(*) FROM subject_country_price WHERE country_code='GB'")),2)
         self.assertEqual(save_country_prices(self.sessions,46,{'GB':'1.50'}),0)
-        with self.assertRaises(PricingError):save_country_prices(self.sessions,46,{'GB':'0.50'})
+        self.assertEqual(save_country_prices(self.sessions,46,{'GB':'0.50'}),1)
+        self.assertEqual(get_country_price(46,'GB',session=self.sessions)['zar_amount_cents'],2000)
         with self.assertRaises(PricingError):save_country_prices(self.sessions,46,{'GB':'1.501'})
         with self.assertRaises(PricingError):get_country_price(46,'XX',session=self.sessions)
         self.sessions.execute(sa.text('UPDATE subject_country_price SET is_active=true WHERE id=1'))
@@ -459,8 +461,8 @@ class HomePaymentTests(PublicAuthTests):
         self.conn.exec_driver_sql('CREATE TEMP TABLE global_pricing_policy(version integer PRIMARY KEY,policy json NOT NULL,approved_by integer NOT NULL,approved_at timestamptz DEFAULT now())')
         self.conn.exec_driver_sql("CREATE TEMP TABLE global_pricing_review(id text PRIMARY KEY,period text,policy_version integer,baseline_hash text,policy json,proposal json,status text DEFAULT 'draft',approved_by integer,approved_at timestamptz,created_at timestamptz DEFAULT now(),UNIQUE(period,policy_version,baseline_hash))")
         policy=dict(source='Admin-approved fixture only',as_of='2026-11-29',
-            products=[dict(subject_id=46,product='programme',base_zar_cents=15000)],
-            countries=dict(GB=dict(currency='GBP',ppp_multiplier='1',fx_to_zar='20',source='Synthetic fixture',as_of='2026-11-29')))
+            products=[dict(subject_id=46,product='programme',base_local_cents=750)],
+            countries=dict(GB=dict(currency='GBP',fx_to_zar='20',source='Synthetic fixture',as_of='2026-11-29')))
         self.sessions.execute(sa.text('INSERT INTO global_pricing_policy(version,policy,approved_by) VALUES (1,CAST(:p AS json),1)'),{'p':json.dumps(policy)})
         self.sessions.commit()
         return policy
@@ -560,7 +562,7 @@ class HomePaymentTests(PublicAuthTests):
             self.verify(self.transaction(order))
             self.assertEqual(self.client.get('/retire/payments/return?reference='+order['reference']).status_code,200)
         self.assertEqual(self.count('retirement_home_wallet'),2)
-        self.assertEqual(sorted(self.conn.scalars(sa.text('SELECT balance FROM retirement_home_wallet'))),[110,110])
+        self.assertEqual(sorted(self.conn.scalars(sa.text('SELECT balance FROM retirement_home_wallet'))),[45,45])
         self.assertEqual(self.count('retirement_home_credit'),2)
         self.assertEqual(self.count('retirement_membership'),0)
         self.assertEqual(self.conn.execute(sa.text("SELECT * FROM retirement_organisation WHERE name='Existing legacy home'")).all(),original)
@@ -632,31 +634,13 @@ class HomePaymentTests(PublicAuthTests):
         self.assertEqual(report()[0],'ambiguous')
         self.assertIn('duplicate',report()[1])
 
-    def test_global_policy_v1_ppp_fx_and_floor_are_draft_only(self):
-        from app.payments.ppp_policy import prepare_review
+    def test_superseded_ppp_policy_is_rejected_without_writes(self):
         from app.payments.quarterly_prices import calculate
-        from decimal import Decimal
-        indicator=lambda code,value,year='2025':dict(indicator=dict(id='PA.NUS.PRVT.PP'),countryiso3code=code,value=value,date=year)
-        observations=[{'lastupdated':'2026-11-11'},[indicator('ZAF','10'),indicator('GBR','0.5'),indicator('IND','20'),indicator('JPN','100')]]
-        metadata=[{},[dict(id=code,iso2Code=cc,region=dict(id='REG')) for code,cc in [('ZAF','ZA'),('GBR','GB'),('IND','IN'),('JPN','JP'),('XXX','XX')]]]
-        scope=[dict(alpha2=cc,name=cc,currency=cur,is_active=True) for cc,cur in [('ZA','ZAR'),('GB','GBP'),('IN','INR'),('JP','JPY'),('XX','XXX')]]
-        xml='<root><Cube time="2026-11-27"><Cube currency="ZAR" rate="20"/><Cube currency="GBP" rate="1"/><Cube currency="INR" rate="1000"/></Cube></root>'
+        from app.payments.country_prices import PricingError
         before=self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all()
-        review=prepare_review(observations,metadata,xml,scope,subject_id=46,reference_country='ZA',reference_zar_cents=11000,policy_version='1.0',policy_date='2026-11-30',retrieval_date='2026-11-30')
-        rows={r['country']:r for r in review['rows']}
-        self.assertEqual((rows['ZA']['local_cents'],rows['ZA']['zar_cents']),(11000,11000))
-        self.assertEqual((rows['GB']['local_cents'],rows['GB']['zar_cents']),(550,11000))
-        self.assertEqual((rows['IN']['local_cents'],rows['IN']['zar_cents']),(100000,2000))
-        self.assertTrue(rows['IN']['minimum_applied'])
-        self.assertIsNone(rows['JP']['local_cents']);self.assertIn('ECB',rows['JP']['flags'][0])
-        self.assertEqual(rows['XX']['status'],'requires_admin_review_missing_data')
-        self.assertEqual(review['policy_version'],'1.0');self.assertFalse(review['publication_ready'])
+        policy=dict(source='obsolete',as_of='2026-11-30',products=[dict(subject_id=46,product='programme',base_zar_cents=11000)],countries={})
+        with self.assertRaises(PricingError):calculate(policy,[])
         self.assertEqual(self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all(),before)
-        # Non-divisible FX: floor local minor units upward so ZAR never becomes 19.99.
-        policy=dict(source='fixture',as_of='2026-11-30',products=[dict(subject_id=46,product='programme',base_zar_cents=11000)],countries=dict(IN=dict(currency='INR',ppp_multiplier='0.01',fx_to_zar='0.19',source='fixture',as_of='2026-11-27')))
-        q=calculate(policy,[])['entries'][0]
-        self.assertEqual((q['local_cents'],q['zar_cents']),(10527,2000))
-        self.assertTrue(q['minimum_applied'])
 
     def test_shared_country_page_keeps_monetary_prices_dynamic(self):
         source=(ROOT/'templates/payments/pricing.html').read_text(encoding='utf-8')
@@ -668,6 +652,139 @@ class HomePaymentTests(PublicAuthTests):
         self.assertEqual(response.status_code,302)
         self.assertIn('123.45',self.client.get(response.location).text)
         self.assertEqual(self.conn.scalar(sa.text("SELECT value FROM system_settings WHERE key='rcm_token_pricing_v1'")),self.original_policy)
+
+    def test_local_base_110_fx_floor_precision_and_no_ppp(self):
+        from app.payments.country_prices import local_base_quote,PricingError
+        from app.payments.quarterly_prices import calculate
+        for fx,local,zar,floor in [('1',11000,11000,False),('21.81',11000,239910,False),('0.1864',11000,2050,False),('0.19',11000,2090,False),('0.108',18519,2000,True)]:
+            q=local_base_quote('110',fx)
+            self.assertEqual((q['local_cents'],q['zar_cents'],q['minimum_applied']),(local,zar,floor))
+            self.assertEqual(Decimal(q['tokens']),Decimal(local)/100)
+        self.assertEqual(local_base_quote('1','0.19')['local_cents'],10526)
+        self.assertEqual(local_base_quote('1','0.19')['zar_cents'],2000)
+        for fx in ('0','-1','NaN','Infinity',None):
+            with self.assertRaises(PricingError):local_base_quote('110',fx)
+        policy=dict(source='Approved fixture',as_of='2026-11-30',products=[dict(subject_id=46,product='programme',base_local_cents=11000)],countries=dict(JP=dict(currency='JPY',fx_to_zar='0.108',source='Fixture',as_of='2026-11-27')))
+        self.assertEqual(calculate(policy,[])['entries'][0]['zar_cents'],2000)
+        policy['countries']['JP']['ppp_multiplier']='1'
+        with self.assertRaises(PricingError):calculate(policy,[])
+
+    def test_rcm_registration_admin_save_without_product_migration(self):
+        # Execute the real Admin controller and writer, with only its ORM lists
+        # replaced by isolated catalogue fixtures. No factory/startup SQL.
+        self.conn.exec_driver_sql('ALTER TABLE auth_subject ADD COLUMN is_active integer DEFAULT 1')
+        self.conn.exec_driver_sql('ALTER TABLE ref_country_currency ADD COLUMN fx_to_zar numeric DEFAULT 1')
+        self.conn.exec_driver_sql("UPDATE ref_country_currency SET fx_to_zar=21.81 WHERE alpha2='GB'")
+        self.conn.exec_driver_sql("SELECT setval(pg_get_serial_sequence('pg_temp.subject_country_price','id'),2)")
+        class Query:
+            def filter_by(self,**kw):return self
+            def order_by(self,*args):return self
+            def all(self):return [types.SimpleNamespace(alpha2='GB'),types.SimpleNamespace(alpha2='ZA')]
+        import app.models.auth as auth
+        payment=types.ModuleType('app.models.payment')
+        payment.SubjectCountryPrice=object
+        payment.RefCountryCurrency=types.SimpleNamespace(query=Query())
+        tree=ast.parse((ROOT/'app/admin/security/routes.py').read_text(encoding='utf-8'))
+        node=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='manage_pricing');node.decorator_list=[]
+        ns=dict(db=self.db,request=request,session=session,redirect=redirect,url_for=url_for,flash=flash,current_app=current_app,render_template=render_template,text=sa.text)
+        exec(compile(ast.Module(body=[node],type_ignores=[]),'actual-admin-pricing','exec'),ns)
+        with self.client.session_transaction() as state:state['is_admin']=True
+        csrf=self.token(self.client.get('/retire/register'))
+        before=self.conn.execute(sa.text('SELECT id,local_amount_cents,zar_amount_cents FROM subject_country_price ORDER BY id')).all()
+        with patch.object(auth,'AuthSubject',object,create=True), patch.dict(sys.modules,{'app.models.payment':payment}), self.app.test_request_context('/admin/security/pricing',method='POST',data=dict(subject_id='46',product='registration',action='bulk_set',bulk_amount='110',csrf_token=csrf)):
+            from flask_login import login_user
+            session['is_admin']=True
+            login_user(self.sessions.query(self.User).first())
+            response=ns['manage_pricing']()
+        self.assertEqual(response.status_code,302)
+        self.assertEqual(self.conn.execute(sa.text('SELECT id,local_amount_cents,zar_amount_cents FROM subject_country_price WHERE id IN (1,2) ORDER BY id')).all(),before)
+        self.assertEqual(self.conn.execute(sa.text('SELECT local_amount_cents,zar_amount_cents FROM subject_country_price WHERE country_code=\'GB\' AND is_active')).one(),(11000,239910))
+        key='global_price_base:46:programme'
+        self.assertEqual(json.loads(self.conn.scalar(sa.text('SELECT value FROM system_settings WHERE key=:key'),{'key':key}))['base_local_cents'],11000)
+        snapshot=self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all()
+        base_before=self.conn.scalar(sa.text('SELECT value FROM system_settings WHERE key=:key'),{'key':key})
+        for bad_fx in (False,True):
+            if bad_fx:
+                self.sessions.execute(sa.text("UPDATE ref_country_currency SET fx_to_zar=0 WHERE alpha2='ZA'"));self.sessions.commit()
+            with patch.object(auth,'AuthSubject',object,create=True), patch.dict(sys.modules,{'app.models.payment':payment}), self.app.test_request_context('/admin/security/pricing',method='POST',data=dict(subject_id='46',product='registration',action='bulk_set',bulk_amount='111' if bad_fx else '110')):
+                session['is_admin']=True;login_user(self.sessions.query(self.User).first())
+                self.assertEqual(ns['manage_pricing']().status_code,302)
+            self.assertEqual(self.conn.execute(sa.text('SELECT * FROM subject_country_price ORDER BY id')).all(),snapshot)
+            self.assertEqual(self.conn.scalar(sa.text('SELECT value FROM system_settings WHERE key=:key'),{'key':key}),base_before)
+        self.assertEqual(self.count('retirement_home_credit'),0)
+
+    def test_existing_initialized_110_token_order_keeps_original_terms(self):
+        order=self.create_order('Legacy initialized order');self.select_country(order)
+        # Represents an already issued checkout under historical token policy.
+        self.sessions.execute(sa.text("UPDATE retirement_registration_order SET tokens=110,status='initialized' WHERE id=:id"),{'id':order['id']});self.sessions.commit()
+        with self.app.test_request_context('/'):
+            signature=self.security.signed_order(order['reference'],order['email'],'retire',11500,'ZAR',110)
+        transaction=dict(reference=order['reference'],status='success',amount=11500,currency='ZAR',domain='test',metadata=dict(subject='retire',email=order['email'],tokens_purchased=110,order_token=signature,rcm_order_id=order['id']))
+        self.verify(transaction)
+        self.assertEqual(self.client.get('/retire/payments/return?reference='+order['reference']).status_code,200)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT balance FROM retirement_home_wallet')),110)
+        self.assertEqual(self.conn.scalar(sa.text("SELECT local_amount_cents FROM subject_country_price WHERE country_code='GB'")),4500)
+        self.client.get('/retire/payments/return?reference='+order['reference'])
+        self.assertEqual(self.count('retirement_home_credit'),1)
+
+    def test_fractional_entitlement_migration_preservation_rollback_and_credit(self):
+        from alembic.migration import MigrationContext
+        from alembic.operations import Operations
+        spec=importlib.util.spec_from_file_location('precision005',ROOT/'migrations/versions/rcm_token_precision_005.py')
+        migration=importlib.util.module_from_spec(spec);spec.loader.exec_module(migration)
+        migration.SCHEMA=self.conn.scalar(sa.text('SELECT current_schema()'))
+        migration.op=Operations(MigrationContext.configure(self.conn))
+        with self.assertRaisesRegex(RuntimeError,'authorisation'):migration.upgrade()
+        migration.op=Operations(MigrationContext.configure(self.conn,opts={'rcm_token_precision_approved':True}))
+        # First preserve an existing paid integer credit and its signed terms.
+        old=self.create_order('Historical Home');self.select_country(old);self.checkout(old)
+        self.verify(self.transaction(old));self.client.get('/retire/payments/return?reference='+old['reference'])
+        before=self.conn.execute(sa.text('SELECT * FROM retirement_home_credit')).all()
+        with self.conn.begin_nested() as savepoint:
+            migration.upgrade()
+            self.assertEqual(self.conn.execute(sa.text('SELECT * FROM retirement_home_credit')).all(),before)
+            savepoint.rollback()
+        self.assertEqual(self.conn.scalar(sa.text("SELECT format_type(atttypid,atttypmod) FROM pg_attribute WHERE attrelid='pg_temp.retirement_home_credit'::regclass AND attname='tokens'")),'integer')
+        self.sessions.execute(sa.text("UPDATE subject_country_price SET local_amount_cents=18519,zar_amount_cents=2000,price_version=4 WHERE country_code='GB'"));self.sessions.commit()
+        new=self.create_order('Fractional Home')
+        self.assertEqual(self.select_country(new).status_code,503)
+        migration.upgrade()
+        self.assertEqual(self.conn.execute(sa.text('SELECT * FROM retirement_home_credit')).all(),before)
+        self.assertEqual(self.select_country(new).status_code,302)
+        self.assertEqual(self.checkout(new).status_code,302)
+        self.assertEqual(self.order_payloads[-1]['metadata']['tokens_purchased'],'185.19')
+        transaction=self.transaction(new);self.verify(transaction)
+        self.assertEqual(self.client.get('/retire/payments/return?reference='+new['reference']).status_code,200)
+        self.assertEqual(self.conn.scalar(sa.text('SELECT tokens FROM retirement_home_credit WHERE reference=:ref'),{'ref':new['reference']}),Decimal('185.19'))
+        self.client.get('/retire/payments/return?reference='+new['reference'])
+        self.assertEqual(self.count('retirement_home_credit'),2)
+        self.assertEqual(self.count('retirement_membership'),0)
+
+    def test_shared_admin_styles_are_scoped_visible_and_size_preserving(self):
+        from playwright.sync_api import sync_playwright
+        css=(ROOT/'app/static/css/ait_admin.css').read_text(encoding='utf-8')
+        with sync_playwright() as browser:
+            instance=browser.chromium.launch(headless=True)
+            try:
+                page=instance.new_page(viewport=dict(width=390,height=800))
+                page.set_content('<style>body{font-size:14px} .text-white{color:white} .bg-teal-700{background:#0f766e}</style><style>'+css+'</style><main id="app-main" data-ait-admin="true"><div class="grid"><a href="#">Security</a><a href="#">Global Pricing</a><a href="#">Programme Administration</a></div><label>Base price<input type="number" value="110"></label><select><option>Programme</option></select><p class="text-slate-500">Helper</p><button class="text-white bg-teal-700">Save</button></main>')
+                result=page.evaluate("""() => {
+                    const style=s=>getComputedStyle(document.querySelector(s));
+                    return {border:style('input').borderTopWidth,colour:style('.text-slate-500').color,
+                        size:style('label').fontSize,button:style('button').color,
+                        tiles:[...document.querySelectorAll('.grid>a')].map(x=>getComputedStyle(x).backgroundColor)};
+                }""")
+                self.assertEqual(result['border'],'1px');self.assertEqual(result['colour'],'rgb(71, 85, 105)')
+                self.assertEqual(result['size'],'14px');self.assertEqual(result['button'],'rgb(255, 255, 255)')
+                self.assertEqual(len(set(result['tiles'])),3)
+                page.locator('input').focus()
+                self.assertEqual(page.locator('input').evaluate('(x)=>getComputedStyle(x).outlineWidth'),'2px')
+                for width in (390,1280):
+                    page.set_viewport_size(dict(width=width,height=800))
+                    self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth'),width)
+                page.locator('main').evaluate('(x)=>x.dataset.aitAdmin="false"')
+                self.assertNotEqual(page.locator('.grid>a').first.evaluate('(x)=>getComputedStyle(x).backgroundColor'),result['tiles'][0])
+            finally:instance.close()
 
     def test_render_checkout_requires_existing_live_paystack_mode(self):
         order=self.create_order();self.select_country(order)

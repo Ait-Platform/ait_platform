@@ -6,12 +6,13 @@
 {% block admin_color %}bg-teal-600{% endblock %}
 
 {% block admin_content %}
+<p class="mb-4">One base number applies in each local currency. The R20 ZAR minimum adjusts smaller prices. RCM registration uses its programme price. Saved prices remain authoritative for checkout.</p>
 <a href="{{ url_for('payment_bp.pricing_review') }}" class="inline-flex border rounded px-4 py-2 mb-4">Quarterly Pricing Review</a>
 <div class="mb-6 flex flex-col md:flex-row md:items-end gap-4">
     <div class="flex-1">
         <label class="block text-sm font-medium text-gray-700 mb-1">Select Program/Subject</label>
         <form id="subjectForm" method="GET" action="{{ url_for('admin_bp.manage_pricing') }}">
-            <label class="block">Commercial Product</label><select name="product" onchange="document.getElementById('subjectForm').submit()" class="border border-slate-300 rounded p-2">{% for code in ['programme','wallet_topup','subscription','registration','subtopic','meter_base','meter_extra'] %}<option value="{{ code }}" {% if product == code %}selected{% endif %}>{{ code | replace('_',' ') | title }}</option>{% endfor %}</select>
+            <label class="block">Commercial Product</label><select name="product" onchange="document.getElementById('subjectForm').submit()" class="border border-slate-300 rounded p-2">{% for code in (['programme','wallet_topup','subscription','registration','subtopic','meter_base','meter_extra'] if has_product else ['programme']) %}<option value="{{ code }}" {% if product == code %}selected{% endif %}>{{ code | replace('_',' ') | title }}</option>{% endfor %}</select>
             <select name="subject_id" onchange="document.getElementById('subjectForm').submit()" class="w-full md:w-64 border border-slate-300 rounded-md shadow-sm p-2 focus:ring-2 focus:ring-teal-500 outline-none" autofocus>
                 {% for s in subjects %}
                     <option value="{{ s.id }}" {% if s.id == selected_subject_id %}selected{% endif %}>{{ s.name }} (ID: {{ s.id }} | Slug: {{ s.slug }})</option>
@@ -21,14 +22,14 @@
     </div>
     
     <div class="flex-1 border-l pl-4 border-gray-200">
-        <label class="block text-sm font-medium text-gray-700 mb-1">Set the Same Local Amount for All Countries</label>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Base Local Price for This Programme / Product</label>
         <form method="POST" action="{{ url_for('admin_bp.manage_pricing') }}" class="flex gap-2">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
             <input type="hidden" name="subject_id" value="{{ selected_subject_id }}"><input type="hidden" name="product" value="{{ product }}">
             <input type="hidden" name="action" value="bulk_set">
-            <input type="number" name="bulk_amount" step="0.01" min="0.01" placeholder="e.g. 100" required class="w-32 border border-slate-300 rounded-md shadow-sm p-2 focus:ring-2 focus:ring-teal-500 outline-none">
-            <button type="submit" onclick="return confirm('This applies the same number in each local currency, not a PPP calculation. Review every country before publishing. Continue?')" class="px-4 py-2 bg-teal-600 text-white font-bold rounded-lg hover:bg-teal-700 transition shadow-sm">
-                Bulk Set All
+            <input type="number" name="bulk_amount" value="{{ '%.2f' % (base_local_cents/100) if base_local_cents is not none else '' }}" step="0.01" min="0.01" placeholder="e.g. 100" required class="w-32 border border-slate-300 rounded-md shadow-sm p-2 focus:ring-2 focus:ring-teal-500 outline-none">
+            <button type="submit" onclick="return confirm('Publish country prices from this base local number and current exchange rates, applying the R20 settlement minimum?')" class="px-4 py-2 bg-teal-600 text-white font-bold rounded-lg hover:bg-teal-700 transition shadow-sm">
+                Save Country Prices
             </button>
         </form>
     </div>
@@ -56,7 +57,7 @@
                     <td class="px-4 py-3 text-gray-700">{{ p.country_name }}</td>
                     <td class="px-4 py-3 font-semibold text-teal-600">{{ p.currency }}</td>
                     <td class="px-4 py-3">
-                        <input type="number" name="amount_{{ p.country_code }}" step="0.01" min="0.01" value="{% if p.local_amount_cents %}{{ '%.2f' % (p.local_amount_cents / 100) }}{% endif %}" placeholder="e.g. 100" class="w-24 border border-slate-300 rounded-md p-1 outline-none text-sm">
+                        {% if p.local_amount_cents %}{{ '%.2f' % (p.local_amount_cents / 100) }}{% else %}-{% endif %}
                     </td>
                     <td class="px-4 py-3 text-slate-500 font-mono">
                         {% if p.zar_amount_cents %}ZAR {{ '%.2f' % (p.zar_amount_cents / 100) }}{% else %}-{% endif %}
@@ -69,13 +70,7 @@
                 {% endfor %}
             </tbody>
         </table>
-        {% if prices %}
-        <div class="mt-4 flex justify-end">
-            <button type="submit" class="px-6 py-2 bg-teal-600 text-white font-bold rounded-lg hover:bg-teal-700 transition shadow-sm">
-                Save All Changes
-            </button>
-        </div>
-        {% endif %}
+
     </form>
 </div>
 {% endblock %}

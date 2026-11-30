@@ -1,4 +1,4 @@
-"""Source adapter for Global Pricing Policy V1.0; draft-only, no database access.
+"""SUPERSEDED source adapter retained as historical development evidence.
 
 World Bank PA.NUS.PRVT.PP is LCU per international dollar. ECB quotes
 currency units per EUR. Adapt these to the existing global calculator contract.
@@ -17,6 +17,7 @@ ECB_URL = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml'
 def prepare_review(ppp_data, country_data, ecb_xml, scope, *, subject_id,
                    reference_country, reference_zar_cents, policy_version,
                    policy_date, retrieval_date):
+    raise PricingError('World Bank PPP proposals are superseded. Use the approved local-base/FX policy.')
     observed = date.fromisoformat(retrieval_date)
     date.fromisoformat(policy_date)
     countries = {r['alpha2']:r for r in scope if r['is_active']}

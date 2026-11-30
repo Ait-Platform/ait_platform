@@ -1,0 +1,18 @@
+/* Shared Admin treatment. Sizes and programme operation remain unchanged. */
+#app-main[data-ait-admin="true"] { color: #1e293b; }
+#app-main[data-ait-admin="true"] :is(.text-gray-400,.text-gray-500,.text-gray-600,.text-slate-400,.text-slate-500,.text-slate-600) { color:#475569; }
+#app-main[data-ait-admin="true"] :is(.text-gray-700,.text-slate-700,label) { color:#334155; }
+#app-main[data-ait-admin="true"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),select,textarea) {
+ border:1px solid #94a3b8; border-radius:.375rem; padding:.5rem .75rem; background-color:#fff; color:#1e293b; max-width:100%;
+}
+#app-main[data-ait-admin="true"] :is(input,select,textarea):focus-visible { outline:2px solid #0d9488; outline-offset:2px; }
+#app-main[data-ait-admin="true"] :is(.admin-tile,section,fieldset,form.border,.rounded.border,.rounded-xl.border) { border:1px solid #cbd5e1; }
+#app-main[data-ait-admin="true"] .grid > a { border:1px solid #cbd5e1; border-radius:.75rem; background-color:#f0fdfa; }
+#app-main[data-ait-admin="true"] .grid > a:nth-child(4n+2) { background-color:#eff6ff; }
+#app-main[data-ait-admin="true"] .grid > a:nth-child(4n+3) { background-color:#faf5ff; }
+#app-main[data-ait-admin="true"] .grid > a:nth-child(4n+4) { background-color:#fffbeb; }
+#app-main[data-ait-admin="true"] .grid > a:hover { border-color:#94a3b8; }
+#app-main[data-ait-admin="true"] :is(button,a[class*="px-"]:not(.group):not(.block)) { border:1px solid #cbd5e1; border-radius:.375rem; padding:.5rem 1rem; line-height:1.5; }
+#app-main[data-ait-admin="true"] :is(button,a,input,select,textarea):disabled { opacity:.6; cursor:not-allowed; }
+
+#app-main[data-ait-admin="true"] :is(.bg-white.shadow,.bg-white.shadow-lg,.bg-white.shadow-xl,.bg-white.shadow-md) { border:1px solid #cbd5e1; }

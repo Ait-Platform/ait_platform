@@ -8,7 +8,8 @@ import json
 
 KEY='rcm_token_pricing_v1'
 DEFAULTS=dict(initial_tokens='100',year_one='1.0000',year_two='1.5000',annual_increase='0.05',minimum_monthly='50')
-LABELS=dict(initial_tokens='Initial purchase and full wallet credit (tokens)',year_one='Year 1 tokens per resident/month',year_two='Year 2 tokens per resident/month',annual_increase='Annual increase from year 3 (fraction)',minimum_monthly='Minimum monthly tokens per home')
+LABELS=dict(resident_monthly='Monthly tokens per active resident',minimum_monthly='Minimum monthly tokens per home')
+ACTIVE_DEFAULTS=dict(resident_monthly='1.0000',minimum_monthly='20')
 BLOCKER='New home purchases remain blocked until the approved home-payment schema and global pricing/Paystack configuration are available. No home, payment obligation or token credit has been created.'
 
 
@@ -27,12 +28,33 @@ def validate(values):
     return result
 
 
+
+def active_values(policy):
+    """Read-only projection; never mutate the saved legacy policy/history."""
+    values=policy['values']
+    return validate_active(dict(resident_monthly=values.get('resident_monthly',values.get('year_one')),
+                                minimum_monthly=values['minimum_monthly']))
+
+
+def validate_active(values):
+    if set(values)!=set(ACTIVE_DEFAULTS):raise ValueError('Provide both RCM consumption parameters.')
+    result={}
+    for key,value in values.items():
+        try: amount=Decimal(str(value))
+        except (InvalidOperation, TypeError):raise ValueError('Enter finite decimal token parameters.') from None
+        if not amount.is_finite() or amount<0 or amount>1000000 or amount.as_tuple().exponent < -8:
+            raise ValueError('Use non-negative finite values with up to eight decimal places.')
+        if key=='minimum_monthly' and amount<=0:raise ValueError('The monthly minimum must be positive.')
+        result[key]=str(amount)
+    return result
+
 def load_policy():
     from app.extensions import db
     import sqlalchemy as sa
     raw=db.session.execute(sa.text('SELECT value FROM system_settings WHERE key=:key'),{'key':KEY}).scalar()
-    if raw is None:return dict(version=1,values=deepcopy(DEFAULTS),history=[])
-    policy=json.loads(raw);validate(policy['values'])
+    if raw is None:return dict(version=1,values=deepcopy(ACTIVE_DEFAULTS),history=[])
+    policy=json.loads(raw)
+    (validate_active if 'resident_monthly' in policy['values'] else validate)(policy['values'])
     if type(policy['version']) is not int or policy['version']<1:raise ValueError('Invalid RCM pricing version.')
     if not isinstance(policy.get('history'),list):raise ValueError('Invalid RCM pricing history.')
     return policy
@@ -48,8 +70,11 @@ def anniversary_year(activated,asof):
 
 
 def resident_rate(activated,asof,values=None):
-    values=validate(DEFAULTS if values is None else values)
+    values=ACTIVE_DEFAULTS if values is None else values
     year=anniversary_year(activated,asof)
+    if 'resident_monthly' in values:
+        return Fraction(Decimal(validate_active(values)['resident_monthly']))
+    values=validate(values)
     rate=Fraction(Decimal(values['year_one'] if year==1 else values['year_two']))
     if year>=3:rate*=(1+Fraction(Decimal(values['annual_increase'])))**(year-2)
     return rate
@@ -59,7 +84,8 @@ def monthly_tokens(residents,activated,asof,values=None):
     # Only an authoritative operational register may provide a live count.
     # None never means zero. This pure calculator is not an automated biller.
     if isinstance(residents,bool) or not isinstance(residents,int) or residents<0:raise ValueError('An actual non-negative active-resident count is required.')
-    values=validate(DEFAULTS if values is None else values)
+    values=ACTIVE_DEFAULTS if values is None else values
+    values=(validate_active if 'resident_monthly' in values else validate)(values)
     total=max(Fraction(Decimal(values['minimum_monthly'])),residents*resident_rate(activated,asof,values))
     with localcontext() as ctx:
         ctx.prec=len(str(total.numerator))+len(str(total.denominator))+8

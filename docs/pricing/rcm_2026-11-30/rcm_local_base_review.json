@@ -1,0 +1,1691 @@
+{
+  "status": "offline_draft_only",
+  "publication_ready": false,
+  "policy": {
+    "source": "AIT definitive local-base/FX standard 2026-11-30",
+    "as_of": "2026-11-30",
+    "products": [
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "base_local_cents": 11000
+      }
+    ],
+    "countries": {
+      "AD": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "AT": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "AU": {
+        "currency": "AUD",
+        "fx_to_zar": "11.56040411417442638914247459",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "BE": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "BR": {
+        "currency": "BRL",
+        "fx_to_zar": "3.152889818411180825283006341",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "CA": {
+        "currency": "CAD",
+        "fx_to_zar": "12.16997693490517683239364428",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "CH": {
+        "currency": "CHF",
+        "fx_to_zar": "20.74358414327836627716501037",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "CN": {
+        "currency": "CNY",
+        "fx_to_zar": "2.605181588764538073293833662",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "CY": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "CZ": {
+        "currency": "CZK",
+        "fx_to_zar": "0.7773644362594638837732760385",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "DE": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "DK": {
+        "currency": "DKK",
+        "fx_to_zar": "2.541565757255442418079398424",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "EC": {
+        "currency": "USD",
+        "fx_to_zar": "17.33585835538924888199324633",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "EE": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "ES": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "FI": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "FM": {
+        "currency": "USD",
+        "fx_to_zar": "17.33585835538924888199324633",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "FR": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "GB": {
+        "currency": "GBP",
+        "fx_to_zar": "22.74729354282429584211534777",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "GR": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "HR": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "HU": {
+        "currency": "HUF",
+        "fx_to_zar": "0.05137505747437319124766721662",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "ID": {
+        "currency": "IDR",
+        "fx_to_zar": "0.0009432914713984276571833799064",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "IE": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "IL": {
+        "currency": "ILS",
+        "fx_to_zar": "5.238382835553349328479633766",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "IN": {
+        "currency": "INR",
+        "fx_to_zar": "0.1863999450463181033129219658",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "IS": {
+        "currency": "ISK",
+        "fx_to_zar": "0.1384467930029154518950437318",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "IT": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "JP": {
+        "currency": "JPY",
+        "fx_to_zar": "0.1086602597105428751215605515",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "KI": {
+        "currency": "AUD",
+        "fx_to_zar": "11.56040411417442638914247459",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "KR": {
+        "currency": "KRW",
+        "fx_to_zar": "0.01298663384951970738043961303",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "LI": {
+        "currency": "CHF",
+        "fx_to_zar": "20.74358414327836627716501037",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "LT": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "LU": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "LV": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "MC": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "ME": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "MH": {
+        "currency": "USD",
+        "fx_to_zar": "17.33585835538924888199324633",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "MT": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "MX": {
+        "currency": "MXN",
+        "fx_to_zar": "0.8884674032012123820125915601",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "MY": {
+        "currency": "MYR",
+        "fx_to_zar": "4.205202568076156741199911446",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "NL": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "NO": {
+        "currency": "NOK",
+        "fx_to_zar": "1.777716424894712213383247543",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "NR": {
+        "currency": "AUD",
+        "fx_to_zar": "11.56040411417442638914247459",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "NZ": {
+        "currency": "NZD",
+        "fx_to_zar": "9.502201100550275137568784392",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "PH": {
+        "currency": "PHP",
+        "fx_to_zar": "0.2720241164002978747780260068",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "PL": {
+        "currency": "PLN",
+        "fx_to_zar": "4.251510810689824969783786204",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "PT": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "PW": {
+        "currency": "USD",
+        "fx_to_zar": "17.33585835538924888199324633",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "RO": {
+        "currency": "RON",
+        "fx_to_zar": "3.554634429327993712221868743",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "SE": {
+        "currency": "SEK",
+        "fx_to_zar": "1.694762669521770164168451106",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "SG": {
+        "currency": "SGD",
+        "fx_to_zar": "13.44105575997735635437305406",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "SI": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "SK": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "SM": {
+        "currency": "EUR",
+        "fx_to_zar": "18.9949",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "SV": {
+        "currency": "USD",
+        "fx_to_zar": "17.33585835538924888199324633",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "TH": {
+        "currency": "THB",
+        "fx_to_zar": "0.5109314898996691502810877693",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "TL": {
+        "currency": "USD",
+        "fx_to_zar": "17.33585835538924888199324633",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "TR": {
+        "currency": "TRY",
+        "fx_to_zar": "0.3413438902805881317006724483",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "TV": {
+        "currency": "AUD",
+        "fx_to_zar": "11.56040411417442638914247459",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "US": {
+        "currency": "USD",
+        "fx_to_zar": "17.33585835538924888199324633",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      },
+      "ZA": {
+        "currency": "ZAR",
+        "fx_to_zar": "1",
+        "source": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        "as_of": "2026-11-27"
+      }
+    }
+  },
+  "proposal": {
+    "baseline": [],
+    "baseline_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "entries": [
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "AD",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "AT",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "AU",
+        "currency": "AUD",
+        "local_cents": 11000,
+        "zar_cents": 127164,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "BE",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "BR",
+        "currency": "BRL",
+        "local_cents": 11000,
+        "zar_cents": 34682,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "CA",
+        "currency": "CAD",
+        "local_cents": 11000,
+        "zar_cents": 133870,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "CH",
+        "currency": "CHF",
+        "local_cents": 11000,
+        "zar_cents": 228179,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "CN",
+        "currency": "CNY",
+        "local_cents": 11000,
+        "zar_cents": 28657,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "CY",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "CZ",
+        "currency": "CZK",
+        "local_cents": 11000,
+        "zar_cents": 8551,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "DE",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "DK",
+        "currency": "DKK",
+        "local_cents": 11000,
+        "zar_cents": 27957,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "EC",
+        "currency": "USD",
+        "local_cents": 11000,
+        "zar_cents": 190694,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "EE",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "ES",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "FI",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "FM",
+        "currency": "USD",
+        "local_cents": 11000,
+        "zar_cents": 190694,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "FR",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "GB",
+        "currency": "GBP",
+        "local_cents": 11000,
+        "zar_cents": 250220,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "GR",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "HR",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "HU",
+        "currency": "HUF",
+        "local_cents": 38929,
+        "zar_cents": 2000,
+        "minimum_applied": true,
+        "tokens": "389.29"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "ID",
+        "currency": "IDR",
+        "local_cents": 2120235,
+        "zar_cents": 2000,
+        "minimum_applied": true,
+        "tokens": "21202.35"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "IE",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "IL",
+        "currency": "ILS",
+        "local_cents": 11000,
+        "zar_cents": 57622,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "IN",
+        "currency": "INR",
+        "local_cents": 11000,
+        "zar_cents": 2050,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "IS",
+        "currency": "ISK",
+        "local_cents": 14446,
+        "zar_cents": 2000,
+        "minimum_applied": true,
+        "tokens": "144.46"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "IT",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "JP",
+        "currency": "JPY",
+        "local_cents": 18406,
+        "zar_cents": 2000,
+        "minimum_applied": true,
+        "tokens": "184.06"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "KI",
+        "currency": "AUD",
+        "local_cents": 11000,
+        "zar_cents": 127164,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "KR",
+        "currency": "KRW",
+        "local_cents": 154004,
+        "zar_cents": 2000,
+        "minimum_applied": true,
+        "tokens": "1540.04"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "LI",
+        "currency": "CHF",
+        "local_cents": 11000,
+        "zar_cents": 228179,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "LT",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "LU",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "LV",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "MC",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "ME",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "MH",
+        "currency": "USD",
+        "local_cents": 11000,
+        "zar_cents": 190694,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "MT",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "MX",
+        "currency": "MXN",
+        "local_cents": 11000,
+        "zar_cents": 9773,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "MY",
+        "currency": "MYR",
+        "local_cents": 11000,
+        "zar_cents": 46257,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "NL",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "NO",
+        "currency": "NOK",
+        "local_cents": 11000,
+        "zar_cents": 19555,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "NR",
+        "currency": "AUD",
+        "local_cents": 11000,
+        "zar_cents": 127164,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "NZ",
+        "currency": "NZD",
+        "local_cents": 11000,
+        "zar_cents": 104524,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "PH",
+        "currency": "PHP",
+        "local_cents": 11000,
+        "zar_cents": 2992,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "PL",
+        "currency": "PLN",
+        "local_cents": 11000,
+        "zar_cents": 46767,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "PT",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "PW",
+        "currency": "USD",
+        "local_cents": 11000,
+        "zar_cents": 190694,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "RO",
+        "currency": "RON",
+        "local_cents": 11000,
+        "zar_cents": 39101,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "SE",
+        "currency": "SEK",
+        "local_cents": 11000,
+        "zar_cents": 18642,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "SG",
+        "currency": "SGD",
+        "local_cents": 11000,
+        "zar_cents": 147852,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "SI",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "SK",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "SM",
+        "currency": "EUR",
+        "local_cents": 11000,
+        "zar_cents": 208944,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "SV",
+        "currency": "USD",
+        "local_cents": 11000,
+        "zar_cents": 190694,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "TH",
+        "currency": "THB",
+        "local_cents": 11000,
+        "zar_cents": 5620,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "TL",
+        "currency": "USD",
+        "local_cents": 11000,
+        "zar_cents": 190694,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "TR",
+        "currency": "TRY",
+        "local_cents": 11000,
+        "zar_cents": 3755,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "TV",
+        "currency": "AUD",
+        "local_cents": 11000,
+        "zar_cents": 127164,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "US",
+        "currency": "USD",
+        "local_cents": 11000,
+        "zar_cents": 190694,
+        "minimum_applied": false,
+        "tokens": "110"
+      },
+      {
+        "subject_id": 46,
+        "product": "programme",
+        "country": "ZA",
+        "currency": "ZAR",
+        "local_cents": 11000,
+        "zar_cents": 11000,
+        "minimum_applied": false,
+        "tokens": "110"
+      }
+    ]
+  },
+  "missing_fx": [
+    {
+      "country": "AE",
+      "currency": "AED",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "AF",
+      "currency": "AFN",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "AG",
+      "currency": "XCD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "AL",
+      "currency": "ALL",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "AM",
+      "currency": "AMD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "AO",
+      "currency": "AOA",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "AR",
+      "currency": "ARS",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "AZ",
+      "currency": "AZN",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BA",
+      "currency": "BAM",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BB",
+      "currency": "BBD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BD",
+      "currency": "BDT",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BF",
+      "currency": "XOF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BG",
+      "currency": "BGN",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BH",
+      "currency": "BHD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BI",
+      "currency": "BIF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BJ",
+      "currency": "XOF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BN",
+      "currency": "BND",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BO",
+      "currency": "BOB",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BS",
+      "currency": "BSD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BT",
+      "currency": "BTN",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BW",
+      "currency": "BWP",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BY",
+      "currency": "BYN",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "BZ",
+      "currency": "BZD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "CD",
+      "currency": "CDF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "CF",
+      "currency": "XAF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "CG",
+      "currency": "XAF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "CI",
+      "currency": "XOF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "CL",
+      "currency": "CLP",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "CM",
+      "currency": "XAF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "CO",
+      "currency": "COP",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "CR",
+      "currency": "CRC",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "CU",
+      "currency": "CUP",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "CV",
+      "currency": "CVE",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "DJ",
+      "currency": "DJF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "DM",
+      "currency": "XCD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "DO",
+      "currency": "DOP",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "DZ",
+      "currency": "DZD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "EG",
+      "currency": "EGP",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "ER",
+      "currency": "ERN",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "ET",
+      "currency": "ETB",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "FJ",
+      "currency": "FJD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "GA",
+      "currency": "XAF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "GD",
+      "currency": "XCD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "GE",
+      "currency": "GEL",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "GH",
+      "currency": "GHS",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "GM",
+      "currency": "GMD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "GN",
+      "currency": "GNF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "GQ",
+      "currency": "XAF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "GT",
+      "currency": "GTQ",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "GW",
+      "currency": "XOF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "GY",
+      "currency": "GYD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "HN",
+      "currency": "HNL",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "HT",
+      "currency": "HTG",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "IQ",
+      "currency": "IQD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "IR",
+      "currency": "IRR",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "JM",
+      "currency": "JMD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "JO",
+      "currency": "JOD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "KE",
+      "currency": "KES",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "KG",
+      "currency": "KGS",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "KH",
+      "currency": "KHR",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "KM",
+      "currency": "KMF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "KN",
+      "currency": "XCD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "KP",
+      "currency": "KPW",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "KW",
+      "currency": "KWD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "KZ",
+      "currency": "KZT",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "LA",
+      "currency": "LAK",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "LB",
+      "currency": "LBP",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "LC",
+      "currency": "XCD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "LK",
+      "currency": "LKR",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "LR",
+      "currency": "LRD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "LS",
+      "currency": "LSL",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "LY",
+      "currency": "LYD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "MA",
+      "currency": "MAD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "MD",
+      "currency": "MDL",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "MG",
+      "currency": "MGA",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "MK",
+      "currency": "MKD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "ML",
+      "currency": "XOF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "MM",
+      "currency": "MMK",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "MN",
+      "currency": "MNT",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "MR",
+      "currency": "MRU",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "MU",
+      "currency": "MUR",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "MV",
+      "currency": "MVR",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "MW",
+      "currency": "MWK",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "MZ",
+      "currency": "MZN",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "NA",
+      "currency": "NAD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "NE",
+      "currency": "XOF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "NG",
+      "currency": "NGN",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "NI",
+      "currency": "NIO",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "NP",
+      "currency": "NPR",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "OM",
+      "currency": "OMR",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "PA",
+      "currency": "PAB",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "PE",
+      "currency": "PEN",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "PG",
+      "currency": "PGK",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "PK",
+      "currency": "PKR",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "PY",
+      "currency": "PYG",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "QA",
+      "currency": "QAR",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "RS",
+      "currency": "RSD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "RU",
+      "currency": "RUB",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "RW",
+      "currency": "RWF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "SA",
+      "currency": "SAR",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "SB",
+      "currency": "SBD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "SC",
+      "currency": "SCR",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "SD",
+      "currency": "SDG",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "SL",
+      "currency": "SLL",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "SN",
+      "currency": "XOF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "SO",
+      "currency": "SOS",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "SR",
+      "currency": "SRD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "SS",
+      "currency": "SSP",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "ST",
+      "currency": "STN",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "SY",
+      "currency": "SYP",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "SZ",
+      "currency": "SZL",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "TD",
+      "currency": "XAF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "TG",
+      "currency": "XOF",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "TJ",
+      "currency": "TJS",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "TM",
+      "currency": "TMT",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "TN",
+      "currency": "TND",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "TO",
+      "currency": "TOP",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "TT",
+      "currency": "TTD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "TW",
+      "currency": "TWD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "TZ",
+      "currency": "TZS",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "UA",
+      "currency": "UAH",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "UG",
+      "currency": "UGX",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "UY",
+      "currency": "UYU",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "UZ",
+      "currency": "UZS",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "VC",
+      "currency": "XCD",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "VE",
+      "currency": "VES",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "VN",
+      "currency": "VND",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "VU",
+      "currency": "VUV",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "WS",
+      "currency": "WST",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "YE",
+      "currency": "YER",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "ZM",
+      "currency": "ZMW",
+      "status": "requires_admin_fx_review"
+    },
+    {
+      "country": "ZW",
+      "currency": "ZWL",
+      "status": "requires_admin_fx_review"
+    }
+  ],
+  "country_scope_source": "Existing AIT local ref_country_currency; production scope requires reconciliation before publication",
+  "country_scope_sha256": "a580c56ed1dd1c995371f7cb3c556226f741114c25c74f48827ec055cec41f04",
+  "fx_provenance": {
+    "file": "ecb_daily.xml",
+    "url": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+    "sha256": "04260ffcc31751b874cb7d3d7468df4c0ea76cf5bd4ca229d65e93e23c0eca62",
+    "retrieval_date": "2026-11-30",
+    "http_date": "Mon, 30 Nov 2026 04:40:34 GMT",
+    "bytes": 1547
+  },
+  "notes": [
+    "Production country scope and current-price baseline must be reconciled before Admin publication.",
+    "No World Bank PPP factors used."
+  ]
+}

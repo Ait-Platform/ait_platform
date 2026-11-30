@@ -1,3 +1,8 @@
+> **Current authority: definitive local-base/FX standard, 30 November 2026.**
+> This supersedes the World Bank PPP proposal and conflicting older entries below.
+> Production country prices remain unchanged. Owner004/commercial003 are already
+> applied; never rerun them. See the current implementation entry at the end.
+
 # Global Pricing Engine - implementation and rollout record
 
 Updated 30 November 2026. This permanent global module is partially implemented.
@@ -198,3 +203,77 @@ No completed migration was rerun, no Global Pricing migration was applied, no
 price was published and no payment was initiated. Outstanding: Admin ratification,
 coverage/currency reconciliation, approved publishing infrastructure and supervised
 live payment verification. All unrelated HOLDs remain unchanged.
+
+
+## Implementation update - definitive local-base policy, 30 November 2026
+
+The [definitive standard](../AGENT.md#definitive-ait-global-pricing-standard---30-november-2026)
+supersedes World Bank PPP V1.0 and conflicting earlier implementation notes.
+Historical source files and unpublished proposals are retained, clearly marked
+superseded, and rejected by the active calculator/publisher.
+
+| Area | Completed locally | Remaining production work |
+| --- | --- | --- |
+| Monetary source | `subject_country_price` reader and versioned writer; one local base; dated FX; exact R20 settlement floor/reverse local amount | Admin review and explicit price publication; no live rows changed |
+| RCM Admin Save | Confirmed `registration` product guard was the failure; map subject46 registration to existing `programme` rows; hide unavailable product slots | Deploy and verify Save manually; no product migration needed for this correction |
+| Admin input history | Versioned `global_price_base:<subject>:<product>` settings record calculation inputs, never checkout fallbacks | Inputs are created only on explicit Admin Save |
+| RCM consumption | Two controls: resident monthly rate and home minimum; legacy v4 projected read-only; full previous snapshot appended on Save | Explicit Admin Save creates the simplified version; retain minimum20 and complete v4 history |
+| RCM purchase credit | Derive new tokens one-to-one from final local amount; signed historical integer terms preserved; fractional metadata supported | Approve `rcm_token_precision_005` before fractional new checkout; supervised live verification |
+| Quarterly review | Local-base/FX contract; draft-only recalculation; stale/obsolete-policy rejection; approval history retained | Separately approve `global_pricing_review_001`, policy/FX refresh and scheduler deployment |
+| Admin styling | Shared scoped stylesheet, varied light tiles, visible borders, darker text, consistent controls and focus; responsive browser checks | Live visual confirmation across Admin screens |
+| Other programme wallets | Existing payment/entitlement behaviour retained; shared regressions pass | Individual compliance review, especially integer personal-wallet ledgers and old ZAR-to-token fallback; audited promotional bonus controls |
+
+### R110 calculation verification (unpublished)
+
+[Replacement JSON review](pricing/rcm_2026-11-30/rcm_local_base_review.json) uses
+retained ECB27Nov2026 observations retrieved30Nov2026, with source hashes/dates.
+No World Bank factors. Existing local scope194:62 calculated,132 missing-FX flags.
+Production country coverage/current-price baseline must be reconciled before
+publication. Missing FX remains flagged; no guessed conversion is used.
+
+| Country | Final local price | Stored ZAR proposal | Standard tokens |
+| --- | ---: | ---: | ---: |
+| South Africa | ZAR110.00 | 110.00 | 110 |
+| United Kingdom | GBP110.00 | 2,502.20 | 110 |
+| India | INR110.00 | 20.50 | 110 |
+| Japan | JPY184.06 | 20.00 | 184.06 |
+
+Reproduce offline with `scripts/prepare_local_base_price_review.py`, sources in
+`docs/pricing/rcm_2026-11-30/sources`, subject46, `--base-local 110` and
+`--retrieval-date 2026-11-30`; choose a new output filename (overwrites refused).
+This is preparation, not live publication. R20 is AIT's floor; Paystack's official
+[supported currencies](https://paystack.com/docs/v2/api/supported-currencies)
+list R1.00 for ZAR (checked30Nov2026).
+
+### Migration decisions
+
+- `rcm_owner_cardinality_004` and `rcm_commercial_payment_003` remain completed in
+  production. Never rerun them or superseded002.
+- New [precision005](rcm_token_precision_005.md) merges only003/004. It converts
+  order/credit integer token columns to numeric(20,2), preserving values, checks,
+  uniqueness and the exact validated composite credit FK. No price/wallet mutation.
+  Source graph inspection confirms only005 is needed from the two applied heads.
+  Fractional quotes require both numeric columns; fail closed before checkout if
+  either is unavailable. Preserve existing initialized and paid signed terms.
+- Pending `global_pricing_review_001` is still needed for its distinct product
+  and quarterly approval/history tables, not for RCM's existing programme-price
+  editor. No hardcoded PPP requirement exists in that schema. Preflight must
+  inspect legacy uniqueness first. It is not automatically included with005.
+
+No production writes, migrations, settings, price publication or real payments
+performed. Current recoverable backup/PITR, guarded identity/ancestry/permissions
+and explicit approval remain mandatory for production migrations/publication.
+Broader unrelated country architecture, Folder Management and Stage4 stay on HOLD.
+
+Verification completed30Nov2026:36 RCM/global payment-pricing checks,11 RCM
+policy/history checks and24 shared ProTrade/BudgetCash payment-wallet regressions
+passed (71 total). Includes local temporary PostgreSQL migration/rollback checks
+and headless browser styling at mobile/desktop widths. Python/Jinja sources parse;
+Alembic graph plan from003/004 contains005 only. Existing deprecation warnings
+remain. These checks do not establish a live payment or Windows deployment test.
+Unrelated local work remains unstaged and preserved.
+
+Until Admin publishes revised prices, new purchases continue using existing
+published country amounts. For example, the last verified ZA R150 row would yield
+150 standard tokens under the new rule; an already issued110-token order keeps110.
+The110-base proposal has not been published by this work.

@@ -145,14 +145,13 @@ def _create_home_for_founder(name):
 @retire_bp.route("/register", methods=["GET", "POST"])
 @login_required
 def register():
-    from .token_pricing import BLOCKER,load_policy
+    from .token_pricing import BLOCKER
     from .payments import ready, start_registration, apply_selected_country
     form=OrganisationRegistrationForm()
     try:
-        initial_tokens=load_policy()['values']['initial_tokens']
         available=ready()
     except Exception:
-        db.session.rollback();initial_tokens=None;available=False
+        db.session.rollback();available=False
     if form.validate_on_submit() and available:
         try:
             order_id=start_registration(form.name.data)
@@ -160,11 +159,11 @@ def register():
         except SQLAlchemyError:
             db.session.rollback()
             flash('The home registration request could not be saved. No payment was started. Please try again or contact support.', 'danger')
-            return render_template('program_retire/register.html',form=form,commercial_blocker=BLOCKER,initial_tokens=initial_tokens),503
+            return render_template('program_retire/register.html',form=form,commercial_blocker=BLOCKER),503
         return redirect(url_for('retire_bp.payment_review',order_id=order_id))
     status=503 if form.validate_on_submit() else 200
     return render_template('program_retire/register.html',form=form,
-        commercial_blocker=None if available else BLOCKER,initial_tokens=initial_tokens),status
+        commercial_blocker=None if available else BLOCKER),status
 
 
 @retire_bp.route("/join", methods=["GET", "POST"])
@@ -260,6 +259,5 @@ def pricing():
     except Exception:
         db.session.rollback()
         abort(503,description='RCM pricing configuration is unavailable. No payment or registration was created.')
-    percent=format(Decimal(policy['values']['annual_increase'])*100,'f')
-    if '.' in percent:percent=percent.rstrip('0').rstrip('.')
-    return render_template('program_retire/pricing.html',policy=policy,prices=policy['values'],annual_percent=percent)
+    from .token_pricing import active_values
+    return render_template('program_retire/pricing.html',policy=policy,prices=active_values(policy))

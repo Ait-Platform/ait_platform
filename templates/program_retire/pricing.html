@@ -4,8 +4,8 @@
 {% include 'partials/flash_messages.html' %}
 <table class="w-full border-collapse"><thead><tr><th class="text-left border border-slate-300 p-3">Description</th><th class="text-right border border-slate-300 p-3">Tokens</th></tr></thead><tbody>
 {% for label in ['Individual AIT registration','Joining a registered home','Staff access','Resident access','Family and representative access'] %}<tr><td class="border border-slate-300 p-3">{{ label }}</td><td class="text-right border border-slate-300 p-3">Free</td></tr>{% endfor %}
-{% for label,value in [('Once-off retirement home registration',prices.initial_tokens),('Initial token credit',prices.initial_tokens),('Minimum monthly charge per home',prices.minimum_monthly)] %}<tr><td class="border border-slate-300 p-3">{{ label }}</td><td class="text-right border border-slate-300 p-3">{{ value }}</td></tr>{% endfor %}</tbody></table>
+{% for label,value in [('Once-off retirement home registration','Shown after country selection'),('Initial token credit','Shown after country selection'),('Minimum monthly charge per home',prices.minimum_monthly)] %}<tr><td class="border border-slate-300 p-3">{{ label }}</td><td class="text-right border border-slate-300 p-3">{{ value }}</td></tr>{% endfor %}</tbody></table>
 <p>Retirement homes are charged according to the number of registered active residents, subject to a minimum monthly token charge.</p>
-<p>Token purchase prices are adjusted according to the applicable country's purchasing power. Additional tokens can be purchased as required.</p>
+<p>Token purchase prices follow the selected country's configured local currency price and ZAR minimum. Additional tokens can be purchased as required.</p>
 <div class="flex justify-end"><a class="rounded bg-teal-700 px-4 py-2 text-white font-semibold" href="{{ url_for('paystack_bp.checkout_review',subject_id=46,subject='retire') }}">Continue</a></div>
 </div></section>{% endblock %}

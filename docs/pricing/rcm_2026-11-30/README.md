@@ -1,3 +1,12 @@
+> **Superseded:** World Bank PPP proposals below are historical evidence only.
+> The definitive 30 November local-base/FX standard replaces them. Do not publish
+> `rcm_price_review.json` or its CSV. The active calculator rejects that contract.
+>
+> Replacement offline draft: [rcm_local_base_review.json](rcm_local_base_review.json).
+> Base local number110, 62 calculated /132 missing-FX flags, dated ECB27Nov2026.
+> Production scope/baseline and missing FX require Admin review before publication.
+> No price has been published. Tokens equal each final local amount, not a fixed110.
+
 # RCM monetary price review - Global Pricing Policy V1.0
 
 **DRAFT ONLY - Admin approval required. No live prices were published.**

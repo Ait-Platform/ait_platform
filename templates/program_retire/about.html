@@ -9,7 +9,7 @@
       <h1 class="text-2xl font-bold">About Retirement Centre Management</h1>
       <a href="/" class="rounded-lg bg-slate-100 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-200">Back</a>
     </div>
-    <div class="flex justify-end"><a href="{{ url_for('retire_bp.pricing') }}"
+    <div class="flex flex-wrap justify-end gap-3"><a href="{{ url_for('retire_bp.onboarding') }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-blue-100 px-4 py-2 font-semibold">Get Started</a><a href="{{ url_for('retire_bp.pricing') }}"
       class="rounded bg-teal-700 px-4 py-2 font-semibold text-white">
       Tokens</a></div>
     {% include 'partials/flash_messages.html' %}

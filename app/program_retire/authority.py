@@ -24,6 +24,8 @@ def is_owner(member):
 
 def staff_eligible(member):
     if not member or member.association_approved_at is None:return False
+    from .home_access import member_schema_ready
+    if not member_schema_ready(True,association_writes=False):return False
     return db.session.query(Assignment.id).join(Relationship,Assignment.relationship_id==Relationship.id).join(Role,Assignment.role_id==Role.id).filter(
         Relationship.membership_id==member.id, Relationship.kind=='staff', Relationship.withdrawn_at.is_(None),
         Assignment.withdrawn_at.is_(None), Role.code.in_(STAFF_ROLE_CODES)).first() is not None
@@ -33,6 +35,9 @@ def owner_for(home_id, lock=False):
     query=Org.query.filter_by(id=home_id)
     if lock:query=query.with_for_update().populate_existing()
     home=query.first_or_404()
+    from .home_access import commercial_admin,require_member_schema
+    if commercial_admin(home_id,lock=lock):return home
+    require_member_schema(association_writes=False)
     query=Member.query.filter_by(organisation_id=home_id,user_id=current_user.id)
     if lock:query=query.with_for_update().populate_existing()
     owner=query.first()
@@ -47,6 +52,8 @@ def revision(member_id):
 
 def mutate(home_id, member_id, expected, action, kind=None, target=None, role_id=None, reason='', acknowledge=False):
     """One transaction; identity always comes from the authenticated request."""
+    from .home_access import require_member_schema
+    require_member_schema(True,association_writes=False)
     try:
         owner_for(home_id,lock=True)
         member=Member.query.filter_by(id=member_id,organisation_id=home_id).with_for_update().populate_existing().first_or_404()
@@ -119,6 +126,8 @@ class AuthorityForm(FlaskForm):
 @retire_bp.route('/organisations/<int:organisation_id>/relationships')
 @login_required
 def relationships(organisation_id):
+    from .home_access import require_member_schema
+    require_member_schema(True,association_writes=False)
     home=owner_for(organisation_id)
     members=Member.query.filter_by(organisation_id=organisation_id).order_by(Member.id).all()
     names=dict(db.session.query(RetirementWaitingUser.user_id,RetirementWaitingUser.preferred_name).filter(RetirementWaitingUser.user_id.in_([m.user_id for m in members])).all())
@@ -128,6 +137,8 @@ def relationships(organisation_id):
 @retire_bp.route('/organisations/<int:organisation_id>/members/<int:membership_id>/relationships',methods=['GET','POST'])
 @login_required
 def manage_relationships(organisation_id,membership_id):
+    from .home_access import require_member_schema
+    require_member_schema(True,association_writes=False)
     home=owner_for(organisation_id)
     member=Member.query.filter_by(id=membership_id,organisation_id=organisation_id).first_or_404()
     form=AuthorityForm()
@@ -142,5 +153,6 @@ def manage_relationships(organisation_id,membership_id):
     assignments=Assignment.query.join(Relationship,Assignment.relationship_id==Relationship.id).filter(Relationship.membership_id==member.id).order_by(Assignment.id).all()
     events=Event.query.filter_by(membership_id=member.id).order_by(Event.version).all()
     person=RetirementWaitingUser.query.filter_by(user_id=member.user_id).first()
-    return render_template('program_retire/relationships.html',organisation=home,member=member,form=form,
+    from .join_requests import requested_relationships
+    return render_template('program_retire/relationships.html',organisation=home,member=member,form=form,requested_relationships=requested_relationships(organisation_id,person.id if person else None),
         relationships=rels,assignments=assignments,events=events,roles={r.id:r.name for r in Role.query.all()},person=person)

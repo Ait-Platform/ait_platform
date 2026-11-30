@@ -11,6 +11,7 @@
  <ul>{% for item in members %}<li><a class="underline" href="{{ url_for('retire_bp.manage_relationships', organisation_id=organisation.id, membership_id=item.id) }}">{{ names.get(item.user_id, 'Organisation Owner/Admin' if item.user_id == organisation.owner_user_id else 'Home member') }} (membership {{ item.id }})</a> - {{ 'Association approved' if item.association_approved_at else 'Association approval required' }}</li>{% endfor %}</ul>
  {% else %}
  <p>{{ person.preferred_name if person else 'Home member' }} (membership {{ member.id }}). Each relationship is independent. Ownership alone does not grant Staff authority.</p>
+ {% if requested_relationships %}<p class="rounded-lg border border-slate-300 bg-blue-50 p-3 font-semibold">Requested: {{ requested_relationships|join(', ') }}. Grant relationships and any Staff role explicitly below.</p>{% endif %}
  {% if member.association_approved_at %}
  <form id="authority" method="post" class="space-y-4">{{ form.hidden_tag() }}{{ form.version(type="hidden") }}
  <input type="hidden" name="action" value="grant_relationship"><input type="hidden" name="role_id" value="0">

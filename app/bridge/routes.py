@@ -32,10 +32,17 @@ def bridge_dashboard():
     tiles = []
     # … continue with admin/learner path logic unchanged
 
+    catalogue=list(get_all_subjects())
+    rcm_subject=next((s for s in catalogue if s.slug=='retire' and getattr(s,'is_active',True) and not getattr(s,'is_hidden_on_bridge',False)),None)
+    rcm_entry_available=False
+    if rcm_subject:
+        from app.program_retire.home_access import has_context
+        rcm_entry_available=has_context(user.id)
+
     # --- Admin path ---
     platform_admin = check_admin(user.email)
     if platform_admin:
-        for subj in get_all_subjects():
+        for subj in catalogue:
             if subj.slug == 'spv' or getattr(subj, 'is_hidden_on_bridge', False):
                 continue
 
@@ -80,7 +87,10 @@ def bridge_dashboard():
     else:
         enrollment_rows = get_user_enrollment(user.id)
         enrollments = {e.subject_id: e for e in enrollment_rows}
-        subjects = [s for s in get_all_subjects() if s.id in enrollments]
+        subjects = [s for s in catalogue if s.id in enrollments and s.slug!='retire']
+        if rcm_subject and (rcm_entry_available or rcm_subject.id in enrollments):
+            tiles.append(dict(subject=rcm_subject,slug='retire',name=rcm_subject.name,access_level='available',
+                href=url_for('retire_bp.entry'),message='Open your retirement home or manage your free association request.'))
 
         # Track if we've added CRM tile so we don't duplicate
         crm_added = False
@@ -244,7 +254,7 @@ def bridge_dashboard():
                 budget_wallet_balance = getattr(getattr(user, 'wallet', None), 'balance', 0)
 
     return render_template("auth/bridge_dashboard.html", user=user, subjects=tiles,
-                           platform_admin_bridge=platform_admin,
+                           platform_admin_bridge=platform_admin,rcm_entry_available=rcm_entry_available,
                            is_single_budget=is_single_budget if 'is_single_budget' in locals() else False,
                            budget_wallet_balance=budget_wallet_balance if 'budget_wallet_balance' in locals() else 0)
 

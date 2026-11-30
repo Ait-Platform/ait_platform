@@ -7,7 +7,7 @@
   <div class="p-6 space-y-6">
     <div class="flex items-center justify-between gap-4">
       <h1 class="text-2xl font-bold">Retirement membership status</h1>
-      <a href="{{ url_for('retire_bp.about') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
+      <a href="{{ url_for('auth_bp.bridge_dashboard') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
     </div>
     <div class="flex justify-end gap-4"><a class="underline" href="{{ url_for('retire_bp.waiting_room') }}">RCM Waiting Room</a></div>
     {% include 'partials/flash_messages.html' %}

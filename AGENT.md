@@ -2572,3 +2572,90 @@ new lifecycle actions fail closed. Python/Jinja parsing and diff checks pass.
 These are automated local results, not live Windows/production verification.
 The new production migration and any actual production deletion await separate
 explicit approval; no production data, migration, payment or files were changed.
+
+
+## RCM Bridge, home administration and free joining - 30 November 2026
+
+**Scope-specific HOLD lift:** the user authorises post-payment/Bridge navigation,
+home selection and existing dashboard access, and free association routing only.
+Folder Management, broader country architecture, Stage4 and individual operational
+modules remain on HOLD. Preserve PM, ProTrade, working Global Pricing and payments.
+
+The user confirms WBH NPC successfully paid R100, commercially activated and holds
+100 tokens in its own wallet. This supersedes older pending-live-payment notes for
+that activation only. Codex has not queried/altered this production record, rerun
+003/004 or initiated another real payment. New navigation/joining still needs live
+verification after deployment and separately approved schema prerequisites.
+
+[RCM recovery findings and schema dependencies](docs/rcm_bridge_membership_recovery.md)
+record the source trace. Bridge personal-enrolment gating and membership-only RCM
+entry excluded valid paid home founders. Generic RCM registration/Modes/Dashboard
+Info could enter personal paid enrolment when no canonical RCM continuation was
+provided. The exact live guardian URL is unknown; do not invent a production trace.
+RCM now bypasses those personal commerce gates. Shared authentication is retained.
+Generic RCM registration defaults to free joining; explicit /retire/register retains
+the existing paid new-home flow. About Get Started restores the existing public
+Register/Join hub; Tokens still has its existing destination.
+
+Commercial administrators are verified from current organisation ownership, paid
+owned order, home wallet activation and matching original credit terms. A global
+Admin flag or user enrolment alone grants no home permission. Preserve any explicit
+legacy pending/denied/disabled owner restriction. Entry merges verified owned homes
+and authorised associations, deduplicates homes and opens a single destination or
+an alphabetical selector. Request-scoped home context is revalidated on every URL.
+Use existing dashboard/module placeholders; no operational module was implemented.
+The purchasing founder can manage the commercial account and existing home approval
+workflow without generating a Staff relationship or operational membership. All
+future operational gates remain independent and require their existing capabilities.
+
+Payment confirmation uses a spaced, wrapping action row with Commercial Account
+and Continue to AIT Bridge. Commercial Account provides Open Retirement Home and
+Bridge navigation. Dashboard exposes that home's wallet balance/account and only
+schema-supported administration links. Private responses are no-store. Existing
+paid orders/receipts, wallet balances and duplicate-credit protection are unchanged.
+
+**Free:** individual AIT registration, joining, Staff, Resident, Guardian/Family
+Representative association. **Paid:** new-home commercial registration and token
+purchases. Joining never requires country selection, personal enrolment or Paystack.
+Flow: Join -> shared registration/Sign In -> eligible home -> requested relationship
+-> Waiting Room with consent -> home-specific administrator approval. Requested
+relationship kinds reuse Stage3; Guardian maps to family_representative. Association
+approval and any later relationship/Staff role grants remain separate explicit
+actions; neither a request nor family association grants confidential resident access.
+
+Prepare ONLY forward rcm_join_requests_005, parent rcm_commercial_payment_003:
+new retirement_join_request intent/history with home/waiting/relationship uniqueness,
+valid-kind check, FKs, server timestamp and lookup index. This is NOT a second
+permanent membership. Existing retirement_membership remains canonical. Requests
+are immutable through the application, repeat-safe and selected-home private;
+legacy unscoped Waiting Room discovery remains valid. Existing review/authority
+history is preserved. No existing table/financial row is modified by this migration.
+
+Production prerequisites remain separately unverified: Stage2 full membership/role/
+Waiting Room/review schema, nullable association-only status and identity uniqueness;
+Stage3 relationship/role/event schema for relationship administration. The prepared
+migration rejects incomplete foundation. Do not replay retired migration sources,
+stamp past gaps or reconcile broader membership schema under this task. New free
+joining fails clearly without schema and never falls back to payment. Paid home
+navigation/wallet reads and existing authorised legacy navigation remain independent.
+Production migrations require separate guarded preflight, backup and authorisation.
+No production migration, debtor deletion or real payment was executed.
+
+
+Verification:16 new local RCM integration/browser tests passed;54 existing RCM
+payment/authentication tests;24 shared ProTrade/BudgetCash payment/Bridge regressions;
+and the existing Stage2/Stage3 suites (21 and25 tests). All pass. Browser coverage
+includes narrow-screen confirmation/action separation, Bridge -> single-home
+Dashboard -> Commercial Account -> home navigation, and About -> Get Started ->
+free guardian account/authentication -> home/relationship selection -> Waiting Room,
+with no Paystack request in joining. Staff/Resident/Guardian requests, existing
+account continuation, legacy generic guardian destinations and stale paid batons
+are covered. Multiple homes, cross-user/home isolation, explicit legacy restriction,
+association-only approval and separately explicit family relationship grant remain
+secure. Missing schema fails without payment or partial identity persistence; legacy
+read access survives pending nullable-status write cutover. Original receipts,
+wallets, country prices and policy snapshots remain unchanged; repeated confirmation
+cannot create another credit. Forward request-table DDL and rollback are tested on
+TEMP tables only. Python/Jinja syntax and patch-format checks pass. These automated
+local results do not establish live Windows/production joining. Production foundation
+readiness and rcm_join_requests_005 remain separate approval dependencies.

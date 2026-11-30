@@ -1,5 +1,5 @@
 """Limited discovery and home permission; never grants operational authority."""
-from flask import abort, g, redirect, render_template, request, url_for
+from flask import abort, g, redirect, render_template, request, url_for,session
 from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
 from sqlalchemy import select, or_
@@ -13,12 +13,13 @@ from app.models.retire import (RetirementWaitingUser as Waiting, RetirementMembe
                               RetirementAssociationReview as Review, utcnow)
 from . import retire_bp
 from .routes import active_membership_required, _require_owner
+from .home_access import home_administrator_required,require_member_schema
 
 
 class WaitingForm(FlaskForm):
     preferred_name = StringField('Your recognisable name', filters=[lambda s: s.strip() if s else s], validators=[DataRequired(), Length(max=200)])
     home_name_clue = StringField('Retirement-home name, if known', filters=[lambda s: s.strip() if s else None], validators=[Optional(), Length(max=200)])
-    discovery_consent = BooleanField('I consent to my name and optional home-name clue being discoverable by authorised RCM home administrators')
+    discovery_consent = BooleanField('I consent to my recognisable name, home-name clue and selected relationship request being discoverable by the authorised home administrators')
     submit = SubmitField('Save discovery preferences')
 
 
@@ -38,8 +39,13 @@ def reject_identity_fields():
 @retire_bp.route('/waiting-room', methods=['GET', 'POST'])
 @login_required
 def waiting_room():
+    require_member_schema()
+    from . import join_requests
+    selection=join_requests.intent()
+    request_ready=join_requests.ready()
     person = Waiting.query.filter_by(user_id=current_user.id).first()
     form = WaitingForm(obj=person)
+    if request.method=='GET' and selection:form.home_name_clue.data=selection['home_name']
     if request.method == 'POST':
         reject_identity_fields()
     if form.validate_on_submit():
@@ -59,18 +65,23 @@ def waiting_room():
                 person.home_name_clue = form.home_name_clue.data or None
                 person.discovery_consent = form.discovery_consent.data
                 person.updated_at = now
+                if selection:
+                    if not form.discovery_consent.data:abort(400,description='Discovery consent is required to submit a home association request.')
+                    join_requests.save(person.id,selection)
                 db.session.commit()
+                if selection:session.pop('rcm_join_intent',None)
             except Exception:
                 db.session.rollback()
                 raise
             return redirect(url_for('retire_bp.waiting_room'))
     associations = Member.query.filter_by(user_id=current_user.id).filter(Member.association_approved_at.isnot(None)).all()
-    return render_template('program_retire/waiting_room.html', form=form, person=person, associations=associations)
+    return render_template('program_retire/waiting_room.html', form=form, person=person, associations=associations,selection=selection,request_ready=request_ready,join_requests=join_requests.for_user(person.id if person else None))
 
 
 @retire_bp.route('/organisations/<int:organisation_id>/discovery')
-@active_membership_required
+@home_administrator_required
 def discovery(organisation_id):
+    require_member_schema()
     _require_owner()
     phrase = request.args.get('q', '').strip()[:200]
     page = max(1, min(request.args.get('page', 1, type=int) or 1, 10000))
@@ -86,23 +97,34 @@ def discovery(organisation_id):
         escaped = phrase.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
         query = query.filter(or_(Waiting.preferred_name.ilike('%' + escaped + '%', escape='\\'),
                                 Waiting.home_name_clue.ilike('%' + escaped + '%', escape='\\')))
+    from .join_requests import ready as requests_ready,KINDS
+    if requests_ready():
+        from .payment_storage import sql
+        directed=set(db.session.scalars(sql('SELECT waiting_user_id FROM {schema}.retirement_join_request WHERE organisation_id!=:home AND waiting_user_id NOT IN (SELECT waiting_user_id FROM {schema}.retirement_join_request WHERE organisation_id=:home)'),{'home':organisation_id}))
+        if directed:query=query.filter(~Waiting.id.in_(directed))
     people = query.order_by(Waiting.preferred_name, Waiting.id).offset((page - 1) * 25).limit(26).all()
+    requests_by_person={}
+    if requests_ready():
+        for waiting_id,kind in db.session.execute(sql('SELECT waiting_user_id,relationship_kind FROM {schema}.retirement_join_request WHERE organisation_id=:home AND waiting_user_id=ANY(:ids)'),dict(home=organisation_id,ids=[p.id for p in people[:25]])):
+            requests_by_person.setdefault(waiting_id,[]).append(dict(KINDS)[kind])
     return render_template('program_retire/discovery.html', organisation=g.retirement_organisation,
-                           people=people[:25], more=len(people)>25, page=page, phrase=phrase, dismissed=dismissed)
+                           people=people[:25], more=len(people)>25, page=page, phrase=phrase, dismissed=dismissed,requests_by_person=requests_by_person)
 
 
 @retire_bp.route('/organisations/<int:organisation_id>/discovery/<int:waiting_id>', methods=['GET', 'POST'])
-@active_membership_required
+@home_administrator_required
 def association_review(organisation_id, waiting_id):
+    require_member_schema()
     _require_owner()
+    from .join_requests import directed_elsewhere
+    if directed_elsewhere(waiting_id,organisation_id):abort(404)
     form = DecisionForm()
     try:
         if request.method == 'POST':
             reject_identity_fields()
             # Lock/recheck the reviewer's authority as well as the candidate.
-            owner = Member.query.filter_by(organisation_id=organisation_id, user_id=current_user.id).with_for_update().populate_existing().one()
-            if owner.status != 'active' or owner.approved_role_id is None:
-                abort(403)
+            from .authority import owner_for
+            owner_for(organisation_id,lock=True)
         candidate = Waiting.query.filter_by(id=waiting_id)
         if request.method == 'POST':
             candidate = candidate.with_for_update().populate_existing()
@@ -143,7 +165,12 @@ def association_review(organisation_id, waiting_id):
                     decision=form.decision.data, reviewed_by_user_id=current_user.id, reviewed_at=now, version=version+1))
                 db.session.commit()
                 return redirect(url_for('retire_bp.discovery', organisation_id=organisation_id))
-        return render_template('program_retire/association_review.html', form=form,
+        from .join_requests import ready as requests_ready,KINDS
+        requested=[]
+        if requests_ready():
+            from .payment_storage import sql
+            requested=[dict(KINDS)[kind] for kind in db.session.scalars(sql('SELECT relationship_kind FROM {schema}.retirement_join_request WHERE organisation_id=:home AND waiting_user_id=:waiting ORDER BY relationship_kind'),dict(home=organisation_id,waiting=waiting_id))]
+        return render_template('program_retire/association_review.html', form=form,requested_relationships=requested,
             organisation=g.retirement_organisation, person=person, history=history)
     except OperationalError as error:
         db.session.rollback()

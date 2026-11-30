@@ -24,6 +24,8 @@ import retirement_stage2_local as local
 
 class PublicAuthTests(unittest.TestCase):
     def setUp(self):
+        for name in ('app.program_retire.home_access','app.program_retire.join_requests','app.program_retire.payment_storage','app.program_retire.commercial_access'):
+            sys.modules.pop(name,None)
         self.engine=local.local_engine();self.addCleanup(self.engine.dispose)
         self.conn=self.engine.connect();self.addCleanup(self.conn.close)
         local.identity(self.conn)

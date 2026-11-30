@@ -4,20 +4,24 @@
 {% block content %}
 <section class="overflow-hidden rounded-xl bg-white shadow">
   <div class="h-2 bg-teal-700"></div>
-  <div class="p-6 space-y-6">
+  <div class="p-6 space-y-6 text-slate-900">
     <div class="flex items-center justify-between gap-4">
       <h1 class="text-2xl font-bold">Retirement Centre Dashboard</h1>
-      <a href="{{ url_for('retire_bp.about') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
+      <a href="{{ url_for('auth_bp.bridge_dashboard') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
     </div>
-    <div class="flex justify-end gap-4">
-      <a class="underline" href="{{ url_for('retire_bp.waiting_room') }}">RCM Waiting Room</a>
-      {% if is_owner %}<a class="underline" href="{{ url_for('retire_bp.relationships', organisation_id=organisation.id) }}">Relationship management</a>{% endif %}
-      <a class="underline" href="{{ url_for('retire_bp.join') }}">Join another organisation</a>
-      {% if is_owner %}<a class="underline" href="{{ url_for('retire_bp.discovery', organisation_id=organisation.id) }}">Waiting Room discovery</a><a class="rounded bg-teal-700 px-4 py-2 text-white" href="{{ url_for('retire_bp.pending_members', organisation_id=organisation.id) }}">Pending Members</a>{% endif %}
-    </div>
+    <nav class="flex flex-wrap justify-end gap-3" aria-label="Retirement home actions">
+      <a class="inline-flex rounded-lg border border-slate-300 bg-blue-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.entry') }}">My Retirement Homes</a>
+      <a class="inline-flex rounded-lg border border-slate-300 bg-teal-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.other') }}">Join a Registered Home</a>
+      {% if association_ready %}<a class="inline-flex rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.waiting_room') }}">RCM Waiting Room</a>{% endif %}
+      {% if commercial_account %}<a class="inline-flex rounded-lg border border-slate-300 bg-amber-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.commercial_account',organisation_id=organisation.id) }}">Commercial Account / Tokens</a>{% endif %}
+      {% if is_owner and association_ready %}<a class="inline-flex rounded-lg border border-slate-300 bg-sky-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.discovery',organisation_id=organisation.id) }}">Waiting Room discovery</a>{% endif %}
+      {% if is_owner and authority_ready %}<a class="inline-flex rounded-lg border border-slate-300 bg-purple-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.relationships',organisation_id=organisation.id) }}">Relationship management</a>{% endif %}
+    </nav>
     {% include 'partials/flash_messages.html' %}
 <p class="text-lg font-semibold">{{ organisation.name }}</p>
-    {% if is_owner %}<p>Retirement organisation ID: {{ organisation.id }}. Share this ID with staff who need to join.</p>{% endif %}
+    {% if commercial_account %}<p class="font-semibold">Home wallet balance: {{ commercial_account.balance }} tokens.</p>{% endif %}
+    {% if is_owner and not association_ready %}<p role="status" class="rounded-lg border border-slate-300 bg-amber-50 p-3">Member administration awaits the approved RCM setup update. Your commercial account and wallet remain available.</p>{% endif %}
+    {% if is_owner %}<p>Staff, residents and guardians can request a free association through Join a Registered Home.</p>{% endif %}
     {% if is_owner %}<p>You have Organisation Owner/Admin authority. Ownership alone does not grant Staff authority.</p>{% endif %}
     {% if has_staff_authority %}<p>You have a current Staff relationship and explicitly assigned Staff role authority.</p>{% endif %}
     <p>Management modules are coming soon.</p>
@@ -25,7 +29,7 @@
       {% for module in modules %}
       <div class="rounded-lg border border-slate-300 p-4">
         <h2 class="font-semibold">{{ module }}</h2>
-        <p class="mt-2 text-sm text-slate-500">Coming soon</p>
+        <p class="mt-2 text-sm text-slate-700">Coming soon</p>
       </div>
       {% endfor %}
     </div>

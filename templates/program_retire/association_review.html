@@ -7,11 +7,12 @@
   <div class="p-6 space-y-6">
     <div class="flex items-center justify-between gap-4">
       <h1 class="text-2xl font-bold">Review home association</h1>
-      <a class="rounded border border-slate-300 px-4 py-2" href="{{ url_for('retire_bp.about') }}">Back</a>
+      <a class="rounded border border-slate-300 px-4 py-2" href="{{ url_for('retire_bp.discovery',organisation_id=organisation.id) }}">Back</a>
     </div>
     <div class="flex justify-end gap-4"></div>
     {% include 'partials/flash_messages.html' %}
 <p>{{ organisation.name }}</p><p>{{ person.preferred_name }}</p>{% if person.home_name_clue %}<p>{{ person.home_name_clue }}</p>{% endif %}
+{% if requested_relationships %}<p class="font-semibold">Requested relationship: {{ requested_relationships|join(', ') }}</p>{% endif %}
 <p>Approve only if you recognise this person. Approval establishes a home association only, not a role or operational access.</p>
 <form method="post" class="space-y-4">{{ form.hidden_tag() }}{{ form.version(type="hidden") }}
 {{ form.decision.label }} {{ form.decision(class="rounded border border-slate-300 px-3 py-2") }}

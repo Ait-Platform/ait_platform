@@ -1,0 +1,12 @@
+{% extends 'layout.html' %}{% block title %}Join a Registered Retirement Home{% endblock %}{% block flashes %}{% endblock %}
+{% block content %}<section class="overflow-hidden rounded-xl border border-slate-300 bg-white shadow text-slate-900"><div class="h-2 bg-teal-700"></div><div class="p-6 space-y-6">
+<div class="flex items-center justify-between gap-4"><h1 class="text-2xl font-bold">Join a Registered Retirement Home</h1><a class="inline-flex rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.onboarding') }}">Back</a></div>
+{% include 'partials/flash_messages.html' %}<p>Joining is free. Select your home and relationship, then submit your request through the Waiting Room for administrator approval.</p>
+{% if homes %}<form method="post" class="space-y-4 rounded-xl border border-slate-300 p-4">{{ form.hidden_tag() }}
+{{ form.home_id.label(class="block font-semibold") }}{{ form.home_id(class="block w-full rounded-lg border border-slate-300 p-3",autofocus=true) }}
+{{ form.relationship_kind.label(class="block font-semibold") }}{{ form.relationship_kind(class="block w-full rounded-lg border border-slate-300 p-3") }}
+{% for field in form %}{% for error in field.errors %}<p role="alert" class="text-red-800">{{ error }}</p>{% endfor %}{% endfor %}
+<div class="flex justify-end">{{ form.submit(class="inline-flex rounded-lg border border-teal-300 bg-teal-100 px-4 py-2 font-semibold") }}</div></form>
+{% else %}<p>There are currently no registered retirement homes available to join.</p><a class="inline-flex rounded-lg border border-slate-300 bg-blue-100 px-4 py-2" href="{{ url_for('retire_bp.waiting_room') }}">RCM Waiting Room</a>{% endif %}
+<p>Association approval does not grant access to confidential resident information. Relationships and permissions require separate authorisation.</p>
+</div></section>{% endblock %}

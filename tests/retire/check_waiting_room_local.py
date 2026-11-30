@@ -48,7 +48,7 @@ db.init_app(app);login_manager.init_app(app);csrf.init_app(app)
 def load_user(value):return db.session.get(TestUser,int(value))
 @login_manager.unauthorized_handler
 def unauthorized():return ('Authentication required',401)
-for endpoint,path in [('public_bp.welcome','/'),('public_bp.contact','/contact'),('auth_bp.login','/login'),('auth_bp.register','/register'),('auth_bp.logout','/logout')]:
+for endpoint,path in [('public_bp.welcome','/'),('public_bp.contact','/contact'),('auth_bp.login','/login'),('auth_bp.register','/register'),('auth_bp.logout','/logout'),('auth_bp.bridge_dashboard','/dashboard')]:
     app.add_url_rule(path,endpoint,lambda:'test shell')
 app.jinja_env.globals['now']=lambda:datetime.now(timezone.utc)
 app.register_blueprint(retire_bp)
@@ -126,7 +126,8 @@ class WaitingTests(unittest.TestCase):
         self.assertEqual(response.status_code,302)
         self.assertIn('/register?next=',response.location)
         response=self.mary.get('/retire/other')
-        self.assertTrue(response.location.endswith('/waiting-room'))
+        self.assertEqual(response.status_code,200)
+        self.assertIn('no registered retirement homes',response.get_data(as_text=True))
         self.assertFalse(self.rows('retirement_waiting_user'))
 
     def test_discovery_limits_fields_and_authority(self):
@@ -315,7 +316,7 @@ class WaitingTests(unittest.TestCase):
         contender.config.update(SECRET_KEY='local-contender',TESTING=True,SQLALCHEMY_DATABASE_URI=engine.url,WTF_CSRF_ENABLED=True,
             SQLALCHEMY_ENGINE_OPTIONS={'connect_args':{'options':'-c search_path=public -c lock_timeout=250 -c statement_timeout=3000'}})
         db.init_app(contender);login_manager.init_app(contender);csrf.init_app(contender)
-        for endpoint,path in [('public_bp.welcome','/'),('public_bp.contact','/contact'),('auth_bp.login','/login'),('auth_bp.register','/register'),('auth_bp.logout','/logout')]:
+        for endpoint,path in [('public_bp.welcome','/'),('public_bp.contact','/contact'),('auth_bp.login','/login'),('auth_bp.register','/register'),('auth_bp.logout','/logout'),('auth_bp.bridge_dashboard','/dashboard')]:
             contender.add_url_rule(path,endpoint,lambda:'test shell')
         contender.jinja_env.globals['now']=lambda:datetime.now(timezone.utc)
         contender.register_blueprint(retire_bp)

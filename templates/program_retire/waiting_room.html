@@ -7,23 +7,25 @@
   <div class="p-6 space-y-6">
     <div class="flex items-center justify-between gap-4">
       <h1 class="text-2xl font-bold">RCM Waiting Room</h1>
-      <a class="rounded border border-slate-300 px-4 py-2" href="{{ url_for('retire_bp.about') }}">Back</a>
+      <a class="rounded border border-slate-300 px-4 py-2" href="{{ url_for('retire_bp.other') if selection else url_for('auth_bp.bridge_dashboard') }}">Back</a>
     </div>
     <div class="flex justify-end gap-4"></div>
     {% include 'partials/flash_messages.html' %}
-<p>You may wait here before any home exists. Your optional home name is a clue only; it does not establish an association.</p>
+{% if selection %}<p>Your free joining request goes to the selected home's administrators. No role or private information access is granted by submitting it.</p>{% else %}<p>You may wait here before any home exists. Your optional home name is a clue only; it does not establish an association.</p>{% endif %}
+{% if selection %}<div class="rounded-lg border border-slate-300 bg-teal-50 p-4 font-semibold"><p>Retirement Home: {{ selection.home_name }}</p><p>Requested relationship: {{ selection.relationship }}</p><p>Joining is free. Administrator approval is required.</p></div>{% if not request_ready %}<p role="alert">Free association requests await the approved RCM setup update. No payment is required.</p>{% endif %}{% endif %}
 <form method="post" class="space-y-4">
 {{ form.hidden_tag() }}
 {{ form.preferred_name.label(class="block font-medium") }}
 {{ form.preferred_name(class="w-full rounded border border-slate-300 px-3 py-2", autofocus=true, maxlength=200) }}
 {{ form.home_name_clue.label(class="block font-medium") }}
-{{ form.home_name_clue(class="w-full rounded border border-slate-300 px-3 py-2", maxlength=200) }}
+{{ form.home_name_clue(class="w-full rounded border border-slate-300 px-3 py-2", maxlength=200,readonly=selection is defined and selection is not none) }}
 <label class="block">{{ form.discovery_consent() }} {{ form.discovery_consent.label.text }}</label>
-<p>Only your recognisable name and optional home-name clue are shown. To withdraw consent, untick this box and save. Existing home associations and authority are preserved.</p>
+<p>Only your recognisable name, optional home-name clue and any selected relationship request are shown. Directed requests are visible only to the selected home. To withdraw consent, untick this box and save. Existing home associations and authority are preserved.</p>
 {% for field in form %}{% for error in field.errors %}<p class="text-red-700" role="alert">{{ error }}</p>{% endfor %}{% endfor %}
-{{ form.submit(class="rounded bg-teal-700 px-4 py-2 text-white") }}
+{{ form.submit(class="inline-flex rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 text-white",disabled=selection and not request_ready) }}
 </form>
 {% if person %}<p>Discovery: {{ 'enabled' if person.discovery_consent else 'withdrawn' }}.</p>{% endif %}
+{% if join_requests %}<h2 class="font-semibold">Your association requests</h2><ul>{% for item in join_requests %}<li>{{ item.name }} - {{ item.relationship_kind.replace('_',' ').title() }} - Request recorded; association and authority are reviewed separately.</li>{% endfor %}</ul>{% endif %}
 <h2 class="font-semibold">Your approved home associations</h2>
 <ul>{% for membership in associations %}<li><a class="underline" href="{{ url_for('retire_bp.status', organisation_id=membership.organisation_id) }}">{{ membership.organisation.name }}</a></li>{% else %}<li>No home associations approved through this process yet.</li>{% endfor %}</ul>
 <p>Association approval does not grant a relationship, role or operational access.</p>

@@ -4,20 +4,16 @@
 {% block content %}
 <section class="overflow-hidden rounded-xl bg-white shadow">
   <div class="h-2 bg-teal-700"></div>
-  <div class="p-6 space-y-6">
+  <div class="p-6 space-y-6 text-slate-900">
     <div class="flex items-center justify-between gap-4">
       <h1 class="text-2xl font-bold">My Retirement Homes</h1>
-      <a href="{{ url_for('retire_bp.about') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
+      <a href="{{ url_for('auth_bp.bridge_dashboard') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
     </div>
     <div class="flex justify-end gap-4"><a class="underline" href="{{ url_for('retire_bp.waiting_room') }}">RCM Waiting Room</a><a href="{{ url_for('retire_bp.join') }}" class="rounded bg-teal-700 px-4 py-2 text-white">Join existing organisation</a>
 <a href="{{ url_for('retire_bp.onboarding') }}" class="rounded border border-slate-300 px-4 py-2">RCM Hub</a></div>
     {% include 'partials/flash_messages.html' %}
 <p>Select a retirement home you are already associated with.</p>
-<ul class="space-y-3">
-{% for membership in memberships %}
-<li><a class="underline" href="{{ url_for('retire_bp.dashboard' if membership.status == 'active' else 'retire_bp.status', organisation_id=membership.organisation_id) }}">{{ membership.organisation.name }}</a> ? {{ membership.status if membership.status else 'Home association approved; operational access is not established' }}</li>
-{% else %}<li>You have no Retirement memberships yet.</li>{% endfor %}
-</ul>
+<div class="space-y-3">{% for home in homes %}<div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-300 bg-teal-50 p-4"><div><h2 class="font-semibold">{{ home.name }}</h2><p class="text-sm text-slate-700">{{ home.detail }}</p></div><a class="inline-flex rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold" href="{{ home.href }}">Open Home</a></div>{% else %}<p>You have no approved retirement-home associations yet.</p>{% endfor %}</div>
   </div>
 </section>
 {% endblock %}

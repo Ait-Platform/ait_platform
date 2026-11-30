@@ -110,6 +110,11 @@ def start_registration():
         return redirect(url_for("public_bp.welcome"))
 
     subject_id = subject.id
+    if subject_slug=='retire':
+        from app.auth.rcm_context import rcm_auth_destination
+        target=rcm_auth_destination(request.args.get('next')) or url_for('retire_bp.other')
+        if current_user.is_authenticated:return redirect(target)
+        return redirect(url_for('auth_bp.register',subject='retire',role='user',next=target))
 
     # 3) Store subject info in reg_ctx
     ctx = session.setdefault("reg_ctx", {})
@@ -150,6 +155,8 @@ def register():
     from flask_login import current_user
     from app.auth.rcm_context import rcm_auth_destination
     rcm_next = rcm_auth_destination(request.values.get('next'))
+    if not rcm_next and request.values.get('subject')=='retire':
+        rcm_next='/retire/other'
     from app.program_sace.access import prepare_provisioning_auth
     prepare_provisioning_auth(request.values.get("next"))
     # HOME uses shared user identity, but its own pledge/authority/continuation.
@@ -203,7 +210,7 @@ def register():
         
         subject  = request.args.get("subject")
         role     = (request.args.get("role") or "user").strip().lower()
-        next_url = (request.args.get("next") or "/").strip()
+        next_url = rcm_next or (request.args.get("next") or "/").strip()
         
         subject = _infer_subject_from_next(subject, next_url)
         subject = (subject or "loss").strip().lower()
@@ -246,7 +253,7 @@ def register():
     # ---------- POST ----------
     role       = (request.form.get("role") or "user").strip().lower()
     subject    = request.form.get("subject")
-    next_url   = (
+    next_url   = rcm_next or (
         request.form.get("next")
         or session.get("reg_ctx", {}).get("next_url")
         or "/"
@@ -996,7 +1003,7 @@ def register_decision():
 @auth_bp.after_request
 def protect_login_response(response):
     from app.auth.rcm_context import rcm_auth_destination
-    rcm_registration=(request.endpoint=='auth_bp.register' and rcm_auth_destination(request.values.get('next')))
+    rcm_registration=(request.endpoint=='auth_bp.register' and (rcm_auth_destination(request.values.get('next')) or request.values.get('subject')=='retire'))
     if request.endpoint == "auth_bp.login" or rcm_registration:
         # A form token belongs to one session; never cache/reuse login responses.
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
@@ -1012,15 +1019,14 @@ def login():
     prepare_provisioning_auth(request.args.get("next"))
     from app.auth.rcm_context import rcm_auth_destination
     rcm_next=rcm_auth_destination(request.values.get('next'))
+    if not rcm_next and request.values.get('subject')=='retire':
+        rcm_next='/retire/other'
     form = LoginForm()
 
     # GET: prefill email for convenience (kept same behavior)
     if request.method == "GET":
         form.email.data = current_app.config.get("DEFAULT_LOGIN_EMAIL", "")
-        if '/retire/' in (request.args.get('next') or ''):
-            from app.auth.rcm_context import rcm_auth_destination
-            if rcm_auth_destination(request.args.get('next')):
-                form.email.data = ''
+        if rcm_next:form.email.data = ''
         return render_template("auth/login.html", form=form,next_url=rcm_next or request.args.get("next"))
 
     # POST validation
@@ -1344,6 +1350,8 @@ def bridge_dashboard():
 @auth_bp.route("/dashboard/learn/<subject>", methods=["GET"])
 def learner_subject_dashboard(subject):
     subj_key = (subject or "").strip().lower()
+    if subj_key == "retire":
+        return redirect(url_for("retire_bp.entry"))
     if subj_key == "billing":
         return redirect(url_for("billing_bp.learner_dashboard"))
     if subj_key in {"sace", "sace_hub", "sace_endorsement"}:
@@ -1411,6 +1419,8 @@ def learner_subject_dashboard(subject):
 
 @auth_bp.route("/dashboard/info/<subject>", methods=["GET"])
 def dashboard_info(subject: str):
+    if subject.strip().lower()=='retire':
+        return redirect(url_for('retire_bp.entry') if current_user.is_authenticated else url_for('auth_bp.login',next=url_for('retire_bp.entry')))
     from app.sace_activity import explicit_activity, resolve_response
     activity = explicit_activity(subject=subject.strip().lower())
     if activity:

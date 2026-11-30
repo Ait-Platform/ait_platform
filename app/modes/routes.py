@@ -20,6 +20,8 @@ def modes_checkpoint_route():
     from flask import request
     from app.quote.routes import get_baton_context
 
+    if request.args.get('subject_slug','').strip().lower()=='retire':
+        return redirect(url_for('retire_bp.entry'))
     baton = session.get("baton", {}) or {}
     # Merge any keys stored in the session root (like zar_amount_cents)
     # so that the newly created UserEnrollment gets the correct price.
@@ -35,6 +37,7 @@ def modes_checkpoint_route():
         flash("No subject provided.", "warning")
         return redirect(url_for("bridge_bp.bridge"))
 
+    if subj_slug=='retire':return redirect(url_for('retire_bp.entry'))
     subj = AuthSubject.query.filter_by(slug=subj_slug, is_active=1).first_or_404()
     print(f"[DEBUG] modes_checkpoint_route subj={subj.slug} id={subj.id}")
 

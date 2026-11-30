@@ -4,4 +4,5 @@
 {% include 'partials/flash_messages.html' %}
 <p class="font-semibold">{{ account.name }}</p><p>Programme activation: verified.</p><p>Home wallet balance: {{ account.balance }} tokens.</p><p>Payment reference: {{ account.reference }}</p>
 <p>Commercial activation does not establish operational membership, staff relationships or access permissions. Those remain separate processes.</p>
+<div class="mt-6 flex flex-wrap justify-end gap-3"><a class="inline-flex items-center rounded-lg border border-slate-300 bg-blue-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.dashboard',organisation_id=account.id) }}">Open Retirement Home</a><a class="inline-flex items-center rounded-lg border border-slate-300 bg-teal-100 px-4 py-2 font-semibold" href="{{ url_for('auth_bp.bridge_dashboard') }}">AIT Bridge</a></div>
 </div></section>{% endblock %}

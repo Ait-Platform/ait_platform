@@ -12,6 +12,7 @@ from app.models.retire import (
     RetirementMembership, RetirementOrganisation, RetirementRole, RetirementWaitingUser, STAFF_ROLE_CODES, utcnow,
 )
 from . import retire_bp
+from .home_access import dashboard_access,home_administrator_required
 
 MODULES = (
     "Compliance & Registration", "Resident Management", "Accommodation",
@@ -78,6 +79,8 @@ def active_membership_required(view):
 def _require_owner():
     # A role label alone never grants owner authority.
     from .authority import is_owner
+    from .home_access import commercial_admin
+    if getattr(g,'retirement_commercial_admin',False) and commercial_admin(g.retirement_organisation.id):return
     if g.retirement_organisation.owner_user_id != current_user.id or not is_owner(g.retirement_membership):
         abort(403)
 
@@ -97,14 +100,22 @@ def about():
 @retire_bp.route("/entry")
 @login_required
 def entry():
-    memberships = RetirementMembership.query.filter_by(user_id=current_user.id).order_by(RetirementMembership.organisation_id).all()
-    associated = [m for m in memberships if m.status == 'active' or (
-        m.status is None and m.association_approved_at is not None)]
-    if len(associated) == 1:
-        return _destination(associated[0])
-    if associated:
-        return render_template("program_retire/entry.html", memberships=associated)
-    if any(m.status == 'pending' for m in memberships) or RetirementWaitingUser.query.filter_by(user_id=current_user.id).first() is not None:
+    from .home_access import commercial_homes,member_schema_ready
+    owned=commercial_homes(owner_id=current_user.id)
+    memberships=[]
+    if member_schema_ready(association_writes=False):
+        memberships=RetirementMembership.query.filter_by(user_id=current_user.id).order_by(RetirementMembership.organisation_id).all()
+    associated=[m for m in memberships if m.status=='active' or (m.status is None and m.association_approved_at is not None)]
+    homes={h['id']:dict(id=h['id'],name=h['name'],href=url_for('retire_bp.dashboard',organisation_id=h['id']),detail='Commercial administrator') for h in owned}
+    from .authority import is_owner,staff_eligible
+    for member in associated:
+        operational=is_owner(member) or staff_eligible(member)
+        homes.setdefault(member.organisation_id,dict(id=member.organisation_id,name=member.organisation.name,
+            href=url_for('retire_bp.dashboard' if operational else 'retire_bp.status',organisation_id=member.organisation_id),
+            detail='Home association approved' if not operational else 'Authorised home access'))
+    if len(homes)==1:return redirect(next(iter(homes.values()))['href'])
+    if homes:return render_template('program_retire/entry.html',homes=sorted(homes.values(),key=lambda h:(h['name'].casefold(),h['id'])))
+    if member_schema_ready(association_writes=False) and (any(m.status=='pending' for m in memberships) or RetirementWaitingUser.query.filter_by(user_id=current_user.id).first() is not None):
         return redirect(url_for('retire_bp.waiting_room'))
     return redirect(url_for('retire_bp.onboarding'))
 
@@ -176,7 +187,7 @@ def register():
 def join():
     if request.method == 'POST':
         abort(409, description="Legacy join requests are closed. Use the RCM Waiting Room.")
-    return redirect(url_for('retire_bp.waiting_room'))
+    return redirect(url_for('retire_bp.other'))
 
 
 @retire_bp.route("/organisations/<int:organisation_id>/join", methods=["GET", "POST"])
@@ -185,12 +196,14 @@ def request_membership(organisation_id):
     if request.method == 'POST':
         abort(409, description="Legacy role requests are closed. Use the RCM Waiting Room.")
     existing = _membership(organisation_id)
-    return _destination(existing) if existing else redirect(url_for('retire_bp.waiting_room'))
+    return _destination(existing) if existing else redirect(url_for('retire_bp.other'))
 
 
 @retire_bp.route("/organisations/<int:organisation_id>/status")
 @login_required
 def status(organisation_id):
+    from .home_access import require_member_schema
+    require_member_schema(association_writes=False)
     membership = _membership(organisation_id)
     if membership is None:
         abort(404)
@@ -207,11 +220,14 @@ def dashboard_entry():
 
 
 @retire_bp.route("/organisations/<int:organisation_id>/dashboard")
-@active_membership_required
+@dashboard_access
 def dashboard(organisation_id):
     from .authority import staff_eligible, is_owner
+    from .home_access import commercial_admin,member_schema_ready
+    commercial=commercial_admin(organisation_id)
     return render_template("program_retire/dashboard.html", organisation=g.retirement_organisation,
-                           modules=MODULES, is_owner=is_owner(g.retirement_membership),
+                           modules=MODULES, is_owner=bool(commercial) or is_owner(g.retirement_membership),
+                           commercial_account=commercial,association_ready=member_schema_ready(),authority_ready=member_schema_ready(True,association_writes=False),
                            has_staff_authority=staff_eligible(g.retirement_membership))
 
 
@@ -240,10 +256,11 @@ def onboarding():
     return render_template("program_retire/onboarding.html", joining_available=joining_available())
 
 
-@retire_bp.route("/other")
+@retire_bp.route("/other",methods=["GET","POST"])
 @login_required
 def other():
-    return redirect(url_for("retire_bp.waiting_room"))
+    from .join_requests import select_home
+    return select_home()
 
 
 @retire_bp.route("/organisations/<int:organisation_id>/setup")
@@ -266,3 +283,12 @@ def pricing():
         abort(503,description='RCM pricing configuration is unavailable. No payment or registration was created.')
     from .token_pricing import active_values
     return render_template('program_retire/pricing.html',policy=policy,prices=active_values(policy))
+
+
+@retire_bp.after_request
+def protect_rcm_response(response):
+    if current_user.is_authenticated:
+        response.headers['Cache-Control']='private, no-store'
+        response.headers['X-Content-Type-Options']='nosniff'
+        response.vary.add('Cookie')
+    return response

@@ -3184,6 +3184,7 @@ def pm_soa_statement(property_id,tenant_id):
     from .lease_soa import tenants_for
     from .lease_soa_branding import authorise as property_details,selected
     from .lease_soa_statement import statement
+    from . import lease_soa_finalisation as finalisation
     authorise(property_id,tenant_id)
     prop=property_details(property_id)
     tenant=next((t for t in tenants_for(property_id) if t['id']==tenant_id),None)
@@ -3191,8 +3192,20 @@ def pm_soa_statement(property_id,tenant_id):
     from .lease_soa_banking import receiving_account,issuer_details,output
     branding_rows=selected(property_id)
     banking=receiving_account(property_id,tenant_id=tenant_id)
-    return output(dict(property=prop,tenant=tenant,statement=statement(tenant_id,request.args if request.method=='GET' else request.form),
-        branding_rows=branding_rows,banking=banking,issuer=issuer_details(property_id,branding_rows,banking)))
+    issuer=issuer_details(property_id,branding_rows,banking)
+    stmt=statement(tenant_id,request.args if request.method=='GET' else request.form)
+    finalised_history=finalisation.list_finalised(property_id,tenant_id)
+    finalised_record=next((r for r in finalised_history if r.get('start')==stmt['start'].isoformat() and r.get('end')==stmt['end'].isoformat()),None)
+    if finalised_record is not None:
+        stmt=finalisation.hydrate_statement(finalised_record)
+        if finalised_record.get('banking_snapshot') is not None:
+            banking=finalised_record['banking_snapshot']
+        if finalised_record.get('issuer_snapshot'):
+            issuer=finalised_record['issuer_snapshot']
+    return output(dict(property=prop,tenant=tenant,statement=stmt,
+        branding_rows=branding_rows,banking=banking,issuer=issuer,
+        finalised_record=finalised_record,finalised_history=finalised_history,
+        finalisation_ready=finalisation.ready()))
 
 
 
@@ -3239,12 +3252,18 @@ def pm_soa_ledger(property_id,tenant_id,error=None,status=200):
     if visible is None or visible<5 or visible%5:abort(400)
     from .lease_soa_branding import selected
     from .pm_debtor_lifecycle import is_admin
+    from . import lease_soa_finalisation as finalisation
+    lock_state=finalisation.locked_state(tenant_id)
     return render_template('program_billing/pm_soa_ledger.html',property=prop,tenant=tenant,branding_rows=selected(property_id),test_simulation_allowed=is_admin(),
         entries=entries,visible_entries=entries[-visible:],visible_count=visible,has_more=len(entries)>visible,
         posting=kind,values=values,posting_error=error,
-        correction=correction,correction_opening=bool(correction and (correction['kind'] in ('opening_balance','opening_adjustment') or (correction['description'] or '').strip().lower()=='opening balance')),
+        correction=correction,correction_opening=bool(correction and correction.get('is_opening')),
+        correction_locked=bool(correction and correction.get('locked')),
+        correction_source_kind=(correction.get('source_kind') if correction else None),
+        locked_through=lock_state['locked_through'],
         opening_view=opening_view,recorded_opening=recorded_opening,opening_recorded=has_opening(tenant_id),
-        descriptions=DEBIT_DESCRIPTIONS[6:] if kind=='charge' else CREDIT_DESCRIPTIONS),status
+        descriptions=DEBIT_DESCRIPTIONS[6:] if kind=='charge' else CREDIT_DESCRIPTIONS,
+        all_descriptions=list(DEBIT_DESCRIPTIONS)+list(CREDIT_DESCRIPTIONS)),status
 
 
 @billing_bp.route('/manager/tenant_accounts/<int:property_id>/tenant/<int:tenant_id>/ledger/debtors',methods=['POST'],endpoint='pm_soa_save_debtor')
@@ -3332,7 +3351,7 @@ def pm_soa_correct(property_id,tenant_id,row_id):
     from sqlalchemy.exc import SQLAlchemyError
     if request.form.get('edit_id',type=int)!=row_id:abort(400)
     try:
-        created=correct(property_id,tenant_id,row_id,request.form)
+        mode,created=correct(property_id,tenant_id,row_id,request.form)
     except ValueError as exc:
         db.session.rollback()
         return pm_soa_ledger(property_id,tenant_id,error=str(exc),status=400)
@@ -3347,8 +3366,11 @@ def pm_soa_correct(property_id,tenant_id,row_id):
         current_app.logger.exception('PM controlled correction failed')
         return pm_soa_ledger(property_id,tenant_id,
             error='The correction could not be confirmed. Retry this form; duplicate protection prevents a second correction.',status=503)
-    flash('Correction saved: reversal and replacement recorded.' if created else
-        'This correction was already saved; no duplicate entries were posted.','success')
+    if mode=='direct':
+        flash('Transaction updated.' if created else 'This edit was already saved; no duplicate change was made.','success')
+    else:
+        flash('Correction saved: reversal and replacement recorded.' if created else
+            'This correction was already saved; no duplicate entries were posted.','success')
     return redirect(url_for('billing_bp.pm_soa_ledger',property_id=property_id,tenant_id=tenant_id))
 
 

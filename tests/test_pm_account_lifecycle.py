@@ -146,8 +146,10 @@ class OpeningWorkAreaTests(unittest.TestCase):
     posting_form=corrections.PMCorrectionTests.posting_form
     submit=corrections.PMCorrectionTests.submit
     seed=corrections.PMCorrectionTests.seed
+    finalise_through=corrections.PMCorrectionTests.finalise_through
     def test_recorded_amount_date_edit_save_and_audit_chain(self):
         original=self.seed('opening_balance',amount='100.25',txn_date='2026-10-01')
+        self.finalise_through('2026-10-01')
         before=dict(self.session.execute(text('SELECT * FROM bil_tenant_ledger WHERE id=:id'),{'id':original}).mappings().one())
         page=self.client.get(self.path()+'?opening=1',headers=self.headers)
         self.assertIn('100.25',page.text);self.assertIn('2026-10-01',page.text)

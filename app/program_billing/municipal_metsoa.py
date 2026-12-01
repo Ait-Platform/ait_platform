@@ -43,21 +43,32 @@ def reading_pair_from_rows(meter,start,end,readings):
         else:entry.update(billing_month=start.strftime('%Y-%m'),previous=dict(date=previous['reading_date'],value=old),current=dict(date=current['reading_date'],value=new),difference=new-old,days=(current['reading_date']-previous['reading_date']).days)
     return entry
 
-def recipient_choices(p,manager_id):
+def recipient_choices(p,manager_id,include_archived=False):
     from .lease_soa import tenants_for
     from .municipal_accounts import registered_owners
     from werkzeug.exceptions import HTTPException
     choices=[]
-    try:choices=[dict(t,role='Tenant') for t in tenants_for(p,manager_id=manager_id)]
+    try:
+        for t in tenants_for(p,manager_id=manager_id):
+            if not include_archived and t.get('archived'):
+                continue
+            code=t.get('account_number') or ''
+            label=f"{code} — {t['name']}" if code else t['name']
+            choices.append(dict(t,role='Tenant',display_label=label))
     except HTTPException as exc:
         if exc.code!=503:raise
-    choices.extend(dict(o,id='owner:'+str(o['id']),role='Owner',email=None) for o in registered_owners(p))
+    choices.extend(dict(o,id='owner:'+str(o['id']),role='Owner',email=None,
+                        display_label=f"{o['name']} — Owner") for o in registered_owners(p))
     return choices
 
 def statement_recipient(p,manager_id,month,recipient_id=None):
-    choices=recipient_choices(p,manager_id)
+    choices=recipient_choices(p,manager_id,include_archived=False)
     if recipient_id not in (None,''):
         selected=next((c for c in choices if str(c['id'])==str(recipient_id)),None)
+        if not selected:
+            # Preserve read access to historical statements for archived debtors of this property.
+            all_choices=recipient_choices(p,manager_id,include_archived=True)
+            selected=next((c for c in all_choices if str(c['id'])==str(recipient_id)),None)
         if not selected:abort(403,description='Select a registered owner or tenant linked to this property.')
         return selected,choices,None
     return None,choices,'Select a registered property owner or tenant as the METSOA recipient.'

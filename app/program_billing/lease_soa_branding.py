@@ -121,7 +121,7 @@ def save(property_id,form,files):
     identifier=str(uuid.uuid4());details={}
     if action=='create':
         if kind!='letterhead':raise ValueError('Simple creation is for letterheads.')
-        details={key:form.get(key,'').strip() for key in ('business_name','address','contact')}
+        details={key:form.get(key,'').strip() for key in ('business_name','address','telephone','email','contact')}
         if not details['business_name'] or any(len(value)>500 or '\x00' in value for value in details.values()):raise ValueError('Enter a business name; each field may contain at most 500 characters.')
         details['format']='text'
     else:

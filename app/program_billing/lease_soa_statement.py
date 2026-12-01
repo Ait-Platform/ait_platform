@@ -25,19 +25,42 @@ def period(args):
 
 
 def statement(tenant_id,args):
-    month,start,end=period(args);opening=Decimal('0.00');balance=Decimal('0.00');entries=[]
+    month,start,end=period(args)
+    opening=Decimal('0.00')
+    balance=Decimal('0.00')
+    entries=[]
+    prior_count=0
+    prior_non_opening=False
+    period_has_opening=False
     for row in transactions(tenant_id):
         effective=row['display_date']
         if effective is None:
             abort(409,description='An existing transaction has no effective date. A period statement cannot be calculated safely until it is resolved through the controlled accounting workflow.')
         amount=row['debit']-row['credit']
-        if effective<start:opening+=amount
+        opening_row=bool(row.get('is_opening'))
+        if effective<start:
+            opening+=amount
+            prior_count+=1
+            if not opening_row:
+                prior_non_opening=True
         elif effective<=end:
             balance+=amount
+            if opening_row:
+                period_has_opening=True
             # Deliberately pass no actor, audit timestamp, reason, notes or technical linkage.
             entries.append(dict(date=effective,description=row['display_description'],reference=row['display_reference'],
                 debit=row['debit'],credit=row['credit'],movement=balance))
     for row in entries:row['balance']=opening+row.pop('movement')
-    return dict(month=month,start=start,end=end,opening=opening,entries=entries,
+    if prior_count==0 and period_has_opening:
+        show_opening_row=False
+        opening_label='Opening Balance'
+    elif prior_count>0 and not prior_non_opening:
+        show_opening_row=True
+        opening_label='Opening Balance'
+    else:
+        show_opening_row=True
+        opening_label='Balance Brought Forward'
+    return dict(month=month,start=start,end=end,opening=opening,opening_label=opening_label,
+        show_opening_row=show_opening_row,entries=entries,
         debits=sum((r['debit'] for r in entries),Decimal('0.00')),
         credits=sum((r['credit'] for r in entries),Decimal('0.00')),closing=opening+balance)

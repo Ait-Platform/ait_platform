@@ -457,18 +457,22 @@ class MetsoaRegisterWorkflowTests(unittest.TestCase):
         self.assertEqual(fail_res.status_code, 503)
         self.assertEqual(self.session.scalar(text('SELECT count(*) FROM bil_tenant_ledger')), 0)
 
-        # 3. Single-click Post to SOA: atomically assigns debtor 44, posts Metro Charges, and closes METSOA
+        # 3. Single-click Post to SOA: atomically assigns debtor 44, posts Metro Charges with billing period date & description, and closes METSOA
         post_res = self.client.post('/billing/utilities/26/metsoa-register/action',
                                     data=post_data, headers=self.headers)
         self.assertEqual(post_res.status_code, 302, post_res.text)
-        ledger = self.session.execute(text('SELECT tenant_id, description, kind, month, amount, ref, posting_notes FROM bil_tenant_ledger')).mappings().one()
+        ledger = self.session.execute(text('SELECT tenant_id, txn_date, description, kind, month, amount, ref, posting_notes FROM bil_tenant_ledger')).mappings().one()
         self.assertEqual(ledger['tenant_id'], 44)
-        self.assertEqual(ledger['description'], 'Metro Charges')
+        self.assertEqual(ledger['txn_date'].strftime('%Y-%m-%d'), '2026-10-31')
+        self.assertEqual(ledger['description'], 'Metro Charges — October 2026')
         self.assertEqual(ledger['kind'], 'charge')
         self.assertEqual(ledger['month'], '2026-10')
         self.assertEqual(ledger['ref'], 'D0002')
         self.assertGreater(ledger['amount'], Decimal('0'))
         self.assertTrue(ledger['posting_notes'].startswith('PMMETSOAREG:'))
+        audit_payload = json.loads(ledger['posting_notes'][len('PMMETSOAREG:'):])
+        self.assertEqual(audit_payload['billing_period'], 'October 2026')
+        self.assertTrue(audit_payload['recorded_at'])
 
         # 4. Once posted: closed for further posting, duplicate blocked, View / Print preserved
         closed_page = self.client.get('/billing/utilities/26/metsoa-register', headers=self.headers)
@@ -506,9 +510,9 @@ class StatementLayoutAndBalancesTests(unittest.TestCase):
         footer = tree.xpath('string(//*[@id="soa-footer"])')
         self.assertIn('E&OE', footer)
         self.assertIn('Page 1 of 1', footer)
-        # Opening balance is row 1
+        # Prior period rent exists before October -> Row 1 is Balance Brought Forward
         self.assertEqual(tree.xpath('//*[@id="tenant-statement-transactions"]/tbody/tr[1]/td[1]/text()'), ['1'])
-        self.assertIn('Opening Balance', tree.xpath('string(//*[@id="tenant-statement-transactions"]/tbody/tr[1])'))
+        self.assertIn('Balance Brought Forward', tree.xpath('string(//*[@id="tenant-statement-transactions"]/tbody/tr[1])'))
 
         # Zero balance handling
         self.session.execute(text(
@@ -530,6 +534,108 @@ class StatementLayoutAndBalancesTests(unittest.TestCase):
         banner = html.fromstring(credit_page.data).xpath('string(//*[@id="statement-due-banner"])')
         self.assertIn('Credit Balance: R250.50', banner)
         self.assertNotIn('Is Now Due', banner)
+
+    def test_rental_allowance_opening_vs_brought_forward_issuer_bank_format_and_finalisation(self):
+        # 1. Bank name formatting ('fnb' -> 'FNB') and Issuer details from registered owner/letterhead (NEVER login credentials)
+        self.user.name = 'LOGIN_SHOULD_NOT_APPEAR'
+        self.user.email = 'login_secret@example.test'
+        self.session.execute(text("UPDATE bil_bank_detail SET bank_name='fnb' WHERE id=:b"), dict(b=self.bank))
+        self.session.execute(text('''CREATE TEMP TABLE bil_owner_identity(
+            id integer PRIMARY KEY, display_name text, email text, phone text,
+            residential_address text, postal_address text)'''))
+        self.session.execute(text('''CREATE TEMP TABLE bil_property_ownership(
+            id integer PRIMARY KEY, property_id integer, owner_id integer,
+            supersedes_id integer, effective_from date, effective_to date)'''))
+        self.session.execute(text(
+            "INSERT INTO bil_owner_identity VALUES(501,'Nanhoo Properties (Pty) Ltd','accounts@nanhoo.co.za','031 555 0199','12 Coastal Rd, Durban','PO Box 100, Durban')"
+        ))
+        self.session.execute(text("INSERT INTO bil_property_ownership VALUES(601,26,501,NULL,'2020-01-01',NULL)"))
+        self.session.commit()
+        self.assertEqual(self.select().status_code, 204)
+
+        # Reset ledger for tenant 11 to test Opening Balance in period (no duplication) + Rental Allowance
+        self.session.execute(text('DELETE FROM bil_tenant_ledger WHERE tenant_id=11'))
+        self.session.commit()
+
+        # Post Opening Balance (R10,000), Rent Due (R35,000), and Rental Allowance (R5,000)
+        from app.program_billing import lease_soa_posting
+        p_page = self.client.get('/manager/tenant_accounts/26/tenant/11/ledger?posting=payment', headers=self.headers)
+        self.assertIn('Rental Allowance', p_page.text)
+        p_tree = html.fromstring(p_page.data)
+        p_data = {e.get('name'): e.get('value', '') for e in p_tree.xpath('//form//input')}
+        p_data.update(txn_date='2026-10-15', description='Rental Allowance', amount='5000.00')
+        self.assertEqual(self.client.post('/manager/tenant_accounts/26/tenant/11/ledger/post', data=p_data, headers=self.headers).status_code, 302)
+        allowance_row = self.session.execute(text("SELECT kind, amount, description FROM bil_tenant_ledger WHERE tenant_id=11")).mappings().one()
+        self.assertEqual(allowance_row['kind'], 'allowance')  # Not treated as money received ('payment')
+        self.assertEqual(allowance_row['amount'], Decimal('-5000.00'))
+
+        self.session.execute(text("""INSERT INTO bil_tenant_ledger(tenant_id,txn_date,month,description,kind,amount,ref)
+            VALUES (11,'2026-10-01','2026-10','Opening Balance','opening_balance',10000.00,'D0001'),
+                   (11,'2026-10-01','2026-10','Rent Due','charge',35000.00,'D0002')"""))
+        self.session.commit()
+
+        # October SOA: Opening Balance appears ONCE (no synthetic R0.00 duplicate), Issuer is registered owner (not login), Bank is 'FNB'
+        oct_page = self.client.get(self.statement_url() + '?month=2026-10', headers=self.headers)
+        self.assertEqual(oct_page.status_code, 200, oct_page.text)
+        oct_tree = html.fromstring(oct_page.data)
+        self.assertIn('Nanhoo Properties (Pty) Ltd', oct_page.text)
+        self.assertIn('accounts@nanhoo.co.za', oct_page.text)
+        self.assertIn('031 555 0199', oct_page.text)
+        self.assertIn('PO Box 100, Durban', oct_page.text)
+        self.assertNotIn('LOGIN_SHOULD_NOT_APPEAR', oct_page.text)
+        self.assertNotIn('login_secret@example.test', oct_page.text)
+        self.assertIn('FNB', oct_tree.xpath('string(//*[@id="tenant-statement-banking"])'))
+        self.assertEqual(oct_page.text.count('Opening Balance'), 1)
+        rows_oct = oct_tree.xpath('//*[@id="tenant-statement-transactions"]/tbody/tr')
+        self.assertEqual(len(rows_oct), 3)
+        self.assertIn('Opening Balance', rows_oct[0].text_content())
+        self.assertIn('R 40,000.00', oct_tree.xpath('string(//*[@id="statement-closing"])'))
+
+        # November SOA: accumulated prior activity shows as Balance Brought Forward (R40,000.00)
+        nov_page = self.client.get(self.statement_url() + '?month=2026-11', headers=self.headers)
+        nov_tree = html.fromstring(nov_page.data)
+        row1_nov = nov_tree.xpath('string(//*[@id="tenant-statement-transactions"]/tbody/tr[1])')
+        self.assertIn('Balance Brought Forward', row1_nov)
+        self.assertIn('R 40,000.00', row1_nov)
+
+        # 2. Preview / PDF does NOT lock; Finalise SOA atomically locks contributing transactions & blocks backdated postings
+        fin_form = oct_tree.xpath('//*[@id="statement-finalise-form"]')[0]
+        fin_data = {e.get('name'): e.get('value', '') for e in fin_form.xpath('.//input')}
+        fin_res = self.client.post(self.statement_url(), data=fin_data, headers=self.headers)
+        self.assertEqual(fin_res.status_code, 302, fin_res.text)
+
+        # Finalised SOA displays badge & preserves immutable snapshot
+        after_fin = self.client.get(self.statement_url() + '?month=2026-10', headers=self.headers)
+        self.assertIn('Finalised SOA', after_fin.text)
+        self.assertNotIn('id="finalise-soa-button"', after_fin.text)
+
+        # Backdated posting on or before 2026-10-31 is rejected with 409
+        p2_page = self.client.get('/manager/tenant_accounts/26/tenant/11/ledger?posting=payment', headers=self.headers)
+        p2_tree = html.fromstring(p2_page.data)
+        p2_data = {e.get('name'): e.get('value', '') for e in p2_tree.xpath('//form//input')}
+        p2_data.update(txn_date='2026-10-20', description='Payment Received', amount='100.00')
+        backdated = self.client.post('/manager/tenant_accounts/26/tenant/11/ledger/post', data=p2_data, headers=self.headers)
+        self.assertEqual(backdated.status_code, 409)
+        self.assertIn('finalised through 2026-10-31', backdated.text)
+
+    def test_recipient_selection_excludes_archived_and_shows_permanent_debtor_code(self):
+        from app.program_billing import municipal_accounts, municipal_metsoa, pm_debtor_lifecycle
+        self.session.execute(text("UPDATE bil_tenant SET property_id=26 WHERE id=44"))
+        self.session.commit()
+        with self.app.test_request_context():
+            pm_debtor_lifecycle.change_archive(11, 'archive')
+            self.session.commit()
+            with patch.object(municipal_metsoa, 'db', self.db), patch.object(municipal_accounts, 'db', self.db):
+                choices = municipal_metsoa.recipient_choices(26, 7)
+                tenant_ids = [c['id'] for c in choices if c['role'] == 'Tenant']
+                self.assertNotIn(11, tenant_ids)
+                self.assertIn(44, tenant_ids)
+                t44 = next(c for c in choices if c['id'] == 44)
+                self.assertTrue(t44['display_label'].startswith(t44['account_number'] + ' — '))
+                # Historical statement viewing for archived debtor 11 remains accessible
+                selected, _, err = municipal_metsoa.statement_recipient(26, 7, '2026-10', recipient_id=11)
+                self.assertIsNone(err)
+                self.assertEqual(selected['id'], 11)
 
 
 if __name__ == '__main__':

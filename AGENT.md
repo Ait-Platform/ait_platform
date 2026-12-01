@@ -2838,3 +2838,63 @@ METSOA transfer, banking, statement, debtors, lifecycle, fixed, ledger, correcti
 branding, navigation, opening, recent, reminders, utilities and central utilities output).
 Python/Jinja2 syntax checks and `git diff --check` pass. Live Render verification is
 pending deployment. RCM, Folder Management, ProTrade and unrelated functionality remain on HOLD.
+
+
+## PM accounting workflow, SOA Finalisation, Direct Editing & Issuer/METSOA refinements - 1 December 2026
+
+Focused corrections following live PM testing (`Capture -> Correct -> Review -> Finalise -> Lock`).
+Reuses the existing `bil_utilities_capture_audit` table (`kind='soa_finalised'` and
+`kind='ledger_edit'`, both <= 20 chars); **no new database migration was required or executed**,
+and `pm_debtor_lifecycle_001` remains completed and must not be rerun.
+
+1. **Rental Allowance (`lease_soa_posting.py`):**
+   - Added **Rental Allowance** to `CREDIT_DESCRIPTIONS`, reducing the debtor's balance via a
+     negative signed-rand credit stored as `kind='allowance'` (never treated as money received
+     `kind='payment'`), while preserving all existing credit descriptions and historical rows.
+2. **Registered Recipient Selection (`municipal_metsoa.py`, `utilities_output.html`, `metsoa_recipient_form.html`, `pm_metsoa_register_table.html`):**
+   - Excluded archived debtors from active recipient dropdowns (`recipient_choices()`), and
+     displayed permanent debtor codes consistently alongside names (e.g. `MAR014 — Marelise Van Der Merwe`).
+   - Preserved read access to archived debtors for historical statements and debt collection.
+3. **METSOA Posting Dates & Descriptions (`lease_soa_metsoa_register.py`):**
+   - Retrieves the billing period from the original METSOA, posts with accounting date equal to
+     the METSOA billing period end date (e.g. `2026-10-31`) and description `Metro Charges — October 2026`.
+   - Retains the actual posting timestamp (`recorded_at` / `posted_at`) internally for audit.
+   - Allows correcting the METSOA accounting date before SOA finalisation while locking calculated
+     amounts against direct edits. METSOA calculations, tariffs and report layout remain unchanged.
+4. **SOA Date Range & Opening Balance vs Balance Brought Forward (`lease_soa_statement.py`, `lease_soa_ledger.py`, `pm_soa_statement.html`, `pm_soa_statement.js`):**
+   - Distinguishes original **Opening Balance** from accumulated **Balance Brought Forward**.
+   - Avoids duplicating the original Opening Balance when it falls inside the selected period
+     with no prior activity, orders Opening Balance first on its date, and clears stale optional
+     From/To inputs when changing Month in the SOA period selector.
+5. **SOA Issuer Details & Bank Name Formatting (`lease_soa_banking.py`, `lease_soa_branding.py`, `pm_soa_branding.html`, `pm_soa_brand_header.html`):**
+   - Retrieves registered Issuer Name, Address, Telephone and Email strictly from selected
+     letterhead configuration (including optional `Telephone` and `Email` fields on Simple
+     Letterhead) and registered PM property owner/lessor records (`bil_owner_identity` /
+     `_contracting_lessors`). Never substitutes login credentials (`current_user.name`/`email`).
+   - Formats bank names cleanly for display (e.g. `fnb` -> `FNB`, `absa` -> `ABSA`, `standard bank` -> `Standard Bank`) while preserving Direct Payment Details and permanent debtor references.
+6. **Direct Editing of Unfinalised Transactions & Separate Internal Audit (`lease_soa_corrections.py`, `pm_soa_ledger.html`, `routes.py`):**
+   - Before SOA finalisation, ordinary transactions and the original Opening Balance can be
+     edited directly in place (Date, Description, Amount, Direction), retaining original `id`
+     and `ref`, recalculating running balances and SOA figures, and recording previous/corrected
+     values, ref, actor and timestamp strictly internally in `bil_utilities_capture_audit`
+     (`kind='ledger_edit'`) without cluttering the customer ledger or SOA.
+   - Source-linked Rent, Deposit and METSOA entries block direct amount/description overrides
+     (preserving source integrity) while allowing pre-finalisation accounting date corrections.
+7. **SOA Finalisation & Locking (`lease_soa_finalisation.py`, `lease_soa_banking.py`, `lease_soa_posting.py`, `pm_soa_statement.html`, `routes.py`):**
+   - Preview, Print, PDF and Email never lock transactions.
+   - Explicit **Finalise SOA** action atomically preserves an immutable finalised statement
+     snapshot (`bil_utilities_capture_audit`, `kind='soa_finalised'`), records finalisation date
+     and responsible user, locks contributing transactions, blocks backdated postings/edits on
+     or before `locked_through_date`, and routes post-finalisation corrections through the
+     existing audited reversal + replacement mechanism dated after `locked_through_date`.
+
+Verification: **168 passed, 26 subtests passed** across all 19 focused PM suites on guarded
+local TEMP PostgreSQL (including `test_pm_month_end_workflow.py`, `test_pm_soa_corrections.py`,
+`test_pm_account_lifecycle.py`, `test_pm_soa_statement.py`, `test_pm_soa_banking.py`,
+`test_pm_soa_opening.py`, `test_pm_soa_rent_plan.py`, `test_pm_soa_metsoa_transfer.py`,
+`test_pm_soa_debtors.py`, `test_pm_debtor_lifecycle_v2.py`, `test_pm_soa_fixed*.py`,
+`test_pm_soa_ledger.py`, `test_pm_soa_branding.py`, `test_pm_soa_navigation.py`,
+`test_pm_soa_recent.py`, `test_pm_soa_reminders.py`, `test_pm_soa_utilities.py` and
+`test_pm_central_utilities_output.py`). Rendered SOA PDF visually inspected (`statement.png`).
+Python/Jinja2 syntax checks and `git diff --check` pass. No production database migration or
+write was executed. RCM, Folder Management, ProTrade and unrelated functionality remain on HOLD.

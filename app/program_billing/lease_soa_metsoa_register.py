@@ -3,11 +3,12 @@
 Workflow: Generated METSOA -> METSOA Register -> Assign to Debtor -> Post to SOA -> Close.
 Never alters METSOA calculations, tariffs or report layout.
 """
+import calendar
 import hashlib
 import json
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from flask import abort, url_for
 from flask_login import current_user
@@ -45,6 +46,22 @@ def _month_record_id(month):
     if not re.fullmatch(r'\d{4}-\d{2}', str(month or '')):
         abort(400, description='Select a valid YYYY-MM billing month.')
     return int(month.replace('-', ''))
+
+
+def _billing_period_label(month):
+    year, mon = map(int, str(month).split('-'))
+    return date(year, mon, 1).strftime('%B %Y')
+
+
+def _accounting_date(entry):
+    raw = str(entry.get('statement_date') or '').strip()[:10]
+    if re.fullmatch(r'\d{4}-\d{2}-\d{2}', raw):
+        try:
+            return date.fromisoformat(raw)
+        except ValueError:
+            pass
+    year, mon = map(int, str(entry['month']).split('-'))
+    return date(year, mon, calendar.monthrange(year, mon)[1])
 
 
 def _lock_month(property_id, month):
@@ -351,6 +368,10 @@ def post_to_soa(property_id, form):
             abort(409, description='The assigned debtor is archived or no longer active on this property. Select an active debtor before posting.')
 
     posting_key = _posting_key(property_id, entry['month'])
+    accounting_date = _accounting_date(entry)
+    period_label = _billing_period_label(entry['month'])
+    description = f'Metro Charges — {period_label}'
+    posted_at = datetime.now(timezone.utc).isoformat()
     audit = dict(
         source='metsoa_register',
         register_id=reg_id,
@@ -358,10 +379,13 @@ def post_to_soa(property_id, form):
         property_id=property_id,
         tenant_id=tenant_id,
         month=entry['month'],
+        billing_period=period_label,
+        accounting_date=accounting_date.isoformat(),
         amount=str(entry['amount']),
         snapshot_hash=entry['snapshot_hash'],
         recorded_by=current_user.id,
-        recorded_at=datetime.now(timezone.utc).isoformat(),
+        recorded_at=posted_at,
+        posted_date=today().isoformat(),
     )
     digest = hashlib.sha256(json.dumps(dict(
         register_id=reg_id,
@@ -377,6 +401,8 @@ def post_to_soa(property_id, form):
             event='posted',
             register_id=reg_id,
             month=entry['month'],
+            billing_period=period_label,
+            accounting_date=accounting_date.isoformat(),
             property_id=property_id,
             tenant_id=tenant_id,
             amount=str(entry['amount']),
@@ -385,7 +411,7 @@ def post_to_soa(property_id, form):
             snapshot_hash=entry['snapshot_hash'],
             status='closed',
             posted_by=current_user.id,
-            posted_at=datetime.now(timezone.utc).isoformat(),
+            posted_at=posted_at,
         )
         posting.db.session.execute(text('''INSERT INTO bil_utilities_capture_audit
             (property_id, kind, record_id, actor_id, after_data)
@@ -396,9 +422,9 @@ def post_to_soa(property_id, form):
     created, _, ref = posting.post_register_charge(
         property_id,
         tenant_id,
-        txn_date=today(),
+        txn_date=accounting_date,
         period_month=entry['month'],
-        description='Metro Charges',
+        description=description,
         amount=entry['amount'],
         posting_key=posting_key,
         digest=digest,

@@ -26,12 +26,12 @@
 <select name="tenant_id" aria-label="Assigned debtor for {{ entry.month }}" class="w-full min-w-[12rem] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-slate-900">
 <option value="">Select debtor</option>
 {% for debtor in metsoa_register_debtors %}
-<option value="{{ debtor.id }}" {% if entry.assigned_tenant_id == debtor.id or (entry.assigned_tenant_id is none and return_tenant_id|default('')|string == debtor.id|string) %}selected{% endif %}>{{ debtor.name }} ({{ debtor.account_number }})</option>
+<option value="{{ debtor.id }}" {% if entry.assigned_tenant_id == debtor.id or (entry.assigned_tenant_id is none and return_tenant_id|default('')|string == debtor.id|string) %}selected{% endif %}>{{ debtor.account_number }} — {{ debtor.name }}</option>
 {% endfor %}
 </select>
 </form>
 {% elif entry.assigned_debtor_name %}
-<span>{{ entry.assigned_debtor_name }} ({{ entry.assigned_debtor_code }})</span>
+<span>{{ entry.assigned_debtor_code }} — {{ entry.assigned_debtor_name }}</span>
 {% else %}
 <span class="text-slate-500">Unassigned</span>
 {% endif %}

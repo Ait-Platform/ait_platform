@@ -27,8 +27,23 @@ class PMCorrectionTests(unittest.TestCase):
     def setUp(self):
         fixture.PMTenantLedgerTests.setUp(self)
         apply_corrections(self.conn);self.conn.commit()
+        self.session.execute(text('''CREATE TEMP TABLE bil_utilities_capture_audit(
+            id integer GENERATED ALWAYS AS IDENTITY, property_id integer, kind varchar(20),
+            record_id integer, actor_id integer, before_data json, after_data json,
+            recorded_at timestamptz DEFAULT now())'''));self.session.commit()
         from app.program_billing import lease_soa_corrections
         scoped=patch.object(lease_soa_corrections,'db',self.db);scoped.start();self.addCleanup(scoped.stop)
+    def finalise_through(self,end_date='2026-10-27',property_id=26,tenant_id=11):
+        import json,uuid
+        ids=self.session.execute(text('SELECT id FROM bil_tenant_ledger WHERE tenant_id=:t ORDER BY id'),dict(t=tenant_id)).scalars().all()
+        record=dict(finalisation_id=str(uuid.uuid4()),property_id=property_id,tenant_id=tenant_id,
+            month=end_date[:7],start=end_date[:7]+'-01',end=end_date,locked_through_date=end_date,
+            locked_entry_ids=list(ids),finalised_by=7,finalised_by_name='Manager',finalised_at='2026-10-27T12:00:00+00:00')
+        self.session.execute(text('''INSERT INTO bil_utilities_capture_audit
+            (property_id,kind,record_id,actor_id,after_data)
+            VALUES(:p,'soa_finalised',:t,7,CAST(:data AS json))'''),
+            dict(p=property_id,t=tenant_id,data=json.dumps(record)))
+        self.session.commit()
     def seed(self,kind='charge',**values):
         data=self.posting_form(kind,**values)
         self.assertEqual(self.submit(data).status_code,302)
@@ -36,9 +51,10 @@ class PMCorrectionTests(unittest.TestCase):
     def edit_form(self,row_id,property_id=26,tenant_id=11,**changes):
         page=self.client.get(self.path(property_id,tenant_id)+'?edit='+str(row_id),headers=self.headers)
         self.assertEqual(page.status_code,200,page.text)
-        tree=html.fromstring(page.data)
-        data={el.get('name'):el.get('value','') for el in tree.xpath('//form//input')}
-        data['direction']=tree.xpath('//select[@name="direction"]/option[@selected]/@value')[0]
+        tree=html.fromstring(page.text)
+        data={el.get('name'):el.get('value','') for el in tree.xpath('//form//input[@name]')}
+        sel=tree.xpath('//select[@name="direction"]/option[@selected]/@value')
+        if sel:data['direction']=sel[0]
         data['reason']='Correct amount entered in error'
         data.update(changes)
         return data
@@ -47,6 +63,7 @@ class PMCorrectionTests(unittest.TestCase):
             data=data,headers=self.headers if headers is None else headers)
     def test_summary_four_columns_and_preserved_original_linked_pair(self):
         row_id=self.seed()
+        self.finalise_through('2026-10-27')
         before=dict(self.session.execute(text('SELECT * FROM bil_tenant_ledger WHERE id=:id'),dict(id=row_id)).mappings().one())
         data=self.edit_form(row_id,amount='125.50',description='Rent Due corrected',txn_date='2026-10-28')
         statements=[]
@@ -75,7 +92,8 @@ class PMCorrectionTests(unittest.TestCase):
         self.assertFalse(any('debtor' in s or 'job_card' in s or 'metsoa' in s for s in statements))
     def test_payment_correction_and_duplicate_payload_protection(self):
         row_id=self.seed('payment',amount='80.05')
-        data=self.edit_form(row_id,amount='40.10')
+        self.finalise_through('2026-10-27')
+        data=self.edit_form(row_id,amount='40.10',txn_date='2026-10-28')
         self.assertEqual(self.correct(row_id,data).status_code,302)
         self.assertEqual(self.correct(row_id,data).status_code,302)
         self.assertEqual(self.correct(row_id,dict(data,amount='41.10')).status_code,409)
@@ -83,28 +101,32 @@ class PMCorrectionTests(unittest.TestCase):
         self.assertEqual(self.session.execute(text('SELECT sum(amount) FROM bil_tenant_ledger')).scalar(),Decimal('-40.10'))
     def test_opening_correction_keeps_one_marker_and_supports_replacement_chain(self):
         row_id=self.seed('opening_balance',amount='100',direction='debit')
-        data=self.edit_form(row_id,amount='25',direction='credit')
+        self.finalise_through('2026-10-27')
+        data=self.edit_form(row_id,amount='25',direction='credit',txn_date='2026-10-28')
         self.assertEqual(self.correct(row_id,data).status_code,302)
         replacement=self.session.execute(text("SELECT id FROM bil_tenant_ledger WHERE correction_role='replacement'")).scalar()
-        self.assertEqual(self.correct(replacement,self.edit_form(replacement,amount='0',direction='zero')).status_code,302)
+        self.finalise_through('2026-10-28')
+        self.assertEqual(self.correct(replacement,self.edit_form(replacement,amount='0',direction='zero',txn_date='2026-10-29')).status_code,302)
         self.assertEqual(self.session.execute(text("SELECT count(*) FROM bil_tenant_ledger WHERE kind='opening_balance' OR lower(btrim(description))='opening balance'")).scalar(),1)
         self.assertEqual(self.session.execute(text('SELECT sum(amount) FROM bil_tenant_ledger')).scalar(),Decimal('0.00'))
-        self.assertEqual(self.submit(self.posting_form('opening_balance')).status_code,409)
+        self.assertEqual(self.submit(self.posting_form('opening_balance',txn_date='2026-10-30')).status_code,409)
         page=self.client.get(self.path(),headers=self.headers)
         self.assertTrue(html.fromstring(page.data).xpath('//a[text()="Opening Balance"][contains(@href,"opening=1")]'))
     def test_already_corrected_source_and_audit_reversal_cannot_be_corrected_again(self):
         row_id=self.seed()
-        first=self.edit_form(row_id)
-        second=self.edit_form(row_id,amount='200')
+        self.finalise_through('2026-10-27')
+        first=self.edit_form(row_id,txn_date='2026-10-28')
+        second=self.edit_form(row_id,amount='200',txn_date='2026-10-28')
         self.assertEqual(self.correct(row_id,first).status_code,302)
         self.assertEqual(self.correct(row_id,second).status_code,409)
         reversal=self.session.execute(text("SELECT id FROM bil_tenant_ledger WHERE correction_role='reversal'")).scalar()
-        self.assertEqual(self.correct(reversal,self.edit_form(reversal)).status_code,409)
+        self.assertEqual(self.correct(reversal,self.edit_form(reversal,txn_date='2026-10-28')).status_code,409)
         self.assertEqual(self.session.execute(text('SELECT count(*) FROM bil_tenant_ledger')).scalar(),3)
     def test_atomic_failure_rolls_back_both_rows_and_retry_succeeds(self):
         from app.program_billing import lease_soa_posting as posting
         row_id=self.seed()
-        data=self.edit_form(row_id,amount='75.25')
+        self.finalise_through('2026-10-27')
+        data=self.edit_form(row_id,amount='75.25',txn_date='2026-10-28')
         allocator=posting.next_reference
         calls=[]
         def fail_second(direction):
@@ -119,7 +141,8 @@ class PMCorrectionTests(unittest.TestCase):
         self.assertEqual(self.session.execute(text('SELECT sum(amount) FROM bil_tenant_ledger')).scalar(),Decimal('75.25'))
     def test_validation_and_stale_source_preserve_form(self):
         row_id=self.seed()
-        data=self.edit_form(row_id)
+        self.finalise_through('2026-10-27')
+        data=self.edit_form(row_id,txn_date='2026-10-28')
         for change in ({'reason':''},{'amount':'-1'},{'amount':'0'},{'amount':'NaN'},
                 {'txn_date':'2026-02-30'},{'description':'Opening Balance'},{'amount':'100000000'}):
             result=self.correct(row_id,dict(data,**change))
@@ -142,7 +165,8 @@ class PMCorrectionTests(unittest.TestCase):
         self.assertEqual(self.session.execute(text('SELECT count(*) FROM bil_tenant_ledger')).scalar(),1)
     def test_database_foreign_key_and_unique_role_guard(self):
         row_id=self.seed()
-        self.assertEqual(self.correct(row_id,self.edit_form(row_id)).status_code,302)
+        self.finalise_through('2026-10-27')
+        self.assertEqual(self.correct(row_id,self.edit_form(row_id,txn_date='2026-10-28')).status_code,302)
         self.session.commit()
         with self.assertRaises(IntegrityError):
             self.session.execute(text("""INSERT INTO bil_tenant_ledger(tenant_id,kind,amount,correction_of,
@@ -169,7 +193,8 @@ class PMCorrectionTests(unittest.TestCase):
         import hashlib
         from app.program_billing import lease_soa_posting as posting
         row_id=self.seed()
-        data=self.edit_form(row_id)
+        self.finalise_through('2026-10-27')
+        data=self.edit_form(row_id,txn_date='2026-10-28')
         with self.app.test_request_context():nonce=posting.signer().loads(data['posting_key'])[4]
         key=int.from_bytes(hashlib.sha256(('PMCORRECT:'+nonce).encode()).digest()[:8],'big',signed=True)
         original_model=posting.ledger_model
@@ -182,3 +207,54 @@ class PMCorrectionTests(unittest.TestCase):
             self.assertEqual(self.correct(row_id,data).status_code,302)
         self.assertEqual(self.correct(row_id,data).status_code,302)
         self.assertEqual(self.session.execute(text('SELECT count(*) FROM bil_tenant_ledger')).scalar(),3)
+
+    def test_direct_edit_of_unfinalised_payment_and_opening_retains_ref_and_audits_internally(self):
+        pay_id=self.seed('payment',amount='1000.00',txn_date='2026-10-10')
+        before_ref=self.session.execute(text('SELECT ref FROM bil_tenant_ledger WHERE id=:id'),dict(id=pay_id)).scalar()
+        # Edit payment from R1,000 -> R30,000 directly before finalisation (no reversal/replacement created)
+        data=self.edit_form(pay_id,amount='30000.00',txn_date='2026-10-12',description='Payment Received',reason='')
+        res=self.correct(pay_id,data)
+        self.assertEqual(res.status_code,302,res.text)
+        # Idempotent retry succeeds cleanly without duplicating audit rows
+        self.assertEqual(self.correct(pay_id,data).status_code,302)
+        rows=self.session.execute(text('SELECT id,ref,amount,txn_date,description FROM bil_tenant_ledger ORDER BY id')).mappings().all()
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['id'],pay_id)
+        self.assertEqual(rows[0]['ref'],before_ref)
+        self.assertEqual(rows[0]['amount'],Decimal('-30000.00'))
+        self.assertEqual(rows[0]['txn_date'].strftime('%Y-%m-%d'),'2026-10-12')
+        # Internal audit recorded with previous/corrected values, actor and ref, hidden from customer ledger
+        audit=self.session.execute(text("SELECT before_data,after_data FROM bil_utilities_capture_audit WHERE kind='ledger_edit' AND record_id=:id"),dict(id=pay_id)).mappings().one()
+        self.assertEqual(audit['before_data']['amount'],'-1000.00')
+        self.assertEqual(audit['after_data']['corrected']['amount'],'-30000.00')
+        self.assertEqual(audit['after_data']['ref'],before_ref)
+        self.assertEqual(audit['after_data']['edited_by'],7)
+        ledger_page=self.client.get(self.path(),headers=self.headers)
+        self.assertIn('30,000.00',ledger_page.text)
+        self.assertNotIn('1,000.00',ledger_page.text)
+        self.assertNotIn('Reversal',ledger_page.text)
+        # Same direct-edit principle applies to original Opening Balance
+        open_id=self.seed('opening_balance',amount='500.00',direction='debit',txn_date='2026-10-01')
+        open_ref=self.session.execute(text('SELECT ref FROM bil_tenant_ledger WHERE id=:id'),dict(id=open_id)).scalar()
+        res_open=self.correct(open_id,self.edit_form(open_id,amount='1250.00',direction='debit',txn_date='2026-10-02',reason=''))
+        self.assertEqual(res_open.status_code,302,res_open.text)
+        self.assertEqual(self.session.execute(text('SELECT count(*) FROM bil_tenant_ledger')).scalar(),2)
+        open_row=self.session.execute(text('SELECT ref,amount,description FROM bil_tenant_ledger WHERE id=:id'),dict(id=open_id)).mappings().one()
+        self.assertEqual((open_row['ref'],open_row['amount'],open_row['description']),(open_ref,Decimal('1250.00'),'Opening Balance'))
+
+    def test_source_linked_metsoa_protects_amount_but_allows_pre_finalisation_date_correction(self):
+        self.session.execute(text("""INSERT INTO bil_tenant_ledger
+            (tenant_id,txn_date,month,description,kind,amount,ref,posting_notes)
+            VALUES(11,'2026-10-31','2026-10','Metro Charges — October 2026','charge',13422.94,'D0050','PMMETSOAREG:{"month":"2026-10"}')"""))
+        self.session.commit()
+        row_id=self.session.execute(text("SELECT id FROM bil_tenant_ledger WHERE ref='D0050'")).scalar()
+        # Attempting to alter calculated METSOA amount directly is rejected
+        bad=self.edit_form(row_id,amount='10000.00',txn_date='2026-10-31')
+        self.assertEqual(self.correct(row_id,bad).status_code,400)
+        # Correcting accounting date before finalisation is permitted while preserving amount and ref
+        good=self.edit_form(row_id,txn_date='2026-10-28',reason='')
+        res=self.correct(row_id,good)
+        self.assertEqual(res.status_code,302,res.text)
+        row=self.session.execute(text('SELECT txn_date,amount,ref,description FROM bil_tenant_ledger WHERE id=:id'),dict(id=row_id)).mappings().one()
+        self.assertEqual((row['txn_date'].strftime('%Y-%m-%d'),row['amount'],row['ref'],row['description']),
+                         ('2026-10-28',Decimal('13422.94'),'D0050','Metro Charges — October 2026'))

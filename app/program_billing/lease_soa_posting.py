@@ -15,8 +15,15 @@ from app.extensions import db
 DEBIT_DESCRIPTIONS = ('Rent Due', 'Water Charges', 'Electricity Charges',
     'Sewerage Charges', 'Refuse Removal', 'Other Utility Charges',
     'Recoverable Repairs', 'Late Payment Charges', 'Other Charge')
-CREDIT_DESCRIPTIONS = ('Payment Received', 'Charge Reversal', 'Credit Adjustment',
-    'Rental Discount', 'Overpayment Received', 'Other Credit')
+CREDIT_DESCRIPTIONS = ('Payment Received', 'Rental Allowance', 'Charge Reversal',
+    'Credit Adjustment', 'Rental Discount', 'Overpayment Received', 'Other Credit')
+NON_CASH_CREDIT_KINDS = {
+    'Rental Allowance': 'allowance',
+    'Charge Reversal': 'credit_adjustment',
+    'Credit Adjustment': 'credit_adjustment',
+    'Rental Discount': 'credit_adjustment',
+    'Other Credit': 'credit_adjustment',
+}
 OPENING_PREDICATE = "kind='opening_balance' OR lower(btrim(description))='opening balance'"
 
 
@@ -119,14 +126,19 @@ def post(property_id, tenant_id, form):
         db.session.commit()
         return False
 
+    from . import lease_soa_finalisation as finalisation
+    finalisation.lock_tenant(tenant_id)
+    finalisation.check_date_unlocked(tenant_id, txn_date)
+
     if kind=='opening_balance':
         # Tenant-wide, independent of property and form nonce. The unique index is
         # the final backstop, including writers that do not use advisory locks.
         db.session.execute(text("SELECT pg_advisory_xact_lock(1836020592,:tenant)"),dict(tenant=tenant_id))
         if has_opening(tenant_id):
             abort(409,description='An Opening Balance is already recorded for this tenant.')
+    stored_kind = NON_CASH_CREDIT_KINDS.get(description, 'payment') if kind=='payment' else kind
     try:
-        append_entry(tenant_id,txn_date,description,kind,
+        append_entry(tenant_id,txn_date,description,stored_kind,
             -amount if direction=='credit' else amount,scope[4],digest,notes)
         db.session.commit()
     except IntegrityError as exc:
@@ -210,6 +222,8 @@ def post_register_charge(property_id, tenant_id, *, txn_date, period_month, desc
         abort(409, description='Restore this archived debtor before posting register charges.')
     lock = int.from_bytes(hashlib.sha256(('PMREGPOST:' + posting_key).encode()).digest()[:8], 'big', signed=True)
     db.session.execute(text('SELECT pg_advisory_xact_lock(:key)'), dict(key=lock))
+    from . import lease_soa_finalisation as finalisation
+    finalisation.lock_tenant(tenant_id)
     existing = db.session.execute(text("""SELECT id, tenant_id, ref, posting_hash
         FROM bil_tenant_ledger WHERE posting_key=:key"""), dict(key=posting_key)).mappings().first()
     if existing:
@@ -218,6 +232,7 @@ def post_register_charge(property_id, tenant_id, *, txn_date, period_month, desc
         if commit:
             db.session.commit()
         return False, existing['id'], existing['ref']
+    finalisation.check_date_unlocked(tenant_id, txn_date)
     entry_id = append_entry(tenant_id, txn_date, description, 'charge', amount, posting_key, digest, notes)
     updates = {'month': period_month}
     if extra_update:

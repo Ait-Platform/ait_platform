@@ -3160,8 +3160,10 @@ def pm_soa_branding(property_id):
     edit=request.args.get('edit')
     editing=next((r for r in branding.rows(property_id) if str(r['id'])==edit),None) if edit else None
     if edit and editing is None:abort(404)
+    short_name_choices,selected_short_name_owner_id=branding.short_name_options(property_id)
     return render_template('program_billing/pm_soa_branding.html',property=prop,branding_rows=branding.rows(property_id),
-        branding_ready=branding.ready(),form_key=branding.form_key(property_id),branding_edit=editing,error=error),status
+        branding_ready=branding.ready(),form_key=branding.form_key(property_id),branding_edit=editing,
+        short_name_choices=short_name_choices,selected_short_name_owner_id=selected_short_name_owner_id,error=error),status
 
 
 @billing_bp.get('/manager/tenant_accounts/<int:property_id>/branding/<uuid:identifier>/preview',endpoint='pm_soa_brand_asset')

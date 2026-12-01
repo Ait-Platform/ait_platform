@@ -36,6 +36,16 @@ def selected(property_id):return [row for row in rows(property_id) if row['selec
 def form_key(property_id):return posting.token(property_id,0,'soa-branding')
 
 
+def short_name_options(property_id):
+    authorise(property_id)
+    from . import owner_short_name as short_names
+    choices=short_names.active_owner_short_name_choices(property_id,posting.db.session,current_user.id)
+    selected_id=short_names.selected_soa_short_name_owner_id(property_id,posting.db.session)
+    if selected_id is not None and not any(c['owner_id']==selected_id for c in choices):
+        selected_id=None
+    return choices,selected_id
+
+
 def validate_image(file,kind):
     name=(file.filename or '').replace('\\','/').rsplit('/',1)[-1]
     extension=PurePosixPath(name).suffix.lower()
@@ -96,6 +106,23 @@ def save(property_id,form,files):
             original=storage.r2.read_file_from_r2(expected,bucket=storage.destination())
             if hashlib.sha256(original).hexdigest()!=details['original_sha256']:raise ValueError('Original branding integrity verification failed.')
             files['branding_file']=FileStorage(stream=BytesIO(original),filename=details['filename'])
+    if action=='select_short_name':
+        from . import owner_short_name as short_names
+        raw_oid=(form.get('owner_id') or '').strip()
+        if not raw_oid:
+            short_names.save_soa_short_name_selection(property_id,None,posting.db.session,current_user.id)
+            posting.db.session.commit()
+            return 'SOA Short Name cleared. The existing issuer name will be used.'
+        try:
+            oid=int(raw_oid)
+        except (ValueError,TypeError):
+            raise ValueError('Select a registered owner Short Name.')
+        choices=short_names.active_owner_short_name_choices(property_id,posting.db.session,current_user.id)
+        if not any(c['owner_id']==oid for c in choices):
+            abort(404)
+        short_names.save_soa_short_name_selection(property_id,oid,posting.db.session,current_user.id)
+        posting.db.session.commit()
+        return 'SOA Short Name selection saved.'
     if action in ('select','clear'):
         kind=form.get('kind')
         if kind not in ('logo','letterhead'):raise ValueError('Choose a branding type.')

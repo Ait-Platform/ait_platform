@@ -219,7 +219,13 @@ def issuer_details(property_id, branding_rows, banking=None):
     )
     phone = raw_phone if raw_phone and raw_phone not in contact else ''
     email = raw_email if raw_email and raw_email.lower() not in contact.lower() else ''
-    return dict(name=name, address=address, contact=contact, phone=phone, email=email)
+    from . import owner_short_name as short_names
+    selected_short = short_names.selected_soa_short_name(property_id, posting.db.session, current_user.id)
+    short_name = (selected_short.get('short_name') or '').strip() if selected_short else ''
+    header_name = short_name.upper() if short_name else name
+    account_with = short_name if short_name else name
+    return dict(name=name, header_name=header_name, account_with=account_with, short_name=short_name,
+                address=address, contact=contact, phone=phone, email=email)
 
 
 def output_data(context):

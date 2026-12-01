@@ -91,7 +91,7 @@
 <td class="soa-logo-cell"><img class="soa-logo-img" src="{{ url_for('billing_bp.pm_soa_brand_asset',property_id=property.id,identifier=logo_brand.id) }}" alt="{{ logo_brand.title }}"></td>
 {% endif %}
 <td class="soa-issuer-address">
-{% if issuer_info.get('name') %}<div class="soa-issuer-name">{{ issuer_info.get('name') }}</div>{% endif %}
+{% if issuer_info.get('header_name') or issuer_info.get('name') %}<div class="soa-issuer-name">{{ issuer_info.get('header_name') or issuer_info.get('name') }}</div>{% endif %}
 {% if issuer_info.get('address') %}<div class="whitespace-pre-line">{{ issuer_info.get('address') }}</div>{% endif %}
 </td>
 </tr>
@@ -116,7 +116,7 @@
 <tr><th scope="row">Email</th><td>{{ tenant.email or 'Not recorded' }}</td></tr>
 <tr><th scope="row">Address</th><td><div>{{ property.name }}</div>{% if property.address %}<div class="whitespace-pre-line">{{ property.address }}</div>{% endif %}</td></tr>
 <tr><th scope="row">Statement Date</th><td>{{ statement.end.isoformat() }}</td></tr>
-<tr><th scope="row">In Account with</th><td>{{ issuer_info.get('name') or property.name }}</td></tr>
+<tr><th scope="row">In Account with</th><td>{{ issuer_info.get('account_with') or issuer_info.get('name') or property.name }}</td></tr>
 </tbody>
 </table>
 </td>

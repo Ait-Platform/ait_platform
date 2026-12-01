@@ -2898,3 +2898,31 @@ local TEMP PostgreSQL (including `test_pm_month_end_workflow.py`, `test_pm_soa_c
 `test_pm_central_utilities_output.py`). Rendered SOA PDF visually inspected (`statement.png`).
 Python/Jinja2 syntax checks and `git diff --check` pass. No production database migration or
 write was executed. RCM, Folder Management, ProTrade and unrelated functionality remain on HOLD.
+
+
+## PM Owner Short Name for SOA Issuer Header & In Account with - 1 December 2026
+
+Focused presentation update reusing existing `bil_utilities_capture_audit` configuration
+storage (`kind='owner_short_name'` and `kind='soa_short_name'`, both <= 20 chars) — **no
+database migration required or executed**.
+
+1. **Optional Owner Short Name (`owner_short_name.py`, `owner_management.py`, `owner_assignment_preview.html`, `assigned_owners.html`):**
+   - Added optional **Short Name** field (max 100 chars, e.g. `Nanhoo` for Almond) and a
+     **Use Short Name on SOA for this property** checkbox to Owner Setup.
+   - Preserves all registered owners' full legal names (`bil_owner_identity.display_name`),
+     ownership records, Lease details, banking details and historical finalised statements.
+2. **SOA Short Name Selection & Display (`lease_soa_branding.py`, `pm_soa_branding.html`, `lease_soa_banking.py`, `pm_soa_statement.html`, `routes.py`):**
+   - Added **SOA Issuer Short Name** selector on the property Letterhead / SOA Branding hub
+     so managers can select or clear any active registered owner's Short Name for the SOA.
+   - When selected (e.g. `Nanhoo`), displays consistently across Preview, Print, PDF and Email:
+     - SOA header: **`NANHOO`**
+     - In Account with: **`Nanhoo`**
+   - When no Short Name is selected, retains the existing issuer name unchanged.
+   - Historical finalised SOAs retain their immutable `issuer_snapshot` untouched.
+
+Verification: Focused PM verification (**43 passed** across `test_pm_month_end_workflow.py`,
+`test_pm_soa_branding.py`, `test_pm_soa_banking.py`, `test_pm_soa_statement.py` and
+`test_pm_account_lifecycle.py`) including actual PDF and Email PDF text verification for
+`NANHOO` / `Nanhoo` and immutable finalised SOA preservation. Python/Jinja2 syntax checks
+and `git diff --check` pass. No database migration was added or run.
+RCM, Folder Management, ProTrade and unrelated functionality remain on HOLD.

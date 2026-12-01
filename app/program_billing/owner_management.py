@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 from app.extensions import db
 from app.program_billing.routes import billing_bp
+from app.program_billing import owner_short_name as short_names
 
 FIELDS = {'type':16,'name':200,'identity_number':80,'email':255,'phone':50,'residential_address':2000,'postal_address':2000}
 
@@ -88,7 +89,7 @@ def accessible_owner(owner_id):
 
 
 def owner_rows(property_id, include_inactive=False, include_history=False):
-    return [dict(r) for r in db.session.execute(text("""SELECT a.id AS assignment_id,a.ownership_percentage,o.id AS owner_id,
+    rows=[dict(r) for r in db.session.execute(text("""SELECT a.id AS assignment_id,a.ownership_percentage,o.id AS owner_id,
         ((a.effective_to IS NULL OR a.effective_to>CURRENT_DATE) AND (a.effective_from IS NULL OR a.effective_from<=CURRENT_DATE)) AS active,
         o.identity_type AS type,o.display_name AS name,o.identity_number,o.email,o.phone,o.residential_address,o.postal_address,o.created_by,a.effective_from,a.effective_to,a.created_at,a.supersedes_id,a.owner_identity_snapshot,
         NOT EXISTS(SELECT 1 FROM bil_property_ownership successor WHERE successor.supersedes_id=a.id) AS current_assignment
@@ -96,6 +97,12 @@ def owner_rows(property_id, include_inactive=False, include_history=False):
         WHERE a.property_id=:p AND p.manager_id=:u AND (:history OR NOT EXISTS(SELECT 1 FROM bil_property_ownership newer WHERE newer.supersedes_id=a.id))
         AND (:inactive OR ((a.effective_to IS NULL OR a.effective_to>CURRENT_DATE) AND (a.effective_from IS NULL OR a.effective_from<=CURRENT_DATE)))
         ORDER BY a.id"""),{'p':property_id,'u':current_user.id,'inactive':include_inactive,'history':include_history}).mappings().all()]
+    shorts=short_names.owner_short_names([r['owner_id'] for r in rows],db.session)
+    selected_oid=short_names.selected_soa_short_name_owner_id(property_id,db.session)
+    for r in rows:
+        r['short_name']=shorts.get(r['owner_id'],'')
+        r['use_short_name_on_soa']=bool(r['short_name'] and selected_oid==r['owner_id'])
+    return rows
 
 
 def fields(payload):
@@ -106,6 +113,7 @@ def fields(payload):
         result[key]=value.strip()
     if result['type'] not in ('individual','company','trust') or not result['name']:abort(400,description='Choose an owner type and enter a name.')
     if payload.get('postal_same') is True:result['postal_address']=result['residential_address']
+    result['short_name']=short_names.clean_short_name(payload.get('short_name',''))
     return result
 
 
@@ -123,10 +131,13 @@ def percentage(payload):
 @guarded
 def owner_search():
     query=request.args.get('q','').strip()[:200]
-    rows=db.session.execute(text("""SELECT o.id AS owner_id,o.identity_type AS type,o.display_name AS name,o.identity_number,o.email,o.phone,o.residential_address,o.postal_address
+    rows=[dict(r) for r in db.session.execute(text("""SELECT o.id AS owner_id,o.identity_type AS type,o.display_name AS name,o.identity_number,o.email,o.phone,o.residential_address,o.postal_address
         FROM bil_owner_identity o WHERE (o.created_by=:u OR EXISTS(SELECT 1 FROM bil_property_ownership a JOIN bil_property p ON p.id=a.property_id WHERE a.owner_id=o.id AND p.manager_id=:u))
-        AND (strpos(lower(o.display_name),lower(:q))>0 OR strpos(lower(coalesce(o.identity_number,'')),lower(:q))>0) ORDER BY o.display_name,o.id LIMIT 30"""),{'u':current_user.id,'q':query}).mappings().all()
-    return jsonify(owners=[dict(r) for r in rows])
+        AND (strpos(lower(o.display_name),lower(:q))>0 OR strpos(lower(coalesce(o.identity_number,'')),lower(:q))>0) ORDER BY o.display_name,o.id LIMIT 30"""),{'u':current_user.id,'q':query}).mappings().all()]
+    shorts=short_names.owner_short_names([r['owner_id'] for r in rows],db.session)
+    for r in rows:
+        r['short_name']=shorts.get(r['owner_id'],'')
+    return jsonify(owners=rows)
 
 
 @billing_bp.post('/billing/property-owner/<int:property_id>/owners',endpoint='owner_assign')
@@ -135,9 +146,11 @@ def owner_assign(property_id):
     payload=request.get_json(silent=True)
     if not isinstance(payload,dict):abort(400)
     if 'active' in payload and type(payload['active']) is not bool:abort(400)
+    if 'use_short_name_on_soa' in payload and type(payload['use_short_name_on_soa']) is not bool:abort(400)
     lock_property(property_id)
     share=percentage(payload)
     owner_id=payload.get('owner_id')
+    values=None
     if owner_id is not None:
         if type(owner_id) is not int or owner_id<=0:abort(400)
         if accessible_owner(owner_id) is None:abort(404)
@@ -159,6 +172,12 @@ def owner_assign(property_id):
     if payload.get('active') is False:
         assignment=next((r for r in owner_rows(property_id) if r['owner_id']==owner_id),None)
         if assignment:change_assignment(property_id,assignment['assignment_id'],{'active':False})
+    if values is not None and 'short_name' in payload:
+        short_names.save_owner_short_name(property_id,owner_id,values['short_name'],db.session,current_user.id)
+    if payload.get('use_short_name_on_soa') is True:
+        short_names.save_soa_short_name_selection(property_id,owner_id,db.session,current_user.id)
+    elif payload.get('use_short_name_on_soa') is False and short_names.selected_soa_short_name_owner_id(property_id,db.session)==owner_id:
+        short_names.save_soa_short_name_selection(property_id,None,db.session,current_user.id)
     result=owner_rows(property_id)
     db.session.commit()
     return jsonify(owners=result,property_id=property_id)
@@ -169,17 +188,29 @@ def owner_assign(property_id):
 def owner_edit(owner_id):
     payload=request.get_json(silent=True)
     if not isinstance(payload,dict):abort(400)
+    if 'use_short_name_on_soa' in payload and type(payload['use_short_name_on_soa']) is not bool:abort(400)
+    property_id=payload.get('property_id')
     if 'active' in payload:
-        property_id=payload.get('property_id');assignment_id=payload.get('assignment_id')
+        assignment_id=payload.get('assignment_id')
         if type(property_id) is not int or type(assignment_id) is not int:abort(400)
         lock_property(property_id)
         match=db.session.execute(text('SELECT owner_id FROM bil_property_ownership WHERE id=:a AND property_id=:p'),{'a':assignment_id,'p':property_id}).scalar_one_or_none()
         if match!=owner_id:abort(404)
+    elif property_id is not None:
+        if type(property_id) is not int or property_id<=0:abort(400)
+        lock_property(property_id)
     values=fields(payload);values.update(o=owner_id,u=current_user.id)
     updated=db.session.execute(text("""UPDATE bil_owner_identity SET identity_type=:type,display_name=:name,identity_number=NULLIF(:identity_number,''),email=:email,phone=:phone,residential_address=:residential_address,postal_address=:postal_address
         WHERE id=:o AND created_by=:u RETURNING id"""),values).scalar_one_or_none()
     if updated is None:abort(404)
     if 'active' in payload:change_assignment(property_id,assignment_id,{k:payload[k] for k in ('active','percentage') if k in payload})
+    if 'short_name' in payload:
+        short_names.save_owner_short_name(property_id,owner_id,values['short_name'],db.session,current_user.id)
+    if property_id is not None and 'use_short_name_on_soa' in payload:
+        if payload['use_short_name_on_soa']:
+            short_names.save_soa_short_name_selection(property_id,owner_id,db.session,current_user.id)
+        elif short_names.selected_soa_short_name_owner_id(property_id,db.session)==owner_id:
+            short_names.save_soa_short_name_selection(property_id,None,db.session,current_user.id)
     db.session.commit()
     flash("Owner changes saved.","success")
     return jsonify(owner_id=updated, message="Owner changes saved.")

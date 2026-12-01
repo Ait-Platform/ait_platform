@@ -5,6 +5,7 @@
     <div class="grid gap-4 md:grid-cols-2">
       <div><label for="owner-kind" class="mb-2 block text-sm font-semibold">Owner type</label><select id="owner-kind" data-owner-field="type" required class="w-full rounded-lg border border-slate-300 px-3 py-2"><option value="">Choose a type</option>{% for kind in ['Individual', 'Company', 'Trust'] %}<option value="{{ kind|lower }}">{{ 'Individual(s)' if kind == 'Individual' else kind }}</option>{% endfor %}</select></div>
       <div><label for="owner-name" class="mb-2 block text-sm font-semibold">Full name or registered name</label><input id="owner-name" data-owner-field="name" required maxlength="200" class="w-full rounded-lg border border-slate-300 px-3 py-2"></div>
+      <div><label for="owner-short_name" class="mb-2 block text-sm font-semibold">Short Name (optional)</label><input id="owner-short_name" data-owner-field="short_name" maxlength="100" placeholder="e.g. Nanhoo" class="w-full rounded-lg border border-slate-300 px-3 py-2"></div>
       {% for key, label, limit, kind in [('identity_number', 'ID / registration number', 80, 'text'), ('email', 'Email', 255, 'email'), ('phone', 'Telephone', 50, 'tel')] %}
       <div><label for="owner-{{ key }}" class="mb-2 block text-sm font-semibold">{{ label }}</label><input id="owner-{{ key }}" data-owner-field="{{ key }}" {% if key == 'identity_number' and owners_enabled %}required{% endif %} type="{{ kind }}" maxlength="{{ limit }}" class="w-full rounded-lg border border-slate-300 px-3 py-2"></div>
       {% endfor %}
@@ -13,6 +14,7 @@
       <div><label for="owner-{{ key }}" class="mb-2 block text-sm font-semibold">{{ label }}</label><textarea id="owner-{{ key }}" data-owner-field="{{ key }}" rows="3" maxlength="2000" class="w-full rounded-lg border border-slate-300 px-3 py-2"></textarea></div>
       {% endfor %}
     </div>
+    <label class="mt-4 flex items-center gap-2 text-sm font-medium"><input id="owner-use-soa-short-name" type="checkbox" class="rounded border-slate-300">Use Short Name on SOA for this property (Header: UPPERCASE · In Account with: Short Name)</label>
     <label class="mt-4 flex items-center gap-2 text-sm font-medium"><input id="owner-active" type="checkbox" checked>Active</label>
     <label class="mt-4 flex items-center gap-2 text-sm font-medium"><input id="owner-postal-same" type="checkbox" class="rounded border-slate-300">Postal address same as residential / registered address</label>
   </section>
@@ -36,6 +38,8 @@
   const enabled = dialog.dataset.ownersEnabled === 'true';
   const fields = Array.from(dialog.querySelectorAll('[data-owner-field]'));
   const active = document.getElementById('owner-active');
+  const shortNameInput = document.getElementById('owner-short_name');
+  const useSoaShortName = document.getElementById('owner-use-soa-short-name');
   const samePostal = document.getElementById('owner-postal-same');
   const residential = document.getElementById('owner-residential_address');
   const postal = document.getElementById('owner-postal_address');
@@ -44,6 +48,12 @@
   const existing = document.getElementById('owner-existing-selection');
   const message = document.getElementById('owner-preview-message');
   let selectedProperty = null, editUrl = null, mode = 'new', saving = false, editable = true, assignmentOnly = false;
+  function syncShortNameToggle() {
+    const hasShort = Boolean(shortNameInput.value.trim());
+    useSoaShortName.disabled = assignmentOnly || !hasShort;
+    if (!hasShort) useSoaShortName.checked = false;
+  }
+  shortNameInput.addEventListener('input', syncShortNameToggle);
   function syncPostal() {
     postal.readOnly = samePostal.checked;
     if (samePostal.checked) postal.value = residential.value;
@@ -52,12 +62,13 @@
   residential.addEventListener('input', syncPostal);
   function resetFields() {
     for (const field of fields) {field.value = '';field.disabled=false;}
-    samePostal.checked = false; active.checked = true; syncPostal();
+    samePostal.checked = false; active.checked = true; useSoaShortName.checked = false; syncPostal();
     document.getElementById('owner-percentage').disabled = false;
     document.getElementById('owner-identity_number').required = enabled;
     existing.value = '';
     document.getElementById('owner-existing-percentage').value = '';
     editable = true; assignmentOnly=false; samePostal.disabled=false;
+    syncShortNameToggle();
   }
   function selectPanel(key) {
     for (const panel of dialog.querySelectorAll('[data-owner-panel]'))
@@ -79,6 +90,7 @@
     dialog.dataset.assignmentId = owner.assignment_id;
     document.getElementById('owner-property-name').textContent = button.dataset.ownerPropertyName || owner.name;
     for (const field of fields) field.value = owner[field.dataset.ownerField] ?? '';
+    useSoaShortName.checked = Boolean(owner.use_short_name_on_soa);
     document.getElementById('owner-percentage').value = owner.ownership_percentage ?? '';
     document.getElementById('owner-percentage').disabled = false;
     document.getElementById('owner-identity_number').required = false;
@@ -92,6 +104,7 @@
       samePostal.disabled=true;
       editUrl='/billing/property-owner/'+selectedProperty+'/assignments/'+owner.assignment_id;
     }
+    syncShortNameToggle();
     editable=enabled && validContext;
     save.disabled=!editable;
     message.textContent=!enabled ? dialog.dataset.unavailableReason
@@ -147,6 +160,7 @@
       if (invalid) {message.textContent=invalid.validationMessage || 'Review the highlighted owner fields before saving.';return;}
       payload = Object.fromEntries(fields.map(field => [field.dataset.ownerField,field.value.trim()]));
       payload.postal_same = samePostal.checked; payload.active = active.checked;
+      payload.use_short_name_on_soa = Boolean(payload.short_name) && useSoaShortName.checked;
       if (editUrl) {payload.property_id=Number(selectedProperty); payload.assignment_id=Number(dialog.dataset.assignmentId);}
     }
     if (assignmentOnly) payload={percentage:document.getElementById('owner-percentage').value,active:active.checked};

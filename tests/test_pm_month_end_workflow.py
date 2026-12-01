@@ -637,6 +637,96 @@ class StatementLayoutAndBalancesTests(unittest.TestCase):
                 self.assertIsNone(err)
                 self.assertEqual(selected['id'], 11)
 
+    def test_owner_short_name_nanhoo_on_soa_preview_pdf_email_and_finalised_preservation(self):
+        from app.program_billing import owner_short_name
+        self.session.execute(text('''CREATE TEMP TABLE bil_owner_identity(
+            id integer PRIMARY KEY, display_name text, email text, phone text,
+            residential_address text, postal_address text)'''))
+        self.session.execute(text('''CREATE TEMP TABLE bil_property_ownership(
+            id integer PRIMARY KEY, property_id integer, owner_id integer,
+            supersedes_id integer, effective_from date, effective_to date)'''))
+        self.session.execute(text(
+            "INSERT INTO bil_owner_identity VALUES(501,'Nanhoo Family Trust','accounts@nanhoo.co.za','031 555 0199','12 Coastal Rd','PO Box 100')"
+        ))
+        self.session.execute(text("INSERT INTO bil_property_ownership VALUES(601,26,501,NULL,'2020-01-01',NULL)"))
+        self.session.commit()
+        self.assertEqual(self.select().status_code, 204)
+
+        # 1. Save optional Short Name 'Nanhoo' for owner 501 without modifying legal name
+        owner_short_name.save_owner_short_name(26, 501, 'Nanhoo', self.session, 7)
+        self.session.commit()
+        self.assertEqual(self.session.scalar(text('SELECT display_name FROM bil_owner_identity WHERE id=501')), 'Nanhoo Family Trust')
+        self.assertEqual(owner_short_name.owner_short_names([501], self.session), {501: 'Nanhoo'})
+
+        # 2. Before selecting Short Name for SOA: existing issuer name is retained
+        before_page = self.client.get(self.statement_url() + '?month=2026-10', headers=self.headers)
+        before_tree = html.fromstring(before_page.data)
+        self.assertEqual(before_tree.xpath('string(//*[contains(@class,"soa-issuer-name")])').strip(), 'Nanhoo Family Trust')
+        self.assertIn('Nanhoo Family Trust', before_tree.xpath('string(//tr[th[text()="In Account with"]]/td)'))
+
+        # 3. Select Short Name via Letterhead / SOA Branding hub (cross-owner rejected with 404)
+        brand_url = '/manager/tenant_accounts/26/branding'
+        brand_page = self.client.get(brand_url, headers=self.headers)
+        self.assertEqual(brand_page.status_code, 200, brand_page.text)
+        self.assertIn('Nanhoo — Nanhoo Family Trust', brand_page.text)
+        self.assertEqual(
+            self.client.post(brand_url, data=dict(csrf_token=self.csrf, action='select_short_name', owner_id='999'), headers=self.headers).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.post(brand_url, data=dict(csrf_token=self.csrf, action='select_short_name', owner_id='501'), headers=self.headers).status_code,
+            302,
+        )
+
+        # 4. SOA Preview displays Header: NANHOO and In Account with: Nanhoo (and preserves banking & contact details)
+        after_page = self.client.get(self.statement_url() + '?month=2026-10', headers=self.headers)
+        after_tree = html.fromstring(after_page.data)
+        self.assertEqual(after_tree.xpath('string(//*[contains(@class,"soa-issuer-name")])').strip(), 'NANHOO')
+        self.assertEqual(after_tree.xpath('string(//tr[th[text()="In Account with"]]/td)').strip(), 'Nanhoo')
+        self.assertIn('accounts@nanhoo.co.za', after_page.text)
+        self.assertIn('031 555 0199', after_page.text)
+
+        # 5. Actual PDF and Email reuse the exact same NANHOO / Nanhoo presentation
+        import importlib.util
+        import fitz
+        spec = importlib.util.spec_from_file_location('isolated_soa_pdf_short', Path('app/utils/pdf_render.py'))
+        renderer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(renderer)
+        pdf_url = after_tree.xpath('//a[text()="Download PDF"]/@href')[0]
+        with patch.dict(sys.modules, {'app.utils.pdf_render': renderer}):
+            pdf_res = self.client.get(pdf_url, headers=self.headers)
+        self.assertEqual(pdf_res.status_code, 200)
+        with fitz.open(stream=pdf_res.data, filetype='pdf') as doc:
+            pdf_text = ''.join(p.get_text() for p in doc)
+        self.assertIn('NANHOO', pdf_text)
+        self.assertIn('In Account with', pdf_text)
+        self.assertIn('Nanhoo', pdf_text)
+
+        email_fields = {e.get('name'): e.get('value', '') for e in after_tree.xpath('//*[@id="statement-email"]//input')}
+        email_fields.update(to_email='tenant@example.com', subject='SOA', body_text='Attached.')
+        with patch.dict(sys.modules, {'app.utils.pdf_render': renderer}), patch.object(self.output, 'email_pdf', return_value=True) as sender:
+            self.assertEqual(self.client.post(self.statement_url(), data=email_fields, headers=self.headers).status_code, 302)
+            sender.assert_called_once()
+            with fitz.open(stream=sender.call_args.args[2], filetype='pdf') as email_doc:
+                email_pdf_text = ''.join(p.get_text() for p in email_doc)
+            self.assertIn('NANHOO', email_pdf_text)
+            self.assertIn('Nanhoo', email_pdf_text)
+
+        # 6. Finalise October SOA, then clear Short Name selection -> finalised Oct keeps NANHOO/Nanhoo while Nov reverts to full legal name
+        fin_form = after_tree.xpath('//*[@id="statement-finalise-form"]')[0]
+        fin_data = {e.get('name'): e.get('value', '') for e in fin_form.xpath('.//input')}
+        self.assertEqual(self.client.post(self.statement_url(), data=fin_data, headers=self.headers).status_code, 302)
+        self.assertEqual(
+            self.client.post(brand_url, data=dict(csrf_token=self.csrf, action='select_short_name', owner_id=''), headers=self.headers).status_code,
+            302,
+        )
+        oct_locked = html.fromstring(self.client.get(self.statement_url() + '?month=2026-10', headers=self.headers).data)
+        self.assertEqual(oct_locked.xpath('string(//*[contains(@class,"soa-issuer-name")])').strip(), 'NANHOO')
+        self.assertEqual(oct_locked.xpath('string(//tr[th[text()="In Account with"]]/td)').strip(), 'Nanhoo')
+        nov_live = html.fromstring(self.client.get(self.statement_url() + '?month=2026-11', headers=self.headers).data)
+        self.assertEqual(nov_live.xpath('string(//*[contains(@class,"soa-issuer-name")])').strip(), 'Nanhoo Family Trust')
+        self.assertEqual(nov_live.xpath('string(//tr[th[text()="In Account with"]]/td)').strip(), 'Nanhoo Family Trust')
+
 
 if __name__ == '__main__':
     unittest.main()

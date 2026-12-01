@@ -78,7 +78,8 @@ class BankEditCheck(unittest.TestCase):
         self.assertEqual(self.client.post(other,data=updated).status_code,404)
         self.assertEqual(self.client.post(self.url(),data=updated).status_code,404)
         # Linking from a second portfolio makes shared register editing unavailable.
-        self.assertEqual(self.client.post(other,data=data).status_code,302)
+        self.assertEqual(self.client.post(other,data=data).status_code,404)
+        self.sql('INSERT INTO bil_property_payment_account(id,property_id,bank_detail_id,for_rental,for_utilities,created_by) SELECT gen_random_uuid(),27,bank_detail_id,false,false,8 FROM bil_property_payment_account WHERE property_id=26 LIMIT 1');self.session.commit()
         self.sign_in(7)
         self.assertEqual(self.client.get(edit_url).status_code,404)
         self.assertEqual(self.client.post(self.url(),data=updated).status_code,404)

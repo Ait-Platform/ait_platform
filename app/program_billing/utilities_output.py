@@ -128,6 +128,10 @@ def email_pdf(address,data,pdf):
     transport = current_app.extensions.get('mail')
     if current_app.config.get('MAIL_SUPPRESS_SEND') or getattr(transport, 'suppress', False):
         raise RuntimeError('Mail transport is suppressed; no SMTP acceptance occurred')
+    if data['report']=='tenant_statement':
+        from app.utils.mailer import send_standard_report_email
+        return send_standard_report_email(address,data['email_subject'],'',pdf,
+            'Tenant-SOA-'+data['item_label']+'.pdf',message=data['email_message'],document_label='Statement of Account')
     return send_pdf_email(address,data['property']['name']+' — '+data['title'],'Please find the requested Utilities report attached.',pdf,'Utilities-'+data['report']+'.pdf')
 
 

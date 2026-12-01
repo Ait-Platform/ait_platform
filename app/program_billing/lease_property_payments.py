@@ -32,7 +32,8 @@ def readiness():
 def accounts(property_id):
     return [dict(r) for r in db.session.execute(text('''SELECT a.*,b.bank_name,b.branch_name,b.account_holder,b.account_number,b.account_type,b.branch_code
         FROM bil_property_payment_account a JOIN bil_bank_detail b ON b.id=a.bank_detail_id
-        WHERE a.property_id=:p ORDER BY a.created_at,a.id'''),{'p':property_id}).mappings()]
+        JOIN bil_property p ON p.id=a.property_id
+        WHERE a.property_id=:p AND p.manager_id=:u ORDER BY a.created_at,a.id'''),{'p':property_id,'u':current_user.id}).mappings()]
 
 
 def existing_property_accounts(property_id):
@@ -47,7 +48,12 @@ def existing_property_accounts(property_id):
 
 def register_accounts():
     """Central bank register; property names remain scoped to the authorized manager."""
-    rows=[dict(r) for r in db.session.execute(text('SELECT * FROM bil_bank_detail ORDER BY bank_name,account_holder,id')).mappings()]
+    legacy='bank_detail_id' in {c['name'] for c in inspect(db.session.connection()).get_columns('bil_property')}
+    direct=' OR EXISTS (SELECT 1 FROM bil_property p WHERE p.bank_detail_id=b.id AND p.manager_id=:u)' if legacy else ''
+    rows=[dict(r) for r in db.session.execute(text('''SELECT b.* FROM bil_bank_detail b WHERE
+        EXISTS (SELECT 1 FROM bil_property_payment_account a JOIN bil_property p ON p.id=a.property_id
+          WHERE a.bank_detail_id=b.id AND p.manager_id=:u)'''+direct+
+        ' ORDER BY bank_name,account_holder,id'),{'u':current_user.id}).mappings()]
     links=db.session.execute(text("""SELECT a.bank_detail_id,p.id,p.name
         FROM bil_property_payment_account a JOIN bil_property p ON p.id=a.property_id
         WHERE p.manager_id=:u AND p.is_archived=false ORDER BY p.name,p.id"""),
@@ -103,7 +109,8 @@ def association_readiness():
 def allocate_existing(property_id,form):
     try:identifier=int(form.get('bank_detail_id',''))
     except (ValueError,TypeError):abort(404)
-    if not db.session.execute(text('SELECT 1 FROM bil_bank_detail WHERE id=:b'),{'b':identifier}).first():abort(404)
+    db.session.execute(text('SELECT pg_advisory_xact_lock(724831902)'))
+    if identifier not in {a['id'] for a in register_accounts()}:abort(404)
     # Never overwrite historical allocation flags when reselecting an existing link.
     db.session.execute(text("""INSERT INTO bil_property_payment_account
         (id,property_id,bank_detail_id,for_rental,for_utilities,created_by)
@@ -144,16 +151,42 @@ def add_account(property_id,form):
     values={k:values[k] for k in BANK_FIELDS}
     # Serialize register additions across properties to avoid duplicate bank identities.
     db.session.execute(text("SELECT pg_advisory_xact_lock(724831902)"))
-    existing=db.session.execute(text("""SELECT * FROM bil_bank_detail
-        WHERE account_number=:account_number AND branch_code=:branch_code
-        AND lower(trim(bank_name))=lower(:bank_name) ORDER BY id"""),values).mappings().all()
+    # Accounts without portfolio provenance cannot be discovered or adopted by ID.
+    visible=register_accounts()
+    existing=[row for row in visible if row['account_number']==values['account_number']
+        and row['branch_code']==values['branch_code']
+        and row['bank_name'].strip().lower()==values['bank_name'].lower()]
     if existing:
-        if not any(all((row[k] or '').strip()==values[k] for k in BANK_FIELDS) for row in existing):
-            raise ValueError('This account is already registered with different details. Select the existing account; it was not overwritten.')
-        return
-    db.session.execute(text("""INSERT INTO bil_bank_detail
-        (bank_name,branch_name,account_holder,account_number,account_type,branch_code)
-        VALUES (:bank_name,:branch_name,:account_holder,:account_number,:account_type,:branch_code)"""),values)
+        match=next((row for row in existing if all((row[k] or '').strip()==values[k] for k in BANK_FIELDS)),None)
+        if match is None:raise ValueError('This account is already registered with different details. Edit the existing account instead.')
+        identifier=match['id']
+    else:
+        identifier=db.session.execute(text("""INSERT INTO bil_bank_detail
+            (bank_name,branch_name,account_holder,account_number,account_type,branch_code)
+            VALUES (:bank_name,:branch_name,:account_holder,:account_number,:account_type,:branch_code)
+            RETURNING id"""),values).scalar_one()
+    # The property association supplies ownership provenance; no payment purpose
+    # or receiving-account selection is inferred in the current register schema.
+    legacy=bool(association_readiness())
+    flags=account_input(form) if legacy else dict(for_rental=False,for_utilities=False)
+    db.session.execute(text("""INSERT INTO bil_property_payment_account
+        (id,property_id,bank_detail_id,for_rental,for_utilities,created_by)
+        VALUES (:id,:p,:b,:r,:v,:u) ON CONFLICT (property_id,bank_detail_id) DO NOTHING"""),
+        dict(id=uuid.uuid4(),p=property_id,b=identifier,r=flags['for_rental'],v=flags['for_utilities'],u=current_user.id))
+
+
+def select_soa_account(property_id,form):
+    if 'bank_detail_id' not in {c['name'] for c in inspect(db.session.connection()).get_columns('bil_property')}:
+        abort(503,description='The existing property bank selection field is unavailable; no schema was changed.')
+    try:identifier=int(form.get('bank_detail_id',''))
+    except (ValueError,TypeError):abort(404)
+    # Share the register lock with account edits/creation, then recheck association.
+    db.session.execute(text('SELECT pg_advisory_xact_lock(724831902)'))
+    if identifier not in {a['bank_detail_id'] for a in existing_property_accounts(property_id)}:abort(404)
+    result=db.session.execute(text("""UPDATE bil_property SET bank_detail_id=:b
+        WHERE id=:p AND manager_id=:u AND is_archived=false"""),dict(b=identifier,p=property_id,u=current_user.id))
+    if result.rowcount!=1:abort(404)
+
 
 
 def select_certificate_account(property_id,draft,form):
@@ -226,7 +259,7 @@ def snapshot_errors(items):
 
 def log_banking_integrity(error,action):
     """Log PostgreSQL identifiers only, never exception text/SQL/request values."""
-    allowed={'edit_account','add_account','allocate_existing','apply','save_utilities','reuse_utilities'}
+    allowed={'edit_account','add_account','allocate_existing','apply','save_utilities','reuse_utilities','select_soa_account'}
     action=action if action in allowed else 'unknown'
     original=error.orig
     diagnostic=getattr(original,'diag',None)
@@ -259,7 +292,10 @@ def workspace(property_id):
                 if lease_reason:abort(503,description=lease_reason)
                 select_certificate_account(property_id,draft,request.form)
                 flash('Payment account selected for this lease. Its particulars were saved to the draft.','success')
-            elif action=='add_account':add_account(property_id,request.form);db.session.commit();flash('Bank account saved to the register. Select it to link it to a property.','success')
+            elif action=='add_account':add_account(property_id,request.form);db.session.commit();flash('Bank account saved and linked to this property. Select it below for tenant statements.','success')
+            elif action=='select_soa_account':
+                select_soa_account(property_id,request.form);db.session.commit()
+                flash('Receiving account selected for new tenant statements. Saved documents are unchanged.','success')
             elif action=='edit_account':
                 edit_account(request.form);db.session.commit()
                 flash('Bank account updated successfully. Property associations and historical lease snapshots are unchanged.','success')
@@ -291,5 +327,6 @@ def workspace(property_id):
         try:editable_account(account['id']);account['can_edit']=True
         except NotFound:account['can_edit']=False
     return render_pm_template('program_billing/lease_property_banking.html',title='Banking Details',property=prop,lease_draft=draft,
-        unavailable=reason or lease_reason,bank_unavailable=bank_reason,errors=errors,accounts=[] if reason else accounts(property_id),register=register,editing=editing,arrangements=[] if reason else arrangements(property_id),
+        unavailable=reason or lease_reason,bank_unavailable=bank_reason,errors=errors,accounts=[] if reason else existing_property_accounts(property_id),register=register,editing=editing,arrangements=[] if reason else arrangements(property_id),
+        soa_bank_id=db.session.execute(text("SELECT to_jsonb(p)->>'bank_detail_id' FROM bil_property p WHERE id=:p AND manager_id=:u"),dict(p=property_id,u=current_user.id)).scalar(),
         saved_banking=draft['items'].get('_banking_utilities',{}) if draft else {},signed_lease=signed(draft) if draft else False),400 if errors else 200

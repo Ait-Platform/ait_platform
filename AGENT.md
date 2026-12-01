@@ -2659,3 +2659,47 @@ cannot create another credit. Forward request-table DDL and rollback are tested 
 TEMP tables only. Python/Jinja syntax and patch-format checks pass. These automated
 local results do not establish live Windows/production joining. Production foundation
 readiness and rcm_join_requests_005 remain separate approval dependencies.
+
+
+## PM tenant SOA banking and read-only preflight - 1 December 2026
+
+User-authorised scope: deploy the revised PM read-only preflight and add receiving
+bank details to tenant SOA. Reuse bil_bank_detail, bil_property_payment_account and
+bil_property.bank_detail_id; no new banking schema or migration. The existing
+pm_bank_id_003 repairs bank ID generation only and was tested on local TEMP tables.
+Banking Details from the Tenant Ledger supports capture/edit, portfolio account
+reuse and an explicit per-property Tenant SOA receiving-account selection. Multiple
+properties may share an account. New captures establish property-link provenance
+without inferring rental/utilities purpose or changing the designated account.
+Never expose/adopt unrelated managers' accounts through a global register or ID;
+unlinked legacy rows without portfolio provenance remain hidden. Preserve existing
+cross-portfolio/archived-account edit restrictions and legacy property bank links.
+
+New statements show Account Holder, Bank Name, Account Number, Branch Code,
+Account Type and Payment Reference in one table. Reference is the persisted permanent
+debtor code, never recalculated from an edited name or replaced by a legacy alias.
+Absent code schema shows a pending-reference notice; no migration is auto-run.
+Preview/Print/PDF/Email reuse the statement content. Email reuses the standard AIT
+mailer and existing durable PM Output duplicate-send receipts, with signed stale-
+preview checks, CSRF and current property/tenant ownership. Saved historical PDFs
+and lease snapshots are never regenerated or rewritten. Ledger arithmetic, METSOA,
+tariffs, token charging and existing financial records remain unchanged.
+
+The revised preflight was first published in 68144103964a5614ea178dcc0270c6905cb4bfb2.
+Run scripts/pm_debtor_lifecycle_preflight.py --expected-commit with the exact final
+deployed SHA. It verifies the live unit/property trigger/function rather than
+blanket-rejecting it: the reviewed UPDATE OF property_id,sectional_unit_id trigger
+is not invoked by the customer_code-only backfill. Preserve the trigger and its
+integrity function. Identity, full ancestry/plan, schema/privilege/collision,
+relationship consistency and SELECT-only code projection checks remain fail-closed.
+The script is read-only and grants no migration approval. See
+[preflight instructions](docs/pm_debtor_lifecycle_preflight.md) and
+[SOA banking implementation and verification](docs/pm_soa_banking.md).
+
+Verification: 76 focused tests passed; 3 older tests skipped. Coverage includes
+local guarded TEMP PostgreSQL integration, actual PDF rendering and visual inspection,
+headless print/email controls, and existing PM/shared Output regressions. Three older bank tests still require the absent external owner-stage2
+worktree; the new self-contained suite covers the banking operations and ID repair.
+Production preflight, production banking readiness, native Windows printing and real
+email delivery remain unverified. No production migration or record was changed.
+RCM, Folder Management and all unrelated functionality remain on HOLD.

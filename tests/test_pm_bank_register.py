@@ -37,11 +37,11 @@ class BankRegisterCheck(unittest.TestCase):
         self.sql("UPDATE alembic_version SET version_num='pm_bank_register_002' WHERE version_num='pm_lease_payments_001'")
         self.sql("INSERT INTO bil_property(id,name,address,manager_id,is_archived) VALUES(128,'Second property','Synthetic address',7,false)")
         self.session.commit()
-        # Account creation writes only to the register, with no inferred allocation.
+        # Creation establishes an owned property link, without inferring a payment purpose.
         self.assertEqual(self.account(for_rental='',for_utilities='').status_code,302)
         self.assertEqual(self.account(for_rental='',for_utilities='').status_code,302)
         self.assertEqual(self.sql('SELECT count(*) FROM bil_bank_detail').scalar(),1)
-        self.assertEqual(self.sql('SELECT count(*) FROM bil_property_payment_account').scalar(),0)
+        self.assertEqual(self.sql('SELECT count(*) FROM bil_property_payment_account').scalar(),1)
         bank=self.sql('SELECT id FROM bil_bank_detail').scalar()
         data={'action':'allocate_existing','bank_detail_id':str(bank)}
         self.assertEqual(self.client.post(self.url(),data=data).status_code,302)

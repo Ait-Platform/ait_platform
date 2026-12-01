@@ -74,7 +74,7 @@ class BankingSOATests(unittest.TestCase):
         ledger=self.session.execute(text('SELECT * FROM bil_tenant_ledger ORDER BY id')).all()
         page=self.client.get(self.statement_url(),headers=self.headers);self.assertEqual(page.status_code,200,page.text)
         tree=html.fromstring(page.data);banktext=tree.xpath('string(//*[@id="tenant-statement-banking"])')
-        for value in ('Account Holder','Bank Name','Account Number','Branch Code','Account Type','Payment Reference','Portfolio Holder','0012345678','NAT011'):
+        for value in ('Account Holder','Bank','Branch','Bank Code','Account Number','Account Type','Reference','Portfolio Holder','Central','0012345678','NAT011'):
             self.assertIn(value,banktext)
         self.assertFalse(tree.xpath('//*[@id="tenant-statement-banking"]/ancestor::*[contains(@class,"soa-no-print")]'))
         captured=[]

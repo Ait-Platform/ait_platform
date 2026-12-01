@@ -124,6 +124,24 @@ permission to modify production.
 | Port | `5432` |
 | PostgreSQL version at verification | 18.3 |
 
+### Explicit PM debtor lifecycle execution exception - 1 December 2026
+
+The user explicitly authorises production execution of pm_debtor_lifecycle_001 only
+against the reviewed deployed commit df636af8f0e8388f9b18d70ba86f1461ad606d07.
+The separate restored-database rehearsal is explicitly waived for this execution.
+Record its status as NOT PERFORMED / USER-APPROVED EXCEPTION, never as a passed
+rehearsal. The user confirms backup 2026-12-01T03:45Z.dir.tar.gz, two additional
+available backups and seven-day recovery coverage. Retain every database identity,
+source/ancestry/preflight, single-transaction, rollback and pre-commit verification
+guard. Do not introduce another approval or rehearsal gate for this authorised plan.
+This exception is limited to this revision/plan; the general protocol is unchanged.
+The self-contained command is docs/pm_debtor_lifecycle_execute_authorised.sh and
+records the approval/exception in its execution output. **Production completion
+recorded (1 December 2026):** The user confirms production migration
+`pm_debtor_lifecycle_001` has been successfully committed and verified. **Do not
+rerun `pm_debtor_lifecycle_001`.** RCM, Folder Management, ProTrade and unrelated
+functionality remain on HOLD.
+
 ### Mandatory migration protocol
 
 1. Use the Render service's assigned `DATABASE_URL`.
@@ -158,6 +176,8 @@ permission to modify production.
 12. Execute migrations transactionally where supported and verify the results,
     including the resulting heads, required schema and preservation of existing
     data. Avoid application startup maintenance when running migration tooling.
+
+**Deployment coordination:** Application deployments requiring database schema changes must be coordinated with their required migrations to prevent production schema incompatibility.
 
 The PostgreSQL version above records the verification date's version; evaluate
 compatibility if it changes rather than treating that snapshot as a permanent
@@ -2703,3 +2723,72 @@ worktree; the new self-contained suite covers the banking operations and ID repa
 Production preflight, production banking readiness, native Windows printing and real
 email delivery remain unverified. No production migration or record was changed.
 RCM, Folder Management and all unrelated functionality remain on HOLD.
+
+
+## PM month-end workflow, Rent/METSOA Registers and SOA layout - 1 December 2026
+
+**Completed production migration:** Production migration `pm_debtor_lifecycle_001` has
+been successfully committed and verified by the user. **Do not rerun it.** No new
+database migration or production write is required or executed by this work.
+
+1. **Archived Debtors navigation:** Archiving a debtor returns to the active Debtor
+   Register (`debtors=1`) under an active debtor context when available (hiding the
+   archived-debtor ledger banner on the active register). Archived debtors remain
+   accessible through Archived Debtors with preserved historical transactions,
+   outstanding balances, historical statements, payment collection and Restore.
+   No transactions are ever transferred between debtors.
+2. **Permanent Debtor Codes:** PM displays the persisted permanent debtor code
+   (`bil_tenant.customer_code`, e.g. `MAR014`) throughout Fixed Charges, Rent
+   Register, Tenant Register/Selection, Tenant Ledger, SOA and payment references.
+   Legacy `TR-...` references remain preserved internally in tenant notes and
+   `tenant_reference.resolve()` for historical integrity.
+3. **Debtor Receiving Bank Account:** Add/Edit Debtor now includes a Receiving Bank
+   Account selector populated strictly from the manager's existing PM Banking
+   Register (`bil_bank_detail` / `bil_property_payment_account` / `bil_property`)
+   and persisted to the existing `bil_tenant.bank_detail_id` column. The same bank
+   account may serve multiple debtors and properties within the manager's portfolio;
+   cross-manager accounts are rejected. The standalone Banking Details button was
+   removed from the Tenant Ledger. SOA automatically retrieves the debtor's assigned
+   receiving bank account (including `Branch`) and falls back to the existing
+   property-level receiving account (`bil_property.bank_detail_id`), preserving
+   existing property banking associations and historical statements.
+4. **Fixed Charges — Rent Register:** Lease remains the single source of rental
+   amounts (no duplicate manual rent capture). Lease-to-debtor linkage in
+   `lease_soa_rent_plan.py` now resolves Lease Kit drafts by explicit `tenant_id`,
+   verified `identity_number`/`tenant_reference` when `tenant_id` was dropped,
+   non-draft active statuses, and existing `bil_lease` records. Monthly rent
+   schedules retrieve initial rent and scheduled lease increases (`adjustment_1..3`).
+   The Rent Register displays **Month | Debtor Code | Rental Amount | Status | Action**
+   and uses the shared atomic `lease_soa_posting.post_register_charge()` primitive
+   to post a selected due month as `Rent Due`, mark it `Posted` (`Closed`), and
+   prevent duplicate posting without enabling automatic posting merely because a
+   lease exists.
+5. **METSOA Register:** Existing METSOA calculations, tariffs and report layout
+   remain completely unchanged. `lease_soa_metsoa_register.py` reuses the existing
+   append-only `bil_utilities_capture_audit` (`kind='metsoa_register'`) table and
+   shared `lease_soa_posting.post_register_charge()` primitive to implement
+   **Generated METSOA -> METSOA Register -> Assign to Debtor -> Post to SOA -> Close**.
+   The register displays **Month | Property | METSOA Amount | Assigned Debtor | Status | Action**,
+   enforces active property-debtor assignment, atomically posts `Metro Charges` and
+   closes the METSOA in one transaction, prevents duplicate posting, preserves the
+   original METSOA and ledger linkage, and retains View / Print access. Corrections
+   for both Rent and METSOA use the existing audited reversal mechanism in
+   `lease_soa_corrections.py`.
+6. **Statement of Account Layout:** `pm_soa_statement.html`, `pm_soa_bank_table.html`,
+   `pm_soa_pdf_base.html` and `pm_soa_statement.css` match the supplied Access report
+   (`rpt21NanSoa.pdf` / `01-06-2026-Soa.pdf`) across Preview, Print, PDF and Email:
+   letterhead/logo + centered Statement of Account + issuer contact header;
+   side-by-side **Details Section** and **Direct Payment Details** (with permanent
+   debtor code as Reference); prominent bold centered balance callout handling
+   debit (`Is Now Due`), zero and credit balances; **No. | Date | Details | Debit | Credit | Balance**
+   transaction table with Opening Balance, running balance and right-aligned
+   monetary columns; and `E&OE` (left) / page numbering (right) footer.
+
+Verification: **153 passed, 26 subtests passed** on guarded local TEMP PostgreSQL
+(`test_pm_month_end_workflow.py` plus full PM SOA banking, statement, debtors,
+lifecycle, rent plan, METSOA transfer, fixed, ledger, corrections, branding,
+navigation, recent, reminders, utilities and central utilities output suites).
+Actual rendered PDF was inspected visually (`tmp/pm-soa-banking-review/statement.png`)
+and matches the reference layout. Python and Jinja2 syntax checks and `git diff --check`
+pass. No production database migration or write was executed.
+RCM, Folder Management, ProTrade and unrelated functionality remain on HOLD.

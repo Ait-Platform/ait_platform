@@ -3131,8 +3131,13 @@ def tenant_accounts():
     if ledger_workflow and selected_property is None:
         return redirect(url_for('billing_bp.learner_dashboard',workflow='ledger'))
     tenants=tenants_for(selected_id) if selected_property else []
-    if ledger_workflow and len(tenants)==1:
-        return redirect(url_for('billing_bp.pm_soa_ledger',property_id=selected_id,tenant_id=tenants[0]['id']))
+    active_tenants=[t for t in tenants if not t['archived']]
+    if ledger_workflow:
+        if len(active_tenants)==1:
+            return redirect(url_for('billing_bp.pm_soa_ledger',property_id=selected_id,tenant_id=active_tenants[0]['id']))
+        if not active_tenants and tenants:
+            return redirect(url_for('billing_bp.pm_soa_ledger',property_id=selected_id,tenant_id=tenants[0]['id'],debtors='1'))
+        tenants=active_tenants
     return render_template('program_billing/tenant_accounts.html',tenants=tenants,
         properties=properties,selected_property=selected_property,ledger_workflow=ledger_workflow)
 
@@ -3183,9 +3188,11 @@ def pm_soa_statement(property_id,tenant_id):
     prop=property_details(property_id)
     tenant=next((t for t in tenants_for(property_id) if t['id']==tenant_id),None)
     if tenant is None:abort(404)
-    from .lease_soa_banking import receiving_account,output
+    from .lease_soa_banking import receiving_account,issuer_details,output
+    branding_rows=selected(property_id)
+    banking=receiving_account(property_id,tenant_id=tenant_id)
     return output(dict(property=prop,tenant=tenant,statement=statement(tenant_id,request.args if request.method=='GET' else request.form),
-        branding_rows=selected(property_id),banking=receiving_account(property_id)))
+        branding_rows=branding_rows,banking=banking,issuer=issuer_details(property_id,branding_rows,banking)))
 
 
 
@@ -3265,7 +3272,11 @@ def pm_soa_save_debtor(property_id,tenant_id):
         flash(message,'success')
         remaining=tenants_for(property_id)
         if remaining:
-            target=next((t['id'] for t in remaining if t['id']==tenant_id),remaining[0]['id'])
+            active=[t for t in remaining if not t['archived']]
+            if active:
+                target=next((t['id'] for t in active if t['id']==tenant_id),active[0]['id'])
+            else:
+                target=next((t['id'] for t in remaining if t['id']==tenant_id),remaining[0]['id'])
             return redirect(url_for('billing_bp.pm_soa_ledger',property_id=property_id,tenant_id=target,debtors='1'))
         return redirect(url_for('billing_bp.tenant_accounts',property_id=property_id,workflow='ledger'))
     try:
@@ -3354,12 +3365,22 @@ def pm_soa_fixed_page(property_id,tenant_id,error=None,status=200,section=None):
         return render_template('program_billing/pm_soa_fixed.html',property=prop,tenant=tenant),status
     if section=='utilities':
         from .lease_soa_metsoa import list_charges
-        from werkzeug.exceptions import ServiceUnavailable
+        from . import lease_soa_metsoa_register as metsoa_register
+        from werkzeug.exceptions import ServiceUnavailable,HTTPException
         try:charges=list_charges(property_id,tenant_id)
         except ServiceUnavailable as exc:
             db.session.rollback();charges=[];error=exc.description
+        reg_entries=[];reg_debtors=[]
+        try:
+            if metsoa_register.ready():
+                reg_entries,reg_debtors=metsoa_register.list_entries(property_id)
+        except HTTPException:
+            db.session.rollback()
+        register_url=url_for('billing_bp.pm_metsoa_register',property_id=property_id) if 'billing_bp.pm_metsoa_register' in current_app.view_functions else ''
         return render_template('program_billing/pm_soa_fixed_section.html',property=prop,tenant=tenant,
-            section=section,posting_error=error,utility_charges=charges),status
+            section=section,posting_error=error,utility_charges=charges,
+            metsoa_register_entries=reg_entries,metsoa_register_debtors=reg_debtors,
+            metsoa_register_url=register_url),status
     from .lease_soa_rent_plan import plan
     from werkzeug.exceptions import ServiceUnavailable
     rent_plan=None;rent_plan_error=None
@@ -3453,6 +3474,77 @@ def pm_soa_post_utility(property_id,tenant_id):
     return redirect(url_for('billing_bp.pm_soa_utilities_page',property_id=property_id,tenant_id=tenant_id))
 
 
+@billing_bp.get('/billing/utilities/<int:property_id>/metsoa-register',endpoint='pm_metsoa_register')
+@login_required
+def pm_metsoa_register(property_id,error=None,status=200):
+    from . import lease_soa_metsoa_register as metsoa_register
+    prop=db.session.query(BilProperty.id,BilProperty.name).filter(BilProperty.id==property_id,
+        BilProperty.manager_id==current_user.id,BilProperty.is_archived==False).first()
+    if prop is None:abort(404)
+    entries,debtors=metsoa_register.list_entries(property_id) if metsoa_register.ready() else ([],[])
+    if not metsoa_register.ready() and not error:
+        error='METSOA Register requires the PM utilities audit table.'
+    response=current_app.make_response((render_template('program_billing/pm_metsoa_register.html',
+        property=prop,metsoa_register_entries=entries,metsoa_register_debtors=debtors,register_error=error),status))
+    response.headers['Cache-Control']='private, no-store'
+    return response
+
+
+@billing_bp.route('/billing/utilities/<int:property_id>/metsoa-register/save',methods=['POST'],endpoint='pm_metsoa_register_save')
+@login_required
+def pm_metsoa_register_save(property_id):
+    from . import lease_soa_metsoa_register as metsoa_register
+    from werkzeug.exceptions import HTTPException
+    from sqlalchemy.exc import SQLAlchemyError
+    try:
+        created,_=metsoa_register.save_generated(property_id,request.form)
+    except HTTPException as exc:
+        db.session.rollback()
+        if exc.code not in (400,409,503):raise
+        return pm_metsoa_register(property_id,error=exc.description,status=exc.code)
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception('PM METSOA Register save failed')
+        return pm_metsoa_register(property_id,error='The METSOA could not be saved to the register. No financial transaction was posted.',status=503)
+    flash('Completed METSOA saved to the METSOA Register.' if created else 'This completed METSOA is already in the METSOA Register.','success')
+    return redirect(url_for('billing_bp.pm_metsoa_register',property_id=property_id))
+
+
+@billing_bp.route('/billing/utilities/<int:property_id>/metsoa-register/action',methods=['POST'],endpoint='pm_metsoa_register_action')
+@login_required
+def pm_metsoa_register_action(property_id):
+    from . import lease_soa_metsoa_register as metsoa_register
+    from werkzeug.exceptions import HTTPException
+    from sqlalchemy.exc import SQLAlchemyError
+    action=request.form.get('action')
+    return_tenant_id=request.form.get('return_tenant_id',type=int)
+    def render_error(message,code):
+        if return_tenant_id:
+            return pm_soa_fixed_page(property_id,return_tenant_id,error=message,status=code,section='utilities')
+        return pm_metsoa_register(property_id,error=message,status=code)
+    try:
+        if action=='assign':
+            changed=metsoa_register.assign_debtor(property_id,request.form)
+            flash('METSOA assigned to debtor.' if changed else 'Debtor assignment is already saved.','success')
+        elif action=='post':
+            created,ref=metsoa_register.post_to_soa(property_id,request.form)
+            flash((f'Metro Charges posted to debtor ledger ({ref}) and METSOA closed.' if ref else 'Metro Charges posted to debtor ledger and METSOA closed.')
+                if created else 'This METSOA was already posted and closed; no duplicate was recorded.','success')
+        else:
+            abort(400)
+    except HTTPException as exc:
+        db.session.rollback()
+        if exc.code not in (400,409,503):raise
+        return render_error(exc.description,exc.code)
+    except (SQLAlchemyError,ValueError):
+        db.session.rollback()
+        current_app.logger.exception('PM METSOA Register action failed')
+        return render_error('METSOA register action could not be confirmed. Existing records were preserved.',503)
+    if return_tenant_id:
+        return redirect(url_for('billing_bp.pm_soa_utilities_page',property_id=property_id,tenant_id=return_tenant_id))
+    return redirect(url_for('billing_bp.pm_metsoa_register',property_id=property_id))
+
+
 @billing_bp.route('/manager/tenant_accounts/<int:property_id>/tenant/<int:tenant_id>/ledger/fixed',methods=['POST'],endpoint='pm_soa_save_fixed')
 @login_required
 def pm_soa_save_fixed(property_id,tenant_id):
@@ -3516,7 +3608,12 @@ def tenant_ledger(debtor_id):
     bank_account = BusinessBankAccount.query.filter_by(user_id=current_user.id, is_default=True).first()
 
     tenant_record=BilTenant.query.filter_by(id=debtor.reference_id,manager_id=current_user.id).first()
-    tenant_reference=tenant_record.tenant_reference if tenant_record else ''
+    if tenant_record:
+        from .tenant_reference import customer_code as format_customer_code, account_number as legacy_account_number
+        assigned_code=db.session.scalar(text("SELECT to_jsonb(t)->>'customer_code' FROM bil_tenant t WHERE id=:t AND manager_id=:u"),dict(t=tenant_record.id,u=current_user.id))
+        tenant_reference=format_customer_code(tenant_record.id,tenant_record.name,assigned_code) if assigned_code else (tenant_record.tenant_reference or legacy_account_number(tenant_record.id))
+    else:
+        tenant_reference=''
     return render_template("program_billing/tenant_ledger.html", 
                            debtor=debtor,tenant_reference=tenant_reference,
                            ledgers=reversed(filtered_ledgers),

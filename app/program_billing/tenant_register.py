@@ -24,6 +24,7 @@ def readiness():
     return None
 
 SELECT = """SELECT t.id,t.manager_id,t.property_id,t.sectional_unit_id,t.party_type,t.name AS legal_name,t.identity_number,t.address,t.email,t.phone,t.notes,
+    to_jsonb(t)->>'customer_code' AS customer_code,
     r.id AS representative_id,r.legal_name AS signatory_name,r.identity_number AS signatory_identity_number,
     '' AS signatory_capacity,r.phone AS representative_phone,r.email AS representative_email
     FROM bil_tenant t LEFT JOIN bil_tenant_identity r ON r.tenant_id=t.id AND r.manager_id=t.manager_id"""
@@ -31,10 +32,13 @@ SELECT = """SELECT t.id,t.manager_id,t.property_id,t.sectional_unit_id,t.party_t
 def rows():
     if readiness():return []
     from .lease_text import party
-    from .tenant_reference import read
+    from .tenant_reference import read,customer_code,account_number
     result=[]
     for row in db.session.execute(text(SELECT+' WHERE t.manager_id=:u ORDER BY t.name,t.id'),{'u':current_user.id}).mappings():
-        entry=party(dict(row));entry['tenant_reference']=read(entry.pop('notes',None));result.append(entry)
+        entry=party(dict(row));entry['tenant_reference']=read(entry.pop('notes',None))
+        assigned=entry.get('customer_code')
+        entry['debtor_code']=customer_code(entry['id'],entry['legal_name'],assigned) if assigned else account_number(entry['id'])
+        result.append(entry)
     return result
 
 def selected(identifier,assign_reference=False,*,allow_incomplete=False):
@@ -48,8 +52,10 @@ def selected(identifier,assign_reference=False,*,allow_incomplete=False):
     row=db.session.execute(text(SELECT+' WHERE t.id=:id AND t.manager_id=:u'+(' FOR UPDATE OF t' if assign_reference else ' FOR SHARE OF t')),{'id':identifier,'u':current_user.id}).mappings().first()
     if row is None:abort(404)
     from .lease_text import party
-    from .tenant_reference import read
+    from .tenant_reference import read,customer_code,account_number
     result=party(dict(row));result['tenant_reference']=read(result.pop('notes',None))
+    assigned=result.get('customer_code')
+    result['debtor_code']=customer_code(result['id'],result['legal_name'],assigned) if assigned else account_number(result['id'])
     if result['party_type']=='juristic_person' and not result['representative_id'] and not allow_incomplete:
         abort(409,description='The selected juristic tenant has no saved representative.')
     if result['party_type']=='natural_person':

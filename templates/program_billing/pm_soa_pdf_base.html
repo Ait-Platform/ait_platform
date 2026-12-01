@@ -1,3 +1,55 @@
 ﻿<!doctype html><html><head><meta charset="utf-8"><title>Statement of Account</title><style>
-@page { size: A4; margin: 14mm; } body {font:11px Arial,sans-serif;color:#172033} table {width:100%;border-collapse:collapse;margin:12px 0} th,td {padding:7px;border-bottom:1px solid #cbd5e1;text-align:left} .text-right {text-align:right} .soa-no-print {display:none!important} tr {break-inside:avoid} img {max-width:100%;max-height:150px} h1 {font-size:22px} h2 {font-size:15px} .font-bold,.font-semibold {font-weight:bold} .whitespace-pre-line {white-space:pre-line} #statement-closing {font-weight:bold}
+@page {
+  size: A4;
+  margin: 14mm 14mm 18mm 14mm;
+  @bottom-left { content: "E&OE"; font-family: Arial, sans-serif; font-size: 9pt; color: #334155; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font-family: Arial, sans-serif; font-size: 9pt; color: #334155; }
+}
+body { font: 11px/1.4 Arial, sans-serif; color: #172033; margin: 0; padding: 0; }
+.soa-no-print { display: none !important; }
+.soa-weasyprint #soa-footer { display: none !important; }
+.soa-sheet { padding: 0; }
+.soa-document { color: #111827; }
+.soa-doc-title { text-align: center; font-size: 16px; font-weight: bold; margin: 0 0 10px; }
+.soa-letterhead-banner { text-align: center; margin-bottom: 8px; }
+.soa-letterhead-img { max-width: 100%; max-height: 110px; }
+.soa-logo-cell { width: 72px; vertical-align: top; padding-right: 10px; }
+.soa-logo-img { max-width: 68px; max-height: 68px; }
+.soa-layout-table { width: 100%; border-collapse: collapse; margin: 0; }
+.soa-layout-table > tbody > tr > td, .soa-layout-table > tr > td { border: 0; padding: 0; vertical-align: top; }
+.soa-issuer-table { margin-bottom: 12px; }
+.soa-issuer-left { width: 58%; }
+.soa-issuer-right { width: 42%; text-align: right; font-size: 11px; }
+.soa-issuer-name { font-weight: bold; font-size: 13px; margin-bottom: 2px; }
+.soa-two-col { margin: 8px 0 12px; }
+.soa-col-left { width: 52%; padding-right: 14px !important; }
+.soa-col-right { width: 48%; padding-left: 10px !important; }
+.soa-section-heading { font-size: 12px; font-weight: bold; text-align: center; margin: 0 0 6px; color: #111827; }
+.soa-kv-table { width: 100%; border-collapse: separate; border-spacing: 0 3px; font-size: 11px; }
+.soa-kv-table th { text-align: left; font-weight: normal; padding: 3px 6px 3px 0; white-space: nowrap; width: 34%; vertical-align: top; color: #1f2937; }
+.soa-kv-table td { text-align: left; padding: 3px 4px; vertical-align: top; }
+.soa-bank-kv th { text-align: right; padding-right: 8px; width: 38%; }
+.soa-boxed-val { border: 1px solid #64748b; font-weight: bold; text-align: center !important; padding: 3px 6px !important; background: #ffffff; }
+.soa-bank-missing { font-size: 10px; color: #475569; margin: 4px 0 6px; }
+.soa-due-banner { border: 1px solid #475569; padding: 8px 12px; text-align: center; font-size: 13px; font-weight: bold; margin: 10px 0 12px; color: #111827; }
+.soa-txn-table { width: 100%; border-collapse: collapse; margin: 4px 0 16px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.soa-txn-table thead th { border-top: 1px solid #334155; border-bottom: 1px solid #334155; padding: 6px 5px; text-align: left; font-weight: bold; background: #f8fafc; }
+.soa-txn-table tbody td { padding: 5px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
+.soa-txn-table tfoot td { padding: 6px 5px; border-top: 1px solid #cbd5e1; }
+.soa-closing-row td { background: #f1f5f9; border-top: 1px solid #334155; border-bottom: 1px solid #334155; font-weight: bold; }
+.soa-col-no { width: 6%; }
+.soa-col-date { width: 15%; }
+.soa-col-money { width: 15%; }
+.soa-ref-note { color: #475569; font-size: 10px; }
+.soa-empty-cell { text-align: center !important; color: #475569; padding: 10px !important; }
+.soa-footer { margin-top: 24px; padding-top: 8px; border-top: 1px solid #e2e8f0; font-size: 10px; color: #334155; }
+.soa-footer-left { text-align: left; }
+.soa-footer-right { text-align: right; }
+.text-right { text-align: right !important; }
+.font-bold, .font-semibold { font-weight: bold; }
+.whitespace-pre-line { white-space: pre-line; }
+.whitespace-nowrap { white-space: nowrap; }
+tr { break-inside: avoid; }
+thead { display: table-header-group; }
+tfoot { display: table-row-group; }
 </style></head><body>{% block content %}{% endblock %}</body></html>

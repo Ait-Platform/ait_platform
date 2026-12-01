@@ -35,7 +35,8 @@ def tenants_for(property_id, manager_id=None):
         drafts=db.session.execute(text('''SELECT d.id,d.items FROM bil_lease_draft d
             JOIN bil_property p ON p.id=d.property_id
             WHERE d.property_id=:p AND d.manager_id=:u AND p.manager_id=:u
-            AND p.is_archived=false AND d.status='draft' ORDER BY d.updated_at DESC,d.id DESC'''),dict(p=property_id,u=owner)).mappings()
+            AND p.is_archived=false AND COALESCE(d.status,'draft') NOT IN ('archived','cancelled','deleted')
+            ORDER BY d.updated_at DESC,d.id DESC'''),dict(p=property_id,u=owner)).mappings()
         for draft in drafts:
             for party in selected_tenants(draft['items']):
                 value=party.get('tenant_id')

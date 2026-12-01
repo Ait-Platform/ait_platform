@@ -1,15 +1,52 @@
-#tenant-statement td,#tenant-statement th { font-variant-numeric: tabular-nums; }
+#tenant-statement td, #tenant-statement th { font-variant-numeric: tabular-nums; }
+#tenant-statement .soa-document { margin-top: 1.25rem; border: 1px solid #cbd5e1; border-radius: 0.5rem; padding: 1.5rem; background: #ffffff; color: #111827; font-size: 0.9rem; line-height: 1.45; }
+#tenant-statement .soa-doc-title { text-align: center; font-size: 1.25rem; font-weight: 700; margin-bottom: 0.75rem; color: #0f172a; }
+#tenant-statement .soa-letterhead-banner { text-align: center; margin-bottom: 0.75rem; }
+#tenant-statement .soa-letterhead-img { max-width: 100%; max-height: 9rem; margin: 0 auto; object-fit: contain; }
+#tenant-statement .soa-layout-table { width: 100%; border-collapse: collapse; }
+#tenant-statement .soa-layout-table > tbody > tr > td, #tenant-statement .soa-layout-table > tr > td { vertical-align: top; padding: 0; border: 0; }
+#tenant-statement .soa-issuer-table { margin-bottom: 1rem; }
+#tenant-statement .soa-issuer-left { width: 58%; }
+#tenant-statement .soa-issuer-right { width: 42%; text-align: right; }
+#tenant-statement .soa-logo-cell { width: 5.5rem; padding-right: 0.75rem !important; }
+#tenant-statement .soa-logo-img { max-width: 4.75rem; max-height: 4.75rem; object-fit: contain; }
+#tenant-statement .soa-issuer-name { font-weight: 700; font-size: 1rem; margin-bottom: 0.15rem; }
+#tenant-statement .soa-two-col { margin: 0.75rem 0 1rem; }
+#tenant-statement .soa-col-left { width: 52%; padding-right: 1rem !important; }
+#tenant-statement .soa-col-right { width: 48%; padding-left: 0.75rem !important; }
+#tenant-statement .soa-section-heading { font-size: 0.95rem; font-weight: 700; text-align: center; margin: 0 0 0.5rem; color: #0f172a; }
+#tenant-statement .soa-kv-table { width: 100%; border-collapse: separate; border-spacing: 0 4px; font-size: 0.875rem; }
+#tenant-statement .soa-kv-table th { text-align: left; font-weight: 500; padding: 0.2rem 0.5rem 0.2rem 0; white-space: nowrap; width: 34%; vertical-align: top; color: #334155; }
+#tenant-statement .soa-kv-table td { text-align: left; padding: 0.2rem 0.35rem; vertical-align: top; }
+#tenant-statement .soa-bank-kv th { text-align: right; padding-right: 0.65rem; width: 38%; }
+#tenant-statement .soa-boxed-val { border: 1px solid #64748b; font-weight: 700; text-align: center !important; padding: 0.25rem 0.5rem !important; background: #ffffff; }
+#tenant-statement .soa-bank-missing { font-size: 0.85rem; color: #475569; margin: 0.25rem 0 0.5rem; }
+#tenant-statement .soa-due-banner { border: 1px solid #475569; padding: 0.65rem 1rem; text-align: center; font-size: 1.05rem; font-weight: 700; margin: 1rem 0; color: #0f172a; background: #ffffff; }
+#tenant-statement .soa-txn-table { width: 100%; border-collapse: collapse; margin: 0.5rem 0 1.25rem; font-size: 0.875rem; }
+#tenant-statement .soa-txn-table thead th { border-top: 1px solid #334155; border-bottom: 1px solid #334155; padding: 0.5rem 0.5rem; text-align: left; font-weight: 700; background: #f8fafc; }
+#tenant-statement .soa-txn-table tbody td { padding: 0.5rem; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
+#tenant-statement .soa-txn-table tfoot td { padding: 0.5rem; border-top: 1px solid #cbd5e1; }
+#tenant-statement .soa-closing-row td { background: #f1f5f9; border-top: 1px solid #334155; border-bottom: 1px solid #334155; font-weight: 700; }
+#tenant-statement .soa-col-no { width: 6%; }
+#tenant-statement .soa-col-date { width: 15%; }
+#tenant-statement .soa-col-money { width: 15%; }
+#tenant-statement .soa-ref-note { color: #475569; font-size: 0.8rem; }
+#tenant-statement .soa-empty-cell { text-align: center !important; color: #475569; padding: 1rem !important; }
+#tenant-statement .soa-footer { margin-top: 2rem; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; font-size: 0.85rem; color: #334155; }
+#tenant-statement .soa-footer-left { text-align: left; }
+#tenant-statement .soa-footer-right { text-align: right; }
+
 @page { size: A4; margin: 14mm; }
 @media print {
   body * { visibility: hidden; }
   #tenant-statement, #tenant-statement * { visibility: visible; }
   #tenant-statement { position: absolute; left: 0; top: 0; width: 100%; margin: 0; border: 0; box-shadow: none; overflow: visible; font-size: 10pt; }
+  #tenant-statement .soa-document { margin: 0; border: 0; padding: 0; }
   #tenant-statement .soa-no-print { display: none !important; }
   #tenant-statement .overflow-x-auto { overflow: visible; }
-  #tenant-statement table { width: 100%; border-collapse: collapse; }
+  #tenant-statement .soa-txn-table { width: 100%; border-collapse: collapse; }
   #tenant-statement thead { display: table-header-group; }
   #tenant-statement tfoot { display: table-row-group; }
   #tenant-statement tr { break-inside: avoid; }
-  #tenant-statement th, #tenant-statement td { padding: 2mm; border-bottom: 1px solid #cbd5e1; }
-  #tenant-statement .soa-branding img { max-height: 40mm; max-width: 100%; }
+  #tenant-statement .soa-letterhead-img { max-height: 35mm; max-width: 100%; }
 }

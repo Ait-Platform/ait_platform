@@ -1,5 +1,23 @@
-<section class="my-5" aria-labelledby="soa-banking-title"><h2 id="soa-banking-title" class="font-bold">Banking Details</h2>
-{% if banking %}<table id="tenant-statement-banking" class="mt-2 w-full border-collapse text-left text-sm"><tbody>
-{% for key,label in [('account_holder','Account Holder'),('bank_name','Bank Name'),('account_number','Account Number'),('branch_code','Branch Code'),('account_type','Account Type')] %}<tr class="border-b border-slate-200"><th scope="row" class="w-1/3 p-2">{{ label }}</th><td class="p-2">{{ (banking[key] or 'Not recorded')|title if key=='account_type' else banking[key] or 'Not recorded' }}</td></tr>{% endfor %}
-<tr class="border-b border-slate-200"><th scope="row" class="p-2">Payment Reference</th><td class="p-2 font-bold">{{ tenant.customer_code or 'Permanent debtor code pending — contact your property manager' }}</td></tr></tbody></table>
-{% else %}<p class="mt-2 text-sm">Receiving bank account not selected. Contact your property manager for payment instructions.</p>{% endif %}</section>
+<div id="tenant-statement-banking" class="soa-payment-box" aria-labelledby="soa-banking-title">
+<h2 id="soa-banking-title" class="soa-section-heading">Direct Payment Details</h2>
+{% if banking %}
+<table class="soa-kv-table soa-bank-kv">
+<tbody>
+<tr><th scope="row">Account Holder</th><td class="soa-boxed-val">{{ banking.account_holder or 'Not recorded' }}</td></tr>
+<tr><th scope="row">Bank</th><td class="soa-boxed-val">{{ banking.bank_name or 'Not recorded' }}</td></tr>
+<tr><th scope="row">Branch</th><td class="soa-boxed-val">{{ banking.branch_name or 'Not recorded' }}</td></tr>
+<tr><th scope="row">Bank Code</th><td class="soa-boxed-val">{{ banking.branch_code or 'Not recorded' }}</td></tr>
+<tr><th scope="row">Account Number</th><td class="soa-boxed-val">{{ banking.account_number or 'Not recorded' }}</td></tr>
+<tr><th scope="row">Account Type</th><td class="soa-boxed-val">{{ (banking.account_type or 'Not recorded')|title }}</td></tr>
+<tr><th scope="row">Reference</th><td class="soa-boxed-val">{{ tenant.customer_code or 'Permanent debtor code pending — contact your property manager' }}</td></tr>
+</tbody>
+</table>
+{% else %}
+<p class="soa-bank-missing">Receiving bank account not selected. Contact your property manager for payment instructions.</p>
+<table class="soa-kv-table soa-bank-kv">
+<tbody>
+<tr><th scope="row">Reference</th><td class="soa-boxed-val">{{ tenant.customer_code or 'Permanent debtor code pending — contact your property manager' }}</td></tr>
+</tbody>
+</table>
+{% endif %}
+</div>

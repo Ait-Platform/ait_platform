@@ -12,17 +12,22 @@ def account(property_id,identifier):
     authorise(property_id,identifier)
     record=selected(identifier,allow_incomplete=True)
     from .tenant_reference import customer_code,account_number
-    assigned=db.session.scalar(text("SELECT to_jsonb(t)->>'customer_code' FROM bil_tenant t WHERE id=:t AND manager_id=:u"),{'t':identifier,'u':current_user.id})
+    meta=db.session.execute(text("SELECT to_jsonb(t)->>'customer_code' AS customer_code,to_jsonb(t)->>'bank_detail_id' AS bank_detail_id FROM bil_tenant t WHERE id=:t AND manager_id=:u"),{'t':identifier,'u':current_user.id}).mappings().first() or {}
+    assigned=meta.get('customer_code')
     record['account_number']=customer_code(identifier,record['legal_name'],assigned) if assigned else account_number(identifier)
+    raw_bank=meta.get('bank_detail_id')
+    record['bank_detail_id']=int(raw_bank) if raw_bank and str(raw_bank).isdigit() else None
     record['representative_name']=record.get('signatory_name') or ''
     record['representative_identity_number']=record.get('signatory_identity_number') or ''
     return record
 
 
 def workspace(prop,tenant,*,data=None,errors=None,status=200):
+    from sqlalchemy import inspect
     from .tenant_register import readiness,FIELDS
     from .lease_soa import tenants_for
     from .lease_soa_ledger import transactions
+    from .lease_soa_banking import manager_bank_accounts
     problem=readiness()
     detail_post=request.method=='POST' and request.form.get('action') not in ('delete','archive','restore','test_delete')
     identifier=(request.form.get('debtor_id',type=int) if detail_post else None) if request.method=='POST' else request.args.get('debtor_edit',type=int)
@@ -38,31 +43,51 @@ def workspace(prop,tenant,*,data=None,errors=None,status=200):
     if request.args.get('test_delete'):
         from .pm_debtor_test_cleanup import review as review_test
         review=review_test(prop.id,request.args.get('test_delete',type=int))
+    bank_accounts=manager_bank_accounts(prop.id)
+    bank_selector_ready='bank_detail_id' in {c['name'] for c in inspect(db.session.connection()).get_columns('bil_tenant')}
+    prop_bank=db.session.scalar(text("SELECT to_jsonb(p)->>'bank_detail_id' FROM bil_property p WHERE id=:p AND manager_id=:u"),{'p':prop.id,'u':current_user.id})
+    property_bank_id=int(prop_bank) if prop_bank and str(prop_bank).isdigit() else None
     response=current_app.make_response((render_template('program_billing/pm_soa_ledger.html',property=prop,tenant=tenant,
         debtor_workspace=True,debtors=[r for r in rows if r['archived']==archived_view],debtor_record=record,
         archived_debtors=archived_view,lifecycle_ready=ready(),debtor_admin=is_admin(),test_deletion_review=review,
         debtor_form=bool(record or request.args.get('debtor_add')=='1' or detail_post),
         debtor_data=data if data is not None else record or {},debtor_fields=FIELDS,
+        debtor_bank_accounts=bank_accounts,debtor_bank_ready=bank_selector_ready,property_bank_id=property_bank_id,
         debtor_errors=errors or [],debtor_problem=problem),status))
     response.headers['Cache-Control']='private, no-store'
     return response
 
 
 def save(property_id,form):
+    from sqlalchemy import inspect
     from . import tenant_register as register
     from .lease_soa import tenants_for
+    from .lease_soa_banking import manager_bank_accounts
     from .tenant_reference import ensure
     problem=register.readiness()
     if problem:abort(503,description=problem)
     if form.get('property_id') not in (None,'',str(property_id)):
         abort(400,description='Debtor must remain in the selected property.')
     data,errors=register.validate(form)
+    bank_submitted='bank_detail_id' in form
+    raw_bank=(form.get('bank_detail_id') or '').strip() if bank_submitted else ''
+    bank_id=None
+    if bank_submitted:
+        if raw_bank:
+            try:bank_id=int(raw_bank)
+            except ValueError:abort(400,description='Select a valid receiving bank account.')
+            if bank_id<=0:abort(400,description='Select a valid receiving bank account.')
+            allowed_banks={a['id'] for a in manager_bank_accounts(property_id)}
+            if bank_id not in allowed_banks:
+                abort(404,description='The selected receiving bank account is not available in your PM Banking Register.')
+        data['bank_detail_id']=bank_id
     if errors:return None,data,errors
     db.session.execute(text("SET LOCAL lock_timeout='5s'"))
     db.session.execute(text("SET LOCAL statement_timeout='30s'"))
     # Same lock as shared register allocation; serialize create/reuse and edit.
     from .tenant_reference import lock_allocation
     lock_allocation(db.session)
+    has_bank_col='bank_detail_id' in {c['name'] for c in inspect(db.session.connection()).get_columns('bil_tenant')}
     raw=form.get('debtor_id','').strip()
     if raw:
         if form.get('create_test'):abort(409,description='An existing debtor cannot be reclassified as test data.')
@@ -73,6 +98,9 @@ def save(property_id,form):
         db.session.execute(text("""UPDATE bil_tenant SET name=:legal_name,party_type=:party_type,
             identity_number=:identity_number,address=:address,email=:email,phone=:phone
             WHERE id=:id AND manager_id=:u"""),dict(data,id=identifier,u=current_user.id))
+        if bank_submitted and has_bank_col:
+            db.session.execute(text('UPDATE bil_tenant SET bank_detail_id=:b WHERE id=:id AND manager_id=:u'),
+                {'b':bank_id,'id':identifier,'u':current_user.id})
         if data['party_type']=='juristic_person':
             params=dict(t=identifier,u=current_user.id,n=data['representative_name'],i=data['representative_identity_number'],p=data['representative_phone'],e=data['representative_email'])
             updated=db.session.execute(text("""UPDATE bil_tenant_identity SET legal_name=:n,
@@ -98,6 +126,9 @@ def save(property_id,form):
             if prop.id!=property_id and any(t['id']==identifier for t in tenants_for(prop.id)):
                 abort(409,description='That debtor is linked to another property. No existing account or ledger was changed.')
         db.session.execute(text('UPDATE bil_tenant SET property_id=:p WHERE id=:t AND manager_id=:u AND property_id IS NULL'),{'p':property_id,'t':identifier,'u':current_user.id})
+        if bank_submitted and has_bank_col:
+            db.session.execute(text('UPDATE bil_tenant SET bank_detail_id=:b WHERE id=:id AND manager_id=:u'),
+                {'b':bank_id,'id':identifier,'u':current_user.id})
     return identifier,data,[]
 
 

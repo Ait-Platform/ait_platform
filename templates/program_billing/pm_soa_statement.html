@@ -2,21 +2,173 @@
 {% block title %}Tenant Statement of Account{% endblock %}
 {% block flashes %}{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static',filename='css/pm_soa_statement.css') }}">
-<div id="tenant-statement" class="mx-auto my-8 max-w-6xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div class="soa-no-print h-2 bg-slate-700"></div><div class="p-6">
+{% if not pdf_mode|default(false) %}<link rel="stylesheet" href="{{ url_for('static',filename='css/pm_soa_statement.css') }}">{% endif %}
+{% set issuer_info = issuer|default({}) %}
+{% set logo_brand = branding_rows|selectattr('kind','equalto','logo')|first %}
+{% set letterhead_image = None %}
+{% for b in branding_rows|default([]) %}{% if b.kind=='letterhead' and b.details.format=='image' %}{% set letterhead_image = b %}{% endif %}{% endfor %}
+<div id="tenant-statement" class="mx-auto my-8 max-w-6xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm{% if weasyprint_mode|default(false) %} soa-weasyprint{% endif %}">
+<div class="soa-no-print h-2 bg-slate-700"></div>
+<div class="p-6 soa-sheet">
 <div class="soa-no-print">{% include 'partials/flash_messages.html' %}</div>
-<div class="flex items-center justify-between gap-4"><h1 class="text-2xl font-bold">Statement of Account</h1><a class="soa-no-print rounded-lg bg-slate-100 px-4 py-2" href="{{ url_for('billing_bp.pm_soa_ledger',property_id=property.id,tenant_id=tenant.id) }}">Back to Tenant Ledger</a></div>
-<div class="soa-no-print my-4 flex justify-end gap-3"><button type="button" data-print-statement class="rounded-lg bg-blue-100 px-4 py-2">Print Statement</button>{% if preview_token|default('') %}<a class="rounded-lg bg-slate-100 px-4 py-2" href="{{ url_for('billing_bp.pm_soa_statement',property_id=property.id,tenant_id=tenant.id,month=statement.month,format='pdf',preview_token=preview_token,**{'from':statement.start.isoformat(),'to':statement.end.isoformat()}) }}">Download PDF</a><button type="button" class="rounded-lg bg-slate-100 px-4 py-2" onclick="document.getElementById('statement-email').hidden=false">Email</button>{% endif %}</div>
-<form method="get" class="soa-no-print my-4 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 p-4"><label>Month<input autofocus required type="month" name="month" value="{{ statement.month }}" class="block rounded-lg border border-slate-300 p-2"></label><label>From (optional)<input type="date" name="from" value="{{ request.args.get('from','') }}" class="block rounded-lg border border-slate-300 p-2"></label><label>To (optional)<input type="date" name="to" value="{{ request.args.get('to','') }}" class="block rounded-lg border border-slate-300 p-2"></label><button class="rounded-lg bg-green-100 px-4 py-2">Show Statement</button></form>
-{% if preview_token|default('') %}<section id="statement-email" hidden class="soa-no-print my-4 rounded border border-slate-300 p-4"><h2 class="font-semibold">Email Statement of Account</h2><p>Attachment: Tenant-SOA-{{ tenant.account_number }}.pdf</p><form id="statement-email-form" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="email"><input type="hidden" name="preview_token" value="{{ preview_token }}"><input type="hidden" name="month" value="{{ statement.month }}"><input type="hidden" name="from" value="{{ statement.start.isoformat() }}"><input type="hidden" name="to" value="{{ statement.end.isoformat() }}">{% include 'partials/email_composer_fields.html' %}<div class="mt-4 flex justify-end gap-3"><button type="button" onclick="document.getElementById('statement-email').hidden=true" class="rounded bg-slate-100 px-4 py-2">Cancel</button><button class="rounded bg-blue-100 px-4 py-2">Send Email</button></div></form></section>{% endif %}
-{% include 'program_billing/pm_soa_brand_header.html' %}
-<div class="my-5 grid gap-4 sm:grid-cols-2"><div><h2 class="text-lg font-bold">{{ property.name }}</h2><p class="whitespace-pre-line">{{ property.address or '' }}</p></div><div><h2 class="font-bold">{{ tenant.name }}</h2><p>Debtor Code: {{ tenant.account_number }}</p><p>Tenant reference: {{ tenant.tenant_reference or 'Not recorded' }}</p><p>{{ tenant.email or '' }}</p></div></div>
+<div class="soa-no-print flex items-center justify-between gap-4">
+<h1 class="text-2xl font-bold text-slate-900">Statement of Account</h1>
+<a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2" href="{{ url_for('billing_bp.pm_soa_ledger',property_id=property.id,tenant_id=tenant.id) }}">Back to Tenant Ledger</a>
+</div>
+<div class="soa-no-print my-4 flex flex-wrap justify-end gap-3">
+<button type="button" data-print-statement class="rounded-lg border border-slate-300 bg-blue-100 px-4 py-2">Print Statement</button>
+{% if preview_token|default('') %}
+<a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2" href="{{ url_for('billing_bp.pm_soa_statement',property_id=property.id,tenant_id=tenant.id,month=statement.month,format='pdf',preview_token=preview_token,**{'from':statement.start.isoformat(),'to':statement.end.isoformat()}) }}">Download PDF</a>
+<button type="button" class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2" onclick="document.getElementById('statement-email').hidden=false">Email</button>
+{% endif %}
+</div>
+<form method="get" class="soa-no-print my-4 flex flex-wrap items-end gap-3 rounded-xl border border-slate-300 p-4">
+<label>Month<input autofocus required type="month" name="month" value="{{ statement.month }}" class="block rounded-lg border border-slate-300 p-2"></label>
+<label>From (optional)<input type="date" name="from" value="{{ request.args.get('from','') }}" class="block rounded-lg border border-slate-300 p-2"></label>
+<label>To (optional)<input type="date" name="to" value="{{ request.args.get('to','') }}" class="block rounded-lg border border-slate-300 p-2"></label>
+<button class="rounded-lg border border-slate-300 bg-green-100 px-4 py-2">Show Statement</button>
+</form>
+{% if preview_token|default('') %}
+<section id="statement-email" hidden class="soa-no-print my-4 rounded-xl border border-slate-300 p-4">
+<h2 class="font-semibold">Email Statement of Account</h2>
+<p class="text-sm text-slate-600">Attachment: Tenant-SOA-{{ tenant.account_number }}.pdf</p>
+<form id="statement-email-form" method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="email">
+<input type="hidden" name="preview_token" value="{{ preview_token }}">
+<input type="hidden" name="month" value="{{ statement.month }}">
+<input type="hidden" name="from" value="{{ statement.start.isoformat() }}">
+<input type="hidden" name="to" value="{{ statement.end.isoformat() }}">
+{% include 'partials/email_composer_fields.html' %}
+<div class="mt-4 flex justify-end gap-3">
+<button type="button" onclick="document.getElementById('statement-email').hidden=true" class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2">Cancel</button>
+<button class="rounded-lg border border-slate-300 bg-blue-100 px-4 py-2">Send Email</button>
+</div>
+</form>
+</section>
+{% endif %}
+
+<article id="soa-document" class="soa-document">
+<header class="soa-doc-header">
+{% for brand in branding_rows|default([]) %}{% if brand.kind=='letterhead' and brand.details.format=='image' %}
+<div class="soa-letterhead-banner">
+<img class="soa-letterhead-img" src="{{ url_for('billing_bp.pm_soa_brand_asset',property_id=property.id,identifier=brand.id) }}" alt="{{ brand.title }}">
+</div>
+{% endif %}{% endfor %}
+<div class="soa-doc-title">Statement of Account</div>
+<table class="soa-layout-table soa-issuer-table">
+<tr>
+<td class="soa-issuer-left">
+<table class="soa-layout-table">
+<tr>
+{% if logo_brand and logo_brand.details.format=='image' %}
+<td class="soa-logo-cell"><img class="soa-logo-img" src="{{ url_for('billing_bp.pm_soa_brand_asset',property_id=property.id,identifier=logo_brand.id) }}" alt="{{ logo_brand.title }}"></td>
+{% endif %}
+<td class="soa-issuer-address">
+{% if issuer_info.get('name') %}<div class="soa-issuer-name">{{ issuer_info.get('name') }}</div>{% endif %}
+{% if issuer_info.get('address') %}<div class="whitespace-pre-line">{{ issuer_info.get('address') }}</div>{% endif %}
+</td>
+</tr>
+</table>
+</td>
+<td class="soa-issuer-right">
+{% if issuer_info.get('contact') %}<div class="whitespace-pre-line">{{ issuer_info.get('contact') }}</div>{% endif %}
+{% if issuer_info.get('phone') %}<div>Tel: {{ issuer_info.get('phone') }}</div>{% endif %}
+{% if issuer_info.get('email') %}<div>Email: {{ issuer_info.get('email') }}</div>{% endif %}
+</td>
+</tr>
+</table>
+</header>
+
+<table class="soa-layout-table soa-two-col">
+<tr>
+<td class="soa-col-left">
+<h2 class="soa-section-heading">Details Section</h2>
+<table class="soa-kv-table soa-details-kv">
+<tbody>
+<tr><th scope="row">Customer</th><td>{{ tenant.name }}</td></tr>
+<tr><th scope="row">Email</th><td>{{ tenant.email or 'Not recorded' }}</td></tr>
+<tr><th scope="row">Address</th><td><div>{{ property.name }}</div>{% if property.address %}<div class="whitespace-pre-line">{{ property.address }}</div>{% endif %}</td></tr>
+<tr><th scope="row">Statement Date</th><td>{{ statement.end.isoformat() }}</td></tr>
+<tr><th scope="row">In Account with</th><td>{{ issuer_info.get('name') or property.name }}</td></tr>
+</tbody>
+</table>
+</td>
+<td class="soa-col-right">
 {% include 'program_billing/pm_soa_bank_table.html' %}
-<p class="my-4 font-semibold">Period: {{ statement.start.isoformat() }} to {{ statement.end.isoformat() }}</p>
-<div class="overflow-x-auto"><table id="tenant-statement-transactions" class="w-full text-left"><thead class="bg-slate-100"><tr>{% for label in ['Date','Description','Reference','Debit (ZAR)','Credit (ZAR)','Balance (ZAR)'] %}<th class="p-3">{{ label }}</th>{% endfor %}</tr></thead><tbody>
-<tr class="border-b border-slate-200"><td class="p-3">{{ statement.start.isoformat() }}</td><td colspan="4" class="p-3 font-semibold">Opening balance</td><td class="p-3 text-right">{{ '{:,.2f}'.format(statement.opening) }}</td></tr>
-{% for entry in statement.entries %}<tr class="border-b border-slate-200"><td class="p-3 whitespace-nowrap">{{ entry.date.isoformat() }}</td><td class="p-3">{{ entry.description or 'Transaction' }}</td><td class="p-3 whitespace-nowrap">{{ entry.reference }}</td><td class="p-3 text-right">{{ '{:,.2f}'.format(entry.debit) if entry.debit else '—' }}</td><td class="p-3 text-right">{{ '{:,.2f}'.format(entry.credit) if entry.credit else '—' }}</td><td class="p-3 text-right">{{ '{:,.2f}'.format(entry.balance) }}</td></tr>{% else %}<tr><td colspan="6" class="p-3">No transactions in the selected period.</td></tr>{% endfor %}
-</tbody><tfoot><tr><td colspan="3" class="p-3 font-semibold">Period totals</td><td class="p-3 text-right">{{ '{:,.2f}'.format(statement.debits) }}</td><td class="p-3 text-right">{{ '{:,.2f}'.format(statement.credits) }}</td><td></td></tr><tr class="bg-slate-100"><td colspan="5" class="p-3 font-bold">Closing balance</td><td id="statement-closing" class="p-3 text-right font-bold">R {{ '{:,.2f}'.format(statement.closing) }}</td></tr></tfoot></table></div>
-</div></div>
-<script src="{{ url_for('static',filename='js/pm_soa_statement.js') }}" defer></script>
+</td>
+</tr>
+</table>
+
+<div id="statement-due-banner" class="soa-due-banner">
+{% if statement.closing > 0 %}
+R{{ '{:,.2f}'.format(statement.closing) }} Is Now Due
+{% elif statement.closing < 0 %}
+Credit Balance: R{{ '{:,.2f}'.format(-statement.closing) }} — Nothing Due
+{% else %}
+R0.00 — Account Paid Up (Zero Balance)
+{% endif %}
+</div>
+
+<div class="overflow-x-auto">
+<table id="tenant-statement-transactions" class="soa-txn-table">
+<thead>
+<tr>
+<th class="soa-col-no">No.</th>
+<th class="soa-col-date">Date</th>
+<th class="soa-col-details">Details</th>
+<th class="text-right soa-col-money">Debit</th>
+<th class="text-right soa-col-money">Credit</th>
+<th class="text-right soa-col-money">Balance</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="soa-col-no">1</td>
+<td class="whitespace-nowrap">{{ statement.start.isoformat() }}</td>
+<td class="font-semibold">Opening Balance</td>
+<td class="text-right"></td>
+<td class="text-right"></td>
+<td class="text-right whitespace-nowrap">R {{ '{:,.2f}'.format(statement.opening) }}</td>
+</tr>
+{% for entry in statement.entries %}
+<tr>
+<td class="soa-col-no">{{ loop.index + 1 }}</td>
+<td class="whitespace-nowrap">{{ entry.date.isoformat() }}</td>
+<td>{{ entry.description or 'Transaction' }}{% if entry.reference %} <span class="soa-ref-note">({{ entry.reference }})</span>{% endif %}</td>
+<td class="text-right whitespace-nowrap">{{ 'R {:,.2f}'.format(entry.debit) if entry.debit else '' }}</td>
+<td class="text-right whitespace-nowrap">{{ 'R {:,.2f}'.format(entry.credit) if entry.credit else '' }}</td>
+<td class="text-right whitespace-nowrap">R {{ '{:,.2f}'.format(entry.balance) }}</td>
+</tr>
+{% else %}
+<tr><td colspan="6" class="soa-empty-cell">No transactions in the selected period.</td></tr>
+{% endfor %}
+</tbody>
+<tfoot>
+<tr class="soa-totals-row">
+<td colspan="3" class="font-semibold">Period Totals ({{ statement.start.isoformat() }} to {{ statement.end.isoformat() }})</td>
+<td class="text-right whitespace-nowrap">R {{ '{:,.2f}'.format(statement.debits) }}</td>
+<td class="text-right whitespace-nowrap">R {{ '{:,.2f}'.format(statement.credits) }}</td>
+<td></td>
+</tr>
+<tr class="soa-closing-row">
+<td colspan="5" class="font-bold">Closing Balance</td>
+<td id="statement-closing" class="text-right font-bold whitespace-nowrap">R {{ '{:,.2f}'.format(statement.closing) }}</td>
+</tr>
+</tfoot>
+</table>
+</div>
+
+<footer id="soa-footer" class="soa-footer">
+<table class="soa-layout-table soa-footer-table">
+<tr>
+<td class="soa-footer-left">E&amp;OE</td>
+<td class="soa-footer-right">Page 1 of 1</td>
+</tr>
+</table>
+</footer>
+</article>
+</div>
+</div>
+{% if not pdf_mode|default(false) %}<script src="{{ url_for('static',filename='js/pm_soa_statement.js') }}" defer></script>{% endif %}
 {% endblock %}

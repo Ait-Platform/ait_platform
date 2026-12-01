@@ -272,19 +272,23 @@ def pdf_bytes(html,test_mode=False):
         finally:browser.close()
 
 def page(p):
+    from flask import url_for
     property_scope(p)
     prop=db.session.execute(text('SELECT id,name,address,manager_id FROM bil_property WHERE id=:p'),dict(p=p)).mappings().one()
+    has_register='billing_bp.pm_metsoa_register' in current_app.view_functions
+    register_url=url_for('billing_bp.pm_metsoa_register',property_id=p) if has_register else ''
+    save_url=url_for('billing_bp.pm_metsoa_register_save',property_id=p) if 'billing_bp.pm_metsoa_register_save' in current_app.view_functions else ''
     generate=request.args.get('generate')=='1'
     month=request.args.get('billing_month','') if generate else ''
     recipient=request.args.get('recipient_id','') if generate else ''
     if not generate or not month or not recipient:
-        return render_template('program_billing/metsoa_select.html',property=prop,month=month,pm_recipients=recipient_choices(p,prop['manager_id']),pm_recipient=None,error='Select a billing month and recipient.' if generate else None),400 if generate else 200
+        return render_template('program_billing/metsoa_select.html',property=prop,month=month,pm_recipients=recipient_choices(p,prop['manager_id']),pm_recipient=None,metsoa_register_url=register_url,error='Select a billing month and recipient.' if generate else None),400 if generate else 200
     month_context(month)
     # Existing PM token-free access remains unchanged.
     data=build(p,month,recipient_id=recipient,test_mode=request.args.get('test_report')=='1')
     if data['pm_estimated']:
         current_app.logger.info('PM historical tariff estimate confirmed actor=%s property=%s month=%s current_schedule_date=%s components=%s',data['property']['manager_id'],p,month,data['pm_current_tariff_date'],','.join(r['code'] for r in data['pm_estimated_components']))
-    html=render_template('program_billing/metsoa.html',**data)
+    html=render_template('program_billing/metsoa.html',**data,metsoa_register_url=register_url,metsoa_register_save_url=save_url)
     if request.args.get('format')=='pdf':
         return send_file(BytesIO(pdf_bytes(html,test_mode=data['pm_test_mode'])),mimetype='application/pdf',as_attachment=request.args.get('download')=='1',download_name=('TEST-' if data['pm_test_mode'] else '')+month+'-MetSoa-'+data['property']['name']+'.pdf')
     return html

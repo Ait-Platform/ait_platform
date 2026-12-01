@@ -46,7 +46,7 @@ class TenantStatementTests(unittest.TestCase):
         tree=html.fromstring(page.data)
         self.assertEqual(tree.xpath('//form[@method="get"]//input[@name="month"]/@value'),['2026-10'])
         self.assertIn('R 1,300.00',tree.xpath('string(//*[@id="statement-closing"])'))
-        self.assertIn('1,000.00',tree.xpath('string(//tbody/tr[1])'))
+        self.assertIn('1,000.00',tree.xpath('string(//*[@id="tenant-statement-transactions"]/tbody/tr[1])'))
         self.assertIn('D0011',page.text);self.assertIn('C0010',page.text)
         self.assertNotIn('D0010',page.text);self.assertNotIn('Future Charge',page.text);self.assertNotIn('Other tenant private debt',page.text)
         self.assertFalse(any(q.lstrip().startswith(('insert ','update ','delete ')) for q in queries))
@@ -55,7 +55,7 @@ class TenantStatementTests(unittest.TestCase):
     def test_custom_range_empty_month_and_invalid_dates(self):
         page=self.client.get(self.statement_url()+'?month=2026-10&from=2026-10-15&to=2026-10-31',headers=self.headers)
         tree=html.fromstring(page.data);self.assertEqual(page.status_code,200)
-        self.assertIn('1,500.00',tree.xpath('string(//tbody/tr[1])'));self.assertIn('R 1,300.00',page.text)
+        self.assertIn('1,500.00',tree.xpath('string(//*[@id="tenant-statement-transactions"]/tbody/tr[1])'));self.assertIn('R 1,300.00',page.text)
         self.assertNotIn('D0011',page.text);self.assertIn('C0010',page.text)
         empty=self.client.get(self.statement_url()+'?month=2026-12',headers=self.headers)
         self.assertIn('No transactions in the selected period.',empty.text);self.assertIn('R 2,299.00',empty.text)

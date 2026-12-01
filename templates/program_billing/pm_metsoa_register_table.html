@@ -1,0 +1,76 @@
+<div class="overflow-x-auto rounded-lg border border-slate-300">
+<table id="pm-metsoa-register" class="w-full text-left text-sm">
+<thead class="bg-slate-100">
+<tr>
+<th class="p-3">Month</th>
+<th class="p-3">Property</th>
+<th class="p-3 text-right">METSOA Amount</th>
+<th class="p-3">Assigned Debtor</th>
+<th class="p-3">Status</th>
+<th class="p-3">Action</th>
+</tr>
+</thead>
+<tbody>
+{% for entry in metsoa_register_entries %}
+<tr class="border-t border-slate-200">
+<td class="p-3 whitespace-nowrap font-medium">{{ entry.month }}</td>
+<td class="p-3">{{ entry.property_name }}</td>
+<td class="p-3 text-right whitespace-nowrap font-medium">R {{ '{:,.2f}'.format(entry.amount) }}</td>
+<td class="p-3">
+{% if entry.can_assign %}
+<form method="post" action="{{ url_for('billing_bp.pm_metsoa_register_action',property_id=property.id) }}" class="flex flex-wrap items-center gap-2">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="register_id" value="{{ entry.register_id }}">
+<input type="hidden" name="posting_key" value="{{ entry.token }}">
+<input type="hidden" name="action" value="assign">
+{% if return_tenant_id|default('') %}<input type="hidden" name="return_tenant_id" value="{{ return_tenant_id }}">{% endif %}
+<select name="tenant_id" aria-label="Assigned debtor for {{ entry.month }}" class="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-slate-900">
+<option value="">Select debtor</option>
+{% for debtor in metsoa_register_debtors %}
+<option value="{{ debtor.id }}" {% if entry.assigned_tenant_id == debtor.id %}selected{% endif %}>{{ debtor.name }} ({{ debtor.account_number }})</option>
+{% endfor %}
+</select>
+<button type="submit" class="rounded-lg border border-slate-300 bg-blue-100 px-3 py-1.5 font-medium">Assign</button>
+</form>
+{% elif entry.assigned_debtor_name %}
+<span>{{ entry.assigned_debtor_name }} ({{ entry.assigned_debtor_code }})</span>
+{% else %}
+<span class="text-slate-500">Unassigned</span>
+{% endif %}
+</td>
+<td class="p-3 whitespace-nowrap">
+{% if entry.closed %}
+<span class="font-semibold text-green-800">Posted{% if entry.ledger_ref %} — {{ entry.ledger_ref }}{% endif %}</span>
+<span class="block text-xs text-slate-600">Closed</span>
+{% else %}
+<span>{{ entry.status_label }}</span>
+{% endif %}
+</td>
+<td class="p-3 whitespace-nowrap">
+<div class="flex flex-wrap items-center gap-2">
+{% if entry.can_post %}
+<form method="post" action="{{ url_for('billing_bp.pm_metsoa_register_action',property_id=property.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="register_id" value="{{ entry.register_id }}">
+<input type="hidden" name="posting_key" value="{{ entry.token }}">
+<input type="hidden" name="action" value="post">
+{% if return_tenant_id|default('') %}<input type="hidden" name="return_tenant_id" value="{{ return_tenant_id }}">{% endif %}
+<button type="submit" class="rounded-lg border border-slate-300 bg-green-100 px-3 py-1.5 font-medium">Post to SOA</button>
+</form>
+{% elif entry.closed %}
+<span class="rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-slate-600">Closed</span>
+{% else %}
+<button type="button" disabled aria-disabled="true" class="rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-slate-500">Post to SOA</button>
+{% endif %}
+{% if entry.view_recipient_id %}
+<a class="rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5" href="{{ url_for('billing_bp.generate_municipal_metsoa',property_id=property.id,billing_month=entry.month,recipient_id=entry.view_recipient_id,generate='1') }}">View / Print</a>
+{% endif %}
+</div>
+</td>
+</tr>
+{% else %}
+<tr><td colspan="6" class="p-4 text-slate-600">No generated METSOAs have been saved to the register for this property yet.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>

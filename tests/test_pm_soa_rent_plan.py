@@ -94,7 +94,7 @@ class RentPlanTests(unittest.TestCase):
         rent=self.client.get(self.path()+'/fixed/rent',headers=self.headers)
         tree=html.fromstring(rent.data)
         self.assertEqual(tree.xpath('//a[text()="Back to Fixed Charges"]/@href'),[self.path()+'/fixed'])
-        self.assertEqual(tree.xpath('//*[@id="monthly-rent-plan"]/thead/tr/th/text()'),['Due Date','Amount','Status','Action'])
+        self.assertEqual(tree.xpath('//*[@id="monthly-rent-plan"]/thead/tr/th/text()'),['Month','Debtor Code','Rental Amount','Status','Action'])
         self.assertEqual(len(tree.xpath('//*[@id="monthly-rent-plan"]//button[@disabled]')),3)
 
     def test_unassigned_post_only_records_selected_due_month(self):

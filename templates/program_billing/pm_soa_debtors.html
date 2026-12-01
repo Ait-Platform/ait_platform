@@ -13,6 +13,19 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="debtor_id" value="{{ debtor_record.id if debtor_record else '' }}">
 <label class="block text-sm font-semibold">Debtor Code<input readonly class="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2" value="{{ debtor_record.account_number if debtor_record else 'Assigned automatically on Save' }}"></label>
 {% with data=debtor_data,fields=debtor_fields %}{% include 'program_billing/tenant_details_fields.html' %}{% endwith %}
+{% if debtor_bank_ready %}
+<div class="mt-4">
+<label for="debtor-bank-detail" class="block text-sm font-semibold">Receiving Bank Account</label>
+{% set selected_bank = debtor_data.get('bank_detail_id') %}
+<select id="debtor-bank-detail" name="bank_detail_id" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900">
+<option value="">{{ 'Use property default receiving bank account' if property_bank_id else 'Not assigned' }}</option>
+{% for bank in debtor_bank_accounts %}
+<option value="{{ bank.id }}" {% if selected_bank is not none and selected_bank|string == bank.id|string %}selected{% endif %}>{{ bank.account_holder or 'Account' }} — {{ bank.bank_name }}{% if bank.branch_name %} ({{ bank.branch_name }}){% endif %} — {{ bank.account_number }}{% if bank.account_type %} ({{ bank.account_type|title }}){% endif %}{% if property_bank_id and bank.id == property_bank_id %} [Property Default]{% endif %}</option>
+{% endfor %}
+</select>
+<p class="mt-1 text-xs text-slate-600">Select an existing account from the PM Banking Register. Statements of Account automatically use the assigned receiving bank account.</p>
+</div>
+{% endif %}
 {% if debtor_admin and lifecycle_ready and not debtor_record %}<div class="my-3 rounded-lg border border-slate-300 bg-amber-50 p-3"><label><input type="checkbox" name="create_test" value="1"> Create an isolated test debtor (Admin only)</label><label class="block mt-2">For test creation, type TEST ONLY<input name="test_confirmation" class="block rounded-lg border border-slate-300 p-2"></label><p>Existing live debtors can never be converted to tests. Real payments and statutory documents are not permitted as test data.</p></div>{% endif %}
 <div class="mt-4 flex justify-end gap-3"><a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2" href="{{ url_for('billing_bp.pm_soa_ledger',property_id=property.id,tenant_id=tenant.id,debtors='1') }}">Cancel</a><button type="submit" {% if debtor_problem %}disabled{% endif %} class="rounded-lg border border-slate-300 bg-green-100 px-4 py-2 disabled:opacity-50">Save Debtor</button></div>
 </form><script src="{{ url_for('static',filename='js/pm_tenant_register.js') }}" defer></script>

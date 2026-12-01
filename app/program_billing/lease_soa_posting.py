@@ -186,3 +186,52 @@ def append_entry(tenant_id, txn_date, description, kind, amount, key, digest, no
     from .pm_debtor_lifecycle import mark_test_record
     mark_test_record(tenant_id,entry.id)
     return entry.id
+
+
+def post_register_charge(property_id, tenant_id, *, txn_date, period_month, description, amount,
+                         posting_key, digest, notes=None, extra_update=None, on_after_insert=None,
+                         commit=True):
+    """Shared atomic posting & closing primitive for Rent and METSOA registers.
+
+    Prevents duplicate postings under advisory lock + unique posting_key index,
+    blocks archived debtors, and runs optional register-close callback in the
+    exact same database transaction. Corrections use lease_soa_corrections.
+    """
+    require_posting_schema()
+    authorise(property_id, tenant_id)
+    amount = Decimal(str(amount))
+    if not amount.is_finite() or amount <= 0 or amount > Decimal('99999999.99'):
+        raise ValueError('Register posting amount must be a positive rand amount up to R99,999,999.99.')
+    amount = amount.quantize(Decimal('0.01'))
+    if not re.fullmatch(r'\d{4}-\d{2}', str(period_month or '')):
+        raise ValueError('A valid YYYY-MM billing month is required.')
+    from .pm_debtor_lifecycle import recurring_allowed
+    if not recurring_allowed(db.session, tenant_id):
+        abort(409, description='Restore this archived debtor before posting register charges.')
+    lock = int.from_bytes(hashlib.sha256(('PMREGPOST:' + posting_key).encode()).digest()[:8], 'big', signed=True)
+    db.session.execute(text('SELECT pg_advisory_xact_lock(:key)'), dict(key=lock))
+    existing = db.session.execute(text("""SELECT id, tenant_id, ref, posting_hash
+        FROM bil_tenant_ledger WHERE posting_key=:key"""), dict(key=posting_key)).mappings().first()
+    if existing:
+        if existing['tenant_id'] != tenant_id or existing['posting_hash'] != digest:
+            abort(409, description='This register charge was already posted with different details. Use a controlled correction in the Tenant Ledger.')
+        if commit:
+            db.session.commit()
+        return False, existing['id'], existing['ref']
+    entry_id = append_entry(tenant_id, txn_date, description, 'charge', amount, posting_key, digest, notes)
+    updates = {'month': period_month}
+    if extra_update:
+        updates.update(extra_update)
+    allowed_cols = {'month', 'rent_schedule_id', 'rent_property_id', 'fixed_charge_type'}
+    if not set(updates) <= allowed_cols:
+        raise ValueError('Unsupported ledger metadata update.')
+    set_sql = ', '.join(f'{col}=:{col}' for col in updates)
+    db.session.execute(text('UPDATE bil_tenant_ledger SET ' + set_sql + ' WHERE id=:id'),
+                       dict(updates, id=entry_id))
+    ref = db.session.execute(text('SELECT ref FROM bil_tenant_ledger WHERE id=:id'),
+                             dict(id=entry_id)).scalar_one()
+    if on_after_insert is not None:
+        on_after_insert(entry_id, ref)
+    if commit:
+        db.session.commit()
+    return True, entry_id, ref

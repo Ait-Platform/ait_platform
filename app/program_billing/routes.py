@@ -3366,6 +3366,7 @@ def pm_soa_fixed_page(property_id,tenant_id,error=None,status=200,section=None):
     if section=='utilities':
         from .lease_soa_metsoa import list_charges
         from . import lease_soa_metsoa_register as metsoa_register
+        from .lease_soa_dates import today
         from werkzeug.exceptions import ServiceUnavailable,HTTPException
         try:charges=list_charges(property_id,tenant_id)
         except ServiceUnavailable as exc:
@@ -3377,23 +3378,28 @@ def pm_soa_fixed_page(property_id,tenant_id,error=None,status=200,section=None):
         except HTTPException:
             db.session.rollback()
         register_url=url_for('billing_bp.pm_metsoa_register',property_id=property_id) if 'billing_bp.pm_metsoa_register' in current_app.view_functions else ''
+        save_url=url_for('billing_bp.pm_metsoa_register_save',property_id=property_id) if 'billing_bp.pm_metsoa_register_save' in current_app.view_functions else ''
         return render_template('program_billing/pm_soa_fixed_section.html',property=prop,tenant=tenant,
             section=section,posting_error=error,utility_charges=charges,
             metsoa_register_entries=reg_entries,metsoa_register_debtors=reg_debtors,
-            metsoa_register_url=register_url),status
-    from .lease_soa_rent_plan import plan
+            metsoa_register_url=register_url,metsoa_register_save_url=save_url,
+            current_month=today().strftime('%Y-%m'),has_ledger_route='billing_bp.pm_soa_ledger' in current_app.view_functions),status
+    from .lease_soa_rent_plan import plan,linkable_drafts
     from werkzeug.exceptions import ServiceUnavailable
-    rent_plan=None;rent_plan_error=None
+    rent_plan=None;rent_plan_error=None;linkable_leases=[]
     try:
         from .lease_soa_fixed import require_schema
         require_schema()
         rent_plan=plan(property_id,tenant_id)
-    except ValueError as exc:rent_plan_error=str(exc)
+    except ValueError as exc:
+        rent_plan_error=str(exc)
+        try:linkable_leases=linkable_drafts(property_id,tenant_id)
+        except Exception:linkable_leases=[]
     except ServiceUnavailable as exc:
         db.session.rollback();error=exc.description
         current_app.logger.warning('PM Fixed Charges unavailable: %s',exc.description)
     return render_template('program_billing/pm_soa_fixed_section.html',property=prop,tenant=tenant,
-        section=section,rent_plan=rent_plan,rent_plan_error=rent_plan_error,posting_error=error),status
+        section=section,rent_plan=rent_plan,rent_plan_error=rent_plan_error,linkable_leases=linkable_leases,posting_error=error),status
 
 
 @billing_bp.context_processor
@@ -3478,6 +3484,7 @@ def pm_soa_post_utility(property_id,tenant_id):
 @login_required
 def pm_metsoa_register(property_id,error=None,status=200):
     from . import lease_soa_metsoa_register as metsoa_register
+    from .lease_soa_dates import today
     prop=db.session.query(BilProperty.id,BilProperty.name).filter(BilProperty.id==property_id,
         BilProperty.manager_id==current_user.id,BilProperty.is_archived==False).first()
     if prop is None:abort(404)
@@ -3485,7 +3492,9 @@ def pm_metsoa_register(property_id,error=None,status=200):
     if not metsoa_register.ready() and not error:
         error='METSOA Register requires the PM utilities audit table.'
     response=current_app.make_response((render_template('program_billing/pm_metsoa_register.html',
-        property=prop,metsoa_register_entries=entries,metsoa_register_debtors=debtors,register_error=error),status))
+        property=prop,metsoa_register_entries=entries,metsoa_register_debtors=debtors,
+        current_month=today().strftime('%Y-%m'),has_ledger_route='billing_bp.pm_soa_ledger' in current_app.view_functions,
+        register_error=error),status))
     response.headers['Cache-Control']='private, no-store'
     return response
 
@@ -3496,17 +3505,24 @@ def pm_metsoa_register_save(property_id):
     from . import lease_soa_metsoa_register as metsoa_register
     from werkzeug.exceptions import HTTPException
     from sqlalchemy.exc import SQLAlchemyError
+    return_tenant_id=request.form.get('return_tenant_id',type=int)
+    def render_error(message,code):
+        if return_tenant_id:
+            return pm_soa_fixed_page(property_id,return_tenant_id,error=message,status=code,section='utilities')
+        return pm_metsoa_register(property_id,error=message,status=code)
     try:
         created,_=metsoa_register.save_generated(property_id,request.form)
     except HTTPException as exc:
         db.session.rollback()
         if exc.code not in (400,409,503):raise
-        return pm_metsoa_register(property_id,error=exc.description,status=exc.code)
+        return render_error(exc.description,exc.code)
     except SQLAlchemyError:
         db.session.rollback()
         current_app.logger.exception('PM METSOA Register save failed')
-        return pm_metsoa_register(property_id,error='The METSOA could not be saved to the register. No financial transaction was posted.',status=503)
-    flash('Completed METSOA saved to the METSOA Register.' if created else 'This completed METSOA is already in the METSOA Register.','success')
+        return render_error('The METSOA could not be saved to the register. No financial transaction was posted.',503)
+    flash('Completed METSOA loaded into the METSOA Register.' if created else 'This completed METSOA is already in the METSOA Register.','success')
+    if return_tenant_id:
+        return redirect(url_for('billing_bp.pm_soa_utilities_page',property_id=property_id,tenant_id=return_tenant_id))
     return redirect(url_for('billing_bp.pm_metsoa_register',property_id=property_id))
 
 

@@ -158,7 +158,7 @@ def list_entries(property_id):
             assigned_debtor_archived=bool(debtor['archived']) if debtor else False,
             status_label='Posted' if state['closed'] else ('Assigned' if debtor else 'Open'),
             can_assign=not state['closed'],
-            can_post=not state['closed'] and debtor is not None and not debtor['archived'],
+            can_post=not state['closed'] and bool(active_debtors),
             token=posting.token(property_id, tid or 0, token_scope),
             view_recipient_id=view_recipient,
         )
@@ -186,6 +186,15 @@ def save_generated(property_id, form):
     month = (form.get('billing_month') or '').strip()
     recipient_id = (form.get('recipient_id') or '').strip()
     record_id = _month_record_id(month)
+    active_debtors, _ = _active_debtors(property_id)
+    if not recipient_id:
+        if len(active_debtors) == 1:
+            recipient_id = str(active_debtors[0]['id'])
+        else:
+            from .municipal_metsoa import recipient_choices
+            choices = recipient_choices(property_id, prop['manager_id'])
+            if choices:
+                recipient_id = str(choices[0]['id'])
     if not recipient_id:
         abort(400, description='Select a billing month and recipient before saving to the METSOA Register.')
     from .municipal_metsoa import build
@@ -205,12 +214,13 @@ def save_generated(property_id, form):
     if existing and existing['closed']:
         abort(409, description=f'METSOA for {month} is already posted and closed. Use a controlled correction in the Tenant Ledger.')
 
-    active_debtors, _ = _active_debtors(property_id)
     assigned_tenant_id = None
     if recipient_id.isdigit() and any(t['id'] == int(recipient_id) for t in active_debtors):
         assigned_tenant_id = int(recipient_id)
     elif existing and existing.get('assigned_tenant_id') is not None:
         assigned_tenant_id = existing['assigned_tenant_id']
+    elif len(active_debtors) == 1:
+        assigned_tenant_id = active_debtors[0]['id']
 
     elec_total = str(Decimal(str(data['electricity']['subtotal'])).quantize(Decimal('0.01')))
     water_total = str(Decimal(str(data['water']['total'])).quantize(Decimal('0.01')))
@@ -324,12 +334,21 @@ def post_to_soa(property_id, form):
         posting.db.session.commit()
         return False, entry.get('ledger_ref')
 
-    tenant_id = entry.get('assigned_tenant_id')
-    if tenant_id is None:
-        abort(400, description='Assign this METSOA to an active debtor before posting to SOA.')
     active_debtors, _ = _active_debtors(property_id)
-    if not any(t['id'] == tenant_id for t in active_debtors):
-        abort(409, description='The assigned debtor is archived or no longer active on this property. Assign an active debtor before posting.')
+    raw_tenant = (form.get('tenant_id') or '').strip()
+    if raw_tenant:
+        try:
+            tenant_id = int(raw_tenant)
+        except (ValueError, TypeError):
+            abort(400, description='Select an active debtor for this property.')
+        if not any(t['id'] == tenant_id for t in active_debtors):
+            abort(404, description='Select an active debtor registered to this property.')
+    else:
+        tenant_id = entry.get('assigned_tenant_id')
+        if tenant_id is None:
+            abort(400, description='Select an active debtor before posting to SOA.')
+        if not any(t['id'] == tenant_id for t in active_debtors):
+            abort(409, description='The assigned debtor is archived or no longer active on this property. Select an active debtor before posting.')
 
     posting_key = _posting_key(property_id, entry['month'])
     audit = dict(

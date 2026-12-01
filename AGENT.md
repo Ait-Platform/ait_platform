@@ -2792,3 +2792,49 @@ Actual rendered PDF was inspected visually (`tmp/pm-soa-banking-review/statement
 and matches the reference layout. Python and Jinja2 syntax checks and `git diff --check`
 pass. No production database migration or write was executed.
 RCM, Folder Management, ProTrade and unrelated functionality remain on HOLD.
+
+
+## PM live-feedback follow-up: Rent Register linkage, Lease Deposit & simplified METSOA workflow - 1 December 2026
+
+Follow-up after live verification on `2526d330` (Permanent Debtor Code `MAR014`, Opening
+Balance and METSOA posting R13,422.94 confirmed working; Rent Register, Deposit and
+METSOA workflow simplification addressed below). No database migration or production
+write was added or executed; `pm_debtor_lifecycle_001` remains completed and must not
+be rerun.
+
+1. **Rent Register & Lease-to-Debtor Linkage (`lease_soa_rent_plan.py`, `pm_soa_rent_plan.html`):**
+   - Accepts formatted ZAR rent/deposit values (`R 35,000.00`, `35,000.00`, `35000`),
+     `YYYY/MM/DD` dates, derived duration from `commencement_date` + `expiry_date`,
+     and ignores non-applicable adjustment placeholders.
+   - Resolves Lease Kit drafts for an active debtor across explicit manager-approved
+     lease links (`bil_utilities_capture_audit`, `kind='pm_rent_lease_link'`, never
+     mutating signed lease drafts), exact `tenant_id`, and (where a draft's lessee is
+     absent or points to an archived tenant) normalized identity number, debtor code /
+     legacy reference, legal name, or email, preferring drafts with captured rent over
+     blank drafts while never stealing drafts claimed by another active debtor.
+   - When no draft auto-matches, displays unlinked/archived-lessee property drafts
+     (lessee, monthly rent, deposit, period) with a one-click **Link Lease to `<debtor_code>`**
+     action, and reports exact missing period fields when rent is present without dates.
+2. **Lease Security Deposit (`lease_soa_rent_plan.py`, `pm_soa_rent_plan.html`):**
+   - Retrieves `deposit_amount` from Lease Financial capture (`_amounts.deposit_amount` /
+     `s1-28`) and displays **Lease Security Deposit** above the Rent Register.
+   - Posts once atomically via `lease_soa_posting.post_register_charge()` as
+     `Security Deposit` (deterministic key `PMDEPOSIT:{tenant_id}:{property_id}`),
+     marks the deposit `Posted — Dxxxx` (`Closed`), prevents duplicate posting, and
+     never auto-posts merely because a lease exists.
+3. **Simplified METSOA Workflow (`lease_soa_metsoa_register.py`, `pm_metsoa_register*.html`, `pm_soa_metsoa.html`, `routes.py`):**
+   - METSOA calculations, tariffs and report layout remain completely untouched.
+   - Managers can now load a completed METSOA month directly inside Fixed Charges ->
+     Utilities or the METSOA Register (`Load Completed METSOA (Month)`), with automatic
+     recipient resolution and automatic debtor pre-assignment when a property has a
+     single active debtor.
+   - Assigning a debtor and posting `Metro Charges` to SOA + closing the METSOA now
+     complete in a single click (**Select debtor -> Post to SOA**), while keeping
+     separate `Assign`, `View / Print` and `Ledger` actions available.
+
+Verification: **164 passed, 26 subtests passed** across all 19 focused PM suites on
+guarded local TEMP PostgreSQL (`test_pm_month_end_workflow.py` + PM SOA rent plan,
+METSOA transfer, banking, statement, debtors, lifecycle, fixed, ledger, corrections,
+branding, navigation, opening, recent, reminders, utilities and central utilities output).
+Python/Jinja2 syntax checks and `git diff --check` pass. Live Render verification is
+pending deployment. RCM, Folder Management, ProTrade and unrelated functionality remain on HOLD.

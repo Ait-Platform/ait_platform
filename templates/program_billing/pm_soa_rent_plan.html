@@ -1,7 +1,51 @@
 <section aria-labelledby="rent-plan-heading" class="mb-6">
 <div class="mb-3 flex flex-wrap items-center justify-between gap-3"><h2 id="rent-plan-heading" class="text-lg font-bold text-slate-900">Rent Register — Monthly Rent Schedule</h2><a class="rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5 text-sm" href="{{ url_for('billing_bp.pm_soa_ledger',property_id=property.id,tenant_id=tenant.id) }}">Close</a></div>
-{% if rent_plan_error %}<p role="status" class="my-3 text-slate-700">{{ rent_plan_error }}</p>{% endif %}
+{% if rent_plan_error %}
+<p role="status" class="my-3 text-slate-700">{{ rent_plan_error }}</p>
+{% if linkable_leases|default([]) %}
+<div class="my-4 rounded-xl border border-slate-300 bg-slate-50 p-4">
+<h3 class="mb-2 font-semibold text-slate-900">Available Property Leases</h3>
+<p class="mb-3 text-sm text-slate-600">Select a saved Lease Kit draft for this property to link it to {{ tenant.name }} ({{ tenant.account_number }}). Saved lease particulars are not modified.</p>
+<div class="overflow-x-auto rounded-lg border border-slate-300 bg-white">
+<table id="linkable-leases" class="w-full text-left text-sm">
+<thead class="bg-slate-100"><tr><th class="p-3">Lessee in Draft</th><th class="p-3 text-right">Monthly Rent</th><th class="p-3 text-right">Deposit</th><th class="p-3">Period</th><th class="p-3">Action</th></tr></thead>
+<tbody>
+{% for item in linkable_leases %}
+<tr class="border-t border-slate-200">
+<td class="p-3">{{ item.lessee_names }}</td>
+<td class="p-3 text-right whitespace-nowrap">{{ 'R {:,.2f}'.format(item.monthly_rent) if item.monthly_rent else '—' }}</td>
+<td class="p-3 text-right whitespace-nowrap">{{ 'R {:,.2f}'.format(item.deposit_amount) if item.deposit_amount else '—' }}</td>
+<td class="p-3 whitespace-nowrap">{% if item.start %}{{ item.start.isoformat() }}{% if item.months %} ({{ item.months }} months){% endif %}{% else %}Period incomplete{% endif %}</td>
+<td class="p-3 whitespace-nowrap"><form method="post" action="{{ url_for('billing_bp.pm_soa_rent_plan_action',property_id=property.id,tenant_id=tenant.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="posting_key" value="{{ item.token }}"><input type="hidden" name="rent_action" value="link_lease"><input type="hidden" name="draft_id" value="{{ item.draft_id }}"><button class="rounded-lg border border-slate-300 bg-blue-100 px-3 py-1.5 font-medium">Link Lease to {{ tenant.account_number }}</button></form></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+{% endif %}
+{% endif %}
 {% if rent_plan %}
+{% if rent_plan.deposit %}
+<div class="mb-6">
+<h3 class="mb-2 text-base font-bold text-slate-900">Lease Security Deposit</h3>
+<p class="mb-3 text-sm text-slate-600">Retrieved from the applicable lease financial particulars. Post once to the debtor's ledger as Security Deposit.</p>
+<div class="overflow-x-auto rounded-lg border border-slate-300">
+<table id="lease-deposit-register" class="w-full text-left">
+<thead class="bg-slate-100"><tr><th class="p-3">Item</th><th class="p-3">Debtor Code</th><th class="p-3 text-right">Deposit Amount</th><th class="p-3">Status</th><th class="p-3">Action</th></tr></thead>
+<tbody>
+<tr class="border-t border-slate-200">
+<td class="p-3 font-medium">Security Deposit</td>
+<td class="p-3 whitespace-nowrap font-medium">{{ rent_plan.deposit.debtor_code }}</td>
+<td class="p-3 text-right whitespace-nowrap">R {{ '{:,.2f}'.format(rent_plan.deposit.amount) }}</td>
+<td class="p-3 whitespace-nowrap">{{ rent_plan.deposit.status }}{% if rent_plan.deposit.ref %} — {{ rent_plan.deposit.ref }}{% endif %}</td>
+<td class="p-3 whitespace-nowrap">{% if rent_plan.deposit.can_post %}<form method="post" action="{{ url_for('billing_bp.pm_soa_rent_plan_action',property_id=property.id,tenant_id=tenant.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="posting_key" value="{{ rent_plan.key }}"><input type="hidden" name="rent_action" value="post_deposit"><button class="rounded-lg border border-slate-300 bg-green-100 px-3 py-1.5 font-medium">Post Deposit to SOA</button></form>{% else %}<span class="text-sm text-slate-600">Closed</span>{% endif %}</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+{% endif %}
 <p class="my-3 text-sm text-slate-600">Rental amounts{% if rent_plan.has_adjustments %} and scheduled lease increases{% endif %} are retrieved from the applicable lease schedule. Select a due month to post Rent Due to the debtor's ledger; charges are never posted automatically merely because a lease exists.</p>
 <div class="overflow-x-auto rounded-lg border border-slate-300"><table id="monthly-rent-plan" class="w-full text-left"><thead class="bg-slate-100"><tr><th class="p-3">Month</th><th class="p-3">Debtor Code</th><th class="p-3 text-right">Rental Amount</th><th class="p-3">Status</th><th class="p-3">Action</th></tr></thead><tbody>
 {% for row in rent_plan.rows %}<tr class="border-t border-slate-200"><td class="p-3 whitespace-nowrap"><span class="font-medium">{{ row.month }}</span><span class="block text-xs text-slate-500">{{ row.due.isoformat() }}</span></td><td class="p-3 whitespace-nowrap font-medium">{{ row.debtor_code }}</td><td class="p-3 text-right whitespace-nowrap">R {{ '{:,.2f}'.format(row.amount) }}</td><td class="p-3 whitespace-nowrap">{{ row.status }}{% if row.ref %} — {{ row.ref }}{% endif %}</td><td class="p-3 whitespace-nowrap">{% if row.can_post %}<form method="post" action="{{ url_for('billing_bp.pm_soa_rent_plan_action',property_id=property.id,tenant_id=tenant.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="posting_key" value="{{ rent_plan.key }}"><input type="hidden" name="rent_action" value="post"><input type="hidden" name="due" value="{{ row.due.isoformat() }}"><button class="rounded-lg border border-slate-300 bg-green-100 px-3 py-1.5 font-medium">Post to SOA</button></form>{% elif not row.ref %}<button disabled aria-disabled="true" class="rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-slate-500">Post to SOA</button>{% else %}<span class="text-sm text-slate-600">Closed</span>{% endif %}</td></tr>{% endfor %}

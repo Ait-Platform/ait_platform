@@ -174,10 +174,11 @@ class RentRegisterLinkageAndEscalationTests(unittest.TestCase):
         rent_fixture.RentPlanTests.setUp(self)
 
     def test_rent_register_displays_permanent_code_increases_and_posts_without_auto_posting(self):
-        # Configure lease with rent increase adjustment_1 on 2026-07-31
+        # Configure lease with rent R35,000, deposit R35,000, and rent increase adjustment_1 on 2026-07-31
         row = self.session.execute(text('SELECT items FROM bil_lease_draft LIMIT 1')).scalar()
         row['_amounts'] = {
-            'monthly_rent': '35000.00',
+            'monthly_rent': 'R 35,000.00',
+            'deposit_amount': 'R 35,000.00',
             'adjustment_1_applicability': 'applies',
             'adjustment_1_date': '2026-07-31',
             'adjustment_1_amount': '38500.00',
@@ -205,20 +206,63 @@ class RentRegisterLinkageAndEscalationTests(unittest.TestCase):
         # 6 months at 35,000 + 6 months at 38,500 = 441,000.00
         self.assertIn('441,000.00', rent_page.text)
 
+        # Lease Security Deposit is visible from Lease Financial capture and posts once atomically
+        dep_text = tree.xpath('string(//*[@id="lease-deposit-register"])')
+        self.assertIn('Security Deposit', dep_text)
+        self.assertIn('NAT011', dep_text)
+        self.assertIn('R 35,000.00', dep_text)
+        post_dep = self.act(self.plan_form('post_deposit'))
+        self.assertEqual(post_dep.status_code, 302, post_dep.text)
+        # Duplicate deposit post is blocked
+        self.assertEqual(self.act(self.plan_form('post_deposit')).status_code, 302)
+        dep_rows = self.session.execute(text("SELECT description, amount, ref FROM bil_tenant_ledger WHERE description='Security Deposit'")).all()
+        self.assertEqual(dep_rows, [('Security Deposit', Decimal('35000.00'), 'D0001')])
+        self.assertIn('Closed', html.fromstring(self.client.get(self.path() + '/fixed/rent', headers=self.headers).data).xpath('string(//*[@id="lease-deposit-register"])'))
+
         # Post escalated month (August 2026 -> 2026-08-31 -> R38,500.00)
         post_aug = self.act(self.plan_form('post', '2026-08-31'))
         self.assertEqual(post_aug.status_code, 302, post_aug.text)
-        ledger = self.session.execute(text('SELECT description, month, amount, ref FROM bil_tenant_ledger')).one()
-        self.assertEqual(tuple(ledger), ('Rent Due', '2026-08', Decimal('38500.00'), 'D0001'))
+        ledger = self.session.execute(text("SELECT description, month, amount, ref FROM bil_tenant_ledger WHERE description='Rent Due'")).one()
+        self.assertEqual(tuple(ledger), ('Rent Due', '2026-08', Decimal('38500.00'), 'D0002'))
 
         # Duplicate posting is prevented
         self.assertEqual(self.act(self.plan_form('post', '2026-08-31')).status_code, 302)
-        self.assertEqual(self.session.scalar(text('SELECT count(*) FROM bil_tenant_ledger')), 1)
+        self.assertEqual(self.session.scalar(text('SELECT count(*) FROM bil_tenant_ledger')), 2)
 
         # No automatic posting of other due months merely because a lease exists!
         with self.app.app_context():
             self.assertEqual(self.fixed.run_due(), dict(posted=0, failed=0))
-        self.assertEqual(self.session.scalar(text('SELECT count(*) FROM bil_tenant_ledger')), 1)
+        self.assertEqual(self.session.scalar(text('SELECT count(*) FROM bil_tenant_ledger')), 2)
+
+    def test_lease_to_debtor_linkage_archived_tenant_expiry_date_and_explicit_link(self):
+        self.session.execute(text('''CREATE TEMP TABLE bil_utilities_capture_audit(
+            id integer GENERATED ALWAYS AS IDENTITY, property_id integer, kind text,
+            record_id integer, actor_id integer, after_data json)'''))
+        # Archive debtor 11 (who is referenced by tenant_id=11 in the lease draft)
+        self.session.execute(text("UPDATE bil_tenant SET pm_archived_at=CURRENT_TIMESTAMP, notes='[AIT Debtor Archived]' WHERE id=11"))
+        # Lease draft uses expiry_date without duration_months and formatted rent/deposit
+        row = self.session.execute(text('SELECT items FROM bil_lease_draft LIMIT 1')).scalar()
+        row['_period'] = {'commencement_date': '2026/01/01', 'expiry_date': '2026/12/31'}
+        row['_amounts'] = {'monthly_rent': '35,000', 'deposit_amount': '35,000'}
+        self.session.execute(text('UPDATE bil_lease_draft SET items=CAST(:items AS jsonb)'), dict(items=json.dumps(row)))
+        self.session.commit()
+
+        # Active debtor 44 on same property does NOT match archived 11 by name/ID, so Rent page offers Link Lease UI
+        page = self.client.get(self.path(26, 44) + '/fixed/rent', headers=self.headers)
+        self.assertEqual(page.status_code, 200, page.text)
+        tree = html.fromstring(page.data)
+        self.assertIn('Available Property Leases', page.text)
+        link_form = tree.xpath('//*[@id="linkable-leases"]//form')[0]
+        link_data = {e.get('name'): e.get('value', '') for e in link_form.xpath('.//input')}
+        res = self.act(link_data, prop=26, tenant=44)
+        self.assertEqual(res.status_code, 302, res.text)
+
+        # After linking, debtor 44 immediately sees both Lease Deposit (R35,000) and 12-month Rent Register (R35,000/mo)
+        linked_page = self.client.get(self.path(26, 44) + '/fixed/rent', headers=self.headers)
+        self.assertEqual(linked_page.status_code, 200, linked_page.text)
+        linked_tree = html.fromstring(linked_page.data)
+        self.assertEqual(len(linked_tree.xpath('//*[@id="monthly-rent-plan"]/tbody/tr')), 12)
+        self.assertIn('R 35,000.00', linked_tree.xpath('string(//*[@id="lease-deposit-register"])'))
 
     def test_lease_to_debtor_linkage_recovers_missing_tenant_id_and_bil_lease_fallback(self):
         # Register debtor 11 directly on property 26 (as Add Debtor does)
@@ -365,9 +409,9 @@ class MetsoaRegisterWorkflowTests(unittest.TestCase):
         self.assertIn('Save to METSOA Register', gen.text)
         self.assertIn('Statement For All Metro Meters', gen.text)
 
-        # 2. Save completed METSOA to Register
+        # 2. Load completed METSOA directly into Register (simplified workflow: month alone works)
         save_res = self.client.post('/billing/utilities/26/metsoa-register/save',
-                                    data=dict(csrf_token=self.csrf, billing_month='2026-10', recipient_id='11'),
+                                    data=dict(csrf_token=self.csrf, billing_month='2026-10'),
                                     headers=self.headers)
         self.assertEqual(save_res.status_code, 302, save_res.text)
 
@@ -380,25 +424,23 @@ class MetsoaRegisterWorkflowTests(unittest.TestCase):
         self.assertIn('Almond', reg_page.text)
         self.assertIn('View / Print', reg_page.text)
 
-        # Extract assign form token and reassign from 11 to active debtor 44
-        assign_form = tree.xpath('//form[input[@name="action"][@value="assign"]]')[0]
-        assign_data = {e.get('name'): e.get('value', '') for e in assign_form.xpath('.//input')}
-        # Cross-property debtor (22) is rejected
+        # Extract single unified row form (handles both Assign and 1-click Assign + Post to SOA)
+        row_form = tree.xpath('//*[@id="pm-metsoa-register"]//form')[0]
+        row_data = {e.get('name'): e.get('value', '') for e in row_form.xpath('.//input')}
+        # Cross-property debtor (22) is rejected for both assign and direct post
         self.assertEqual(
             self.client.post('/billing/utilities/26/metsoa-register/action',
-                             data=dict(assign_data, tenant_id='22'), headers=self.headers).status_code,
+                             data=dict(row_data, action='assign', tenant_id='22'), headers=self.headers).status_code,
             404
         )
-        # Reassign to active debtor 44
-        assign_res = self.client.post('/billing/utilities/26/metsoa-register/action',
-                                      data=dict(assign_data, tenant_id='44'), headers=self.headers)
-        self.assertEqual(assign_res.status_code, 302, assign_res.text)
+        self.assertEqual(
+            self.client.post('/billing/utilities/26/metsoa-register/action',
+                             data=dict(row_data, action='post', tenant_id='22'), headers=self.headers).status_code,
+            404
+        )
 
-        # Reload register and test atomic rollback on synthetic failure during close
-        reg_page2 = self.client.get('/billing/utilities/26/metsoa-register', headers=self.headers)
-        tree2 = html.fromstring(reg_page2.data)
-        post_form = tree2.xpath('//form[input[@name="action"][@value="post"]]')[0]
-        post_data = {e.get('name'): e.get('value', '') for e in post_form.xpath('.//input')}
+        # Test atomic rollback on synthetic failure during 1-click Assign + Post to SOA for debtor 44
+        post_data = dict(row_data, action='post', tenant_id='44')
 
         orig_execute = self.db.session.execute
         call_count = {'close': 0}
@@ -415,7 +457,7 @@ class MetsoaRegisterWorkflowTests(unittest.TestCase):
         self.assertEqual(fail_res.status_code, 503)
         self.assertEqual(self.session.scalar(text('SELECT count(*) FROM bil_tenant_ledger')), 0)
 
-        # 3. Post to SOA atomically: creates Metro Charges on debtor 44 and closes METSOA
+        # 3. Single-click Post to SOA: atomically assigns debtor 44, posts Metro Charges, and closes METSOA
         post_res = self.client.post('/billing/utilities/26/metsoa-register/action',
                                     data=post_data, headers=self.headers)
         self.assertEqual(post_res.status_code, 302, post_res.text)
@@ -434,7 +476,7 @@ class MetsoaRegisterWorkflowTests(unittest.TestCase):
         self.assertIn('Posted — D0002', closed_page.text)
         self.assertIn('Closed', closed_page.text)
         self.assertIn('View / Print', closed_page.text)
-        self.assertFalse(html.fromstring(closed_page.data).xpath('//form[input[@name="action"][@value="post"]]'))
+        self.assertFalse(html.fromstring(closed_page.data).xpath('//*[@id="pm-metsoa-register"]//form'))
 
         # Re-saving the same month after closing is rejected with 409
         resave = self.client.post('/billing/utilities/26/metsoa-register/save',

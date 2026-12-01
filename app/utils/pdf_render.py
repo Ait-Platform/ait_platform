@@ -13,12 +13,18 @@ def _find_wkhtml() -> str | None:
             return p
     return None
 
-def html_to_pdf_bytes(html: str, base_url: str | None = None, orientation: str = "Portrait") -> bytes:
+def html_to_pdf_bytes(
+    html: str,
+    base_url: str | None = None,
+    orientation: str = "Portrait",
+    footer_left: str | None = None,
+    footer_right: str | None = None,
+) -> bytes:
     # Try WeasyPrint on non-Windows; your error is Windows-specific.
     if sys.platform != "win32":
         try:
             from weasyprint import HTML  # lazy import
-            # Weasyprint orientation is set in CSS usually, but ignore for now
+            # Weasyprint orientation and @page footers are set in CSS.
             return HTML(string=html, base_url=base_url).write_pdf()
         except Exception:
             pass
@@ -33,9 +39,18 @@ def html_to_pdf_bytes(html: str, base_url: str | None = None, orientation: str =
         "print-media-type": None,
         "quiet": None,
         "orientation": orientation,
-        "margin-top": "10mm",
-        "margin-right": "10mm",
-        "margin-bottom": "10mm",
-        "margin-left": "10mm",
+        "margin-top": "14mm" if (footer_left or footer_right) else "10mm",
+        "margin-right": "14mm" if (footer_left or footer_right) else "10mm",
+        "margin-bottom": "18mm" if (footer_left or footer_right) else "10mm",
+        "margin-left": "14mm" if (footer_left or footer_right) else "10mm",
     }
+    if footer_left or footer_right:
+        options["footer-font-name"] = "Arial"
+        options["footer-font-size"] = "9"
+        options["footer-spacing"] = "4"
+        options["footer-line"] = None
+        if footer_left:
+            options["footer-left"] = footer_left
+        if footer_right:
+            options["footer-right"] = footer_right
     return pdfkit.from_string(html, False, configuration=cfg, options=options)

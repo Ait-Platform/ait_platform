@@ -2926,3 +2926,47 @@ Verification: Focused PM verification (**43 passed** across `test_pm_month_end_w
 `NANHOO` / `Nanhoo` and immutable finalised SOA preservation. Python/Jinja2 syntax checks
 and `git diff --check` pass. No database migration was added or run.
 RCM, Folder Management, ProTrade and unrelated functionality remain on HOLD.
+
+
+## PM SOA Print, PDF & Email Layout Consistency - 1 December 2026
+
+Focused presentation update ensuring the Preview SOA layout (complete letterhead,
+`In Account with`, repeated column headings, and per-page `E&OE` / `Page X of Y` footer)
+prevails across Preview, Print, Download PDF and Email — **no database migration required or
+executed**.
+
+1. **Print Routed Through Shared PDF Renderer (`lease_soa_banking.py`, `pm_soa_statement.html`, `pm_soa_statement.js`, `pm_soa_statement.css`):**
+   - Added `disposition=inline` support (with `X-Frame-Options: SAMEORIGIN`) on the signed
+     `pm_soa_statement` PDF endpoint so clicking **Print Statement** fetches and prints the
+     exact server-rendered PDF via a hidden iframe (falling back to opening the PDF tab if
+     blocked), eliminating browser-generated date/time, browser page title, website URL,
+     browser page numbering, site navigation and the AIT website footer.
+   - Added cache-busting query versions (`v=20261201`) on `pm_soa_statement.css` and
+     `pm_soa_statement.js`, and hardened `@page` / `@media print` CSS (including Chromium
+     margin-box suppression and footer rules) for direct browser printing.
+2. **Consistent Header, Letterhead Assets & Per-Page Footer (`pdf_render.py`, `lease_soa_banking.py`, `pm_soa_pdf_base.html`, `pm_soa_statement.html`):**
+   - Embedded uploaded property logo and letterhead PNGs as inline base64 data URIs during
+     server-side PDF rendering so authenticated assets render reliably without loopback HTTP
+     cookie failures.
+   - Configured per-page footers (`E&OE` left-aligned, `Page X of Y` right-aligned with top
+     rule) in both `wkhtmltopdf` (`footer-left` / `footer-right` / `footer-line`) and
+     WeasyPrint (`@page` `@bottom-left` / `@bottom-center` / `@bottom-right`), while hiding
+     the static HTML preview footer in PDF output to prevent duplicate footers.
+   - Enforced `thead { display: table-header-group; }`, `tfoot { display: table-row-group; }`,
+     and `tr { break-inside: avoid; page-break-inside: avoid; }` so multi-page composite
+     statements repeat transaction column headings on subsequent pages and keep closing
+     totals at the end.
+3. **Preservation:**
+   - Accounting calculations, transaction records, Short Name configuration, banking details,
+     finalisation functionality and historical finalised statements remain completely unchanged.
+
+Verification: Focused PM verification (**44 passed** across `test_pm_month_end_workflow.py`,
+`test_pm_soa_banking.py`, `test_pm_soa_statement.py`, `test_pm_soa_branding.py` and
+`test_pm_account_lifecycle.py`) on guarded local TEMP PostgreSQL, including actual rendered
+PDF inspection (`monthly_single_page.png`, `composite_page_1.png`, `composite_page_2.png`)
+confirming single-page monthly (`Page 1 of 1`) and two-page composite (`Page 1 of 2`,
+`Page 2 of 2`) output with `Statement of Account`, `NANHOO` letterhead, registered address/
+phone/email, `In Account with: Nanhoo`, repeated transaction column headings on Page 2,
+`E&OE` left / `Page X of Y` right footers, and absence of browser/site chrome.
+Python/Jinja2 syntax checks and `git diff --check` pass. No database migration was added or
+executed. RCM, Folder Management, ProTrade and unrelated functionality remain on HOLD.

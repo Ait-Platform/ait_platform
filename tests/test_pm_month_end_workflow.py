@@ -727,6 +727,106 @@ class StatementLayoutAndBalancesTests(unittest.TestCase):
         self.assertEqual(nov_live.xpath('string(//*[contains(@class,"soa-issuer-name")])').strip(), 'Nanhoo Family Trust')
         self.assertEqual(nov_live.xpath('string(//tr[th[text()="In Account with"]]/td)').strip(), 'Nanhoo Family Trust')
 
+    def test_single_page_monthly_and_multipage_composite_pdf_and_inline_print_consistency(self):
+        import importlib.util
+        import fitz
+        from app.program_billing import owner_short_name
+        self.session.execute(text('''CREATE TEMP TABLE bil_owner_identity(
+            id integer PRIMARY KEY, display_name text, email text, phone text,
+            residential_address text, postal_address text)'''))
+        self.session.execute(text('''CREATE TEMP TABLE bil_property_ownership(
+            id integer PRIMARY KEY, property_id integer, owner_id integer,
+            supersedes_id integer, effective_from date, effective_to date)'''))
+        self.session.execute(text(
+            "INSERT INTO bil_owner_identity VALUES(501,'Nanhoo Family Trust','accounts@nanhoo.co.za','031 555 0199','12 Coastal Rd, Durban','PO Box 100, Durban')"
+        ))
+        self.session.execute(text("INSERT INTO bil_property_ownership VALUES(601,26,501,NULL,'2020-01-01',NULL)"))
+        self.session.commit()
+        owner_short_name.save_owner_short_name(26, 501, 'Nanhoo', self.session, 7)
+        owner_short_name.save_soa_short_name_selection(26, 501, self.session, 7)
+        self.session.commit()
+        self.assertEqual(self.select().status_code, 204)
+
+        spec = importlib.util.spec_from_file_location('isolated_soa_pdf_multi', Path('app/utils/pdf_render.py'))
+        renderer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(renderer)
+        review_dir = Path('tmp/pm-soa-banking-review')
+        review_dir.mkdir(parents=True, exist_ok=True)
+
+        # 1. Single-page monthly SOA: Preview, Inline Print PDF, Download PDF all share identical layout, header & footer
+        monthly_preview = self.client.get(self.statement_url() + '?month=2026-10', headers=self.headers)
+        self.assertEqual(monthly_preview.status_code, 200, monthly_preview.text)
+        m_tree = html.fromstring(monthly_preview.data)
+        print_url = m_tree.xpath('//button[@data-print-statement]/@data-print-pdf-url')[0]
+        download_url = m_tree.xpath('//a[text()="Download PDF"]/@href')[0]
+        self.assertIn('format=pdf', print_url)
+        self.assertIn('disposition=inline', print_url)
+
+        with patch.dict(sys.modules, {'app.utils.pdf_render': renderer}):
+            inline_res = self.client.get(print_url, headers=self.headers)
+            dl_res = self.client.get(download_url, headers=self.headers)
+        self.assertEqual(inline_res.status_code, 200)
+        self.assertEqual(dl_res.status_code, 200)
+        self.assertEqual(inline_res.mimetype, 'application/pdf')
+        self.assertIn('inline', inline_res.headers.get('Content-Disposition', '').lower())
+        self.assertIn('attachment', dl_res.headers.get('Content-Disposition', '').lower())
+        self.assertEqual(inline_res.headers.get('X-Frame-Options'), 'SAMEORIGIN')
+
+        with fitz.open(stream=inline_res.data, filetype='pdf') as mdoc:
+            self.assertEqual(mdoc.page_count, 1)
+            p1_text = mdoc[0].get_text()
+            for expected in ('Statement of Account', 'NANHOO', 'PO Box 100, Durban', '031 555 0199',
+                             'accounts@nanhoo.co.za', 'In Account with', 'Nanhoo', 'E&OE', 'Page 1 of 1'):
+                self.assertIn(expected, p1_text)
+            for forbidden in ('Back to Tenant Ledger', 'Print Statement', 'Download PDF', 'Privacy Policy'):
+                self.assertNotIn(forbidden, p1_text)
+            mdoc[0].get_pixmap(matrix=fitz.Matrix(1.3, 1.3)).save(str(review_dir / 'monthly_single_page.png'))
+
+        # 2. Multi-page composite SOA (45 transactions across 6 months)
+        for idx in range(1, 46):
+            month_num = 5 + ((idx - 1) // 8)
+            day_num = 1 + ((idx - 1) % 25)
+            dstr = f'2026-{month_num:02d}-{day_num:02d}'
+            mstr = f'2026-{month_num:02d}'
+            amt = Decimal('1500.00') if idx % 2 else Decimal('-500.00')
+            desc = f'Composite Charge #{idx:02d}' if idx % 2 else f'Payment Received #{idx:02d}'
+            kind = 'charge' if idx % 2 else 'payment'
+            ref = f'D{1000 + idx:04d}' if idx % 2 else f'C{1000 + idx:04d}'
+            self.session.execute(text(
+                'INSERT INTO bil_tenant_ledger(tenant_id,txn_date,month,description,kind,amount,ref) '
+                'VALUES (11,:d,:m,:desc,:k,:a,:r)'
+            ), dict(d=dstr, m=mstr, desc=desc, k=kind, a=amt, r=ref))
+        self.session.commit()
+
+        comp_preview = self.client.get(
+            self.statement_url() + '?month=2026-10&from=2026-05-01&to=2026-10-31',
+            headers=self.headers,
+        )
+        self.assertEqual(comp_preview.status_code, 200, comp_preview.text)
+        c_tree = html.fromstring(comp_preview.data)
+        comp_print_url = c_tree.xpath('//button[@data-print-statement]/@data-print-pdf-url')[0]
+        with patch.dict(sys.modules, {'app.utils.pdf_render': renderer}):
+            comp_pdf = self.client.get(comp_print_url, headers=self.headers)
+        self.assertEqual(comp_pdf.status_code, 200)
+
+        with fitz.open(stream=comp_pdf.data, filetype='pdf') as cdoc:
+            total_pages = cdoc.page_count
+            self.assertGreaterEqual(total_pages, 2)
+            # Page 1 has full letterhead, In Account with: Nanhoo, column headings & Page 1 of N footer
+            page1_text = cdoc[0].get_text()
+            for expected in ('Statement of Account', 'NANHOO', 'PO Box 100, Durban', '031 555 0199',
+                             'accounts@nanhoo.co.za', 'In Account with', 'Nanhoo',
+                             'No.', 'Date', 'Details', 'Debit', 'Credit', 'Balance',
+                             'E&OE', f'Page 1 of {total_pages}'):
+                self.assertIn(expected, page1_text)
+            # Page 2 repeats transaction column headings and shows E&OE + Page 2 of N footer
+            page2_text = cdoc[1].get_text()
+            for expected in ('No.', 'Date', 'Details', 'Debit', 'Credit', 'Balance',
+                             'E&OE', f'Page 2 of {total_pages}'):
+                self.assertIn(expected, page2_text)
+            cdoc[0].get_pixmap(matrix=fitz.Matrix(1.3, 1.3)).save(str(review_dir / 'composite_page_1.png'))
+            cdoc[1].get_pixmap(matrix=fitz.Matrix(1.3, 1.3)).save(str(review_dir / 'composite_page_2.png'))
+
 
 if __name__ == '__main__':
     unittest.main()

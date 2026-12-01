@@ -36,17 +36,46 @@
 #tenant-statement .soa-footer-left { text-align: left; }
 #tenant-statement .soa-footer-right { text-align: right; }
 
-@page { size: A4; margin: 14mm; }
+@page {
+  size: A4;
+  margin: 14mm 14mm 18mm 14mm;
+  @top-left { content: none; }
+  @top-center { content: none; }
+  @top-right { content: none; }
+  @bottom-left {
+    content: "E&OE";
+    font-family: Arial, sans-serif;
+    font-size: 9pt;
+    color: #334155;
+    border-top: 1px solid #cbd5e1;
+    padding-top: 4px;
+    vertical-align: top;
+  }
+  @bottom-center {
+    content: "";
+    border-top: 1px solid #cbd5e1;
+  }
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font-family: Arial, sans-serif;
+    font-size: 9pt;
+    color: #334155;
+    border-top: 1px solid #cbd5e1;
+    padding-top: 4px;
+    vertical-align: top;
+  }
+}
 @media print {
-  body * { visibility: hidden; }
-  #tenant-statement, #tenant-statement * { visibility: visible; }
-  #tenant-statement { position: absolute; left: 0; top: 0; width: 100%; margin: 0; border: 0; box-shadow: none; overflow: visible; font-size: 10pt; }
-  #tenant-statement .soa-document { margin: 0; border: 0; padding: 0; }
-  #tenant-statement .soa-no-print { display: none !important; }
-  #tenant-statement .overflow-x-auto { overflow: visible; }
-  #tenant-statement .soa-txn-table { width: 100%; border-collapse: collapse; }
+  html, body { background: #ffffff !important; margin: 0 !important; padding: 0 !important; }
+  body > header, body > footer, body > a, nav, .print\:hidden, .soa-no-print, #tenant-statement #soa-footer { display: none !important; }
+  main#app-main { max-width: none !important; width: 100% !important; margin: 0 !important; padding: 0 !important; }
+  #tenant-statement { position: static !important; max-width: none !important; width: 100% !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; overflow: visible !important; font-size: 10pt; }
+  #tenant-statement .soa-sheet { padding: 0 !important; }
+  #tenant-statement .soa-document { margin: 0 !important; border: 0 !important; border-radius: 0 !important; padding: 0 !important; }
+  #tenant-statement .overflow-x-auto { overflow: visible !important; }
+  #tenant-statement .soa-txn-table { width: 100%; border-collapse: collapse; page-break-inside: auto; }
   #tenant-statement thead { display: table-header-group; }
   #tenant-statement tfoot { display: table-row-group; }
-  #tenant-statement tr { break-inside: avoid; }
+  #tenant-statement tr { break-inside: avoid; page-break-inside: avoid; }
   #tenant-statement .soa-letterhead-img { max-height: 35mm; max-width: 100%; }
 }

@@ -2,8 +2,28 @@
 @page {
   size: A4;
   margin: 14mm 14mm 18mm 14mm;
-  @bottom-left { content: "E&OE"; font-family: Arial, sans-serif; font-size: 9pt; color: #334155; }
-  @bottom-right { content: "Page " counter(page) " of " counter(pages); font-family: Arial, sans-serif; font-size: 9pt; color: #334155; }
+  @bottom-left {
+    content: "E&OE";
+    font-family: Arial, sans-serif;
+    font-size: 9pt;
+    color: #334155;
+    border-top: 1px solid #cbd5e1;
+    padding-top: 4px;
+    vertical-align: top;
+  }
+  @bottom-center {
+    content: "";
+    border-top: 1px solid #cbd5e1;
+  }
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font-family: Arial, sans-serif;
+    font-size: 9pt;
+    color: #334155;
+    border-top: 1px solid #cbd5e1;
+    padding-top: 4px;
+    vertical-align: top;
+  }
 }
 body { font: 11px/1.4 Arial, sans-serif; color: #172033; margin: 0; padding: 0; }
 .soa-no-print { display: none !important; }
@@ -32,7 +52,7 @@ body { font: 11px/1.4 Arial, sans-serif; color: #172033; margin: 0; padding: 0; 
 .soa-boxed-val { border: 1px solid #64748b; font-weight: bold; text-align: center !important; padding: 3px 6px !important; background: #ffffff; }
 .soa-bank-missing { font-size: 10px; color: #475569; margin: 4px 0 6px; }
 .soa-due-banner { border: 1px solid #475569; padding: 8px 12px; text-align: center; font-size: 13px; font-weight: bold; margin: 10px 0 12px; color: #111827; }
-.soa-txn-table { width: 100%; border-collapse: collapse; margin: 4px 0 16px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.soa-txn-table { width: 100%; border-collapse: collapse; margin: 4px 0 16px; font-size: 11px; font-variant-numeric: tabular-nums; page-break-inside: auto; }
 .soa-txn-table thead th { border-top: 1px solid #334155; border-bottom: 1px solid #334155; padding: 6px 5px; text-align: left; font-weight: bold; background: #f8fafc; }
 .soa-txn-table tbody td { padding: 5px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
 .soa-txn-table tfoot td { padding: 6px 5px; border-top: 1px solid #cbd5e1; }
@@ -49,7 +69,7 @@ body { font: 11px/1.4 Arial, sans-serif; color: #172033; margin: 0; padding: 0; 
 .font-bold, .font-semibold { font-weight: bold; }
 .whitespace-pre-line { white-space: pre-line; }
 .whitespace-nowrap { white-space: nowrap; }
-tr { break-inside: avoid; }
+tr { break-inside: avoid; page-break-inside: avoid; }
 thead { display: table-header-group; }
 tfoot { display: table-row-group; }
 </style></head><body>{% block content %}{% endblock %}</body></html>

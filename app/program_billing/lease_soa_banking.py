@@ -1,4 +1,5 @@
 ﻿"""Presentation-only receiving bank projection, registered issuer details and Output/Finalisation integration."""
+import base64
 import re
 import sys
 from datetime import datetime
@@ -243,11 +244,45 @@ def output_data(context):
     return data
 
 
+def _brand_data_uris(property_id, branding_rows):
+    """Embed selected logo/letterhead PNGs inline for server-side PDF rendering (no auth cookie loopback)."""
+    uris = {}
+    if not branding_rows:
+        return uris
+    from . import lease_soa_branding as branding
+    for brand in branding_rows:
+        details = brand.get('details') if isinstance(brand, dict) else None
+        if not isinstance(details, dict) or details.get('format') != 'image':
+            continue
+        bid = str(brand.get('id') or '')
+        if not bid:
+            continue
+        try:
+            payload = branding.asset(property_id, bid)
+            if payload:
+                uris[bid] = 'data:image/png;base64,' + base64.b64encode(payload).decode('ascii')
+        except Exception:
+            continue
+    return uris
+
+
 def render_pdf(context):
     from app.utils.pdf_render import html_to_pdf_bytes
-    weasyprint_mode = (sys.platform != 'win32')
-    payload = html_to_pdf_bytes(render_template('program_billing/pm_soa_statement.html', **context,
-        pdf_mode=True, weasyprint_mode=weasyprint_mode), base_url=request.host_url)
+    prop_id = (context.get('property') or {}).get('id')
+    brand_uris = _brand_data_uris(prop_id, context.get('branding_rows')) if prop_id else {}
+    rendered_html = render_template(
+        'program_billing/pm_soa_statement.html',
+        **context,
+        brand_data_uris=brand_uris,
+        pdf_mode=True,
+        weasyprint_mode=True,
+    )
+    payload = html_to_pdf_bytes(
+        rendered_html,
+        base_url=request.host_url,
+        footer_left='E&OE',
+        footer_right='Page [page] of [topage]',
+    )
     if not payload.startswith(b'%PDF-') or len(payload) > 20 * 1024 * 1024:
         raise ValueError('Invalid statement PDF')
     return payload
@@ -298,9 +333,16 @@ def output(context):
         except Exception:
             abort(503, description='The statement PDF could not be generated. No email was sent.')
         if request.method == 'GET':
-            response = send_file(BytesIO(pdf), mimetype='application/pdf', as_attachment=True,
-                download_name='Tenant-SOA-' + context['tenant']['account_number'] + '.pdf')
+            inline = values.get('disposition') == 'inline'
+            response = send_file(
+                BytesIO(pdf),
+                mimetype='application/pdf',
+                as_attachment=not inline,
+                download_name='Tenant-SOA-' + context['tenant']['account_number'] + '.pdf',
+            )
             response.headers['Cache-Control'] = 'private, no-store'
+            if inline:
+                response.headers['X-Frame-Options'] = 'SAMEORIGIN'
             return response
         try:
             send_email_once(address, data, pdf, token)

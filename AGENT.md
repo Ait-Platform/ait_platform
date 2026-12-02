@@ -3008,3 +3008,43 @@ headless browser coverage of live previous/current/consumption updates, exact de
 subtraction, equal/lower warnings, historical date switching, no-previous-reading handling,
 and save persistence. Python/Jinja2 syntax checks and `git diff --check` pass. No database
 migration was added or executed.
+
+
+## Admin -> Security -> Bridge Franchise programme control (Part 2) - 2 December 2026
+
+Small, surgical central configuration addition for `Part 2` only, reusing the existing
+Global Franchise module (`app/franchisees.py`) and existing PostgreSQL `system_settings`
+table (`key VARCHAR(255) PRIMARY KEY`, `value VARCHAR(255) NOT NULL`) — **no database
+migration required or executed**, and **no Render environment variables introduced**.
+
+1. **Central Franchise Participation Helpers (`app/franchisees.py`):**
+   - Added shared helpers (`franchise_programme_settings`, `is_franchise_enabled`,
+     `set_franchise_programme_enabled`) storing per-programme flags in `system_settings`
+     as `franchise_enabled_<slug>` (`'1'` = ON, `'0'` = OFF).
+   - Preserves the existing ProTrade (`slug='mechanic'`) configuration by defaulting
+     `mechanic` to **ON** (`ProTrade` — `Business document preparation for trade clients.`)
+     and all other programmes to **OFF** until explicitly changed by Administration.
+   - Updated `programme_data()` to read active `auth_subject` rows filtered through the
+     central Franchise participation flags (falling back cleanly to ProTrade when
+     `system_settings` is absent or no explicit override exists), never granting programme
+     access, altering enrolments/seats, or touching financial/token records.
+2. **Admin -> Security -> Bridge Control (`app/admin/security/modules_control.py`, `templates/admin/bridge_modules_control.html`):**
+   - Added a **Franchise** ON/OFF column against each active programme alongside existing
+     **Show on Bridge** controls, enforcing Admin authorization (`is_admin()`) and CSRF.
+   - Saving updates both Bridge visibility and central `franchise_enabled_<slug>` settings
+     without affecting hidden system slugs (`admin_general`, `spv`, `tpx`, `sms`),
+     existing programme access controls, franchise registrations, financial records, or
+     token transactions.
+3. **Scope Holds Preserved:**
+   - **On HOLD:** Part 3 (PM navigation redesign), Part 4 (Global Token Wallet integration),
+     and all existing RCM, Folder Management, ProTrade, and unrelated holds.
+
+Verification: Minimum focused verification (**3 passed** in `0.67s` across
+`test_admin_bridge_franchise_control.py` and
+`test_franchisee_registration.py::FranchiseeTests::test_dashboard_menu_and_franchise_offerings_ignore_personal_enrolments`)
+on guarded local TEMP PostgreSQL (`ait_local_db`), covering non-admin `403`, ProTrade default
+ON / other programmes default OFF, toggling programmes ON/OFF in Admin -> Security -> Bridge,
+immediate reflection in Global Franchise Available Franchise Programmes, and byte-identical
+preservation of `franchise_registration`, `mech_shops`, `protrade_document`, `user_enrollment`,
+and `franchise_license`. Python/Jinja2 syntax checks and `git diff --check` pass. No database
+migration was added or executed.

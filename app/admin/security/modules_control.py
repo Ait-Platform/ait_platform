@@ -230,8 +230,16 @@ def log_promo_contact_voucher():
 
 @admin_bp.route("/bridge_modules_control", methods=["GET", "POST"], endpoint="bridge_modules_control")
 def bridge_modules_control():
+    if not is_admin():
+        abort(403)
     from app.extensions import db
     from app.models.auth import AuthSubject
+    from app.franchisees import (
+        BRIDGE_HIDDEN_SLUGS,
+        franchise_programme_settings,
+        is_franchise_enabled,
+        set_franchise_programme_enabled,
+    )
 
     if request.method == "POST":
         subjects = AuthSubject.query.filter_by(is_active=1).all()
@@ -239,10 +247,26 @@ def bridge_modules_control():
             # If the checkbox is checked, it means "Show on Bridge" -> is_hidden_on_bridge = False
             # If not checked -> is_hidden_on_bridge = True
             subject.is_hidden_on_bridge = not (f"show_on_bridge_{subject.slug}" in request.form)
+            if subject.slug not in BRIDGE_HIDDEN_SLUGS:
+                set_franchise_programme_enabled(
+                    subject.slug,
+                    f"franchise_enabled_{subject.slug}" in request.form,
+                )
         db.session.commit()
         flash("Bridge settings saved successfully.", "success")
         return redirect(url_for("admin_bp.bridge_modules_control"))
 
     subjects = AuthSubject.query.filter_by(is_active=1).order_by(AuthSubject.sort_order).all()
-    return render_template("admin/bridge_modules_control.html", subjects=subjects)
+    explicit = franchise_programme_settings()
+    franchise_enabled = {
+        subject.slug: is_franchise_enabled(subject.slug, explicit)
+        for subject in subjects
+        if subject.slug not in BRIDGE_HIDDEN_SLUGS
+    }
+    return render_template(
+        "admin/bridge_modules_control.html",
+        subjects=subjects,
+        franchise_enabled=franchise_enabled,
+        bridge_hidden_slugs=BRIDGE_HIDDEN_SLUGS,
+    )
 

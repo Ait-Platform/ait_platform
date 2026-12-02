@@ -273,12 +273,94 @@ def database_failure(error, editing=False):
 
 
 # Explicitly authorised Franchise offerings, independent of personal enrolments.
-# Add programmes only when their Franchise model is separately authorised.
+# Controlled centrally via Admin -> Security -> Bridge (system_settings).
+# ProTrade ('mechanic') defaults to ON when no explicit setting is saved.
+FRANCHISE_PROGRAMME_KEY_PREFIX = 'franchise_enabled_'
+DEFAULT_FRANCHISE_SLUGS = frozenset({'mechanic'})
+BRIDGE_HIDDEN_SLUGS = frozenset({'admin_general', 'spv', 'tpx', 'sms'})
+FRANCHISE_PROGRAMME_META = {
+    'mechanic': dict(
+        slug='mechanic',
+        name='ProTrade',
+        description='Business document preparation for trade clients.',
+    ),
+}
 FRANCHISE_PROGRAMMES = (dict(name='ProTrade', description='Business document preparation for trade clients.'),)
 
 
+def franchise_programme_settings(session=None):
+    sess = session or db.session
+    if not sess.execute(text("SELECT to_regclass('system_settings')")).scalar():
+        return {}
+    rows = sess.execute(
+        text("SELECT key, value FROM system_settings WHERE key LIKE :prefix"),
+        {'prefix': FRANCHISE_PROGRAMME_KEY_PREFIX + '%'},
+    ).all()
+    prefix_len = len(FRANCHISE_PROGRAMME_KEY_PREFIX)
+    return {
+        key[prefix_len:]: str(value).strip().lower() in {'1', 'true', 'on', 'yes'}
+        for key, value in rows
+        if key and len(key) > prefix_len
+    }
+
+
+def is_franchise_enabled(slug, explicit=None):
+    settings = franchise_programme_settings() if explicit is None else explicit
+    if slug in settings:
+        return bool(settings[slug])
+    return slug in DEFAULT_FRANCHISE_SLUGS
+
+
+def set_franchise_programme_enabled(slug, enabled, session=None):
+    sess = session or db.session
+    if not sess.execute(text("SELECT to_regclass('system_settings')")).scalar():
+        abort(503, description='Central system settings storage is unavailable. No changes were saved.')
+    sess.execute(
+        text("""
+            INSERT INTO system_settings (key, value)
+            VALUES (:k, :v)
+            ON CONFLICT (key)
+            DO UPDATE SET value = EXCLUDED.value
+        """),
+        {'k': f'{FRANCHISE_PROGRAMME_KEY_PREFIX}{slug}', 'v': '1' if enabled else '0'},
+    )
+
+
+def _programme_entry(slug, raw_name=None):
+    meta = FRANCHISE_PROGRAMME_META.get(slug)
+    if meta:
+        return dict(name=meta['name'], description=meta['description'], slug=slug)
+    display_name = 'Retirement Centre Management' if raw_name == 'AIT Retirement Centre Management' else (raw_name or slug)
+    return dict(
+        slug=slug,
+        name=display_name,
+        description='Available under the AIT Global Franchise programme. Programme permissions and regulatory requirements remain separate.',
+    )
+
+
 def programme_data():
-    return FRANCHISE_PROGRAMMES
+    explicit = franchise_programme_settings()
+    items = []
+    seen = set()
+    if db.session.execute(text("SELECT to_regclass('auth_subject')")).scalar():
+        has_sort = db.session.execute(
+            text("SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('auth_subject') AND attname='sort_order' AND NOT attisdropped")
+        ).scalar()
+        order_sql = 'ORDER BY sort_order NULLS LAST, name, id' if has_sort else 'ORDER BY name, id'
+        rows = db.session.execute(
+            text(f"SELECT slug, name FROM auth_subject WHERE is_active = 1 {order_sql}")
+        ).mappings().all()
+        for row in rows:
+            slug = row['slug']
+            if not slug or slug in BRIDGE_HIDDEN_SLUGS:
+                continue
+            if is_franchise_enabled(slug, explicit):
+                items.append(_programme_entry(slug, row['name']))
+                seen.add(slug)
+    for slug in DEFAULT_FRANCHISE_SLUGS:
+        if slug not in seen and is_franchise_enabled(slug, explicit):
+            items.insert(0, _programme_entry(slug))
+    return tuple(items)
 
 
 def client_activity():

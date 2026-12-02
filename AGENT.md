@@ -3081,3 +3081,27 @@ Verification: Minimum focused verification (**4 passed** in `1.02s` across
 `test_franchisee_registration.py::FranchiseeTests::test_dashboard_menu_and_franchise_offerings_ignore_personal_enrolments`)
 on guarded local TEMP PostgreSQL (`ait_local_db`), plus Python/Jinja2 syntax checks and
 `git diff --check`. Part 3, Part 4 and all unrelated HOLD items remain preserved.
+
+
+### Part 2 Bridge Franchise tile enrolment gating - 2 December 2026
+
+Follow-up after live verification showing the Franchise tile still appeared on a Property
+Management-only user's Bridge while Property Management Franchise participation was OFF.
+Reuses existing `system_settings` (`bridge_show_global_franchise` + `franchise_enabled_<slug>`)
+and existing user programme enrolments — **no new configuration settings, tables, or migrations**.
+
+- Added `should_show_franchise_bridge_tile(enrolled_subjects)` in `app/franchisees.py` and
+  wired `app/bridge/routes.py` and `app/modes/routes.py` so the user Bridge Franchise tile
+  renders **only when BOTH**:
+  1. Global Franchise Bridge visibility (`bridge_show_global_franchise`) is ON, **AND**
+  2. At least one of the user's non-archived enrolled Bridge programmes has Franchise
+     participation enabled (`is_franchise_enabled()`).
+- Existing Franchise registrations, earnings, financial records and direct access to historical
+  records remain completely unchanged.
+
+Verification: Minimum focused verification (**4 passed** in `1.26s` in
+`test_admin_bridge_franchise_control.py` on guarded local TEMP PostgreSQL `ait_local_db`),
+explicitly confirming Bill (Property Management only, Franchise OFF -> tile hidden), Happiness
+(ProTrade, Franchise ON -> tile visible), Global Franchise OFF (tile hidden for both users),
+and preserved historical Franchise registration/activity access. Python syntax and
+`git diff --check` pass. Parts 3 and 4 remain on HOLD.

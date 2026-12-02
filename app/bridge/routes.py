@@ -41,6 +41,7 @@ def bridge_dashboard():
 
     # --- Admin path ---
     platform_admin = check_admin(user.email)
+    enrolled_bridge_subjects = []
     if platform_admin:
         for subj in catalogue:
             if subj.slug == 'spv' or getattr(subj, 'is_hidden_on_bridge', False):
@@ -87,8 +88,14 @@ def bridge_dashboard():
     else:
         enrollment_rows = get_user_enrollment(user.id)
         enrollments = {e.subject_id: e for e in enrollment_rows}
+        enrolled_bridge_subjects = [
+            s for s in catalogue
+            if s.id in enrollments and getattr(enrollments[s.id], 'status', None) != 'archived'
+        ]
         subjects = [s for s in catalogue if s.id in enrollments and s.slug!='retire']
         if rcm_subject and (rcm_entry_available or rcm_subject.id in enrollments):
+            if rcm_subject not in enrolled_bridge_subjects:
+                enrolled_bridge_subjects.append(rcm_subject)
             tiles.append(dict(subject=rcm_subject,slug='retire',name=rcm_subject.name,access_level='available',
                 href=url_for('retire_bp.entry'),message='Open your retirement home or manage your free association request.'))
 
@@ -233,6 +240,8 @@ def bridge_dashboard():
             if pu:
                 crm_subj = AuthSubject.query.filter_by(slug='practice_crm').first()
                 if crm_subj:
+                    if crm_subj not in enrolled_bridge_subjects:
+                        enrolled_bridge_subjects.append(crm_subj)
                     tiles.append({
                         "subject": crm_subj,
                         "slug": crm_subj.slug,
@@ -253,10 +262,11 @@ def bridge_dashboard():
             except Exception:
                 budget_wallet_balance = getattr(getattr(user, 'wallet', None), 'balance', 0)
 
-    from app.franchisees import is_global_franchise_bridge_visible
+    from app.franchisees import should_show_franchise_bridge_tile
+    show_franchise_tile = False if platform_admin else should_show_franchise_bridge_tile(enrolled_bridge_subjects)
     return render_template("auth/bridge_dashboard.html", user=user, subjects=tiles,
                            platform_admin_bridge=platform_admin,rcm_entry_available=rcm_entry_available,
-                           show_global_franchise_tile=is_global_franchise_bridge_visible(),
+                           show_global_franchise_tile=show_franchise_tile,
                            is_single_budget=is_single_budget if 'is_single_budget' in locals() else False,
                            budget_wallet_balance=budget_wallet_balance if 'budget_wallet_balance' in locals() else 0)
 

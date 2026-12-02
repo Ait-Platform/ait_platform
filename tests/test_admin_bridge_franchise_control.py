@@ -79,24 +79,25 @@ class BridgeFranchiseControlTests(franchise_fixture.FranchiseeTests):
         mapping['partials/flash_messages.html'] = ''
         self.csrf_token = lambda page_html: html.fromstring(page_html).xpath('//input[@name="csrf_token"]/@value')[0]
 
-    def _render_user_bridge(self, single_budget=False):
+    def _render_user_bridge(self, subjects=None, single_budget=False):
         with self.app.test_request_context('/bridge'):
             user = types.SimpleNamespace(name='Test User', has_role=lambda r: False, wallet=types.SimpleNamespace(balance=5))
-            subjects = (
-                [dict(slug='budget', name='BudgetCash', access_level='enrolled')]
-                if single_budget else
-                [
-                    dict(slug='billing', name='Billing', access_level='enrolled'),
-                    dict(slug='mechanic', name='ProTrade', access_level='enrolled'),
-                    dict(slug='retire', name='AIT Retirement Centre Management', access_level='available'),
-                ]
-            )
+            if subjects is None:
+                subjects = (
+                    [dict(slug='budget', name='BudgetCash', access_level='enrolled')]
+                    if single_budget else
+                    [
+                        dict(slug='billing', name='Billing', access_level='enrolled'),
+                        dict(slug='mechanic', name='ProTrade', access_level='enrolled'),
+                        dict(slug='retire', name='AIT Retirement Centre Management', access_level='available'),
+                    ]
+                )
             return render_template(
                 'auth/bridge_dashboard.html',
                 user=user,
                 subjects=subjects,
                 platform_admin_bridge=False,
-                show_global_franchise_tile=self.flow.is_global_franchise_bridge_visible(),
+                show_global_franchise_tile=self.flow.should_show_franchise_bridge_tile(subjects),
                 is_single_budget=single_budget,
                 budget_wallet_balance=5,
             )
@@ -190,7 +191,7 @@ class BridgeFranchiseControlTests(franchise_fixture.FranchiseeTests):
             ['ProTrade', 'Property Management'],
         )
 
-        # Re-enabling global Franchise tile restores it on user Bridge
+        # Re-enabling global Franchise tile restores it for users with an enabled enrolled programme
         self.login(1)
         token = self.csrf_token(self.client.get('/admin/bridge_modules_control').text)
         self.client.post(
@@ -206,7 +207,8 @@ class BridgeFranchiseControlTests(franchise_fixture.FranchiseeTests):
         )
         self.assertTrue(self.flow.is_global_franchise_bridge_visible())
         self.assertIn('Open Franchise', self._render_user_bridge(single_budget=False))
-        self.assertIn('Open Franchise', self._render_user_bridge(single_budget=True))
+        # Single-budget user has only BudgetCash (Franchise OFF) -> tile stays hidden
+        self.assertNotIn('Open Franchise', self._render_user_bridge(single_budget=True))
 
         # Existing registrations, shops, financial records, enrolments, and licenses untouched
         for table, snapshot in before_tables.items():
@@ -214,6 +216,82 @@ class BridgeFranchiseControlTests(franchise_fixture.FranchiseeTests):
                 snapshot,
                 self.session.execute(sa.text(f'SELECT to_jsonb(r)::text FROM {table} r ORDER BY id')).all(),
             )
+
+    def test_bill_and_happiness_bridge_franchise_tile_conditions(self):
+        # Seed existing Franchise registration & financial activity to prove historical access/records stay intact
+        self.register_self(uid=2)
+        self.session.add_all([
+            self.Shop(id=31, user_id=2, business_name='Happiness Shop', trade='mechanic'),
+            self.Document(
+                id=31, user_id=2, shop_id=31, kind='invoice', tokens=25,
+                document_key='inv-31', snapshot={}, created_at=self.flow.now(),
+            ),
+        ])
+        self.session.commit()
+        before_docs = self.session.execute(
+            sa.text('SELECT to_jsonb(r)::text FROM protrade_document r ORDER BY id')
+        ).all()
+
+        bill_subjects = [dict(slug='billing', name='Billing', access_level='enrolled')]
+        happiness_subjects = [dict(slug='mechanic', name='ProTrade', access_level='enrolled')]
+
+        # Admin sets: Global Franchise ON, ProTrade ON, Property Management OFF
+        self.login(1)
+        token = self.csrf_token(self.client.get('/admin/bridge_modules_control').text)
+        self.assertEqual(
+            self.client.post(
+                '/admin/bridge_modules_control',
+                data={
+                    'csrf_token': token,
+                    'show_on_bridge_mechanic': 'on',
+                    'show_on_bridge_billing': 'on',
+                    'franchise_enabled_mechanic': '1',
+                    'show_global_franchise_on_bridge': '1',
+                },
+            ).status_code,
+            302,
+        )
+
+        # 1) Bill: Property Management only, Franchise OFF -> tile hidden
+        self.assertFalse(self.flow.should_show_franchise_bridge_tile(bill_subjects))
+        bill_html = self._render_user_bridge(subjects=bill_subjects)
+        self.assertIn('Property Management', bill_html)
+        self.assertNotIn('Open Franchise', bill_html)
+
+        # 2) Happiness: ProTrade, Franchise ON -> tile visible
+        self.assertTrue(self.flow.should_show_franchise_bridge_tile(happiness_subjects))
+        happiness_html = self._render_user_bridge(subjects=happiness_subjects)
+        self.assertIn('ProTrade', happiness_html)
+        self.assertIn('Open Franchise', happiness_html)
+
+        # 3) Global Franchise OFF -> tile hidden for BOTH Bill and Happiness
+        token = self.csrf_token(self.client.get('/admin/bridge_modules_control').text)
+        self.assertEqual(
+            self.client.post(
+                '/admin/bridge_modules_control',
+                data={
+                    'csrf_token': token,
+                    'show_on_bridge_mechanic': 'on',
+                    'show_on_bridge_billing': 'on',
+                    'franchise_enabled_mechanic': '1',
+                },
+            ).status_code,
+            302,
+        )
+        self.assertFalse(self.flow.should_show_franchise_bridge_tile(bill_subjects))
+        self.assertFalse(self.flow.should_show_franchise_bridge_tile(happiness_subjects))
+        self.assertNotIn('Open Franchise', self._render_user_bridge(subjects=bill_subjects))
+        self.assertNotIn('Open Franchise', self._render_user_bridge(subjects=happiness_subjects))
+
+        # Historical Franchise registration & client activity remain accessible and untouched
+        self.login(2)
+        hist = self.client.get('/franchisees/opportunities?area=clients')
+        self.assertEqual(hist.status_code, 200)
+        self.assertIn('Happiness Shop', hist.text)
+        self.assertEqual(
+            before_docs,
+            self.session.execute(sa.text('SELECT to_jsonb(r)::text FROM protrade_document r ORDER BY id')).all(),
+        )
 
 
 def load_tests(loader, tests, pattern):

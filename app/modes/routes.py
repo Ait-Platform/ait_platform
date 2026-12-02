@@ -268,11 +268,13 @@ def modes_checkpoint_route():
             enrollments = {e.subject_id: e for e in enrollment_rows}
             subjects = [s for s in get_all_subjects() if s.id in enrollments]
             tiles = modes_checkpoint(user, subjects, enrollments, is_admin_global)
-            from app.franchisees import is_global_franchise_bridge_visible
+            from app.franchisees import should_show_franchise_bridge_tile
             return render_template(
                 "auth/bridge_dashboard.html",
                 subjects=tiles,
-                show_global_franchise_tile=is_global_franchise_bridge_visible(),
+                show_global_franchise_tile=(
+                    False if is_admin_global else should_show_franchise_bridge_tile(subjects)
+                ),
             )
 
 

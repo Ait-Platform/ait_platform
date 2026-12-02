@@ -387,6 +387,24 @@ def set_global_franchise_bridge_visible(visible, session=None):
     )
 
 
+def should_show_franchise_bridge_tile(enrolled_subjects, session=None):
+    if not is_global_franchise_bridge_visible(session=session):
+        return False
+    explicit = franchise_programme_settings(session=session)
+    for subj in enrolled_subjects or ():
+        if isinstance(subj, dict):
+            slug = subj.get('slug')
+            name = subj.get('name')
+        else:
+            slug = getattr(subj, 'slug', None)
+            name = getattr(subj, 'name', None)
+        if not slug or _norm_slug(slug) in BRIDGE_HIDDEN_SLUGS:
+            continue
+        if is_franchise_enabled(slug, explicit, name=name):
+            return True
+    return False
+
+
 def _programme_entry(slug, raw_name=None):
     norm_slug = _norm_slug(slug)
     meta = FRANCHISE_PROGRAMME_META.get(norm_slug)

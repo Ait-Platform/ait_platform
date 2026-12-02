@@ -150,34 +150,45 @@ class PropertyOwnerAndLeaseHubRefinementTests(unittest.TestCase):
         back_href = tree.xpath('//a[normalize-space()="Back"]/@href')[0]
         self.assertEqual(back_href, '/billing/dashboard?property_id=26')
 
-        # 3 natural-width menu buttons: Create Property | Property Register | Close
-        btns = [b.text_content().strip() for b in tree.xpath('//*[@id="property-owner-actions"]/button')]
-        self.assertEqual(btns, ['Create Property', 'Property Register', 'Close'])
-        for btn in tree.xpath('//*[@id="property-owner-actions"]/button'):
+        # Left: Create Property | Property Register (natural-width); Right: Close (disabled when closed)
+        left_btns = [b.text_content().strip() for b in tree.xpath('//*[@id="property-owner-actions"]/div/button')]
+        self.assertEqual(left_btns, ['Create Property', 'Property Register'])
+        close_btn = tree.get_element_by_id('po-btn-close')
+        self.assertEqual(close_btn.text_content().strip(), 'Close')
+        self.assertIn('ml-auto', close_btn.get('class', ''))
+        self.assertIsNotNone(close_btn.get('disabled'))
+        for btn in tree.xpath('//*[@id="property-owner-actions"]//button'):
             self.assertNotIn('flex-1', btn.get('class', ''))
 
         # Both workspaces closed (hidden) by default
         self.assertIsNotNone(tree.get_element_by_id('po-workspace-create').get('hidden'))
         self.assertIsNotNone(tree.get_element_by_id('po-workspace-register').get('hidden'))
 
-        # Property Register heading, explanatory note, and all preserved controls
+        # Property Register heading, explanatory note, 3-column layout (no Actions / Ledger / Utilities)
         self.assertIn('Property Register', tree.xpath('string(//*[@id="po-workspace-register"])'))
         self.assertNotIn('My Properties', resp.text)
         self.assertIn(
             "Click on a property name, address or owner's name to view or edit the corresponding information.",
             resp.text,
         )
+        headers = [th.text_content().strip() for th in tree.xpath('//*[@id="my-properties-table"]/thead/tr/th')]
+        self.assertEqual(headers, ['Property', 'Address', 'Owners'])
+        self.assertNotIn('Actions', headers)
+        self.assertFalse(tree.xpath('//*[@id="my-properties-table"]//a[contains(text(),"Ledger") or contains(text(),"Utilities")]'))
+        self.assertFalse(tree.xpath('//*[@id="my-properties-table"]//button[text()="Ledger" or text()="Utilities"]'))
+        # Clickable edit links, Property Portfolio, and + Add Owner preserved
+        self.assertTrue(tree.xpath('//*[@id="my-properties-table"]//a[contains(@href,"/billing/property-owner/26/edit")]'))
+        self.assertTrue(tree.xpath('//*[@id="my-properties-table"]//button[@data-address-dialog="address-26"]'))
         self.assertIn('Property Portfolio', resp.text)
         self.assertIn('+ Add Owner', resp.text)
-        self.assertIn('Ledger', resp.text)
-        self.assertIn('Utilities', resp.text)
 
-        # Validation error opens Create Property workspace while keeping Register closed
+        # Validation error opens Create Property workspace, keeps Register closed, and enables Close
         bad = self.client.post('/billing/property-owner', data={'property_name': '   '})
         self.assertEqual(bad.status_code, 400)
         bad_tree = html.fromstring(bad.data)
         self.assertIsNone(bad_tree.get_element_by_id('po-workspace-create').get('hidden'))
         self.assertIsNotNone(bad_tree.get_element_by_id('po-workspace-register').get('hidden'))
+        self.assertIsNone(bad_tree.get_element_by_id('po-btn-close').get('disabled'))
 
     def test_lease_hub_simplified_menu_property_details_collective_owner_and_isolation(self):
         # Select property 26 on PM Dashboard, then open Lease Hub without query param (session retention)
@@ -192,11 +203,15 @@ class PropertyOwnerAndLeaseHubRefinementTests(unittest.TestCase):
         self.assertNotIn('Change Property', resp.text)
         self.assertEqual(tree.xpath('//a[normalize-space()="Back"]/@href'), ['/billing/dashboard?property_id=26'])
 
-        # Simplified natural-width menu: Data Capture | View Lease | Close ONLY
-        actions = [el.text_content().strip() for el in tree.xpath('//*[@id="lease-hub-actions"]/*')]
-        self.assertEqual(actions, ['Data Capture', 'View Lease', 'Close'])
+        # Left: Data Capture | View Lease (natural-width); Right: Close (disabled on clean hub)
+        left_actions = [el.text_content().strip() for el in tree.xpath('//*[@id="lease-hub-actions"]/div/*')]
+        self.assertEqual(left_actions, ['Data Capture', 'View Lease'])
+        close_btn = tree.get_element_by_id('lease-hub-close')
+        self.assertEqual(close_btn.text_content().strip(), 'Close')
+        self.assertIn('ml-auto', close_btn.get('class', ''))
+        self.assertIsNotNone(close_btn.get('disabled'))
         for removed in ('Bank', 'Addendum', 'Output', 'Signed Copy'):
-            self.assertNotIn(removed, actions)
+            self.assertNotIn(removed, left_actions)
 
         # Existing drafts section removed from UI even with 2 drafts present
         self.assertNotIn('Existing drafts', resp.text)
@@ -209,24 +224,35 @@ class PropertyOwnerAndLeaseHubRefinementTests(unittest.TestCase):
         for expected in ('Almond', 'Original address', 'A. Nanhoo', 'B. Nanhoo', 'C. Nanhoo Trust'):
             self.assertIn(expected, details_text)
 
-        # Collective Owner Name: starts blank (never auto-generated), exact note present
+        # No permanently displayed input or Save button inside Property Details
+        self.assertFalse(tree.xpath('//*[@id="property-details"]//input[@name="collective_owner_name"]'))
+        self.assertFalse(tree.xpath('//*[@id="property-details"]//button[@type="submit"]'))
+
+        # Unset state displays clickable "+ Add Collective Owner Name" trigger; modal holds input/Save/Cancel
+        trigger = tree.get_element_by_id('open-collective-owner-modal')
+        self.assertEqual(trigger.text_content().strip(), '+ Add Collective Owner Name')
+        modal = tree.get_element_by_id('collective-owner-modal')
+        self.assertIsNone(modal.get('open'))
         self.assertIn(
             'Enter one short-form name representing all registered owners for use on Statements of Account.',
-            details_text,
+            modal.text_content(),
         )
         self.assertEqual(tree.get_element_by_id('collective-owner-name').get('value'), '')
+        self.assertEqual(tree.get_element_by_id('save-collective-owner-name').text_content().strip(), 'Save')
+        self.assertEqual(tree.get_element_by_id('cancel-collective-owner-modal').text_content().strip(), 'Cancel')
 
-        # Save Collective Owner Name and verify persistence on reopen
+        # Save Collective Owner Name -> returns to clean Lease Hub with clickable saved name & modal closed
         save1 = self.client.post(
             '/billing/leases/property/26/collective-owner-name',
-            data={'collective_owner_name': 'Nanhoo Family Trust'},
+            data={'collective_owner_name': 'NANHOO'},
         )
         self.assertEqual(save1.status_code, 302, save1.text)
         reopened = self.client.get('/billing/leases?property_id=26')
-        self.assertEqual(
-            html.fromstring(reopened.data).get_element_by_id('collective-owner-name').get('value'),
-            'Nanhoo Family Trust',
-        )
+        reopened_tree = html.fromstring(reopened.data)
+        self.assertEqual(reopened_tree.get_element_by_id('open-collective-owner-modal').text_content().strip(), 'NANHOO')
+        self.assertEqual(reopened_tree.get_element_by_id('collective-owner-name').get('value'), 'NANHOO')
+        self.assertIsNone(reopened_tree.get_element_by_id('collective-owner-modal').get('open'))
+        self.assertFalse(reopened_tree.xpath('//*[@id="property-details"]//input[@name="collective_owner_name"]'))
 
         # Edit and save updated Collective Owner Name
         save2 = self.client.post(
@@ -235,16 +261,19 @@ class PropertyOwnerAndLeaseHubRefinementTests(unittest.TestCase):
         )
         self.assertEqual(save2.status_code, 302)
         reopened2 = self.client.get('/billing/leases?property_id=26')
+        reopened2_tree = html.fromstring(reopened2.data)
         self.assertEqual(
-            html.fromstring(reopened2.data).get_element_by_id('collective-owner-name').get('value'),
+            reopened2_tree.get_element_by_id('open-collective-owner-modal').text_content().strip(),
             'Nanhoo Properties',
         )
+        self.assertEqual(reopened2_tree.get_element_by_id('collective-owner-name').get('value'), 'Nanhoo Properties')
 
-        # Property isolation: Property 29 has no collective owner name
+        # Property isolation: Property 29 still shows "+ Add Collective Owner Name"
         p29 = self.client.get('/billing/leases?property_id=29')
+        p29_tree = html.fromstring(p29.data)
         self.assertEqual(
-            html.fromstring(p29.data).get_element_by_id('collective-owner-name').get('value'),
-            '',
+            p29_tree.get_element_by_id('open-collective-owner-modal').text_content().strip(),
+            '+ Add Collective Owner Name',
         )
 
         # Manager isolation: Manager 8 cannot save Collective Owner Name on Manager 7's property 26
@@ -257,9 +286,52 @@ class PropertyOwnerAndLeaseHubRefinementTests(unittest.TestCase):
         self.sign_in(7)
         still_intact = self.client.get('/billing/leases?property_id=26')
         self.assertEqual(
-            html.fromstring(still_intact.data).get_element_by_id('collective-owner-name').get('value'),
+            html.fromstring(still_intact.data).get_element_by_id('open-collective-owner-modal').text_content().strip(),
             'Nanhoo Properties',
         )
+
+    def test_interactive_close_and_collective_owner_modal_browser_behaviour(self):
+        from playwright.sync_api import sync_playwright
+        self.assertEqual(self.client.get('/billing/dashboard?property_id=26').status_code, 200)
+        po_html = self.client.get('/billing/property-owner?property_id=26').get_data(as_text=True)
+        lh_html = self.client.get('/billing/leases?property_id=26').get_data(as_text=True)
+        with sync_playwright() as runtime:
+            browser = runtime.chromium.launch(headless=True)
+            try:
+                # 1) Property & Owner: Close disabled initially, opens/switches workspaces, Close closes & disables
+                page = browser.new_page(viewport={'width': 1280, 'height': 800})
+                page.set_content(po_html)
+                self.assertTrue(page.locator('#po-btn-close').is_disabled())
+                self.assertTrue(page.locator('#po-workspace-create').is_hidden())
+                self.assertTrue(page.locator('#po-workspace-register').is_hidden())
+                page.click('#po-btn-create')
+                self.assertFalse(page.locator('#po-btn-close').is_disabled())
+                self.assertTrue(page.locator('#po-workspace-create').is_visible())
+                self.assertTrue(page.locator('#po-workspace-register').is_hidden())
+                page.click('#po-btn-register')
+                self.assertTrue(page.locator('#po-workspace-create').is_hidden())
+                self.assertTrue(page.locator('#po-workspace-register').is_visible())
+                page.click('#po-btn-close')
+                self.assertTrue(page.locator('#po-workspace-create').is_hidden())
+                self.assertTrue(page.locator('#po-workspace-register').is_hidden())
+                self.assertTrue(page.locator('#po-btn-close').is_disabled())
+
+                # 2) Lease Hub: Close disabled initially; clicking + Add opens modal; Cancel closes without saving
+                page2 = browser.new_page(viewport={'width': 1280, 'height': 800})
+                page2.set_content(lh_html)
+                self.assertTrue(page2.locator('#lease-hub-close').is_disabled())
+                self.assertFalse(page2.locator('#collective-owner-modal').evaluate('el => el.open'))
+                page2.click('#open-collective-owner-modal')
+                self.assertTrue(page2.locator('#collective-owner-modal').evaluate('el => el.open'))
+                self.assertFalse(page2.locator('#lease-hub-close').is_disabled())
+                page2.fill('#collective-owner-name', 'Unsaved Draft Name')
+                page2.click('#cancel-collective-owner-modal')
+                self.assertFalse(page2.locator('#collective-owner-modal').evaluate('el => el.open'))
+                self.assertTrue(page2.locator('#lease-hub-close').is_disabled())
+                self.assertEqual(page2.locator('#collective-owner-name').input_value(), '')
+                self.assertTrue(page2.locator('#property-details').is_visible())
+            finally:
+                browser.close()
 
     def test_workflow_links_preserved_inside_data_capture_banking_and_view_lease(self):
         with self.app.test_request_context('/'):

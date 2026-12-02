@@ -14,10 +14,12 @@
       </div>
 
       {% if selected_property %}
-      <nav id="lease-hub-actions" aria-label="Lease Hub actions" class="mt-5 flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
-        <a href="{{ url_for('billing_bp.lease_certificate_edit', property_id=selected_property.id, draft_id=lease_draft.id if lease_draft else None) }}" class="inline-flex items-center rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-blue-100 transition">Data Capture</a>
-        <a href="{{ url_for('billing_bp.lease_live_view', property_id=selected_property.id, draft_id=lease_draft.id if lease_draft else None) }}" class="inline-flex items-center rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-100 transition">View Lease</a>
-        <button type="button" id="lease-hub-close" class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition">Close</button>
+      <nav id="lease-hub-actions" aria-label="Lease Hub actions" class="mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <a href="{{ url_for('billing_bp.lease_certificate_edit', property_id=selected_property.id, draft_id=lease_draft.id if lease_draft else None) }}" class="inline-flex items-center rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-blue-100 transition">Data Capture</a>
+          <a href="{{ url_for('billing_bp.lease_live_view', property_id=selected_property.id, draft_id=lease_draft.id if lease_draft else None) }}" class="inline-flex items-center rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-100 transition">View Lease</a>
+        </div>
+        <button type="button" id="lease-hub-close" disabled class="ml-auto inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition disabled:cursor-not-allowed disabled:opacity-40">Close</button>
       </nav>
 
       <section id="property-details" class="mt-6 rounded-xl border border-slate-200 bg-slate-50/50 p-5">
@@ -35,19 +37,35 @@
             <dt class="text-sm font-bold uppercase tracking-wide text-slate-800">Registered Owners</dt>
             <dd class="mt-1 space-y-1 text-slate-900">{% if owner_information_available %}{% for owner in selected_owners %}<div>{{ owner.name }}</div>{% else %}<span class="text-slate-600">No active ownership assignments recorded.</span>{% endfor %}{% else %}<span class="text-slate-600">Owner information is not yet available.</span>{% endif %}</dd>
           </div>
+          <div>
+            <dt class="text-sm font-bold uppercase tracking-wide text-slate-800">Collective Owner Name</dt>
+            <dd class="mt-1">
+              {% if collective_owner_name %}
+              <button type="button" id="open-collective-owner-modal" data-open-collective-modal class="font-semibold text-blue-700 underline hover:text-blue-900">{{ collective_owner_name }}</button>
+              {% else %}
+              <button type="button" id="open-collective-owner-modal" data-open-collective-modal class="font-semibold text-blue-700 underline hover:text-blue-900">+ Add Collective Owner Name</button>
+              {% endif %}
+            </dd>
+          </div>
         </dl>
+      </section>
 
-        <form id="collective-owner-name-form" method="post" action="{{ url_for('billing_bp.pm_lease_collective_owner_name', property_id=selected_property.id) }}" class="mt-6 border-t border-slate-200 pt-5">
+      <dialog id="collective-owner-modal" class="w-full max-w-lg rounded-xl border border-slate-200 p-6 shadow-xl">
+        <form id="collective-owner-name-form" method="post" action="{{ url_for('billing_bp.pm_lease_collective_owner_name', property_id=selected_property.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           {% if lease_draft %}<input type="hidden" name="draft_id" value="{{ lease_draft.id }}">{% endif %}
-          <label for="collective-owner-name" class="block text-sm font-bold uppercase tracking-wide text-slate-800">Collective Owner Name</label>
-          <p class="mt-1 text-sm text-slate-700">Enter one short-form name representing all registered owners for use on Statements of Account.</p>
-          <div class="mt-3 flex flex-wrap items-center gap-3">
-            <input id="collective-owner-name" name="collective_owner_name" type="text" maxlength="100" value="{{ collective_owner_name|default('') }}" class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-orange-500 focus:outline-none">
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="text-lg font-semibold text-slate-900">Collective Owner Name</h2>
+          </div>
+          <p class="mt-2 text-sm text-slate-700">Enter one short-form name representing all registered owners for use on Statements of Account.</p>
+          <label for="collective-owner-name" class="mt-4 block text-sm font-semibold text-slate-800">Collective Owner Name</label>
+          <input id="collective-owner-name" name="collective_owner_name" type="text" maxlength="100" value="{{ collective_owner_name|default('') }}" data-saved-value="{{ collective_owner_name|default('') }}" class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-orange-500 focus:outline-none">
+          <div class="mt-5 flex justify-end gap-2">
+            <button type="button" id="cancel-collective-owner-modal" class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition">Cancel</button>
             <button type="submit" id="save-collective-owner-name" class="inline-flex items-center rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700 transition">Save</button>
           </div>
         </form>
-      </section>
+      </dialog>
 
       {% if draft_unavailable %}<p role="status" class="mt-4 text-sm text-slate-700">{{ draft_unavailable }}</p>
       {% elif not lease_draft %}
@@ -85,15 +103,51 @@
 <script>
 (function () {
   const closeBtn = document.getElementById('lease-hub-close');
-  if (closeBtn) {
-    closeBtn.addEventListener('click', () => {
-      if (document.activeElement && typeof document.activeElement.blur === 'function') {
-        document.activeElement.blur();
+  const openModalBtn = document.getElementById('open-collective-owner-modal');
+  const modal = document.getElementById('collective-owner-modal');
+  const cancelBtn = document.getElementById('cancel-collective-owner-modal');
+  const input = document.getElementById('collective-owner-name');
+  const details = document.getElementById('property-details');
+
+  function syncCloseState() {
+    if (!closeBtn) return;
+    const hasOpenWorkspace = Boolean(modal && modal.open);
+    closeBtn.disabled = !hasOpenWorkspace;
+  }
+
+  function closeActiveWorkspace() {
+    if (modal && modal.open) {
+      if (input) input.value = input.dataset.savedValue || '';
+      modal.close();
+    }
+    syncCloseState();
+    if (details) details.hidden = false;
+  }
+
+  if (openModalBtn && modal) {
+    openModalBtn.addEventListener('click', () => {
+      if (input) input.value = input.dataset.savedValue || '';
+      modal.showModal();
+      syncCloseState();
+      if (input) {
+        input.focus();
+        input.select();
       }
-      const details = document.getElementById('property-details');
-      if (details) details.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
   }
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', closeActiveWorkspace);
+  }
+  if (closeBtn) {
+    closeBtn.addEventListener('click', closeActiveWorkspace);
+  }
+  if (modal) {
+    modal.addEventListener('close', syncCloseState);
+    modal.addEventListener('cancel', () => {
+      if (input) input.value = input.dataset.savedValue || '';
+    });
+  }
+  syncCloseState();
 })();
 </script>
 {% endblock %}

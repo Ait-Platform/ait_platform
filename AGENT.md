@@ -3441,3 +3441,38 @@ Verification: Minimum focused verification (**4 passed** in `2.30s` in
 `test_pm_hub_refinements_and_collective_owner.py`) on guarded local TEMP PostgreSQL (`ait_local_db`),
 plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
 **Preserved on HOLD:** All unrelated HOLD items and pre-existing technical debt.
+
+
+## AIT Design Standard (Reusable Principles) - 2 December 2026
+
+Apply these nine reusable UI/UX design principles across Property Management hubs and future AIT modules:
+1. **Main dashboard serves as the central navigation board.**
+2. **Back is positioned at the top right.**
+3. **Hub action buttons are left aligned with natural widths.**
+4. **Close is right aligned on the action row** (visually separated from left-aligned action buttons, and disabled when no workspace/modal is open).
+5. **Only one workspace is active at a time.**
+6. **Saved editable information is displayed as clickable text where appropriate.**
+7. **Editing takes place in a popup modal.**
+8. **Successful saving closes the modal.**
+9. **Avoid duplicate navigation buttons across hubs.**
+
+
+## PM Hub Live-Verification Refinements (Follow-Up to `71189fc1`) - 2 December 2026
+
+Implemented targeted follow-up UI refinements on `71189fc1` with **no backend, workflow, financial, token, SOA, or schema changes** (**no database migration required or executed**):
+- **Common Menu Alignment (`property_owner.html`, `lease_management.html`):**
+  - Left-aligned natural-width hub action buttons (`Create Property | Property Register` on Property & Owner; `Data Capture | View Lease` on Lease Hub).
+  - Right-aligned **Close** on the far right of the same action row (`ml-auto`), visually separated from left actions, disabled whenever no workspace/modal is open, and closing the active workspace without leaving the hub.
+  - **Back** remains at the top right and returns to the six-tile PM Dashboard while retaining the selected property.
+- **Property & Owner (`property_owner.html`):**
+  - Removed the `Actions` column and all row-level `Ledger` and `Utilities` navigation buttons from `Property Register` (`#my-properties-table`), retaining only three columns: **Property**, **Address**, and **Owners**.
+  - Preserved all clickable editing links, address/owner edit modals, **+ Add Owner**, and **Property Portfolio**.
+- **Lease Hub & Collective Owner Name (`lease_management.html`):**
+  - Corrected the **Close** button (`#lease-hub-close`) so it closes any active workspace/modal and returns to the clean Lease Hub with **Property Details** visible (and stays disabled when idle).
+  - Removed the permanently displayed Collective Owner Name `<input>` and `Save` button from **Property Details**.
+  - Displayed saved Collective Owner Name as clickable text (or clickable `+ Add Collective Owner Name` when unset); clicking opens popup modal `<dialog id="collective-owner-modal">` with editable input, **Save**, and **Cancel**.
+  - Successful save posts to existing `/billing/leases/property/<property_id>/collective-owner-name`, closes the modal automatically, updates the displayed clickable text, and returns to the clean Lease Hub; **Cancel** discards unsaved input and closes the modal.
+  - Reuses existing storage (`owner_short_name.py`, `bil_utilities_capture_audit` `kind='collective_owner'`) and SOA integration (`lease_soa_banking.py:issuer_details()`) with full manager/property isolation preserved.
+
+Verification: Minimum focused verification (**5 passed** in `5.91s` in `test_pm_hub_refinements_and_collective_owner.py`, including headless Chromium Playwright interactive tests for `Close` state and Collective Owner Name modal) on guarded local TEMP PostgreSQL (`ait_local_db`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
+**Preserved on HOLD:** All unrelated HOLD items and pre-existing technical debt.

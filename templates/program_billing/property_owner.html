@@ -18,10 +18,13 @@
       </div>
       {% endif %}
 
-      <nav id="property-owner-actions" aria-label="Property &amp; Owner actions" class="mt-5 flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
-        <button type="button" id="po-btn-create" data-po-open="create" aria-pressed="{{ 'true' if error else 'false' }}" class="inline-flex items-center rounded-lg border border-orange-300 bg-orange-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-orange-100 transition">Create Property</button>
-        <button type="button" id="po-btn-register" data-po-open="register" aria-pressed="{{ 'true' if ledger_workflow and not error else 'false' }}" class="inline-flex items-center rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-blue-100 transition">Property Register</button>
-        <button type="button" id="po-btn-close" data-po-close class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition">Close</button>
+      {% set active_po_workspace = 'create' if error else ('register' if ledger_workflow else '') %}
+      <nav id="property-owner-actions" aria-label="Property &amp; Owner actions" class="mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="po-btn-create" data-po-open="create" aria-pressed="{{ 'true' if active_po_workspace == 'create' else 'false' }}" class="inline-flex items-center rounded-lg border border-orange-300 bg-orange-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-orange-100 transition">Create Property</button>
+          <button type="button" id="po-btn-register" data-po-open="register" aria-pressed="{{ 'true' if active_po_workspace == 'register' else 'false' }}" class="inline-flex items-center rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-blue-100 transition">Property Register</button>
+        </div>
+        <button type="button" id="po-btn-close" data-po-close {% if not active_po_workspace %}disabled{% endif %} class="ml-auto inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition disabled:cursor-not-allowed disabled:opacity-40">Close</button>
       </nav>
 
       <style>
@@ -48,7 +51,7 @@
         <p class="mt-2 text-sm text-slate-700">Click on a property name, address or owner's name to view or edit the corresponding information.</p>
         <div class="mt-4 overflow-x-auto rounded-lg border border-slate-200">
           <table id="my-properties-table" class="w-full table-fixed text-left text-sm">
-            <thead class="bg-slate-50"><tr><th class="p-3">Property</th><th class="p-3">Address</th><th class="p-3">Owners</th><th class="p-3">Actions</th></tr></thead>
+            <thead class="bg-slate-50"><tr><th class="p-3">Property</th><th class="p-3">Address</th><th class="p-3">Owners</th></tr></thead>
             <tbody>
               {% for property in properties %}
               <tr class="border-t border-slate-200">
@@ -60,9 +63,8 @@
                   {% endfor %}{% endif %}</div>
                   <button type="button" data-open-owner data-property-id="{{ property.id }}" data-property-name="{{ property.name }}" class="mt-2 text-blue-700 underline">+ Add Owner</button>
                 </td>
-                <td class="p-3"><div class="flex flex-wrap gap-2">{% if property.is_archived %}<button type="button" disabled class="rounded-lg bg-slate-100 px-3 py-2 text-slate-500">Ledger</button><button type="button" disabled class="rounded-lg bg-slate-100 px-3 py-2 text-slate-500">Utilities</button>{% else %}<a href="{{ url_for('billing_bp.tenant_accounts',property_id=property.id,workflow='ledger') }}" class="inline-flex rounded-lg bg-blue-100 px-3 py-2 font-semibold text-slate-900" aria-label="Ledger for {{ property.name }}">Ledger</a><a href="{{ url_for('billing_bp.utilities_hub',property_id=property.id) }}" class="inline-flex rounded-lg bg-green-100 px-3 py-2 font-semibold text-slate-900" aria-label="Utilities for {{ property.name }}">Utilities</a>{% endif %}</div></td>
               </tr>
-              {% else %}<tr><td colspan="4" class="p-6 text-slate-600">{{ "No properties registered. Use Create Property to begin." }}</td></tr>{% endfor %}
+              {% else %}<tr><td colspan="3" class="p-6 text-slate-600">No properties registered. Use Create Property to begin.</td></tr>{% endfor %}
             </tbody>
           </table>
         </div>
@@ -96,6 +98,9 @@
     }
     for (const btn of openButtons) {
       btn.setAttribute('aria-pressed', btn.dataset.poOpen === name ? 'true' : 'false');
+    }
+    if (closeButton) {
+      closeButton.disabled = !name;
     }
     if (name === 'create') {
       const input = document.getElementById('property-name');

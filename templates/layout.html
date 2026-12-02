@@ -24,7 +24,7 @@
   {% if request.blueprint == 'mechanic_bp' %}
   <script src="{{ url_for('static', filename='js/protrade_number_inputs.js', v='20261127') }}" defer></script>
   {% endif %}
-  {% if request.path.startswith('/admin') or request.endpoint == 'payment_bp.pricing_review' %}
+  {% if request.path.startswith('/admin') or request.endpoint == 'payment_bp.pricing_review' or platform_admin_bridge|default(false) %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/ait_admin.css', v='20261130') }}">
   {% endif %}
   {% block head %}{% endblock %}
@@ -96,7 +96,7 @@
 
 
     <!-- Main content -->
-    <main id="app-main" data-ait-admin="{{ 'true' if request.path.startswith('/admin') or request.endpoint == 'payment_bp.pricing_review' else 'false' }}"
+    <main id="app-main" data-ait-admin="{{ 'true' if request.path.startswith('/admin') or request.endpoint == 'payment_bp.pricing_review' or platform_admin_bridge|default(false) else 'false' }}"
           class="{% block page_wrap_classes %}mx-auto w-full max-w-3xl px-4 py-8{% endblock %}">
       {% if home_auditor %}{% include 'subject_home/auditor_controls.html' %}{% endif %}
       {% block content %}{% endblock %}

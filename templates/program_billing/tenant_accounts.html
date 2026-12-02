@@ -18,8 +18,8 @@
         <p class="mt-1 text-sm text-slate-500">{{ 'Select the registered tenant whose ledger you want to open.' if ledger_workflow else 'Property Management lease tenants and document access.' }}</p>
       </div>
       <div class="flex items-center gap-3">
-        <a href="{{ url_for('billing_bp.learner_dashboard',workflow='ledger') if ledger_workflow else url_for('billing_bp.learner_dashboard') }}" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm">
-          <span>&larr;</span><span>Dashboard</span>
+        <a href="{{ url_for('billing_bp.learner_dashboard', property_id=selected_property.id) if selected_property else url_for('billing_bp.learner_dashboard') }}" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm">
+          <span>&larr;</span><span>Back</span>
         </a>
       </div>
     </div>

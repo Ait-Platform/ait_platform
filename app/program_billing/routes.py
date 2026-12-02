@@ -188,9 +188,8 @@ def property_owner():
 @billing_bp.route("/billing/home", endpoint="subject_home", methods=["GET"])
 @login_required
 def learner_dashboard():
-    # Reuse the working Property & Owner page; no relationship loading for navigation.
-    from app.program_billing.property_management import property_owner_page
-    return property_owner_page()
+    from app.program_billing.property_management import pm_hub_page
+    return pm_hub_page()
 
 from app.models.billing import BilLease, BilPayment
 
@@ -2956,6 +2955,8 @@ def utilities_hub():
     if property_id:
         property_id=property_scope(property_id)
         selected_property=BilProperty.query.get_or_404(property_id)
+        from app.program_billing.property_management import remember_selected_property
+        remember_selected_property(selected_property.id)
     properties=BilProperty.query.filter_by(manager_id=current_user.id).all() if not selected_property else []
     month=values.get('billing_month') or datetime.now().strftime('%Y-%m')
     if not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',month):month=datetime.now().strftime('%Y-%m')
@@ -3126,6 +3127,9 @@ def tenant_accounts():
     if request.args.get('property_id') and selected_id is None:abort(400)
     selected_property=next((prop for prop in properties if prop.id==selected_id),None)
     if selected_id is not None and selected_property is None:abort(404)
+    if selected_property is not None:
+        from app.program_billing.property_management import remember_selected_property
+        remember_selected_property(selected_property.id)
     ledger_workflow=request.args.get('workflow')=='ledger'
     if ledger_workflow and len(request.args.getlist('property_id'))>1:abort(400)
     if ledger_workflow and selected_property is None:

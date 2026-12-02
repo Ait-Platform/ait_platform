@@ -1,10 +1,16 @@
-<nav aria-label="Property Management" class="mt-5 mb-6 flex gap-2 border-b border-slate-200" style="display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto">
-  {% for key, label, endpoint, background, border in [
-    ('property_owner', 'Property & Owner', 'billing_bp.learner_dashboard', '#eff6ff', '#93c5fd'),
-    ('leases', 'Lease', 'billing_bp.pm_lease_management', '#f0fdf4', '#86efac'),
-    ('portfolio', 'Property Portfolio', 'billing_bp.property_portfolio', '#fefce8', '#fcd34d'),
-    ('directories', 'Folders', 'billing_bp.directory_register', '#f5f3ff', '#c4b5fd')
-  ] %}
-  <a href="{{ url_for(endpoint,property_id=selected_property.id,draft_id=lease_draft.id if lease_draft else None) if key=='leases' and pm_menu_active=='leases' and selected_property is defined and selected_property else url_for(endpoint) }}" {% if pm_menu_active == key %}aria-current="page"{% endif %} class="pm-menu-button inline-flex items-center justify-center rounded-lg border px-4 py-3 text-sm font-semibold text-slate-900" style="background-color:{{ background }};border-color:{{ border }};color:#0f172a;flex:1 1 0;min-width:max-content;min-height:46px;padding:10px 12px;font-size:14px;white-space:nowrap;{% if pm_menu_active == key %}box-shadow:inset 0 -3px #475569;{% endif %}">{{ label }}</a>
-  {% endfor %}
+<nav aria-label="Property Management" class="mt-5 mb-6 flex gap-2 border-b border-slate-200 pb-3" style="display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto">
+  {% if selected_property is defined and selected_property %}
+    {% set pm_items = [
+      ('property_owner', 'Property & Owner', url_for('billing_bp.property_owner', property_id=selected_property.id), '#eff6ff', '#93c5fd'),
+      ('leases', 'Lease Hub', url_for('billing_bp.pm_lease_management', property_id=selected_property.id, draft_id=lease_draft.id if (pm_menu_active == 'leases' and lease_draft is defined and lease_draft) else None), '#f0fdf4', '#86efac'),
+      ('occupier', 'Ledger Hub', url_for('billing_bp.tenant_accounts', property_id=selected_property.id, workflow='ledger'), '#eef2ff', '#a5b4fc'),
+      ('utilities', 'Utilities Hub', url_for('billing_bp.utilities_hub', property_id=selected_property.id), '#ecfdf5', '#6ee7b7'),
+      ('output', 'Output', url_for('billing_bp.utilities_output', property_id=selected_property.id, origin='hub'), '#fefce8', '#fcd34d')
+    ] %}
+    {% for key, label, href, background, border in pm_items %}
+      <a href="{{ href }}" {% if pm_menu_active == key %}aria-current="page"{% endif %} class="pm-menu-button inline-flex items-center justify-center rounded-lg border px-4 py-3 text-sm font-semibold text-slate-900" style="background-color:{{ background }};border-color:{{ border }};color:#0f172a;flex:1 1 0;min-width:max-content;min-height:46px;padding:10px 12px;font-size:14px;white-space:nowrap;{% if pm_menu_active == key %}box-shadow:inset 0 -3px #475569;{% endif %}">{{ label }}</a>
+    {% endfor %}
+  {% else %}
+    <a href="{{ url_for('billing_bp.learner_dashboard') }}" class="pm-menu-button inline-flex items-center justify-center rounded-lg border px-4 py-3 text-sm font-semibold text-slate-900" style="background-color:#fff7ed;border-color:#fdba74;color:#0f172a;min-height:46px;padding:10px 16px;font-size:14px;white-space:nowrap;">Select Property</a>
+  {% endif %}
 </nav>

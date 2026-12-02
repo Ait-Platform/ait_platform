@@ -9,8 +9,14 @@
       {% include "partials/flash_messages.html" %}
       <div class="flex items-center justify-between gap-4">
         <h1 class="text-2xl font-semibold text-slate-900">Property Management</h1>
-        <a href="{{ url_for('bridge_bp.bridge') }}" class="rounded-lg bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700">Back</a>
+        <a href="{{ url_for('billing_bp.learner_dashboard', property_id=selected_property.id) if selected_property else url_for('billing_bp.learner_dashboard') }}" class="rounded-lg bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700">Back</a>
       </div>
+      {% if selected_property %}
+      <div id="pm-selected-property-banner" class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3">
+        <div><span class="text-xs font-semibold uppercase tracking-wide text-orange-800">Selected Property</span><div class="text-lg font-bold text-slate-900">{{ selected_property.name }}</div></div>
+        <a href="{{ url_for('billing_bp.learner_dashboard', change_property='1') }}" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Change Property</a>
+      </div>
+      {% endif %}
       {% set pm_menu_active = 'property_owner' %}{% include 'program_billing/menu.html' %}
       {% include 'program_billing/pm_soa_rent_reminders.html' %}
       {% if not ledger_workflow %}
@@ -26,7 +32,10 @@
       </form>
       {% if error %}<p role="alert" class="mt-3 text-sm text-red-700">{{ error }}</p>{% endif %}
       {% endif %}
-      <h2 class="mt-8 text-lg font-semibold text-slate-800">My Properties</h2>
+      <div class="mt-8 flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-lg font-semibold text-slate-800">My Properties</h2>
+        <a href="{{ url_for('billing_bp.property_portfolio') }}" class="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Property Portfolio</a>
+      </div>
       <p class="mt-2 text-sm text-slate-600">Existing properties are listed automatically. Property names open property management; Ledger opens that property's tenant account. Multiple tenants require an explicit choice. {% if owners_enabled %}Assign new or existing owners using the modal.{% else %}Owner assignment remains unavailable until the ownership schema is ready.{% endif %}</p>
       <div class="mt-4 overflow-x-auto rounded-lg border border-slate-200">
         <table id="my-properties-table" class="w-full table-fixed text-left text-sm">

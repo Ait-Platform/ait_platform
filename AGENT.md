@@ -3105,3 +3105,48 @@ explicitly confirming Bill (Property Management only, Franchise OFF -> tile hidd
 (ProTrade, Franchise ON -> tile visible), Global Franchise OFF (tile hidden for both users),
 and preserved historical Franchise registration/activity access. Python syntax and
 `git diff --check` pass. Parts 3 and 4 remain on HOLD.
+
+
+## Admin styling polish & PM Navigation Redesign (Part 3) - 2 December 2026
+
+Part 2 verified live in production (corrected Franchise logic preserved). Implemented
+`Part 3` only — **no database migration required or executed**.
+
+### A. Admin Styling Corrections
+1. **Platform Modules Control (`bridge_modules_control.html`, `modules_control.html`):**
+   - Moved **Save Changes** from the bottom to the top right directly below **Back**, both
+     right-aligned, submitting the existing form via HTML5 `form="..."` attribute with all
+     existing save functionality preserved.
+2. **Admin Hub (`layout.html`, `bridge_dashboard.html`):**
+   - Enabled `ait_admin.css` and `data-ait-admin="true"` on `#app-main` when rendering the
+     platform Admin Hub (`platform_admin_bridge=True`), added the top teal color strip and
+     bordered card container, and kept **General**, **Programs**, **Security**, and **API**
+     in their existing 2x2 grid with all links and ordinary user Bridge styling preserved.
+
+### B. PM Navigation Redesign
+- **Property-First Flow (`property_management.py`, `routes.py`, `lease_management.py`, `pm_hub.html`, `menu.html`):**
+  - `Bridge -> Property Management` (`/billing/dashboard`) now opens **Select Property**
+    before exposing property management hubs (with a link to register/manage properties if
+    needed).
+  - Once a property is selected (validated against `manager_id == current_user.id` and
+    retained in `session['pm_selected_property']` + URL `property_id`), displays the
+    selected property name prominently with a **Change Property** button and the 5-item PM
+    hub navigation routing to existing functionality:
+    - **Property & Owner** (`billing_bp.property_owner`)
+    - **Lease Hub** (`billing_bp.pm_lease_management`)
+    - **Ledger Hub** (`billing_bp.tenant_accounts` with `workflow='ledger'`)
+    - **Utilities Hub** (`billing_bp.utilities_hub`)
+    - **Output** (`billing_bp.utilities_output` with `origin='hub'`)
+  - Removed **Folders** from the PM navigation menu (`menu.html` / `pm_hub.html`) only;
+    underlying folder routes/code remain untouched.
+  - Updated Back links on `property_owner.html`, `lease_management.html`,
+    `utilities_hub.html`, `pm_soa_ledger.html`, `tenant_accounts.html`,
+    `utilities_output.html` (`origin='hub'`), and `property_portfolio.html` to preserve the
+    selected property context. All calculations, registers, forms, financial records and
+    manager isolation remain unchanged.
+
+Verification: Minimum focused verification (**6 passed** in `1.45s` across
+`test_part3_admin_styling_and_pm_nav.py` and `test_admin_bridge_franchise_control.py`) on
+guarded local TEMP PostgreSQL (`ait_local_db`), plus Python/Jinja2 syntax checks across all
+modified files and `git diff --check`. No database migration was added or executed.
+**Part 4 (Global Token Wallet integration)** and all unrelated HOLD items remain on HOLD.

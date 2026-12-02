@@ -6,7 +6,7 @@
 <div class="h-2 bg-orange-500"></div><div class="p-6">
 {% include "partials/flash_messages.html" %}
 <link rel="stylesheet" href="{{ url_for('static',filename='css/lease_capture.css') }}">
-<div class="lease-management-header"><h1 class="text-2xl font-semibold">Lease Management</h1><a href="{{ url_for('billing_bp.learner_dashboard') }}">Back</a></div>
+<div class="lease-management-header"><h1 class="text-2xl font-semibold">Lease Management</h1><a href="{{ url_for('billing_bp.learner_dashboard', property_id=selected_property.id) if selected_property else url_for('billing_bp.learner_dashboard') }}">Back</a></div>
 <div id="lease-management-actions">{% with property=selected_property %}{% include 'program_billing/lease_submenu.html' %}{% endwith %}</div>
 <section class="mt-6 rounded-lg border border-slate-200 p-4">
 <h2 id="select-property" class="text-lg font-semibold"><a href="#select-property" onclick="document.getElementById('lease-property').focus()">1. Select Property</a></h2>

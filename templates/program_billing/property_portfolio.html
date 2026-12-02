@@ -5,7 +5,7 @@
 <div class="mx-auto max-w-6xl px-4 py-10"><div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow">
 <div class="h-2 bg-orange-500"></div><div class="p-6">
 <div class="no-print">{% include "partials/flash_messages.html" %}
-<div class="flex items-center justify-between gap-4"><h1 class="text-2xl font-semibold">Property Portfolio</h1><a href="{{ url_for('billing_bp.learner_dashboard') }}" class="rounded-lg bg-slate-100 px-4 py-2">Back</a></div>
+<div class="flex items-center justify-between gap-4"><h1 class="text-2xl font-semibold">Property Portfolio</h1><a href="{{ url_for('billing_bp.learner_dashboard', property_id=selected_property.id) if selected_property else url_for('billing_bp.learner_dashboard') }}" class="rounded-lg bg-slate-100 px-4 py-2">Back</a></div>
 {% set pm_menu_active = 'portfolio' %}{% include 'program_billing/menu.html' %}
 <div class="mt-4 flex justify-end gap-3">
 <button type="button" id="portfolio-email-open" class="rounded-lg bg-orange-600 px-4 py-2 font-semibold text-white">Email</button>

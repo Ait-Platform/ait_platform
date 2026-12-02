@@ -58,28 +58,54 @@
 
   {% else %}
 
+  {% if platform_admin_bridge %}
+  <div class="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm mb-8">
+    <div class="h-2 bg-teal-600"></div>
+    <div class="p-6">
+      {% include "partials/flash_messages.html" %}
+      <div class="flex items-center justify-between pb-4 mb-6 border-b border-slate-200">
+        <div>
+          <h1 class="text-2xl font-bold text-slate-800">Admin Hub</h1>
+          <div class="mt-1 text-sm text-slate-600">Manage the AIT platform.</div>
+        </div>
+      </div>
+
+      <nav aria-label="AIT administration" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {% for label, desc, href in [
+          ('General', 'System settings, platform configuration, and general administration tools.', url_for('admin_bp.global_settings')),
+          ('Programs', 'Manage programmes, learners, and course content.', url_for('admin_bp.programs_index')),
+          ('Security', 'Manage users, roles, Bridge controls, pricing, and security policies.', url_for('admin_bp.security_dashboard')),
+          ('API', 'Manage API keys, webhooks, and third-party integrations.', '/admin/api/')
+        ] %}
+          <a href="{{ href }}" class="block rounded-xl border border-slate-300 p-6 hover:shadow-md transition">
+            <div class="text-xl font-semibold text-slate-800">{{ label }}</div>
+            <p class="mt-1 text-sm text-slate-600">{{ desc }}</p>
+          </a>
+        {% endfor %}
+      </nav>
+      {% if rcm_entry_available %}<div class="mt-5 flex justify-end"><a class="inline-flex rounded-lg border border-slate-300 bg-teal-100 px-4 py-2 font-semibold text-slate-900" href="{{ url_for('retire_bp.entry') }}">Open Retirement Centre Management</a></div>{% endif %}
+
+      {% if banner %}
+        <div class="mt-4 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-emerald-800">
+          <div class="font-semibold">{{ banner }}</div>
+          <div class="text-sm">
+            {{ banner.detail }}
+            {% if banner.amount %} • {{ (banner.amount | int) / 100 }} {{ banner.currency }}{% endif %}
+            {% if banner.receipt %} • <a class="underline" href="{{ banner.receipt }}" target="_blank">Receipt</a>{% endif %}
+          </div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+  {% else %}
   <div class="rounded-2xl bg-white border border-slate-200 shadow-sm p-6 mb-8">
     {% include "partials/flash_messages.html" %}
     <div class="flex items-center justify-between mb-2">
       <div>
-        <h1 class="text-2xl font-semibold text-slate-800">{% if platform_admin_bridge %}Admin Hub{% else %}Welcome back, {{ user.name }}!{% endif %}</h1>
-        <div class="text-sm text-slate-500">{% if platform_admin_bridge %}Manage the AIT platform.{% else %}Choose a subject/program to continue.{% endif %}</div>
+        <h1 class="text-2xl font-semibold text-slate-800">Welcome back, {{ user.name }}!</h1>
+        <div class="text-sm text-slate-500">Choose a subject/program to continue.</div>
       </div>
     </div>
-
-    {% if platform_admin_bridge %}
-      <nav aria-label="AIT administration" class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
-        {% for label, href in [
-          ('General', url_for('admin_bp.global_settings')),
-          ('Programs', url_for('admin_bp.programs_index')),
-          ('Security', url_for('admin_bp.security_dashboard')),
-          ('API', '/admin/api/')
-        ] %}
-          <a href="{{ href }}" class="rounded-xl border border-slate-200 p-6 text-xl font-semibold text-slate-800 hover:shadow-md">{{ label }}</a>
-        {% endfor %}
-      </nav>
-      {% if rcm_entry_available %}<div class="mt-5 flex justify-end"><a class="inline-flex rounded-lg border border-slate-300 bg-teal-100 px-4 py-2 font-semibold text-slate-900" href="{{ url_for('retire_bp.entry') }}">Open Retirement Centre Management</a></div>{% endif %}
-    {% endif %}
 
     {% if banner %}
       <div class="mt-4 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-emerald-800">
@@ -92,6 +118,7 @@
       </div>
     {% endif %}
   </div>
+  {% endif %}
 
   {% if not platform_admin_bridge %}
   <div class="{% if subjects|length == 1 %}max-w-2xl mx-auto grid grid-cols-1{% else %}grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3{% endif %} gap-6">

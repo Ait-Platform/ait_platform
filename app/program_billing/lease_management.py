@@ -109,7 +109,9 @@ def lease_management():
             abort(404)
     elif review_property_id is not None:
         selected = next((prop for prop in properties if prop["id"] == review_property_id), None)
-    if selected is not None:session['lease_workspace_property'] = {'user_id':current_user.id,'property_id':selected['id']}
+    if selected is not None:
+        session['lease_workspace_property'] = {'user_id':current_user.id,'property_id':selected['id']}
+        session['pm_selected_property'] = {'user_id':current_user.id,'property_id':selected['id']}
     leases = []
     listing_warning=None
     if selected is not None:

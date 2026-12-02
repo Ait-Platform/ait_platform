@@ -1,5 +1,5 @@
 """Property-only operations; no ownership schema or legacy wizard dependency."""
-from flask import abort, flash, redirect, request, url_for, current_app, render_template, Response
+from flask import abort, flash, redirect, request, session, url_for, current_app, render_template, Response
 from flask_login import current_user, login_required
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -7,6 +7,75 @@ from app.extensions import db
 from app.models.billing import BilProperty
 from app.program_billing.routes import billing_bp
 from app.program_billing.lease_management import render_pm_template
+
+PM_SELECTED_PROPERTY_KEY = "pm_selected_property"
+
+
+def remember_selected_property(property_id):
+    if property_id is None:
+        session.pop(PM_SELECTED_PROPERTY_KEY, None)
+        return
+    session[PM_SELECTED_PROPERTY_KEY] = {
+        "user_id": current_user.id,
+        "property_id": int(property_id),
+    }
+
+
+def clear_selected_property():
+    session.pop(PM_SELECTED_PROPERTY_KEY, None)
+
+
+def _manager_properties():
+    statement = select(
+        BilProperty.id, BilProperty.name, BilProperty.address, BilProperty.is_archived
+    ).where(BilProperty.manager_id == current_user.id).order_by(BilProperty.name, BilProperty.id)
+    try:
+        return db.session.execute(statement.execution_options(autoflush=False)).mappings().all()
+    except SQLAlchemyError:
+        abort(503, description="Your properties could not be loaded.")
+
+
+def resolve_selected_property(properties=None, active_only=False, allow_session=True):
+    if request.args.get("change_property") == "1":
+        clear_selected_property()
+        return None
+    raw_ids = request.args.getlist("property_id")
+    if len(raw_ids) > 1:
+        abort(400)
+    raw = raw_ids[0].strip() if raw_ids else None
+    rows = _manager_properties() if properties is None else properties
+    candidates = [p for p in rows if not p["is_archived"]] if active_only else rows
+    if raw:
+        if not raw.isdecimal() or int(raw) <= 0:
+            abort(400)
+        pid = int(raw)
+        prop = next((p for p in candidates if p["id"] == pid), None)
+        if prop is None:
+            abort(404)
+        remember_selected_property(prop["id"])
+        return prop
+    if allow_session:
+        saved = session.get(PM_SELECTED_PROPERTY_KEY)
+        if isinstance(saved, dict) and saved.get("user_id") == current_user.id:
+            saved_id = saved.get("property_id")
+            prop = next((p for p in candidates if p["id"] == saved_id), None)
+            if prop is not None:
+                return prop
+            clear_selected_property()
+    return None
+
+
+def pm_hub_page():
+    properties = _manager_properties()
+    active_properties = [p for p in properties if not p["is_archived"]]
+    selected_property = resolve_selected_property(active_properties, active_only=True, allow_session=True)
+    return render_pm_template(
+        "program_billing/pm_hub.html",
+        properties=active_properties,
+        all_properties_count=len(properties),
+        selected_property=selected_property,
+        ledger_workflow=request.args.get("workflow") == "ledger",
+    )
 
 
 def property_owner_page():
@@ -30,26 +99,26 @@ def property_owner_page():
                         is_archived=False, onboarding_status="completed")
                     db.session.add(prop)
                     db.session.commit()
+                    remember_selected_property(prop.id)
                     flash("Property saved. You can now assign its address.", "success")
+                    return redirect(url_for("billing_bp.property_owner", property_id=prop.id))
                 else:
                     db.session.rollback()
+                    remember_selected_property(existing)
                     flash("That property is already in your register. Use its existing record below.", "info")
-                return redirect(url_for("billing_bp.property_owner"))
+                    return redirect(url_for("billing_bp.property_owner", property_id=existing))
             except SQLAlchemyError as exc:
                 db.session.rollback()
                 current_app.logger.error("PM property save failed error=%s", type(exc).__name__)
                 error = "Property could not be saved. Please try again or contact support."
                 status = 503
-    statement = select(BilProperty.id, BilProperty.name, BilProperty.address, BilProperty.is_archived).where(
-        BilProperty.manager_id == current_user.id).order_by(BilProperty.name, BilProperty.id)
-    try:
-        properties = db.session.execute(statement.execution_options(autoflush=False)).mappings().all()
-    except SQLAlchemyError:
-        abort(503, description="Your properties could not be loaded.")
+    properties = _manager_properties()
+    selected_property = resolve_selected_property(properties, active_only=False, allow_session=True)
     from app.program_billing.owner_management import owners_enabled, owner_rows
     enabled=owners_enabled()
     owners_by_property={p['id']:owner_rows(p['id']) for p in properties} if enabled else {}
     return render_pm_template("program_billing/property_owner.html", properties=properties,
+        selected_property=selected_property,
         owners_enabled=enabled, owners_by_property=owners_by_property,
         error=error, property_name=name, ledger_workflow=request.args.get('workflow')=='ledger'), status
 
@@ -134,7 +203,9 @@ def portfolio_context():
 
 
 def portfolio_page():
-    return render_pm_template("program_billing/property_portfolio.html", **portfolio_context())
+    ctx = portfolio_context()
+    ctx['selected_property'] = resolve_selected_property(ctx['properties'], active_only=False, allow_session=True)
+    return render_pm_template("program_billing/property_portfolio.html", **ctx)
 
 
 @billing_bp.post("/billing/portfolio/email", endpoint="portfolio_email")

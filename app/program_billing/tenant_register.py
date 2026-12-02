@@ -139,6 +139,144 @@ def save(data, *, complete_manager_references=True, test_origin=None):
     if complete_manager_references:ensure_for_manager(db.session,current_user.id)
     return tenant_id
 
+
+def _tenant_has_external_links(tenant_id, exclude_draft_id=None):
+    """Return True if a tenant has ledger entries, leases, or other drafts."""
+    catalog=inspect(db.session.connection())
+    if catalog.has_table('bil_tenant_ledger'):
+        if db.session.scalar(text('SELECT EXISTS(SELECT 1 FROM bil_tenant_ledger WHERE tenant_id=:t)'),{'t':tenant_id}):
+            return True
+    if catalog.has_table('bil_lease'):
+        lcols={c['name'] for c in catalog.get_columns('bil_lease')}
+        if 'tenant_id' in lcols and db.session.scalar(text('SELECT EXISTS(SELECT 1 FROM bil_lease WHERE tenant_id=:t)'),{'t':tenant_id}):
+            return True
+    if catalog.has_table('bil_lease_draft'):
+        dcols={c['name'] for c in catalog.get_columns('bil_lease_draft')}
+        if {'id','items','manager_id'}<=dcols:
+            rows=db.session.execute(text("SELECT id,items FROM bil_lease_draft WHERE manager_id=:u AND COALESCE(status,'draft') NOT IN ('archived','cancelled','deleted')"),{'u':current_user.id}).mappings().all()
+            from .lease_certificate import selected_tenants as _selected_tenants
+            for row in rows:
+                if exclude_draft_id is not None and str(row['id'])==str(exclude_draft_id):
+                    continue
+                for party in _selected_tenants(row['items'] or {}):
+                    if str(party.get('tenant_id') or '')==str(tenant_id):
+                        return True
+    return False
+
+
+def register_or_reuse_from_lease(property_id, lessee_row, *, original_tenant_id=None, draft_id=None):
+    """Create or reuse a bil_tenant record from complete saved Lease Data Capture particulars.
+
+    Returns {'tenant_id': int, 'tenant_reference': str} when particulars are complete and
+    the tenant register schema is ready; returns None for incomplete particulars so partial
+    or unsaved drafts never fabricate ledger accounts.
+    """
+    if readiness():
+        return None
+    party_type=(lessee_row.get('party_type') or '').strip()
+    legal_name=(lessee_row.get('legal_name') or '').strip()
+    identity_number=(lessee_row.get('identity_number') or '').strip()
+    address=(lessee_row.get('address') or '').strip()
+    email=(lessee_row.get('email') or '').strip()
+    phone=(lessee_row.get('phone') or '').strip()
+    rep_name=(lessee_row.get('signatory_name') or '').strip()
+    rep_id=(lessee_row.get('signatory_identity_number') or '').strip()
+    rep_email=(lessee_row.get('representative_email') or '').strip()
+    rep_phone=(lessee_row.get('representative_phone') or '').strip()
+
+    if party_type not in ('natural_person','juristic_person'):
+        return None
+    if not (legal_name and identity_number and address):
+        return None
+    raw_fields={'legal_name':legal_name,'identity_number':identity_number,'address':address,'email':email,'phone':phone}
+    for key,val in raw_fields.items():
+        if len(val)>FIELDS[key] or re.search(r'\[[^\[\]]+\]',val):
+            return None
+    if email and not re.fullmatch(r'[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+',email):
+        return None
+    if rep_email and not re.fullmatch(r'[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+',rep_email):
+        rep_email=''
+
+    from .lease_text import party as format_party
+    formatted=format_party({
+        'party_type':party_type,
+        'legal_name':legal_name,
+        'identity_number':identity_number,
+        'address':address,
+        'email':email,
+        'phone':phone,
+        'representative_name':rep_name if party_type=='juristic_person' else '',
+        'representative_identity_number':rep_id if party_type=='juristic_person' else '',
+        'representative_email':rep_email if party_type=='juristic_person' else '',
+        'representative_phone':rep_phone if party_type=='juristic_person' else '',
+    })
+
+    from .tenant_reference import lock_allocation,ensure
+    lock_allocation(db.session)
+    existing=db.session.execute(text("""SELECT id,property_id,email,phone FROM bil_tenant
+        WHERE manager_id=:u AND party_type=:party_type
+          AND lower(replace(identity_number,' ',''))=lower(replace(:identity_number,' ',''))
+        FOR UPDATE"""),dict(u=current_user.id,party_type=formatted['party_type'],identity_number=formatted['identity_number'])).mappings().first()
+
+    if existing is not None:
+        tenant_id=int(existing['id'])
+        db.session.execute(text("""UPDATE bil_tenant
+            SET name=:name,address=:address,
+                email=CASE WHEN :email<>'' THEN :email ELSE email END,
+                phone=CASE WHEN :phone<>'' THEN :phone ELSE phone END
+            WHERE id=:id AND manager_id=:u"""),dict(
+            name=formatted['legal_name'],address=formatted['address'],
+            email=formatted['email'],phone=formatted['phone'],id=tenant_id,u=current_user.id))
+        if existing['property_id'] is None:
+            from .lease_soa import tenants_for
+            other_linked=False
+            for other_prop in db.session.execute(text('SELECT id FROM bil_property WHERE manager_id=:u AND NOT is_archived AND id<>:p'),{'u':current_user.id,'p':property_id}):
+                if any(t['id']==tenant_id for t in tenants_for(other_prop.id)):
+                    other_linked=True
+                    break
+            if not other_linked:
+                db.session.execute(text('UPDATE bil_tenant SET property_id=:p WHERE id=:id AND manager_id=:u AND property_id IS NULL'),
+                    {'p':property_id,'id':tenant_id,'u':current_user.id})
+    else:
+        reusable_orig=None
+        if original_tenant_id is not None and str(original_tenant_id).isdigit():
+            cand=db.session.execute(text('SELECT id FROM bil_tenant WHERE id=:id AND manager_id=:u FOR UPDATE'),
+                {'id':int(original_tenant_id),'u':current_user.id}).scalar_one_or_none()
+            if cand is not None and not _tenant_has_external_links(int(cand),exclude_draft_id=draft_id):
+                reusable_orig=int(cand)
+        if reusable_orig is not None:
+            tenant_id=reusable_orig
+            db.session.execute(text("""UPDATE bil_tenant
+                SET party_type=:party_type,name=:name,identity_number=:identity_number,
+                    address=:address,email=:email,phone=:phone
+                WHERE id=:id AND manager_id=:u"""),dict(
+                party_type=formatted['party_type'],name=formatted['legal_name'],
+                identity_number=formatted['identity_number'],address=formatted['address'],
+                email=formatted['email'],phone=formatted['phone'],id=tenant_id,u=current_user.id))
+            db.session.execute(text('UPDATE bil_tenant SET property_id=:p WHERE id=:id AND manager_id=:u AND property_id IS NULL'),
+                {'p':property_id,'id':tenant_id,'u':current_user.id})
+        else:
+            params={k:formatted[k] for k in ('party_type','identity_number','address','email','phone')}
+            params.update(name=formatted['legal_name'],manager_id=current_user.id,property_id=int(property_id),sectional_unit_id=None)
+            columns={c['name'] for c in inspect(db.session.connection()).get_columns('bil_tenant')}
+            for key,value in {'rent_includes_metro':0,'email_statements':False,'is_active':True}.items():
+                if key in columns:params[key]=value
+            statement='INSERT INTO bil_tenant ('+', '.join(params)+') VALUES ('+', '.join(':'+k for k in params)+") ON CONFLICT (manager_id,party_type,lower(replace(identity_number,' ',''))) DO NOTHING RETURNING id"
+            tenant_id=db.session.execute(text(statement),params).scalar_one_or_none()
+            if tenant_id is None:
+                tenant_id=db.session.execute(text("""SELECT id FROM bil_tenant WHERE manager_id=:manager_id
+                    AND party_type=:party_type AND lower(replace(identity_number,' ',''))=lower(replace(:identity_number,' ','')) FOR UPDATE"""),params).scalar_one()
+            tenant_id=int(tenant_id)
+
+    if formatted['party_type']=='juristic_person' and all(formatted.get(k) for k in ('representative_name','representative_identity_number','representative_email','representative_phone')):
+        rep_params=dict(t=tenant_id,u=current_user.id,n=formatted['representative_name'],i=formatted['representative_identity_number'],p=formatted['representative_phone'],e=formatted['representative_email'])
+        updated=db.session.execute(text('UPDATE bil_tenant_identity SET legal_name=:n,identity_number=:i,phone=:p,email=:e WHERE tenant_id=:t AND manager_id=:u'),rep_params)
+        if not updated.rowcount:
+            db.session.execute(text('INSERT INTO bil_tenant_identity (tenant_id,manager_id,legal_name,identity_number,phone,email) VALUES (:t,:u,:n,:i,:p,:e)'),rep_params)
+
+    ref=ensure(db.session,tenant_id,current_user.id)
+    return {'tenant_id':tenant_id,'tenant_reference':ref}
+
 @billing_bp.route('/billing/leases/property/<int:property_id>/tenants/select',methods=['GET','POST'],endpoint='lease_select_tenants')
 @billing_bp.route('/billing/leases/property/<int:property_id>/tenants',methods=['GET','POST'],endpoint='lease_tenants')
 @snapshot.endpoint

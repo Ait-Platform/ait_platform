@@ -53,7 +53,7 @@ def report(p,args):
     key=args.get('report') or CATALOG[source][0][0]
     if key not in dict(CATALOG[source]):abort(400,description='Select a report belonging to the selected source.')
     account_choices=[dict(r) for r in db.session.execute(text('SELECT id,account_number FROM bil_muni_account WHERE property_id=:p ORDER BY account_number,id'),dict(p=p)).mappings()]
-    all_choices={name:meters(p) if name in ('readings','linked_meters') else account_choices for name in SOURCES}
+    all_choices={name:([] if name=='portfolio' else meters(p) if name in ('readings','linked_meters') else account_choices) for name in SOURCES}
     choices=all_choices[source];item=args.get('item_id','')
     selected=next((m for m in choices if str(m['id'])==item),None) if item else None
     if item and not selected:abort(403)
@@ -75,7 +75,8 @@ def report(p,args):
     prop=db.session.execute(text('SELECT id,name,address,manager_id FROM bil_property WHERE id=:p'),dict(p=p)).mappings().one()
     groups=meter_histories(choices,rows,history) if key=='history' else []
     if key=='history':rows.sort(key=lambda r:(r['reading_date'],r['id']))
-    data=dict(by_month=by_month,report=key,catalog=CATALOG,source_labels=SOURCES,meter_reports=groups,property=prop,source=source,title=dict(CATALOG[source])[key],choices=choices,all_choices=all_choices,item_id=item,item_label=selected['meter_number' if source in ('readings','linked_meters') else 'account_number'] if selected else ('All Meters' if source in ('readings','linked_meters') else 'All Accounts'),rows=rows,date_from=date_from,date_to=date_to,generated_at=datetime.now(ZoneInfo('Africa/Johannesburg')),billing_month=args.get('billing_month',''))
+    default_item_label='All Managed Properties' if source=='portfolio' else ('All Meters' if source in ('readings','linked_meters') else 'All Accounts')
+    data=dict(by_month=by_month,report=key,catalog=CATALOG,source_labels=SOURCES,meter_reports=groups,property=prop,source=source,title=dict(CATALOG[source])[key],choices=choices,all_choices=all_choices,item_id=item,item_label=selected['meter_number' if source in ('readings','linked_meters') else 'account_number'] if selected else default_item_label,rows=rows,date_from=date_from,date_to=date_to,generated_at=datetime.now(ZoneInfo('Africa/Johannesburg')),billing_month=args.get('billing_month',''))
     from .utilities_output_reports import populate
     populate(data,args,db.session)
     data['directory_reports']=report_destinations()
@@ -114,6 +115,9 @@ def verify_preview(data,token):
     data['generated_at']=datetime.fromisoformat(saved['generated_at'])
 
 def render_pdf(data):
+    if data['report']=='property_portfolio':
+        from .portfolio_pdf import build_portfolio_pdf
+        return build_portfolio_pdf(data['report_payload'])
     if data['report']=='municipal_submission':
         from .municipal_readings_pdf import render_pdf as municipal_pdf
         return municipal_pdf(data['report_payload'])
@@ -128,6 +132,8 @@ def email_pdf(address,data,pdf):
     transport = current_app.extensions.get('mail')
     if current_app.config.get('MAIL_SUPPRESS_SEND') or getattr(transport, 'suppress', False):
         raise RuntimeError('Mail transport is suppressed; no SMTP acceptance occurred')
+    if data['report']=='property_portfolio':
+        return send_pdf_email(address,'Property Portfolio','Please find the requested Property Portfolio report attached.',pdf,'Property_Portfolio.pdf')
     if data['report']=='tenant_statement':
         from app.utils.mailer import send_standard_report_email
         return send_standard_report_email(address,data['email_subject'],'',pdf,
@@ -210,15 +216,18 @@ def page(p):
                     if data['report']=='metsoa_statement' and "Executable doesn't exist" in str(exc):
                         message='The METSOA PDF browser is unavailable on the server. An administrator must restore the configured Chromium installation. Previewing again will not repair it.'
                     abort(503,description=message)
-                if request.method=='GET':return send_file(BytesIO(pdf),mimetype='application/pdf',as_attachment=args.get('download')=='1',download_name='Utilities-'+data['report']+'.pdf')
+                download_filename='Property_Portfolio.pdf' if data['report']=='property_portfolio' else 'Utilities-'+data['report']+'.pdf'
+                if request.method=='GET':return send_file(BytesIO(pdf),mimetype='application/pdf',as_attachment=args.get('download')=='1',download_name=download_filename)
                 try:
                     send_email_once(address,data,pdf,args.get('preview_token'))
                 except HTTPException:
                     raise
                 except Exception:
                     current_app.logger.exception('Utilities report email failed');abort(503,description='The report could not be emailed. Delivery was not confirmed; please try again or contact the administrator.')
-                flash('Mail transport accepted the Utilities report. Inbox delivery is not confirmed.','success')
-                return redirect(url_for('billing_bp.utilities_output',property_id=p,preview='1',**{k:data[k] for k in FILTERS}))
+                flash('Mail transport accepted the Property Portfolio report. Inbox delivery is not confirmed.' if data['report']=='property_portfolio' else 'Mail transport accepted the Utilities report. Inbox delivery is not confirmed.','success')
+                redirect_kwargs={k:data[k] for k in FILTERS}
+                if args.get('origin'):redirect_kwargs['origin']=args.get('origin')
+                return redirect(url_for('billing_bp.utilities_output',property_id=p,preview='1',**redirect_kwargs))
             except HTTPException as exc:error=exc.description;status=exc.code
     if error and request.method=='GET' and args.get('format')=='pdf' and request.accept_mimetypes.best=='application/json':
         return jsonify(error=error),status

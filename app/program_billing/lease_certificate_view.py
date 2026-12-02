@@ -208,12 +208,21 @@ def edit(property_id,section_key):
                             if '[LESSEE_'+str(index)+'_'+key.upper()+']' not in edits:row[key]=registered.get(key) or ''
                 selected_rows=pending.get('_parties',{}).get('lessees',[])
                 selected_rows=[row for index,row in enumerate(selected_rows,1) if row.get('tenant_id') is not None or any(certificate.present(row.get(key)) for key in ('legal_name','identity_number'))]
-                pending.setdefault('_parties',{})['lessees']=selected_rows
-                if selected_rows:pending['_parties']['lessee']=deepcopy(selected_rows[0])
-                else:pending['_parties'].pop('lessee',None)
                 from .lease_text import party as format_party
-                pending['_parties']['lessees']=[format_party(row) for row in selected_rows]
-                if selected_rows:pending['_parties']['lessee']=deepcopy(pending['_parties']['lessees'][0])
+                formatted_rows=[format_party(row) for row in selected_rows]
+                # Register or reuse bil_tenant for every complete saved lessee without requiring lease finalisation.
+                for idx,row in enumerate(formatted_rows):
+                    orig_tid=original_tenants[idx].get('tenant_id') if idx<len(original_tenants) else None
+                    linked_tenant=tenant_register.register_or_reuse_from_lease(
+                        property_id,row,original_tenant_id=orig_tid,draft_id=draft['id'] if draft else None)
+                    if linked_tenant is not None:
+                        row['tenant_id']=linked_tenant['tenant_id']
+                        row['identity_source']='bil_tenant'
+                        if linked_tenant.get('tenant_reference'):
+                            row['tenant_reference']=linked_tenant['tenant_reference']
+                pending.setdefault('_parties',{})['lessees']=formatted_rows
+                if formatted_rows:pending['_parties']['lessee']=deepcopy(formatted_rows[0])
+                else:pending['_parties'].pop('lessee',None)
                 original_rep=items.get('_parties',{}).get('lessor',{})
                 proposed_rep=pending.get('_parties',{}).get('lessor',{})
                 if any(original_rep.get(key,'')!=proposed_rep.get(key,'') for key in
@@ -222,6 +231,26 @@ def edit(property_id,section_key):
                 if original_rep.get('signatory_identity_number','')!=proposed_rep.get('signatory_identity_number',''):
                     proposed_rep.pop('owner_id',None)
                     if 'identity_source' in proposed_rep:proposed_rep['identity_source']='lease_particulars'
+            if section_key=='premises' and (request.form.get('premises_unit_submitted')=='1' or 'registered_unit_id' in request.form):
+                from . import property_units
+                premises_block=pending.setdefault('_premises',{})
+                raw_unit_id=(request.form.get('registered_unit_id') or '').strip()
+                if raw_unit_id:
+                    selected_unit=property_units.get_unit(property_id,raw_unit_id,db.session)
+                    if selected_unit is None:
+                        raise ValueError('Choose a registered unit belonging to this property.')
+                    premises_block['unit_id']=selected_unit['unit_id']
+                    premises_block['unit_identifier']=selected_unit['identifier']
+                    premises_block['unit_description']=selected_unit['description']
+                    premises_block['lease_scope']='unit'
+                    if not (premises_block.get('leased_portion_description') or '').strip():
+                        premises_block['leased_portion_description']=selected_unit['label']
+                else:
+                    premises_block.pop('unit_id',None)
+                    premises_block.pop('unit_identifier',None)
+                    premises_block.pop('unit_description',None)
+                    if not (premises_block.get('leased_portion_description') or '').strip():
+                        premises_block['lease_scope']='whole_property'
             if section_key=='banking':
                 saved_id=str(certificate.bank_snapshot(saved).get('bank_detail_id') or '')
                 bank_id=request.form.get('bank_detail_id',saved_id)
@@ -257,7 +286,7 @@ def edit(property_id,section_key):
             errors.append('Bank account could not be saved. Its details and existing lease selections were not changed.')
         except ValueError as error:
             if isinstance(error,SigningConflict):signing_conflict=True;response_status=409
-            if section_key=='banking':
+            if section_key in ('banking','parties','premises'):
                 db.session.rollback()
             errors.append(str(error))
             lessor_count=max(1,min(form.MAX_PARTIES,lessor_count))
@@ -348,9 +377,23 @@ def edit(property_id,section_key):
         submitted_keys={name.split('_',2)[2] for name in request.form if name.startswith(('signing_place_','signing_date_'))}
         for key in submitted_keys-active:
             unmatched_signing.append({'place':request.form.get('signing_place_'+key,''),'date':request.form.get('signing_date_'+key,'')})
+    premises_units=[]
+    selected_unit_id=''
+    premises_portion_value=''
+    if section_key=='premises':
+        from . import property_units
+        premises_units=property_units.list_units(property_id,db.session)
+        saved_premises=items.get('_premises',{})
+        raw_saved_unit=saved_premises.get('unit_id')
+        if request.method=='POST' and errors and 'registered_unit_id' in request.form:
+            selected_unit_id=(request.form.get('registered_unit_id') or '').strip()
+        elif raw_saved_unit is not None and any(str(u['unit_id'])==str(raw_saved_unit) for u in premises_units):
+            selected_unit_id=str(raw_saved_unit)
+        premises_portion_value=values.get('[LEASED_PORTION_DESCRIPTION]','')
     arguments={'property_id':property_id,'draft_id':draft['id'] if draft else None}
     return render_pm_template('program_billing/lease_capture_section.html',title=definition[1],property=prop,
         lease_draft=draft,section_key=section_key,section=section,errors=errors,frozen=frozen,
+        property_units=premises_units,selected_unit_id=selected_unit_id,premises_portion_value=premises_portion_value,
         signing_rows=signing_entries,unmatched_signing_entries=unmatched_signing,signing_conflict=signing_conflict,latest_signing_rows=lease_signing.rows(saved,owners,tenants) if signing_conflict else [],
         signing_baseline=lease_signing.baseline(saved,property_id,draft['id'] if draft else None,owners,tenants,confirm=signing_conflict) if section_key=='signing' else '',
         party_rows=party_rows,lessee_groups=lessee_groups,lessee_template=lessee_template,

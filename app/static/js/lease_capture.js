@@ -63,7 +63,149 @@
         } catch (error) { /* Save still performs authoritative calculation and validation. */ }
       },200);
     }
-    commencement.addEventListener('input',calculate);duration.addEventListener('input',calculate);
+    commencement.addEventListener('input',calculate);commencement.addEventListener('change',calculate);duration.addEventListener('input',calculate);
+  }
+
+  const unitSelect = document.getElementById('premises-unit-select');
+  const portionField = document.getElementById('field_LEASED_PORTION_DESCRIPTION');
+  const unitModal = document.getElementById('unit-register-modal');
+  const openUnitModalBtn = document.getElementById('open-unit-register-modal');
+  if (unitSelect && portionField) {
+    let lastAutoLabel = unitSelect.selectedOptions[0]?.dataset.label || '';
+    unitSelect.addEventListener('change', function () {
+      const opt = unitSelect.selectedOptions[0];
+      const label = opt && opt.value ? (opt.dataset.label || opt.textContent.trim()) : '';
+      if (label) {
+        portionField.value = label;
+        lastAutoLabel = label;
+      } else if (!portionField.value.trim() || portionField.value.trim() === lastAutoLabel) {
+        portionField.value = '';
+        lastAutoLabel = '';
+      }
+    });
+  }
+  if (unitModal && openUnitModalBtn) {
+    const unitForm = document.getElementById('unit-register-form');
+    const unitIdInput = document.getElementById('unit-register-id');
+    const unitIdentInput = document.getElementById('unit-identifier-input');
+    const unitDescInput = document.getElementById('unit-description-input');
+    const unitResetBtn = document.getElementById('unit-register-reset');
+    const unitSaveBtn = document.getElementById('unit-register-save');
+    const unitErrorEl = document.getElementById('unit-register-error');
+    const unitStatusEl = document.getElementById('unit-register-status');
+    const unitRowsBody = document.getElementById('unit-register-rows');
+    const unitDataScript = document.getElementById('capture-property-units');
+    let units = unitDataScript ? JSON.parse(unitDataScript.textContent) : [];
+
+    function resetUnitForm() {
+      if (unitIdInput) unitIdInput.value = '';
+      if (unitIdentInput) unitIdentInput.value = '';
+      if (unitDescInput) unitDescInput.value = '';
+      if (unitResetBtn) unitResetBtn.hidden = true;
+      if (unitSaveBtn) unitSaveBtn.textContent = 'Save Unit';
+    }
+
+    function renderUnits(selectedId) {
+      if (unitRowsBody) {
+        unitRowsBody.replaceChildren();
+        if (!units.length) {
+          const cell = unitRowsBody.insertRow().insertCell();
+          cell.colSpan = 3;
+          cell.textContent = 'No units registered yet. Add a unit above, or leave premises as Whole property.';
+        } else {
+          units.forEach(u => {
+            const tr = unitRowsBody.insertRow();
+            tr.dataset.unitRow = String(u.unit_id);
+            tr.insertCell().textContent = u.identifier;
+            tr.insertCell().textContent = u.description || '\u2014';
+            const act = tr.insertCell();
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'unit-edit-btn';
+            btn.textContent = 'Edit';
+            btn.addEventListener('click', () => {
+              unitIdInput.value = String(u.unit_id);
+              unitIdentInput.value = u.identifier;
+              unitDescInput.value = u.description || '';
+              if (unitResetBtn) unitResetBtn.hidden = false;
+              if (unitSaveBtn) unitSaveBtn.textContent = 'Save Changes';
+              if (unitErrorEl) unitErrorEl.hidden = true;
+              if (unitStatusEl) unitStatusEl.hidden = true;
+              unitIdentInput.focus();
+            });
+            act.append(btn);
+          });
+        }
+      }
+      if (unitSelect) {
+        const keep = selectedId !== undefined ? String(selectedId || '') : unitSelect.value;
+        unitSelect.replaceChildren(new Option('Whole property (no specific unit)', ''));
+        units.forEach(u => {
+          const opt = new Option(u.label, String(u.unit_id));
+          opt.dataset.identifier = u.identifier;
+          opt.dataset.description = u.description || '';
+          opt.dataset.label = u.label;
+          unitSelect.add(opt);
+        });
+        unitSelect.value = keep;
+        if (keep && portionField) {
+          const active = units.find(u => String(u.unit_id) === keep);
+          if (active) portionField.value = active.label;
+        }
+      }
+    }
+
+    openUnitModalBtn.addEventListener('click', () => {
+      resetUnitForm();
+      if (unitErrorEl) unitErrorEl.hidden = true;
+      if (unitStatusEl) unitStatusEl.hidden = true;
+      renderUnits();
+      unitModal.showModal();
+      if (unitIdentInput) unitIdentInput.focus();
+    });
+    if (unitResetBtn) {
+      unitResetBtn.addEventListener('click', () => {
+        resetUnitForm();
+        if (unitIdentInput) unitIdentInput.focus();
+      });
+    }
+    if (unitForm) {
+      unitForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        if (unitErrorEl) unitErrorEl.hidden = true;
+        if (unitStatusEl) unitStatusEl.hidden = true;
+        const body = new URLSearchParams(new FormData(unitForm));
+        try {
+          const response = await fetch(unitForm.getAttribute('action'), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
+            body,
+          });
+          const payload = await response.json();
+          if (!response.ok || !payload.ok) {
+            throw new Error(payload.error || 'Could not save unit.');
+          }
+          units = payload.units || [];
+          const keepSelection = unitSelect ? unitSelect.value : '';
+          const updatedSelection = unitIdInput.value && keepSelection === String(payload.unit.unit_id)
+            ? String(payload.unit.unit_id)
+            : keepSelection;
+          renderUnits(updatedSelection);
+          resetUnitForm();
+          if (unitStatusEl) {
+            unitStatusEl.textContent = 'Unit saved: ' + payload.unit.label;
+            unitStatusEl.hidden = false;
+          }
+        } catch (err) {
+          if (unitErrorEl) {
+            unitErrorEl.textContent = err.message || 'Could not save unit.';
+            unitErrorEl.hidden = false;
+          }
+        }
+      });
+    }
+    renderUnits();
   }
 
   const scEditor = document.getElementById('sc-editor');

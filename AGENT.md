@@ -3476,3 +3476,28 @@ Implemented targeted follow-up UI refinements on `71189fc1` with **no backend, w
 
 Verification: Minimum focused verification (**5 passed** in `5.91s` in `test_pm_hub_refinements_and_collective_owner.py`, including headless Chromium Playwright interactive tests for `Close` state and Collective Owner Name modal) on guarded local TEMP PostgreSQL (`ait_local_db`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
 **Preserved on HOLD:** All unrelated HOLD items and pre-existing technical debt.
+
+
+## PM Live Production Verification Refinements (Follow-Up to `3e8c9d75`) - 2 December 2026
+
+Implemented approved live-verification refinements with **no database migration required or executed**:
+- **PM Dashboard (`pm_hub.html`):** Swapped **Ledger Hub** and **Utilities Hub** so Row 1 is `Property & Owner`, `Lease Hub`, `Utilities Hub` and Row 2 is `Ledger Hub`, `Output`, `Wallet & Tokens`, preserving tile styling, selected property context, and navigation.
+- **Lease Hub (`lease_management.html`):** Removed the redundant **Create Lease** button, moved **Data Capture** and **View Lease** to the right directly below **Back** (preserving **Close**, **Property Details**, **Collective Owner Name** modal, renewal, and finalisation controls).
+- **Data Capture — Premises & Property-Specific Unit Register (`property_units.py`, `lease_capture_premises.html`, `lease_capture_section.html`, `lease_certificate_view.py`, `lease_preview.py`, `lease_capture.js`):**
+  - Added zero-migration property-specific Unit Register backed by append-only `bil_utilities_capture_audit` (`kind='property_unit'`) with manual unit identifiers, optional descriptions, add/edit modal accessible from Premises, case-insensitive duplicate prevention within the same property, and strict manager/property isolation.
+  - Supports selecting a registered unit or whole-property leases without requiring unit registration, preserves existing captured `leased_portion_description`, and links unit metadata (`unit_id`, `unit_identifier`, `unit_description`) into `bil_lease_draft.items['_premises']`.
+- **Data Capture — Commencement Date Picker (`lease_capture_section.html`, `lease_capture.js`):** Replaced the Commencement Date `<textarea>` with a standard `<input type="date">` picker supporting manual entry and calendar selection, preserving saved dates and existing expiry / 3-month renewal notice calculations (listening on both `input` and `change`).
+- **Ledger Hub UI & Empty Notification (`tenant_accounts.html`, `pm_soa_ledger.html`, `pm_soa_debtors.html`):**
+  - Renamed heading from `Tenant Ledger — [Property]` to `Ledger Hub — Tenant — [Property]`.
+  - Removed redundant **Property & Owner**, **Lease Hub**, and **Utilities Hub** buttons; retained **Ledger Hub**, **Output**, and **SOA Branding**; preserved **Back** returning to the six-tile PM Dashboard with selected property retained.
+  - Added clearly visible amber notification when no eligible tenant exists (`No tenant registered for [Property Name].` / *Please proceed to the Lease Hub to create a lease and register a tenant for this property.*) that disappears automatically once a registered tenant exists.
+  - Displayed per-tenant unit identifiers in Ledger Hub and Debtor Register so multiple tenants occupying different units within one property remain independently identifiable.
+- **Tenant Registration Root Cause & Fix (`tenant_register.py`, `lease_certificate_view.py`, `lease_history.py`, `lease_soa.py`):**
+  - **Root cause:** Saving a new lessee in Data Capture → Parties wrote particulars only to `bil_lease_draft.items['_parties']['lessees']` without creating/linking a `bil_tenant` record (`tenant_id`), so View Lease displayed the draft JSON while `lease_soa.tenants_for()` found zero `bil_tenant` IDs and left Ledger Hub empty.
+  - **Fix:** Added `register_or_reuse_from_lease()` called upon saving complete lessee particulars (`party_type`, `legal_name`, `identity_number`, `address`) in Data Capture → Parties (and idempotently on finalisation for legacy unlinked drafts). Registered tenants now appear in Ledger Hub immediately without requiring lease finalisation or finalisation tokens; incomplete/unsaved particulars never fabricate ledger accounts; edits, renewals, and finalisation reuse the existing `bil_tenant` by `(manager_id, party_type, normalized identity_number)` without duplicates while preserving historical tenants, leases, and ledger transactions. Token charging rules remain untouched.
+- **Property Portfolio Moved to Output (`property_owner.html`, `utilities_output_reports.py`, `utilities_output.py`, `utilities_output.html`, `utilities_report_content.html`, `pm_utilities_output.js`):**
+  - Removed **Property Portfolio** button from Property & Owner and added `Property Portfolio` to Output (`source='portfolio'`, `report='property_portfolio'`).
+  - Reuses existing `portfolio_context()`, `portfolio_report.html`, and `build_portfolio_pdf()` with zero duplicated report logic, covers all active properties managed by the signed-in manager irrespective of selected property, supports standard Preview, Print, Download PDF, and Email, preserves manager isolation and `origin=hub` Back navigation, and remains free of token charges.
+
+Verification: Focused verification (**10 passed, 0 skipped** in `6.88s` across `test_pm_live_refinements_part5.py` and `test_pm_hub_refinements_and_collective_owner.py`, including headless Chromium Playwright browser test) on guarded local TEMP PostgreSQL (`ait_local_db`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
+**Preserved on HOLD:** All unrelated HOLD items and pre-existing technical debt.

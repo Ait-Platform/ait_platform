@@ -176,10 +176,10 @@ class PropertyOwnerAndLeaseHubRefinementTests(unittest.TestCase):
         self.assertNotIn('Actions', headers)
         self.assertFalse(tree.xpath('//*[@id="my-properties-table"]//a[contains(text(),"Ledger") or contains(text(),"Utilities")]'))
         self.assertFalse(tree.xpath('//*[@id="my-properties-table"]//button[text()="Ledger" or text()="Utilities"]'))
-        # Clickable edit links, Property Portfolio, and + Add Owner preserved
+        # Clickable edit links and + Add Owner preserved; Property Portfolio moved to Output
         self.assertTrue(tree.xpath('//*[@id="my-properties-table"]//a[contains(@href,"/billing/property-owner/26/edit")]'))
         self.assertTrue(tree.xpath('//*[@id="my-properties-table"]//button[@data-address-dialog="address-26"]'))
-        self.assertIn('Property Portfolio', resp.text)
+        self.assertNotIn('Property Portfolio', resp.text)
         self.assertIn('+ Add Owner', resp.text)
 
         # Validation error opens Create Property workspace, keeps Register closed, and enables Close
@@ -203,15 +203,17 @@ class PropertyOwnerAndLeaseHubRefinementTests(unittest.TestCase):
         self.assertNotIn('Change Property', resp.text)
         self.assertEqual(tree.xpath('//a[normalize-space()="Back"]/@href'), ['/billing/dashboard?property_id=26'])
 
-        # Left: Data Capture | View Lease (natural-width); Right: Close (disabled on clean hub)
-        left_actions = [el.text_content().strip() for el in tree.xpath('//*[@id="lease-hub-actions"]/div/*')]
-        self.assertEqual(left_actions, ['Data Capture', 'View Lease'])
+        # Right-aligned below Back: Data Capture | View Lease | Close (disabled on clean hub); Create Lease removed
+        nav = tree.get_element_by_id('lease-hub-actions')
+        self.assertIn('justify-end', nav.get('class', ''))
+        nav_actions = [el.text_content().strip() for el in nav.xpath('./*')]
+        self.assertEqual(nav_actions, ['Data Capture', 'View Lease', 'Close'])
         close_btn = tree.get_element_by_id('lease-hub-close')
         self.assertEqual(close_btn.text_content().strip(), 'Close')
-        self.assertIn('ml-auto', close_btn.get('class', ''))
         self.assertIsNotNone(close_btn.get('disabled'))
+        self.assertNotIn('Create Lease', resp.text)
         for removed in ('Bank', 'Addendum', 'Output', 'Signed Copy'):
-            self.assertNotIn(removed, left_actions)
+            self.assertNotIn(removed, nav_actions)
 
         # Existing drafts section removed from UI even with 2 drafts present
         self.assertNotIn('Existing drafts', resp.text)

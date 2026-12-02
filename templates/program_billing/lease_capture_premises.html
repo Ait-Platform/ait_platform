@@ -1,0 +1,40 @@
+<input type="hidden" name="premises_unit_submitted" value="1">
+{% for row in section.rows %}
+  {% if row.label != 'Unit' %}
+    <div class="capture-row">
+      <h2>{{ row.label }}</h2>
+      {% for part in row.parts if part.token is defined %}
+        {% if part.editable and not frozen %}
+        <label class="capture-field"><span>{{ part.name.replace('_TEXT','').replace('_',' ').title() }}</span>
+        <textarea id="field_{{ part.name }}" name="{{ part.name }}" rows="1" maxlength="4000" placeholder="{{ part.token }}">{{ part.value }}</textarea></label>
+        {% else %}
+        <p class="capture-saved"><strong>{{ part.name.replace('_TEXT','').replace('_',' ').title() }}:</strong> <span id="display_{{ part.name }}" class="{{ 'capture-incomplete' if not part.value else '' }}">{{ part.value or part.token }}</span></p>
+        {% endif %}
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endfor %}
+
+<section id="premises-unit-section" class="capture-row">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2>Unit / Leased Premises</h2>
+    <button type="button" id="open-unit-register-modal" class="capture-register-link" style="margin:0" {% if frozen %}disabled{% endif %}>Unit Register</button>
+  </div>
+  {% if not frozen %}
+  <label class="capture-field" for="premises-unit-select">
+    <span>Registered Unit (optional — leave as Whole property if not subdivided)</span>
+    <select id="premises-unit-select" name="registered_unit_id">
+      <option value="">Whole property (no specific unit)</option>
+      {% for unit in property_units %}
+      <option value="{{ unit.unit_id }}" data-identifier="{{ unit.identifier }}" data-description="{{ unit.description }}" data-label="{{ unit.label }}" {% if selected_unit_id|string == unit.unit_id|string %}selected{% endif %}>{{ unit.label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="capture-field" for="field_LEASED_PORTION_DESCRIPTION">
+    <span>Unit / Leased Portion Description</span>
+    <textarea id="field_LEASED_PORTION_DESCRIPTION" name="LEASED_PORTION_DESCRIPTION" rows="2" maxlength="4000" placeholder="Leave blank for whole property, select a registered unit above, or enter unit particulars">{{ premises_portion_value }}</textarea>
+  </label>
+  {% else %}
+  <p class="capture-saved"><strong>Unit:</strong> <span id="display_LEASED_PORTION_DESCRIPTION" class="{{ 'capture-incomplete' if not premises_portion_value else '' }}">{{ premises_portion_value or 'Whole property' }}</span></p>
+  {% endif %}
+</section>

@@ -70,16 +70,16 @@
               <p class="mt-1 text-sm text-slate-700">Lease agreements, capture, annexures, and document history.</p>
             </div>
           </a>
-          <a href="{{ url_for('billing_bp.tenant_accounts', property_id=selected_property.id, workflow='ledger') }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-indigo-200 bg-indigo-50 p-5 hover:border-indigo-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
-            <div>
-              <div class="text-lg font-semibold text-slate-900">Ledger Hub</div>
-              <p class="mt-1 text-sm text-slate-700">Debtors, charges, payments, fixed charges, letterhead, and SOA.</p>
-            </div>
-          </a>
           <a href="{{ url_for('billing_bp.utilities_hub', property_id=selected_property.id) }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-teal-200 bg-teal-50 p-5 hover:border-teal-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
             <div>
               <div class="text-lg font-semibold text-slate-900">Utilities Hub</div>
               <p class="mt-1 text-sm text-slate-700">Municipal accounts, meter readings, reconciliation, and METSOA.</p>
+            </div>
+          </a>
+          <a href="{{ url_for('billing_bp.tenant_accounts', property_id=selected_property.id, workflow='ledger') }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-indigo-200 bg-indigo-50 p-5 hover:border-indigo-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
+            <div>
+              <div class="text-lg font-semibold text-slate-900">Ledger Hub</div>
+              <p class="mt-1 text-sm text-slate-700">Debtors, charges, payments, fixed charges, letterhead, and SOA.</p>
             </div>
           </a>
           <a href="{{ url_for('billing_bp.utilities_output', property_id=selected_property.id, origin='hub') }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-amber-200 bg-amber-50 p-5 hover:border-amber-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">

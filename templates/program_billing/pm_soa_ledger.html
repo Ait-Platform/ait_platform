@@ -11,7 +11,7 @@
 {% if tenant.test_origin %}<p class="my-3 rounded-lg border border-slate-300 bg-amber-50 p-3 font-bold text-slate-900">TEST ACCOUNT - no real financial transactions.</p>{% endif %}
 {% include 'program_billing/pm_soa_rent_reminders.html' %}
 {% if debtor_workspace %}{% include 'program_billing/pm_soa_debtors.html' %}{% else %}
-<div class="mb-5 overflow-x-auto"><table id="ledger-summary" class="w-full text-left"><thead class="bg-slate-100"><tr><th class="p-3">Property</th><th class="p-3">Registered tenant</th><th class="p-3">Debtor Code</th><th class="p-3 text-right">Outstanding Balance</th></tr></thead><tbody><tr><td class="p-3">{{ property.name }}</td><td class="p-3">{{ tenant.name }}</td><td class="p-3">{{ tenant.account_number }}</td><td class="p-3 text-right font-bold">R {{ '{:,.2f}'.format(entries[-1].balance if entries else 0) }}</td></tr></tbody></table></div>
+<div class="mb-5 overflow-x-auto"><table id="ledger-summary" class="w-full text-left"><thead class="bg-slate-100"><tr><th class="p-3">Property</th><th class="p-3">Registered tenant</th><th class="p-3">Debtor Code</th><th class="p-3 text-right">Outstanding Balance</th></tr></thead><tbody><tr><td class="p-3">{{ property.name }}{% if tenant.unit_label %} &mdash; {{ tenant.unit_label }}{% endif %}</td><td class="p-3">{{ tenant.name }}</td><td class="p-3">{{ tenant.account_number }}</td><td class="p-3 text-right font-bold">R {{ '{:,.2f}'.format(entries[-1].balance if entries else 0) }}</td></tr></tbody></table></div>
 
 
 

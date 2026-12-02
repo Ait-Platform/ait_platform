@@ -14,12 +14,10 @@
       </div>
 
       {% if selected_property %}
-      <nav id="lease-hub-actions" aria-label="Lease Hub actions" class="mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
-        <div class="flex flex-wrap items-center gap-2">
-          <a href="{{ url_for('billing_bp.lease_certificate_edit', property_id=selected_property.id, draft_id=lease_draft.id if lease_draft else None) }}" class="inline-flex items-center rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-blue-100 transition">Data Capture</a>
-          <a href="{{ url_for('billing_bp.lease_live_view', property_id=selected_property.id, draft_id=lease_draft.id if lease_draft else None) }}" class="inline-flex items-center rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-100 transition">View Lease</a>
-        </div>
-        <button type="button" id="lease-hub-close" disabled class="ml-auto inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition disabled:cursor-not-allowed disabled:opacity-40">Close</button>
+      <nav id="lease-hub-actions" aria-label="Lease Hub actions" class="mt-4 flex flex-wrap items-center justify-end gap-2 border-b border-slate-200 pb-4">
+        <a href="{{ url_for('billing_bp.lease_certificate_edit', property_id=selected_property.id, draft_id=lease_draft.id if lease_draft else None) }}" class="inline-flex items-center rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-blue-100 transition">Data Capture</a>
+        <a href="{{ url_for('billing_bp.lease_live_view', property_id=selected_property.id, draft_id=lease_draft.id if lease_draft else None) }}" class="inline-flex items-center rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-100 transition">View Lease</a>
+        <button type="button" id="lease-hub-close" disabled class="ml-2 inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition disabled:cursor-not-allowed disabled:opacity-40">Close</button>
       </nav>
 
       <section id="property-details" class="mt-6 rounded-xl border border-slate-200 bg-slate-50/50 p-5">
@@ -68,13 +66,7 @@
       </dialog>
 
       {% if draft_unavailable %}<p role="status" class="mt-4 text-sm text-slate-700">{{ draft_unavailable }}</p>
-      {% elif not lease_draft %}
-      <form method="post" action="{{ url_for('billing_bp.lease_draft_create',property_id=selected_property.id) }}" class="mt-5">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="registration_token" value="{{ draft_token }}">
-        <button type="submit" class="inline-flex items-center rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700 transition">Create Lease</button>
-      </form>
-      {% elif lease_draft['items'].get('_lease_finalisation') or (lease_draft['items'].get('_lease_history',{}).get('documents',[])|selectattr('kind','equalto','signed_original')|list) %}
+      {% elif lease_draft and (lease_draft['items'].get('_lease_finalisation') or (lease_draft['items'].get('_lease_history',{}).get('documents',[])|selectattr('kind','equalto','signed_original')|list)) %}
       <div class="mt-5 flex flex-wrap items-center gap-3">
         <form method="post" action="{{ url_for('billing_bp.lease_draft_create',property_id=selected_property.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

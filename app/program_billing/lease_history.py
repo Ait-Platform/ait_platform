@@ -254,6 +254,24 @@ def history(property_id):
             charge=charge_lease_finalisation(property_id,draft['id'],lease_kind=lease_kind,session=db.session)
             actor_name=(getattr(current_user,'name',None) or getattr(current_user,'email',None) or f'User {current_user.id}').strip()
             items=deepcopy(draft['items'])
+            # Idempotently link any complete unlinked lessee particulars without creating duplicates.
+            from app.program_billing import tenant_register
+            from app.program_billing.lease_certificate import selected_tenants as _selected_tenants
+            draft_lessees=_selected_tenants(items)
+            if draft_lessees:
+                changed_tenants=False
+                for lessee_row in draft_lessees:
+                    if not lessee_row.get('tenant_id'):
+                        linked=tenant_register.register_or_reuse_from_lease(property_id,lessee_row,draft_id=draft['id'])
+                        if linked is not None:
+                            lessee_row['tenant_id']=linked['tenant_id']
+                            lessee_row['identity_source']='bil_tenant'
+                            if linked.get('tenant_reference'):
+                                lessee_row['tenant_reference']=linked['tenant_reference']
+                            changed_tenants=True
+                if changed_tenants:
+                    items.setdefault('_parties',{})['lessees']=draft_lessees
+                    items['_parties']['lessee']=deepcopy(draft_lessees[0])
             items['_lease_kind']=lease_kind
             items['_lease_finalisation']=dict(
                 schema_version=1,

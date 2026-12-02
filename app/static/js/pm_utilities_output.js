@@ -8,9 +8,11 @@
   function dirty(){const save=document.getElementById('output-save');if(save)save.disabled=true;print.disabled=true;email.disabled=true;emailForm.hidden=true;email.setAttribute('aria-expanded','false');const download=document.getElementById('output-download');if(download){download.hidden=true;download.removeAttribute('href');download.setAttribute('aria-disabled','true');download.tabIndex=-1;}const area=document.getElementById('output-preview');if(area)area.hidden=true;document.getElementById('output-preview-help').hidden=false;}
   function context(){
     const period=['metsoa_statement','utilities_reconciliation'].includes(report.value);
+    const noDates=['account_register','linked_meters','property_portfolio'].includes(report.value);
     document.getElementById('output-period-controls').hidden=!period;month.required=period;recipient.required=period;
-    first.readOnly=last.readOnly=period;first.disabled=last.disabled=month.disabled=['account_register','linked_meters'].includes(report.value);
-    if(['account_register','linked_meters'].includes(report.value)){first.value='';last.value='';}
+    first.readOnly=last.readOnly=period;first.disabled=last.disabled=month.disabled=noDates;
+    item.disabled=source.value==='portfolio';
+    if(noDates){first.value='';last.value='';}
     if(period && !month.value)month.value=document.getElementById('output-billing-month').value;
     if(period && month.value)applyMonth();
   }
@@ -22,7 +24,8 @@
   [first,last].forEach(input=>input.addEventListener('change',()=>{if(!first.readOnly)month.value='';}));
   source.addEventListener('change',()=>{
     report.replaceChildren(...(catalog[source.value] || []).map(([key,label])=>new Option(label,key)));
-    item.replaceChildren(new Option(['readings','linked_meters'].includes(source.value)?'All Meters':'All Accounts',''));
+    const allLabel=source.value==='portfolio'?'All Managed Properties':(['readings','linked_meters'].includes(source.value)?'All Meters':'All Accounts');
+    item.replaceChildren(new Option(allLabel,''));
     (choices[source.value] || []).forEach(row=>item.add(new Option(['readings','linked_meters'].includes(source.value)?row.meter_number:row.account_number,String(row.id))));
     context();dirty();
   });

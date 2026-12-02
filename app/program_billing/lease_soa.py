@@ -31,6 +31,7 @@ def tenants_for(property_id, manager_id=None):
             JOIN bil_property p ON p.id=t.property_id
             WHERE p.id=:p AND p.manager_id=:u AND p.is_archived=false AND t.manager_id=:u'''),dict(p=property_id,u=owner)):
             identifiers.setdefault(row[0],None)
+    unit_by_tenant={}
     if {'id','items','property_id','manager_id','status','updated_at'}<=columns('bil_lease_draft'):
         drafts=db.session.execute(text('''SELECT d.id,d.items FROM bil_lease_draft d
             JOIN bil_property p ON p.id=d.property_id
@@ -38,12 +39,25 @@ def tenants_for(property_id, manager_id=None):
             AND p.is_archived=false AND COALESCE(d.status,'draft') NOT IN ('archived','cancelled','deleted')
             ORDER BY d.updated_at DESC,d.id DESC'''),dict(p=property_id,u=owner)).mappings()
         for draft in drafts:
+            premises=(draft['items'] or {}).get('_premises') or {}
+            unit_id=premises.get('unit_id')
+            unit_identifier=(premises.get('unit_identifier') or '').strip()
+            unit_description=(premises.get('unit_description') or '').strip()
+            leased_portion=(premises.get('leased_portion_description') or '').strip()
+            unit_label=(f'{unit_identifier} — {unit_description}' if (unit_identifier and unit_description) else (unit_identifier or leased_portion))
             for party in selected_tenants(draft['items']):
                 value=party.get('tenant_id')
                 if str(value or '').isdigit():
                     identifier=int(value)
                     # Keep the newest associated draft for existing View Lease actions.
                     if identifiers.get(identifier) is None:identifiers[identifier]=str(draft['id'])
+                    if identifier not in unit_by_tenant and unit_label:
+                        unit_by_tenant[identifier]={
+                            'unit_id':unit_id,
+                            'unit_identifier':unit_identifier or leased_portion,
+                            'unit_description':unit_description,
+                            'unit_label':unit_label,
+                        }
     if not identifiers:return []
     result=[]
     if 'manager_id' not in tenant_columns:
@@ -52,5 +66,11 @@ def tenants_for(property_id, manager_id=None):
     for row in db.session.execute(text("SELECT id,name,email,phone,notes,to_jsonb(t)->>'customer_code' AS customer_code,to_jsonb(t)->>'pm_archived_at' AS archived_at,to_jsonb(t)->'pm_test_origin' AS test_origin,to_jsonb(t)->'pm_lifecycle_history' AS lifecycle_history FROM bil_tenant t WHERE id=ANY(:ids)"+manager_scope+' ORDER BY name,id'),dict(u=owner,ids=list(identifiers))).mappings():
         entry=dict(row)
         entry['archived_date']=next((e['date'] for e in reversed(entry.pop('lifecycle_history') or []) if e.get('action')=='archive' and not e.get('legacy_date_unknown')),None)
-        entry['account_number']=customer_code(row['id'],row['name'],row['customer_code']) if row['customer_code'] else account_number(row['id']);entry['archived']=bool(row['archived_at']) or archived(row['notes']);entry['tenant_reference']=tenant_reference(entry.pop('notes'));entry['draft_id']=identifiers[row['id']];result.append(entry)
+        entry['account_number']=customer_code(row['id'],row['name'],row['customer_code']) if row['customer_code'] else account_number(row['id']);entry['archived']=bool(row['archived_at']) or archived(row['notes']);entry['tenant_reference']=tenant_reference(entry.pop('notes'));entry['draft_id']=identifiers[row['id']]
+        unit_info=unit_by_tenant.get(row['id'],{})
+        entry['unit_id']=unit_info.get('unit_id')
+        entry['unit_identifier']=unit_info.get('unit_identifier','')
+        entry['unit_description']=unit_info.get('unit_description','')
+        entry['unit_label']=unit_info.get('unit_label','')
+        result.append(entry)
     return result

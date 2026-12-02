@@ -184,10 +184,10 @@ def view(property_id):
 
 @billing_bp.after_request
 def private_preview(response):
-    if request.endpoint in ('billing_bp.lease_live_view','billing_bp.lease_kit_pdf','billing_bp.lease_kit_email','billing_bp.lease_pdf_status','billing_bp.lease_certificate_pdf','billing_bp.lease_certificate_word','billing_bp.lease_certificate_edit','billing_bp.lease_capture_section'):
+    if request.endpoint in ('billing_bp.lease_live_view','billing_bp.lease_kit_pdf','billing_bp.lease_kit_email','billing_bp.lease_pdf_status','billing_bp.lease_certificate_pdf','billing_bp.lease_certificate_word','billing_bp.lease_certificate_edit','billing_bp.lease_capture_section','billing_bp.lease_property_units'):
         response.headers['Cache-Control']='private, no-store'
         response.headers['X-Content-Type-Options']='nosniff'
-        response.headers['Referrer-Policy']='same-origin' if request.endpoint in ('billing_bp.lease_capture_section','billing_bp.lease_certificate_edit') else 'no-referrer'
+        response.headers['Referrer-Policy']='same-origin' if request.endpoint in ('billing_bp.lease_capture_section','billing_bp.lease_certificate_edit','billing_bp.lease_property_units') else 'no-referrer'
     return response
 
 
@@ -226,6 +226,46 @@ def certificate_edit(property_id):
 def capture_section(property_id,section_key):
     from app.program_billing.lease_certificate_view import edit
     return edit(property_id,section_key)
+
+
+@billing_bp.route('/billing/leases/property/<int:property_id>/units',methods=['GET','POST'],endpoint='lease_property_units')
+@snapshot.endpoint
+def property_units_endpoint(property_id):
+    from flask import flash,jsonify,redirect,url_for
+    from flask_login import current_user
+    from app.extensions import db
+    from app.program_billing import property_units
+    snapshot.authorised_property(property_id,request.method=='POST')
+    wants_json=(request.headers.get('X-Requested-With')=='fetch' or
+                request.accept_mimetypes.best=='application/json')
+    if request.method=='GET':
+        units=property_units.list_units(property_id,db.session)
+        if wants_json:
+            return jsonify(ok=True,units=units)
+        return redirect(url_for('billing_bp.lease_capture_section',property_id=property_id,section_key='premises',draft_id=request.args.get('draft_id')))
+    unit_id=request.form.get('unit_id','').strip() or None
+    identifier=request.form.get('unit_identifier','')
+    description=request.form.get('unit_description','')
+    draft_id=request.form.get('draft_id','').strip() or None
+    try:
+        saved=property_units.save_unit(property_id,identifier,description,db.session,current_user.id,unit_id=unit_id)
+        db.session.commit()
+    except LookupError as exc:
+        db.session.rollback()
+        if wants_json:
+            return jsonify(ok=False,error=str(exc)),404
+        abort(404)
+    except ValueError as exc:
+        db.session.rollback()
+        if wants_json:
+            return jsonify(ok=False,error=str(exc)),400
+        flash(str(exc),'error')
+        return redirect(url_for('billing_bp.lease_capture_section',property_id=property_id,section_key='premises',draft_id=draft_id))
+    units=property_units.list_units(property_id,db.session)
+    if wants_json:
+        return jsonify(ok=True,unit=saved,units=units)
+    flash('Unit saved.','success')
+    return redirect(url_for('billing_bp.lease_capture_section',property_id=property_id,section_key='premises',draft_id=draft_id))
 
 
 @billing_bp.get('/billing/leases/property/<int:property_id>/kit.pdf',endpoint='lease_kit_pdf')

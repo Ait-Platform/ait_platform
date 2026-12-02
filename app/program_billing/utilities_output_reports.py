@@ -11,14 +11,15 @@ CATALOG={
  'accounts':[('account_register','Account Register')],
  'arrangements':[('arrangement_register','Arrangement Register')],
  'linked_meters':[('linked_meters','Linked Meters')],
+ 'portfolio':[('property_portfolio','Property Portfolio')],
 }
-SOURCES={'readings':'Meter Readings','reconciliation':'Reconciliation','metsoa':'METSOA','accounts':'Municipal Accounts','arrangements':'Payment Arrangements','linked_meters':'Link Meters'}
+SOURCES={'readings':'Meter Readings','reconciliation':'Reconciliation','metsoa':'METSOA','accounts':'Municipal Accounts','arrangements':'Payment Arrangements','linked_meters':'Link Meters','portfolio':'Property Portfolio'}
 PERIOD_REPORTS={'metsoa_statement','utilities_reconciliation'}
 
 
 # Explicit paths are created on first Save Report; legacy destinations retain
 # their established source/report paths and initial-setup behaviour.
-REPORT_PATHS={'linked_meters':('Link Meters',)}
+REPORT_PATHS={'linked_meters':('Link Meters',),'property_portfolio':('Property Portfolio',)}
 
 def report_destinations():
     return [dict(code=code,title=title,source=SOURCES[source],
@@ -65,10 +66,20 @@ def populate(data,args,session):
     if key in PERIOD_REPORTS:
         data.update(by_month=data['billing_month'],date_from=start.isoformat(),date_to=end.isoformat())
     if key=='municipal_submission':data.update(date_from=data['date_from'] or start.isoformat(),date_to=data['date_to'] or end.isoformat())
-    if key in ('account_register','linked_meters'):data.update(date_from='',date_to='')
+    if key in ('account_register','linked_meters','property_portfolio'):data.update(date_from='',date_to='')
     wanted=args.get('preview')=='1' or args.get('format')=='pdf' or args.get('action')=='email'
     if key=='history' or key=='metro_reconciliation' or not wanted:return
-    if key=='linked_meters':
+    if key=='property_portfolio':
+        from .property_management import portfolio_context
+        ctx=portfolio_context()
+        payload=dict(
+            properties=[dict(r) for r in ctx['properties']],
+            owners_by_property=ctx['owners_by_property'],
+            owners_enabled=ctx['owners_enabled'],
+        )
+        data['report_payload']=payload
+        data['report_markup']=render_template('program_billing/portfolio_report.html',**payload)
+    elif key=='linked_meters':
         payload=linked_meter_rows(p,session,data['item_id'])
         data['report_payload']=payload
         data['report_markup']=render_template('program_billing/output_linked_meters.html',**payload)

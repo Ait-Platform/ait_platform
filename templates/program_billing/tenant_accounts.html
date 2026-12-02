@@ -1,5 +1,5 @@
 {% extends 'layout.html' %}
-{% block title %}{{ 'Tenant Ledger' if ledger_workflow else 'SOA' }}{% endblock %}
+{% block title %}{{ ('Ledger Hub — Tenant — ' ~ selected_property.name) if (ledger_workflow and selected_property) else ('Ledger Hub' if ledger_workflow else 'SOA') }}{% endblock %}
 
 {% block content %}
 <div class="min-h-screen bg-slate-50 py-10 px-4 flex flex-col items-center">
@@ -14,7 +14,7 @@
         <!-- First Row: Title & Back Button -->
     <div class="flex flex-col md:flex-row md:items-center justify-between border-b border-slate-100 px-6 pb-4 gap-4">
       <div>
-        <h1 class="text-2xl md:text-3xl font-bold text-slate-900">{{ 'Tenant Ledger — ' ~ selected_property.name if ledger_workflow else 'SOA' }}</h1>
+        <h1 class="text-2xl md:text-3xl font-bold text-slate-900">{{ ('Ledger Hub — Tenant — ' ~ selected_property.name) if (ledger_workflow and selected_property) else ('Ledger Hub — Tenant' if ledger_workflow else 'SOA') }}</h1>
         <p class="mt-1 text-sm text-slate-500">{{ 'Select the registered tenant whose ledger you want to open.' if ledger_workflow else 'Property Management lease tenants and document access.' }}</p>
       </div>
       <div class="flex items-center gap-3">
@@ -24,8 +24,13 @@
       </div>
     </div>
     
-    <div class="px-6">{% set pm_menu_active = 'occupier' %}{% include 'program_billing/menu.html' %}</div>
-    {% if selected_property %}<div class="px-6 py-3 flex justify-end"><a class="rounded-lg bg-cyan-100 px-4 py-2" href="{{ url_for('billing_bp.pm_soa_branding',property_id=selected_property.id) }}">SOA Branding</a></div>{% endif %}
+    {% if selected_property %}
+    <nav id="ledger-hub-actions" aria-label="Ledger Hub navigation" class="px-6 py-4 flex flex-wrap items-center gap-2 border-b border-slate-200">
+      <a href="{{ url_for('billing_bp.tenant_accounts', property_id=selected_property.id, workflow='ledger') }}" aria-current="page" class="inline-flex items-center rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-indigo-100 transition" style="box-shadow:inset 0 -3px #475569">Ledger Hub</a>
+      <a href="{{ url_for('billing_bp.utilities_output', property_id=selected_property.id, origin='hub') }}" class="inline-flex items-center rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-amber-100 transition">Output</a>
+      <a href="{{ url_for('billing_bp.pm_soa_branding', property_id=selected_property.id) }}" class="inline-flex items-center rounded-lg border border-cyan-300 bg-cyan-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-cyan-100 transition">SOA Branding</a>
+    </nav>
+    {% endif %}
     {% if not ledger_workflow %}
     <div class="px-6 py-4 bg-indigo-50 border-b border-slate-100 flex flex-col md:flex-row justify-between items-center gap-4">
         <form method="GET" action="{{ url_for('billing_bp.tenant_accounts') }}" class="flex items-end gap-3 flex-wrap">
@@ -48,6 +53,7 @@
             <thead class="bg-slate-50">
               <tr>
                 <th scope="col" class="px-6 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Tenant</th>
+                <th scope="col" class="px-6 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Unit</th>
                 <th scope="col" class="px-6 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Contact</th>
                 <th scope="col" class="px-6 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Debtor Code</th>
                 <th scope="col" class="px-6 py-3 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Actions</th>
@@ -57,6 +63,7 @@
               {% for d in tenants %}
               <tr class="hover:bg-slate-50 transition">
                 <td class="px-6 py-4 whitespace-nowrap text-sm font-bold text-slate-900">{{ d.name }}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-700">{{ d.unit_label or 'Whole Property' }}</td>
                 <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-600">{{ d.email or d.phone or 'N/A' }}</td>
                 <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-700">{{ d.account_number }}</td>
                 <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
@@ -68,9 +75,9 @@
           </table>
         </div>
       {% else %}
-        <div class="text-center py-12">
-          <i class="fas fa-users text-4xl text-slate-300 mb-3"></i>
-          <p class="text-slate-500 mt-1">No lease tenants found for this property.</p>
+        <div id="empty-ledger-hub-notice" role="status" class="rounded-xl border border-amber-300 bg-amber-50 p-6 text-amber-950">
+          <p class="text-base font-bold text-amber-950">No tenant registered for {{ selected_property.name }}.</p>
+          <p class="mt-2 text-sm italic text-amber-900">Please proceed to the Lease Hub to create a lease and register a tenant for this property.</p>
         </div>
       {% endif %}
     </div>

@@ -4,9 +4,9 @@
 {% macro fields(rows, lessee_entry=false) %}
 {% for row in rows %}{% if section_key=='additional' and row.label=='Rental Adjustments' %}<h2 class="capture-section-title">Additional Conditions</h2>{% endif %}<div class="capture-row">{% if not lessee_entry %}<h2>{{ row.label }}</h2>{% endif %}
 {% for part in row.parts if part.token is defined %}
-{% if part.editable and not frozen %}<label class="capture-field"><span>{{ {'LEGAL_NAME':'Name','IDENTITY_NUMBER':'Registration / ID Number','SIGNATORY_NAME':'Representative','SIGNATORY_IDENTITY_NUMBER':'Representative ID Number'}.get(part.name.split('_',2)[-1],part.name.replace('_',' ').title()) if lessee_entry else part.name.replace('_TEXT','').replace('_',' ').title().replace('Signatory','Representative') }}{% if part.name.endswith('_DATE') %} (YYYY-MM-DD){% endif %}</span>
+{% if part.editable and not frozen %}<label class="capture-field"><span>{{ {'LEGAL_NAME':'Name','IDENTITY_NUMBER':'Registration / ID Number','SIGNATORY_NAME':'Representative','SIGNATORY_IDENTITY_NUMBER':'Representative ID Number'}.get(part.name.split('_',2)[-1],part.name.replace('_',' ').title()) if lessee_entry else part.name.replace('_TEXT','').replace('_',' ').title().replace('Signatory','Representative') }}{% if part.name.endswith('_DATE') and part.name != 'COMMENCEMENT_DATE' %} (YYYY-MM-DD){% endif %}</span>
 {% if part.name.startswith('LESSEE_') and part.name.endswith('_LEGAL_NAME') %}<select class="register-choice" data-field="{{ part.name }}" name="tenant_register_id_{{ part.name.split('_')[1] }}" aria-label="Select Existing Tenant for Lessee {{ part.name.split('_')[1] }}"><option value="">Select Existing Tenant&hellip;</option>{% for tenant in tenant_choices %}<option value="{{ tenant.id }}" {% set idx=part.name.split('_')[1]|int - 1 %}{% if idx < selected_tenant_ids|length and selected_tenant_ids[idx]==tenant.id|string %}selected{% endif %}>{{ tenant.legal_name }}</option>{% endfor %}</select>{% endif %}
-<textarea id="field_{{ part.name }}" name="{{ part.name }}" rows="{{ 4 if part.name.endswith('_TEXT') else 1 }}" maxlength="4000" placeholder="{{ '' if lessee_entry else part.token }}">{{ part.value }}</textarea></label>
+{% if part.name == 'COMMENCEMENT_DATE' %}{% set iso_date = part.value if (part.value and part.value|length == 10 and part.value[4] == '-' and part.value[7] == '-') else '' %}<input id="field_{{ part.name }}" name="{{ part.name }}" type="date" value="{{ iso_date }}">{% if part.value and not iso_date %}<small class="capture-legacy-date">Saved date: {{ part.value }}</small>{% endif %}{% else %}<textarea id="field_{{ part.name }}" name="{{ part.name }}" rows="{{ 4 if part.name.endswith('_TEXT') else 1 }}" maxlength="4000" placeholder="{{ '' if lessee_entry else part.token }}">{{ part.value }}</textarea>{% endif %}</label>
 {% else %}<p class="capture-saved"><strong>{{ part.name.replace('_TEXT','').replace('_',' ').title().replace('Signatory','Representative') }}:</strong> <span id="display_{{ part.name }}" class="{{ 'capture-incomplete' if not part.value else '' }}">{{ part.value or part.token }}</span></p>{% endif %}
 {% endfor %}</div>{% endfor %}
 {% endmacro %}
@@ -52,6 +52,8 @@
 {% include 'program_billing/lease_capture_signing.html' %}
 {% elif section_key=='banking' %}
 {% include 'program_billing/lease_capture_banking.html' %}
+{% elif section_key=='premises' %}
+{% include 'program_billing/lease_capture_premises.html' %}
 {% elif section_key=='additional' %}{% include 'program_billing/lease_sc_editor.html' %}
 {% else %}{{ fields(section.rows) }}{% endif %}
 {% if section_key=='financial' and historical_financial %}<details class="capture-history"><summary>Previously saved financial particulars (preserved)</summary>{% for row in historical_financial %}<h3>{{ row.label }}</h3>{% for part in row.parts %}<p><strong>{{ part.name.replace('_TEXT','').replace('_',' ').title().replace('Signatory','Representative') }}:</strong> {{ part.value }}</p>{% endfor %}{% endfor %}</details>{% endif %}
@@ -60,6 +62,52 @@
 {% if section_key=='period' %}<p>Expiry is calculated from commencement and duration. Renewal notice uses the existing three-calendar-month rule.</p><div id="period-conflicts" role="status" class="capture-date-conflicts" {% if not date_differences %}hidden{% endif %}><div id="period-differences"><p>Saved dates differ from the calculation:</p>{% for difference in date_differences %}<p>{{ difference.label }}: saved {{ difference.saved }}; calculated {{ difference.calculated }}.</p>{% endfor %}</div><label><input type="checkbox" name="confirm_period_dates" value="1"> Replace these saved dates with the calculated values</label></div>{% endif %}
 </form>
 <dialog id="capture-unsaved-dialog"><h2>Unsaved changes</h2><p>Save your changes before leaving this section?</p><div class="capture-dialog-actions"><button type="button" id="capture-save-back">Save and Continue</button><button type="button" id="capture-discard-back">Discard and Continue</button><button type="button" data-close-dialog="capture-unsaved-dialog">Continue editing</button></div></dialog>
-<script type="application/json" id="capture-tenants">{{ tenant_choices|tojson }}</script><script type="application/json" id="capture-banks">{{ bank_choices|tojson }}</script><script src="{{ url_for('static',filename='js/lease_capture.js') }}" defer></script>
+{% if section_key=='premises' and not frozen %}
+<dialog id="unit-register-modal" aria-labelledby="unit-register-heading">
+  <div class="flex items-center justify-between gap-3">
+    <h2 id="unit-register-heading" class="text-lg font-semibold">Unit Register &mdash; {{ property.name }}</h2>
+    <button type="button" id="unit-register-close" data-close-dialog="unit-register-modal" class="rounded-lg bg-slate-100 px-3 py-1.5 text-sm font-semibold">Close</button>
+  </div>
+  <p class="mt-2 text-sm text-slate-600">Register or edit units for this property. Each unit identifier must be unique within {{ property.name }}.</p>
+  <p id="unit-register-error" role="alert" class="mt-2 text-sm text-red-700" hidden></p>
+  <p id="unit-register-status" role="status" class="mt-2 text-sm text-emerald-700" hidden></p>
+  <form id="unit-register-form" method="post" action="{{ url_for('billing_bp.lease_property_units', property_id=property.id) }}" class="mt-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="draft_id" value="{{ lease_draft.id if lease_draft else '' }}">
+    <input type="hidden" name="unit_id" id="unit-register-id" value="">
+    <label class="capture-field" for="unit-identifier-input">
+      <span>Unit Identifier</span>
+      <input id="unit-identifier-input" name="unit_identifier" type="text" maxlength="80" required placeholder="e.g. Unit 1, Room A">
+    </label>
+    <label class="capture-field" for="unit-description-input">
+      <span>Description (optional)</span>
+      <input id="unit-description-input" name="unit_description" type="text" maxlength="300" placeholder="Optional description">
+    </label>
+    <div class="capture-dialog-actions justify-end">
+      <button type="button" id="unit-register-reset" hidden>Cancel Edit</button>
+      <button type="submit" id="unit-register-save" style="background:#ea580c;color:#fff;padding:8px 16px;border-radius:6px;border:0;font-weight:600;cursor:pointer">Save Unit</button>
+    </div>
+  </form>
+  <div class="mt-5">
+    <h3 class="text-sm font-semibold uppercase tracking-wide text-slate-700">Registered Units</h3>
+    <table id="unit-register-table" class="capture-selector" style="margin-top:8px">
+      <thead><tr><th>Unit Identifier</th><th>Description</th><th>Action</th></tr></thead>
+      <tbody id="unit-register-rows">
+        {% for unit in property_units %}
+        <tr data-unit-row="{{ unit.unit_id }}">
+          <td>{{ unit.identifier }}</td>
+          <td>{{ unit.description or '—' }}</td>
+          <td><button type="button" class="unit-edit-btn" data-unit-id="{{ unit.unit_id }}" data-unit-identifier="{{ unit.identifier }}" data-unit-description="{{ unit.description }}">Edit</button></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3">No units registered yet. Add a unit above, or leave premises as Whole property.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</dialog>
+<script type="application/json" id="capture-property-units">{{ property_units|tojson }}</script>
+{% endif %}
+<script type="application/json" id="capture-tenants">{{ tenant_choices|tojson }}</script><script type="application/json" id="capture-banks">{{ bank_choices|tojson }}</script><script src="{{ url_for('static',filename='js/lease_capture.js',v='20261202-units-date') }}" defer></script>
 </div></div>
 {% endblock %}

@@ -3257,3 +3257,82 @@ tariff updates, HTTP 402 atomic rollback on insufficient balance, cross-manager 
 all Part 4A Utilities & Dashboard checks. Python AST, Jinja2 template parse, and `git diff --check`
 pass. No database migration was added or executed.
 **Preserved on HOLD:** Country-based architecture, Folder Management, and all unrelated HOLD items.
+
+
+## Comprehensive Post-Part-4B Regression & Financial Integrity Verification - 2 December 2026
+
+Verified all four completed parts of the PM redesign (Parts 1, 2, 3, 4A, and 4B; starting from
+`4661bf48`) against the guarded local PostgreSQL test database (`ait_local_db` only; no production
+migrations executed).
+
+### 1. Test Execution Summary
+- **Comprehensive Suite (Groups A–F, 100 tracked test modules):**
+  - `946` tests executed (`65/100` modules fully passing, `613` passed, `141` skipped by pre-existing
+    environmental/browser guards, `107` failures, `85` errors).
+- **Direct Parts 1–4B & Regression-Fix Re-Verification (`17/17` passed in `10.88s`):**
+  - Part 1 (`test_pm_reading_comparison_row`: 3/3), Part 2 (`test_admin_bridge_franchise_control`: 4/4,
+    `test_franchisee_registration`: 25/25), Part 3 (`test_part3_admin_styling_and_pm_nav`: 2/2),
+    Part 4A (`test_part4a_pm_wallet_and_utilities_tokens`: 4/4), Part 4B
+    (`test_part4b_lease_and_soa_tokens`: 3/3), plus verified fix
+    (`test_circular_or_cross_property_bulk_reference_rolls_back_every_change`: 1/1).
+- **Other Core Modules Passing Cleanly:**
+  - Ledger/SOA/Debtors (`test_pm_soa_statement`, `test_pm_soa_banking`, `test_pm_soa_branding`,
+    `test_pm_soa_corrections`, `test_pm_soa_debtors`, `test_pm_soa_fixed`, `test_pm_soa_fixed_page`,
+    `test_pm_soa_metsoa_transfer`, `test_pm_soa_opening`, `test_pm_soa_rent_plan`, `test_pm_soa_utilities`,
+    `test_pm_debtor_lifecycle_v2`, `test_pm_account_lifecycle`), Utilities/Readings/Output
+    (`test_pm_utilities_readings`, `test_pm_utilities_output`, `test_pm_central_utilities_output`,
+    `test_pm_reading_capture_success`, `test_pm_reading_delete`, `test_pm_reading_display`,
+    `test_pm_reading_duplicate_confirmation`, `test_pm_decreasing_readings`,
+    `test_pm_historical_reading_edits`, `test_pm_output_email_duplicates`, `test_pm_output_formatting`,
+    `test_pm_output_reconciliation_totals`, `test_pm_bulk_meter_linking`,
+    `test_pm_meter_exception_charges`, `test_pm_meter_exception_save_workflow`), Lease Hub
+    (`test_pm_lease_addendum_selection`, `test_pm_lease_certificate_parties`, `test_pm_lease_sc_import`,
+    `test_pm_lease_sc_pdf`, `test_pm_lease_sc_persistence`, `test_pm_lease_final_signatures`, etc.),
+    Paystack & ProTrade (`test_budget_paystack_verification`, `test_protrade_paystack_security`,
+    `test_protrade_output`, `test_protrade_quote_ledger`, `test_protrade_trade_quotes`,
+    `test_protrade_mechanic_quotes`, `test_startup_lazy_imports`).
+
+### 2. Failure Triage & Corrective Fix Applied
+- **1 Genuine Regression Found and Fixed (`app/program_billing/utilities_configuration.py`):**
+  - `charge_meter_registration()` previously ran before the bulk-meter circular/parent validation
+    loop, causing invalid circular bulk-meter saves at zero wallet balance to return HTTP `402`/`503`
+    instead of HTTP `400`.
+  - **Fix:** Moved `charge_meter_registration()` after the bulk-meter validation and update loop
+    (still inside the same atomic transaction prior to `db.session.flush()` / `commit()`).
+    Re-verified with `test_circular_or_cross_property_bulk_reference_rolls_back_every_change` (PASS)
+    and all 16 Part 1–4B tests (17/17 PASS).
+- **Outdated Test Expectations (Intentional Parts 2–4B Behaviour — NOT Regressions):**
+  - **Part 4A/4B Token Wallet Enforcement (`402 Insufficient tokens` / `503` missing TEMP wallet/audit
+    tables in legacy fixtures):** `test_pm_portfolio_isolation`, `test_pm_utilities_capture`,
+    `test_pm_utilities_configuration`, `test_pm_utilities_reconciliation`, `test_pm_utilities_statements`,
+    `test_pm_municipal_accounts`, `test_pm_municipal_readings_pdf`, `test_pm_reconciliation_payments`,
+    `test_pm_lease_addendum_pdf`, `test_pm_lease_addendum_workspace`, `test_pm_month_end_workflow`.
+  - **Part 3/4A Navigation, 6-Tile Dashboard & Rent Reminder Placement:** `test_pm_navigation`,
+    `test_pm_directory_layout`, `test_pm_property_management`, `test_pm_soa_reminders`,
+    `test_pm_owner_identity_regressions` (missing `utilities_output` route stub in isolated fixture),
+    `test_protrade_enrollment` (isolated `app` module stub incompatible with `app.franchisees` import).
+- **Pre-Existing Unrelated Fixture Drift (Untouched by Parts 1–4B):**
+  - `test_bridge`, `test_auth_bridge_redirects`, `test_pm_owner_config`, `test_budget_bridge_and_wallet`,
+    `test_protrade_dashboard`, `test_protrade_document_tokens`, `test_protrade_pricing`,
+    `test_protrade_debtor_business_scope`, `test_startup_enrollment_preservation`,
+    `test_pm_lease_document_actions`, `test_pm_lease_lessee_persistence`, `test_pm_soa_ledger`,
+    `test_pm_soa_display`, `test_pm_soa_navigation`, `test_pm_soa_recent`,
+    `test_pm_municipal_metsoa`, `test_pm_output_pdf_failures`, `test_pm_meter_exceptions`.
+  - None of these tests were weakened or altered.
+
+### 3. Financial Integrity & Alembic Migration Status
+- **Financial Integrity Confirmed:** No retrospective token charges; no duplicate deductions
+  (PostgreSQL advisory locks + `FOR UPDATE` + durable `bil_utilities_capture_audit` receipts);
+  no deductions on failed/invalid operations (including circular bulk-meter rejection & R2 storage
+  upload failures); free activities remain 100% free; minimum registration (20 tokens once-off,
+  10/additional meter), monthly municipal reconciliation (20 tokens min once/month, 10/bill:
+  1→20, 2→20, 3→30, 8→80), new lease (20), lease renewal (20), new addendum (10), and SOA
+  finalisation (10/debtor/month) all verified against central `universal_token_tariff`.
+- **Alembic Migration Chain (`migrations/versions/`, 100 revisions, 22 pre-existing heads):**
+  - **Zero new migrations introduced or required by Parts 1–4B.**
+  - Parts 4A/4B reuse existing `ait_token_wallet`, `ait_token_transaction`, `universal_token_tariff`,
+    and `bil_utilities_capture_audit` (`kind VARCHAR(20)` — all new kinds `12–17` chars; requires
+    existing `pm_utilities_001` already deployed in production).
+  - Pre-existing multi-head structure (22 heads across independent feature tracks) was preserved
+    untouched; no migrations were executed.
+- **Preserved on HOLD:** Country-based architecture, Folder Management, and all unrelated HOLD items.

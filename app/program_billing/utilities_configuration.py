@@ -106,10 +106,8 @@ def save(property_id,data):
         if not m['record']:
             m['record']=db.session.execute(text("INSERT INTO bil_meter(property_id,meter_number,utility_type,municipal_bill_number,status) VALUES(:p,:n,:u,:a,'active') RETURNING id"),dict(p=property_id,n=m['number'],u=m['utility'],a=account_map[m['account']]['number'])).scalar()
             created_meter_ids.append(m['record'])
-    if created_meter_ids:
-        from .utilities_tokens import charge_meter_registration
-        charge_meter_registration(property_id,created_meter_ids,len(old_meters))
-    # Bulk relationships are applied only after every referenced meter ID is known.
+    # Bulk relationships are validated and applied before charging tokens so invalid
+    # payloads always fail with 400 and never trigger balance checks or deductions.
     for key,m in meter_map.items():
         parent=m['item'].get('parent_id')
         if parent and parent not in meter_map:abort(400,description='Unknown supplying bulk meter.')
@@ -124,5 +122,8 @@ def save(property_id,data):
             # Never silently clear a historical relationship omitted by the old UI.
             continue
         db.session.execute(text('UPDATE bil_meter SET parent_meter_id=:parent WHERE id=:id AND property_id=:p'),dict(parent=meter_map[parent]['record'] if parent else None,id=m['record'],p=property_id))
+    if created_meter_ids:
+        from .utilities_tokens import charge_meter_registration
+        charge_meter_registration(property_id,created_meter_ids,len(old_meters))
     db.session.flush()
     return dict(success=True,message='Utilities configuration saved. Existing accounts, meters and history were preserved.')

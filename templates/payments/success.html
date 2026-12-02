@@ -36,6 +36,8 @@
         {% set target_url = url_for('home_bp.learner_dashboard') %}
       {% elif subject == 'reading' %}
         {% set target_url = url_for('reading_bp.learner_dashboard') %}
+      {% elif subject == 'billing_topup' %}
+        {% set target_url = url_for('payment_bp.wallet_topup', subject_slug='billing') %}
       {% else %}
         {% set target_url = url_for('auth_bp.bridge_dashboard') %}
       {% endif %}

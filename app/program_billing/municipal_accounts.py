@@ -213,6 +213,8 @@ def save(property_id,form):
         for c in inspect(db.session.connection()).get_columns('bil_meter'):
             if c['name']=='sectional_unit_id' and not c['nullable']:
                 abort(503,description='Cannot create this meter: legacy bil_meter.sectional_unit_id is mandatory. Apply migration metsoa_setup_002 before creating property-based meters; no account or meter changes were saved.')
+    existing_meters_before=db.session.execute(text('SELECT count(*) FROM bil_meter WHERE property_id=:p'),dict(p=property_id)).scalar() or 0
+    created_meter_ids=[]
     # Owner names can be shared: never rename a shared owner record.
     db.session.execute(text('INSERT INTO ref_muni_owner(name) VALUES(:n) ON CONFLICT(name) DO NOTHING'),dict(n=data['owner_name']))
     owner_id=db.session.execute(text('SELECT id FROM ref_muni_owner WHERE name=:n'),dict(n=data['owner_name'])).scalar()
@@ -230,6 +232,7 @@ def save(property_id,form):
             values['u']='Water' if kind=='water' else 'Electrical'
             identifier=db.session.execute(text("INSERT INTO bil_meter(property_id,meter_number,utility_type,municipal_bill_number,status) VALUES(:p,:n,:u,:a,'active') RETURNING id"),values).scalar()
             meters[kind]=dict(id=identifier)
+            created_meter_ids.append(identifier)
     for kind in ('water','electricity'):
         key=kind+'_municipal_reference'
         meter=meters[kind]
@@ -252,6 +255,9 @@ def save(property_id,form):
     for kind,before in corrections:
         after=db.session.execute(text('SELECT * FROM bil_meter WHERE id=:id AND property_id=:p'),dict(id=before['id'],p=property_id)).mappings().one()
         audit(property_id,'meter_correction',before['id'],dict(before,account_id=account_id),dict(after,account_id=account_id,identifier_updated_in_place=True))
+    if created_meter_ids:
+        from .utilities_tokens import charge_meter_registration
+        charge_meter_registration(property_id,created_meter_ids,existing_meters_before)
     return account_id
 
 def page(property_id):

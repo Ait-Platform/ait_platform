@@ -72,6 +72,11 @@ def global_tariffs():
         
         return redirect(url_for('admin_bp.global_tariffs'))
         
+    # Auto-seed PM Utilities central tariffs so Admin can review and update them
+    from app.program_billing.utilities_tokens import ensure_central_tariffs
+    ensure_central_tariffs(db.session)
+    db.session.commit()
+
     tariffs = TokenTariff.query.order_by(TokenTariff.program_slug, TokenTariff.action_name).all()
     
     # Auto-seed core modules so they show up in the admin Token Tile

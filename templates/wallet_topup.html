@@ -8,7 +8,7 @@
     <!-- Main Tile -->
     <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden relative">
         <!-- Color Strip matching welcome page -->
-        <div class="absolute top-0 left-0 right-0 h-2 {% if subject_slug == 'budget' %}bg-amber-500{% else %}bg-indigo-600{% endif %}"></div>
+        <div class="absolute top-0 left-0 right-0 h-2 {% if subject_slug == 'budget' %}bg-amber-500{% elif subject_slug == 'billing' %}bg-orange-500{% else %}bg-indigo-600{% endif %}"></div>
 
         <div class="p-6 md:p-8 pt-10">
             <!-- Flash inside the tile -->
@@ -27,6 +27,8 @@
                     {% set back_url = url_for('cultural_bp.wallet_dashboard') %}
                 {% elif subject_slug == 'budget' %}
                     {% set back_url = url_for('budget_bp.wallet_dashboard') %}
+                {% elif subject_slug == 'billing' %}
+                    {% set back_url = url_for('billing_bp.learner_dashboard', property_id=pm_property_id) if pm_property_id else url_for('billing_bp.learner_dashboard') %}
                 {% endif %}
                 
                 <a href="{{ back_url }}" class="text-sm font-medium text-slate-500 hover:text-slate-700 transition">
@@ -68,6 +70,15 @@
                             <li><strong class="text-white">Pay-As-You-Go:</strong> Tokens are deducted only when capturing cashbook entries.</li>
                             <li><strong class="text-white">Free Accounts & Reports:</strong> Generating reports, statements, and creating accounts are always free.</li>
                             <li><strong class="text-white">Instant Credit:</strong> Purchased tokens are immediately available in your BudgetCash wallet.</li>
+                        </ul>
+                    </div>
+                    {% elif subject_slug == 'billing' %}
+                    <div class="bg-orange-600 p-4 rounded shadow-sm text-sm text-white text-left mt-4">
+                        <p class="font-bold mb-2"><i class="fas fa-wallet text-orange-200 mr-2"></i> Property Management Tokens</p>
+                        <ul class="list-disc pl-5 space-y-1 text-orange-100">
+                            <li><strong class="text-white">Manager-Owned Wallet:</strong> Your single AIT token wallet serves all properties you manage.</li>
+                            <li><strong class="text-white">Utilities Charges Only:</strong> Tokens apply to new meter registrations and municipal bill reconciliations at central tariffs.</li>
+                            <li><strong class="text-white">Always Free:</strong> Meter readings, METSOA generation, reports, preview, printing, PDF downloads, and email are free.</li>
                         </ul>
                     </div>
                     {% endif %}

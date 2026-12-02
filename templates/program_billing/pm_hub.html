@@ -11,11 +11,11 @@
       <!-- Row 1: Title on left, Back to Bridge on right -->
       <div class="flex items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <h1 class="text-2xl font-semibold text-slate-900">Property Management</h1>
-        <a href="{{ url_for('bridge_bp.bridge') }}" class="rounded-lg bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200 transition">Back</a>
+        <a href="{{ url_for('bridge_bp.bridge') }}" class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200 transition">Back</a>
       </div>
 
       {% if not selected_property %}
-        <section id="pm-property-select" class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-6">
+        <section id="pm-property-select" class="mt-6 rounded-xl border border-slate-300 bg-slate-50 p-6">
           <h2 class="text-lg font-semibold text-slate-900">Select Property</h2>
           <p class="mt-1 text-sm text-slate-600">
             {% if ledger_workflow %}
@@ -57,32 +57,44 @@
           <a id="pm-change-property" href="{{ url_for('billing_bp.learner_dashboard', change_property='1') }}" class="shrink-0 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Change Property</a>
         </div>
 
-        {% set pm_menu_active = 'hub' %}{% include 'program_billing/menu.html' %}
-
-        <div class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Selected property hubs">
-          <a href="{{ url_for('billing_bp.property_owner', property_id=selected_property.id) }}" class="block rounded-xl border border-blue-200 bg-blue-50 p-5 hover:shadow-md transition">
-            <div class="text-lg font-semibold text-slate-900">Property &amp; Owner</div>
-            <p class="mt-1 text-sm text-slate-700">Property details, address, registered owners, and portfolio records.</p>
+        <nav id="pm-hub-tiles" aria-label="Property Management hubs" class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
+          <a href="{{ url_for('billing_bp.property_owner', property_id=selected_property.id) }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-blue-200 bg-blue-50 p-5 hover:border-blue-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
+            <div>
+              <div class="text-lg font-semibold text-slate-900">Property &amp; Owner</div>
+              <p class="mt-1 text-sm text-slate-700">Property details, address, registered owners, and portfolio records.</p>
+            </div>
           </a>
-          <a href="{{ url_for('billing_bp.pm_lease_management', property_id=selected_property.id) }}" class="block rounded-xl border border-emerald-200 bg-emerald-50 p-5 hover:shadow-md transition">
-            <div class="text-lg font-semibold text-slate-900">Lease Hub</div>
-            <p class="mt-1 text-sm text-slate-700">Lease agreements, capture, annexures, and document history.</p>
+          <a href="{{ url_for('billing_bp.pm_lease_management', property_id=selected_property.id) }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-5 hover:border-emerald-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
+            <div>
+              <div class="text-lg font-semibold text-slate-900">Lease Hub</div>
+              <p class="mt-1 text-sm text-slate-700">Lease agreements, capture, annexures, and document history.</p>
+            </div>
           </a>
-          <a href="{{ url_for('billing_bp.tenant_accounts', property_id=selected_property.id, workflow='ledger') }}" class="block rounded-xl border border-indigo-200 bg-indigo-50 p-5 hover:shadow-md transition">
-            <div class="text-lg font-semibold text-slate-900">Ledger Hub</div>
-            <p class="mt-1 text-sm text-slate-700">Debtors, charges, payments, fixed charges, letterhead, and SOA.</p>
+          <a href="{{ url_for('billing_bp.tenant_accounts', property_id=selected_property.id, workflow='ledger') }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-indigo-200 bg-indigo-50 p-5 hover:border-indigo-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
+            <div>
+              <div class="text-lg font-semibold text-slate-900">Ledger Hub</div>
+              <p class="mt-1 text-sm text-slate-700">Debtors, charges, payments, fixed charges, letterhead, and SOA.</p>
+            </div>
           </a>
-          <a href="{{ url_for('billing_bp.utilities_hub', property_id=selected_property.id) }}" class="block rounded-xl border border-green-200 bg-green-50 p-5 hover:shadow-md transition">
-            <div class="text-lg font-semibold text-slate-900">Utilities Hub</div>
-            <p class="mt-1 text-sm text-slate-700">Municipal accounts, meter readings, reconciliation, and METSOA.</p>
+          <a href="{{ url_for('billing_bp.utilities_hub', property_id=selected_property.id) }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-teal-200 bg-teal-50 p-5 hover:border-teal-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
+            <div>
+              <div class="text-lg font-semibold text-slate-900">Utilities Hub</div>
+              <p class="mt-1 text-sm text-slate-700">Municipal accounts, meter readings, reconciliation, and METSOA.</p>
+            </div>
           </a>
-          <a href="{{ url_for('billing_bp.utilities_output', property_id=selected_property.id, origin='hub') }}" class="block rounded-xl border border-amber-200 bg-amber-50 p-5 hover:shadow-md transition">
-            <div class="text-lg font-semibold text-slate-900">Output</div>
-            <p class="mt-1 text-sm text-slate-700">Preview, print, download PDF, and email property reports.</p>
+          <a href="{{ url_for('billing_bp.utilities_output', property_id=selected_property.id, origin='hub') }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-amber-200 bg-amber-50 p-5 hover:border-amber-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
+            <div>
+              <div class="text-lg font-semibold text-slate-900">Output</div>
+              <p class="mt-1 text-sm text-slate-700">Preview, print, download PDF, and email property reports.</p>
+            </div>
           </a>
-        </div>
-
-        {% include 'program_billing/pm_soa_rent_reminders.html' %}
+          <a href="{{ url_for('payment_bp.wallet_topup', subject_slug='billing', property_id=selected_property.id) }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-purple-200 bg-purple-50 p-5 hover:border-purple-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
+            <div>
+              <div class="text-lg font-semibold text-slate-900">Wallet &amp; Tokens</div>
+              <p class="mt-1 text-sm text-slate-700">View manager token balance, top up tokens, and review transactions.</p>
+            </div>
+          </a>
+        </nav>
       {% endif %}
     </div>
   </div>

@@ -101,9 +101,14 @@ def save(property_id,data):
             db.session.execute(text('UPDATE bil_muni_account SET is_bulk_account=:b,owner_id=COALESCE(:o,owner_id),muni_email=COALESCE(:e,muni_email),owner_address=COALESCE(:address,owner_address) WHERE id=:id AND property_id=:p'),values)
         else:
             a['record']=db.session.execute(text('INSERT INTO bil_muni_account(property_id,account_number,is_bulk_account,owner_id,muni_email,owner_address) VALUES(:p,:n,:b,:o,:e,:address) RETURNING id'),values).scalar()
+    created_meter_ids=[]
     for m in meter_map.values():
         if not m['record']:
             m['record']=db.session.execute(text("INSERT INTO bil_meter(property_id,meter_number,utility_type,municipal_bill_number,status) VALUES(:p,:n,:u,:a,'active') RETURNING id"),dict(p=property_id,n=m['number'],u=m['utility'],a=account_map[m['account']]['number'])).scalar()
+            created_meter_ids.append(m['record'])
+    if created_meter_ids:
+        from .utilities_tokens import charge_meter_registration
+        charge_meter_registration(property_id,created_meter_ids,len(old_meters))
     # Bulk relationships are applied only after every referenced meter ID is known.
     for key,m in meter_map.items():
         parent=m['item'].get('parent_id')

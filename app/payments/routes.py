@@ -102,9 +102,25 @@ def wallet_topup(subject_slug):
         amount_cents=zar_price_cents, currency='ZAR', country=country,
         price_id=central['id'] if central else None, price_version=central['price_version'] if central else None)
     session['wallet_quotes'] = wallet_quotes
+    pm_property_id = None
+    if subject_slug == "billing":
+        raw_pid = request.args.get("property_id")
+        if raw_pid and str(raw_pid).isdecimal() and int(raw_pid) > 0:
+            owned_pid = db.session.execute(
+                text("SELECT id FROM bil_property WHERE id = :pid AND manager_id = :uid"),
+                {"pid": int(raw_pid), "uid": current_user.id},
+            ).scalar()
+            if owned_pid:
+                pm_property_id = int(owned_pid)
+                session["pm_selected_property"] = {"user_id": current_user.id, "property_id": pm_property_id}
+        if pm_property_id is None:
+            saved_pm = session.get("pm_selected_property")
+            if isinstance(saved_pm, dict) and saved_pm.get("user_id") == current_user.id and saved_pm.get("property_id"):
+                pm_property_id = int(saved_pm["property_id"])
+
     price_display = f"{price_cents / 100:.2f}"
             
-    return render_template("wallet_topup.html", wallet=wallet, currency=currency, currency_symbol=currency_symbol, price_display=price_display, price_cents=price_cents, zar_price_cents=zar_price_cents, subject_slug=subject_slug, tokens=bundle_tokens)
+    return render_template("wallet_topup.html", wallet=wallet, currency=currency, currency_symbol=currency_symbol, price_display=price_display, price_cents=price_cents, zar_price_cents=zar_price_cents, subject_slug=subject_slug, tokens=bundle_tokens, pm_property_id=pm_property_id)
 
 @payment_bp.route("/wallet/checkout", methods=["POST"])
 def wallet_checkout():

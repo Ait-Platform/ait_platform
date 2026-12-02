@@ -3432,11 +3432,18 @@ def pm_soa_fixed_page(property_id,tenant_id,error=None,status=200,section=None):
 
 @billing_bp.context_processor
 def pm_soa_workspace_reminders():
-    if request.endpoint not in ('billing_bp.learner_dashboard','billing_bp.subject_home','billing_bp.property_owner') or request.method!='GET':return {}
+    if request.endpoint not in ('billing_bp.pm_soa_ledger','billing_bp.tenant_accounts') or request.method!='GET':return {}
     from .lease_soa_reminders import reminders
     from werkzeug.exceptions import HTTPException
     from sqlalchemy.exc import SQLAlchemyError
-    try:return dict(pm_rent_reminders=reminders())
+    try:
+        items=reminders()
+        view_args=request.view_args or {}
+        pid=view_args.get('property_id') or request.args.get('property_id',type=int)
+        tid=view_args.get('tenant_id')
+        if pid is not None:items=[r for r in items if r.get('property_id')==pid]
+        if tid is not None:items=[r for r in items if r.get('tenant_id')==tid]
+        return dict(pm_rent_reminders=items)
     except (HTTPException,SQLAlchemyError) as exc:
         db.session.rollback()
         current_app.logger.warning('PM rent reminders unavailable: %s',type(exc).__name__)
@@ -3451,7 +3458,7 @@ def pm_soa_rent_later(property_id,tenant_id):
     except ValueError as exc:
         db.session.rollback()
         return pm_soa_fixed_page(property_id,tenant_id,error=str(exc),status=409,section='rent')
-    return redirect(url_for('billing_bp.learner_dashboard'))
+    return redirect(url_for('billing_bp.pm_soa_ledger',property_id=property_id,tenant_id=tenant_id))
 
 
 @billing_bp.get('/manager/tenant_accounts/<int:property_id>/tenant/<int:tenant_id>/ledger/fixed/rent',endpoint='pm_soa_rent_page')

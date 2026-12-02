@@ -3150,3 +3150,58 @@ Verification: Minimum focused verification (**6 passed** in `1.45s` across
 guarded local TEMP PostgreSQL (`ait_local_db`), plus Python/Jinja2 syntax checks across all
 modified files and `git diff --check`. No database migration was added or executed.
 **Part 4 (Global Token Wallet integration)** and all unrelated HOLD items remain on HOLD.
+
+
+## PM 6-Tile Dashboard, Global Token Wallet & Utilities Token Charges (Part 4A) - 2 December 2026
+
+Implemented `Part 4A` only — **no database migration required or executed** (reuses existing
+`ait_token_wallet`, `ait_token_transaction`, `universal_token_tariff`, and
+`bil_utilities_capture_audit` tables).
+
+1. **PM Main Dashboard (`pm_hub.html`):**
+   - Removed the duplicate horizontal menu bar from the PM main dashboard and displayed six
+     equal-sized tiles in two rows (`md:grid-cols-3`, `h-full`):
+     - Row 1: **Property & Owner**, **Lease Hub**, **Ledger Hub**
+     - Row 2: **Utilities Hub**, **Output**, **Wallet & Tokens**
+   - Retained the selected property banner, **Change Property**, and **Back** buttons using
+     established AIT styling standards.
+2. **Rent Reminder Placement (`pm_hub.html`, `property_owner.html`, `pm_soa_ledger.html`, `tenant_accounts.html`, `routes.py`):**
+   - Removed the rent reminder block from the PM main dashboard and Property & Owner page.
+   - Preserved rent reminders and rent posting within the **Ledger Hub** (scoped to
+     `pm_soa_ledger` / `tenant_accounts`, with **Later** returning to `pm_soa_ledger`).
+3. **Global Wallet & Tokens Integration (`payments/routes.py`, `wallet_topup.html`, `payments/success.html`):**
+   - Connected the **Wallet & Tokens** tile directly to the existing manager-owned global
+     Token Wallet (`/payments/wallet/topup/billing`), reusing existing wallet balance, token
+     purchases, Paystack integration, transaction history, and central pricing. No separate
+     PM wallet created.
+   - Retains the manager's selected property in `session['pm_selected_property']` so returning
+     via **Back** or Paystack success preserves the active property.
+4. **Central-Priced Utilities Token Charges (`utilities_tokens.py`, `admin/general/routes.py`, `municipal_accounts.py`, `utilities_configuration.py`, `utilities_capture.py`):**
+   - Uses `universal_token_tariff` (`program_slug='billing'`, editable in Admin -> Security ->
+     Token Tariffs; 1 token = R1 in South Africa) with central tariff entries:
+     - `meter_registration_per_meter` (initial: 10), `meter_registration_minimum` (initial: 20)
+     - `municipal_reconciliation_per_bill` (initial: 10), `municipal_reconciliation_minimum` (initial: 20)
+   - **Meter Registration:** 10 tokens/meter with a once-off minimum of 20 tokens per new
+     property; additional meters attract 10 tokens each (after any unused minimum credit);
+     editing existing meters and existing historical meters incur 0 tokens (no retrospective
+     charging).
+   - **Municipal Bill Reconciliation:** 10 tokens/bill with a once-per-month minimum of 20
+     tokens per property (1 bill -> 20, 2 bills -> 20, 3 bills -> 30, 8 bills -> 80); reopening,
+     editing, or repeating an already-charged reconciliation incurs 0 tokens.
+   - **Always Free:** Meter reading capture/corrections, METSOA generation, all reports,
+     preview, printing, PDF downloads, and emailing remain untouched and free.
+   - Enforces advisory locks, manager isolation, sufficient-balance validation (HTTP 402 with
+     atomic rollback), duplicate-charge protection via `bil_utilities_capture_audit`
+     (`pm_token_meter` / `pm_token_recon`), and descriptive `ait_token_transaction` records
+     capturing programme, property, activity, and billing period.
+
+Verification: Minimum focused verification (**6 passed** in `3.04s` across
+`test_part4a_pm_wallet_and_utilities_tokens.py` and `test_part3_admin_styling_and_pm_nav.py`)
+on guarded local TEMP PostgreSQL (`ait_local_db`), covering 6-tile layout, rent reminder
+placement, Wallet back-link property retention, meter registration (1st/2nd/3rd, edit,
+pre-4A property, duplicate guard), municipal bill reconciliation (1/2/3/8 bills, edits,
+replays, prospective central tariff changes), atomic 402 rollback on insufficient balance,
+free meter readings at 0 balance, and cross-manager isolation. Python/Jinja2 syntax checks
+and `git diff --check` pass. No database migration was added or executed.
+**On HOLD:** Lease Hub token pricing, Ledger Hub token pricing, country-based architecture,
+Folder Management, and all unrelated HOLD items.

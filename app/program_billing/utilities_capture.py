@@ -228,7 +228,7 @@ def save_statement(p,form):
     property_scope(p,lock=True);ready()
     try:account_id=int(form.get('account_id',''));record_id=int(form['record_id']) if form.get('record_id') else None
     except ValueError:abort(400,description='Select a valid account or statement.')
-    account=db.session.execute(text('SELECT id FROM bil_muni_account WHERE id=:a AND property_id=:p FOR UPDATE'),dict(a=account_id,p=p)).first()
+    account=db.session.execute(text('SELECT id,account_number FROM bil_muni_account WHERE id=:a AND property_id=:p FOR UPDATE'),dict(a=account_id,p=p)).mappings().first()
     if not account:abort(403)
     statement_date=day(form.get('statement_date'));due_date=day(form.get('due_date'))
     if due_date<statement_date:abort(400,description='Due date cannot precede the statement date.')
@@ -243,9 +243,18 @@ def save_statement(p,form):
     if duplicate:
         if not record_id and all(duplicate[k]==values[k] for k in ('arrears','balance','due','due_date')) and duplicate['statement_date']==statement_date:return duplicate['id']
         abort(409,description='A statement already exists for this account and billing month. Use Edit.')
+    existing_statements_before=0
+    if not old:
+        existing_statements_before=db.session.execute(
+            text('SELECT count(*) FROM bil_municipal_statement s JOIN bil_muni_account a ON a.id=s.account_id WHERE a.property_id=:p AND s.period=:period'),
+            dict(p=p,period=values['period']),
+        ).scalar() or 0
     if old:db.session.execute(text('UPDATE bil_municipal_statement SET statement_date=:d,period=:period,arrears=:arrears,balance=:balance,due=:due,due_date=:due_date,version=version+1 WHERE id=:r'),values)
     else:record_id=db.session.execute(text('INSERT INTO bil_municipal_statement(account_id,period,statement_date,arrears,balance,due,due_date) VALUES(:a,:period,:d,:arrears,:balance,:due,:due_date) RETURNING id'),values).scalar()
     audit(p,'statement',record_id,old,values)
+    if not old:
+        from .utilities_tokens import charge_municipal_reconciliation
+        charge_municipal_reconciliation(p,record_id,account_id,account['account_number'],values['period'],existing_statements_before)
     return record_id
 
 

@@ -147,9 +147,13 @@ class Part3AdminAndPMNavTests(unittest.TestCase):
         ]:
             admin_bp.add_url_rule(rule, endpoint=ep, view_func=lambda **kw: ep, methods=['GET', 'POST'])
 
+        payment_bp = Blueprint('payment_bp', __name__, url_prefix='/payments')
+        payment_bp.add_url_rule('/wallet/topup/<subject_slug>', endpoint='wallet_topup', view_func=lambda **kw: 'wallet')
+
         self.app.register_blueprint(bridge)
         self.app.register_blueprint(blueprint)
         self.app.register_blueprint(admin_bp)
+        self.app.register_blueprint(payment_bp)
         self.client = self.app.test_client()
         self.sign_in(7)
 
@@ -222,22 +226,26 @@ class Part3AdminAndPMNavTests(unittest.TestCase):
         self.assertFalse(tree.xpath('//nav[@aria-label="Property Management"]'))
         self.assertIn('href="/bridge"', resp.text)
 
-        # Step 2: Select property (Almond = 26) -> prominent display + 5 hub items, NO Folders
+        # Step 2: Select property (Almond = 26) -> prominent display + 6 equal tiles (no duplicate menu bar, NO Folders)
         sel = self.client.get('/billing/dashboard?property_id=26')
         self.assertEqual(sel.status_code, 200)
         sel_tree = html.fromstring(sel.data)
         self.assertEqual(sel_tree.xpath('//*[@id="pm-selected-property-name"]/text()'), ['Almond'])
         self.assertTrue(sel_tree.xpath('//a[@id="pm-change-property"][contains(@href,"change_property=1")]'))
-        nav_labels = [a.text_content().strip() for a in sel_tree.xpath('//nav[@aria-label="Property Management"]/a')]
-        self.assertEqual(nav_labels, ['Property & Owner', 'Lease Hub', 'Ledger Hub', 'Utilities Hub', 'Output'])
-        self.assertNotIn('Folders', nav_labels)
-        nav_hrefs = sel_tree.xpath('//nav[@aria-label="Property Management"]/a/@href')
-        self.assertEqual(nav_hrefs, [
+        self.assertFalse(sel_tree.xpath('//nav[@aria-label="Property Management"]'))
+        tile_links = sel_tree.xpath('//nav[@id="pm-hub-tiles"]/a')
+        self.assertEqual(len(tile_links), 6)
+        tile_labels = [a.xpath('.//div[contains(@class,"text-lg")]/text()')[0].strip() for a in tile_links]
+        self.assertEqual(tile_labels, ['Property & Owner', 'Lease Hub', 'Ledger Hub', 'Utilities Hub', 'Output', 'Wallet & Tokens'])
+        self.assertNotIn('Folders', tile_labels)
+        tile_hrefs = [a.get('href') for a in tile_links]
+        self.assertEqual(tile_hrefs, [
             '/billing/property-owner?property_id=26',
             '/billing/lease?property_id=26',
             '/manager/tenant_accounts?property_id=26&workflow=ledger',
             '/billing/utilities?property_id=26',
             '/billing/utilities/26/output?origin=hub',
+            '/payments/wallet/topup/billing?property_id=26',
         ])
 
         # Step 3: Selected property is retained across navigation and Back returns to selected property

@@ -38,7 +38,7 @@
             {% endwith %}
 
             <p class="mb-6 text-gray-600">
-                Control which programs appear on the users' logged-in Bridge Dashboard and which programmes participate in the global Franchise module.
+                Control which programs and global modules appear on the users' logged-in Bridge Dashboard, and which individual programmes participate in the global Franchise module.
             </p>
 
             <form method="POST" action="{{ url_for('admin_bp.bridge_modules_control') }}">
@@ -58,20 +58,22 @@
                         <tbody class="divide-y divide-gray-200">
                         {% set hidden_slugs = bridge_hidden_slugs if bridge_hidden_slugs is defined else ["admin_general", "spv", "tpx", "sms"] %}
                         {% set franchise_map = franchise_enabled if franchise_enabled is defined else {} %}
+                        {% set global_franchise_on = show_global_franchise if show_global_franchise is defined else true %}
                         {% if subjects %}
                             {% for subject in subjects %}
-                                {% if subject.slug not in hidden_slugs %}
-                                {% set is_franchise_on = franchise_map.get(subject.slug, subject.slug == 'mechanic') %}
+                                {% if (subject.slug or '')|trim|lower not in hidden_slugs %}
+                                {% set norm_slug = (subject.slug or '')|trim|lower %}
+                                {% set is_franchise_on = franchise_map.get(subject.slug, norm_slug in ('mechanic', 'protrade') or (subject.name or '')|trim|lower == 'protrade') %}
                                 <tr class="hover:bg-gray-50">
                                     <td class="px-4 py-3 text-center text-gray-500">{{ loop.index }}</td>
-                                    <td class="px-4 py-3 font-semibold text-gray-800">{{ programme_name(subject.name) }}</td>
+                                    <td class="px-4 py-3 font-semibold text-gray-800">{{ programme_name(subject.name, subject.slug) }}</td>
                                     <td class="px-4 py-3 text-sm font-mono text-gray-500">{{ subject.slug }}</td>
                                     <td class="px-4 py-3 text-center">
                                         <input type="checkbox" name="show_on_bridge_{{ subject.slug }}" class="h-5 w-5 rounded border-gray-300 text-teal-600 focus:ring-teal-500" {% if not subject.is_hidden_on_bridge %}checked{% endif %}>
                                     </td>
                                     <td class="px-4 py-3 text-center">
                                         <label class="inline-flex items-center justify-center gap-2 cursor-pointer">
-                                            <input type="checkbox" name="franchise_enabled_{{ subject.slug }}" value="1" class="h-5 w-5 rounded border-gray-300 text-teal-600 focus:ring-teal-500" {% if is_franchise_on %}checked{% endif %}>
+                                            <input type="checkbox" name="franchise_enabled_{{ subject.slug }}" value="1" data-toggle-label class="h-5 w-5 rounded border-gray-300 text-teal-600 focus:ring-teal-500" {% if is_franchise_on %}checked{% endif %}>
                                             <span class="text-xs font-semibold {{ 'text-teal-700' if is_franchise_on else 'text-gray-500' }}">{{ 'ON' if is_franchise_on else 'OFF' }}</span>
                                         </label>
                                     </td>
@@ -83,6 +85,23 @@
                                 <td colspan="5" class="py-8 text-center text-gray-500">No programs found.</td>
                             </tr>
                         {% endif %}
+                        </tbody>
+                        <tbody class="divide-y divide-gray-200 border-t-2 border-gray-200 bg-slate-50">
+                            <tr id="global-franchise-bridge-row">
+                                <td class="px-4 py-3 text-center text-xs font-semibold text-gray-500">Global</td>
+                                <td class="px-4 py-3 font-semibold text-gray-800">
+                                    Franchise
+                                    <span class="ml-2 inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-700">Global Module</span>
+                                </td>
+                                <td class="px-4 py-3 text-sm font-mono text-gray-500">franchise</td>
+                                <td class="px-4 py-3 text-center">
+                                    <label class="inline-flex items-center justify-center gap-2 cursor-pointer">
+                                        <input type="checkbox" name="show_global_franchise_on_bridge" value="1" data-toggle-label class="h-5 w-5 rounded border-gray-300 text-teal-600 focus:ring-teal-500" {% if global_franchise_on %}checked{% endif %}>
+                                        <span class="text-xs font-semibold {{ 'text-teal-700' if global_franchise_on else 'text-gray-500' }}">{{ 'ON' if global_franchise_on else 'OFF' }}</span>
+                                    </label>
+                                </td>
+                                <td class="px-4 py-3 text-center text-xs text-gray-500">N/A (Global Module)</td>
+                            </tr>
                         </tbody>
                     </table>
                 </div>
@@ -99,7 +118,7 @@
     </div>
 </div>
 <script>
-document.querySelectorAll('input[name^="franchise_enabled_"]').forEach((box) => {
+document.querySelectorAll('input[data-toggle-label]').forEach((box) => {
     box.addEventListener('change', () => {
         const label = box.nextElementSibling;
         if (!label) return;

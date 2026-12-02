@@ -253,8 +253,10 @@ def bridge_dashboard():
             except Exception:
                 budget_wallet_balance = getattr(getattr(user, 'wallet', None), 'balance', 0)
 
+    from app.franchisees import is_global_franchise_bridge_visible
     return render_template("auth/bridge_dashboard.html", user=user, subjects=tiles,
                            platform_admin_bridge=platform_admin,rcm_entry_available=rcm_entry_available,
+                           show_global_franchise_tile=is_global_franchise_bridge_visible(),
                            is_single_budget=is_single_budget if 'is_single_budget' in locals() else False,
                            budget_wallet_balance=budget_wallet_balance if 'budget_wallet_balance' in locals() else 0)
 

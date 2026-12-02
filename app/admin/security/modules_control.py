@@ -238,7 +238,9 @@ def bridge_modules_control():
         BRIDGE_HIDDEN_SLUGS,
         franchise_programme_settings,
         is_franchise_enabled,
+        is_global_franchise_bridge_visible,
         set_franchise_programme_enabled,
+        set_global_franchise_bridge_visible,
     )
 
     if request.method == "POST":
@@ -247,11 +249,12 @@ def bridge_modules_control():
             # If the checkbox is checked, it means "Show on Bridge" -> is_hidden_on_bridge = False
             # If not checked -> is_hidden_on_bridge = True
             subject.is_hidden_on_bridge = not (f"show_on_bridge_{subject.slug}" in request.form)
-            if subject.slug not in BRIDGE_HIDDEN_SLUGS:
+            if (subject.slug or "").strip().lower() not in BRIDGE_HIDDEN_SLUGS:
                 set_franchise_programme_enabled(
                     subject.slug,
                     f"franchise_enabled_{subject.slug}" in request.form,
                 )
+        set_global_franchise_bridge_visible("show_global_franchise_on_bridge" in request.form)
         db.session.commit()
         flash("Bridge settings saved successfully.", "success")
         return redirect(url_for("admin_bp.bridge_modules_control"))
@@ -259,14 +262,16 @@ def bridge_modules_control():
     subjects = AuthSubject.query.filter_by(is_active=1).order_by(AuthSubject.sort_order).all()
     explicit = franchise_programme_settings()
     franchise_enabled = {
-        subject.slug: is_franchise_enabled(subject.slug, explicit)
+        subject.slug: is_franchise_enabled(subject.slug, explicit, name=subject.name)
         for subject in subjects
-        if subject.slug not in BRIDGE_HIDDEN_SLUGS
+        if (subject.slug or "").strip().lower() not in BRIDGE_HIDDEN_SLUGS
     }
+    show_global_franchise = is_global_franchise_bridge_visible()
     return render_template(
         "admin/bridge_modules_control.html",
         subjects=subjects,
         franchise_enabled=franchise_enabled,
+        show_global_franchise=show_global_franchise,
         bridge_hidden_slugs=BRIDGE_HIDDEN_SLUGS,
     )
 

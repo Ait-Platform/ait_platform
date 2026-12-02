@@ -3048,3 +3048,36 @@ immediate reflection in Global Franchise Available Franchise Programmes, and byt
 preservation of `franchise_registration`, `mech_shops`, `protrade_document`, `user_enrollment`,
 and `franchise_license`. Python/Jinja2 syntax checks and `git diff --check` pass. No database
 migration was added or executed.
+
+
+### Part 2 live-verification follow-up - 2 December 2026
+
+Follow-up after live production verification of `dfee28f0` — **no database migration
+required or executed**, reusing existing `system_settings` and `app/franchisees.py`.
+
+1. **Consistent Programme Display Names (`programme_name.html`, `franchisees.py`, `bridge_modules_control.html`, `bridge_dashboard.html`):**
+   - Extended `programme_name(value, slug=None)` and shared `programme_display_name(slug, raw_name)`
+     so legacy `billing` (`Billing`) renders consistently as **Property Management**, `retire`
+     as **Retirement Centre Management**, and `mechanic`/`protrade` as **ProTrade** across
+     Admin Bridge, user Bridge and Available Franchise Programmes without altering database
+     slugs, routes or records.
+2. **Global Franchise Tile Bridge Visibility (`franchisees.py`, `modules_control.py`, `bridge_modules_control.html`, `bridge/routes.py`, `modes/routes.py`, `bridge_dashboard.html`):**
+   - Previously `bridge_dashboard.html` unconditionally included `franchisees/_bridge_tile.html`
+     for non-admin users because Global Franchise is not an `auth_subject` row.
+   - Added central `system_settings` flag `bridge_show_global_franchise` (default ON) with
+     `is_global_franchise_bridge_visible()` / `set_global_franchise_bridge_visible()`, exposed
+     as a dedicated **Franchise (Global Module)** row in Admin -> Security -> Bridge (`Show on
+     Bridge` ON/OFF; Franchise column `N/A (Global Module)`), keeping global tile visibility
+     separate from individual programme Franchise participation.
+3. **ProTrade Default Recognition & Explicit-Setting Preservation (`franchisees.py`, `modules_control.py`, `bridge_modules_control.html`):**
+   - Escaped SQL `LIKE` underscores in `franchise_programme_settings()` and widened ProTrade
+     default-ON matching (only when no explicit `system_settings` entry exists) to cover
+     `mechanic` / `protrade` slugs (case-insensitive) and `ProTrade` name, while strictly
+     preserving any existing explicit `'0'`/`'1'` administrative setting without blindly
+     resetting it and preventing the fallback from re-adding an explicitly disabled ProTrade row.
+
+Verification: Minimum focused verification (**4 passed** in `1.02s` across
+`test_admin_bridge_franchise_control.py` and
+`test_franchisee_registration.py::FranchiseeTests::test_dashboard_menu_and_franchise_offerings_ignore_personal_enrolments`)
+on guarded local TEMP PostgreSQL (`ait_local_db`), plus Python/Jinja2 syntax checks and
+`git diff --check`. Part 3, Part 4 and all unrelated HOLD items remain preserved.

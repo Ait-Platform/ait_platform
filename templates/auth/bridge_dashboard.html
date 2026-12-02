@@ -152,7 +152,7 @@
               {% if s.slug == 'admin' %}
                 Admin Hub
               {% else %}
-                {{ 'Property Management' if s.slug == 'billing' else programme_name(s.name) }}
+                {{ programme_name(s.name, s.slug) }}
               {% endif %}
             </h2>
 
@@ -259,12 +259,13 @@
       {% endif %}
     {% endif %}
     {% endfor %}
-    {% if not platform_admin_bridge %}{% include 'franchisees/_bridge_tile.html' %}{% endif %}
+    {% set show_franchise_tile = (show_global_franchise_tile if show_global_franchise_tile is defined else true) %}
+    {% if not platform_admin_bridge and show_franchise_tile %}{% include 'franchisees/_bridge_tile.html' %}{% endif %}
   </div>
   {% endif %}
 
   {% endif %}
-  {% if single_budget and not platform_admin_bridge %}
+  {% if single_budget and not platform_admin_bridge and (show_global_franchise_tile if show_global_franchise_tile is defined else true) %}
   <div class="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{% include 'franchisees/_bridge_tile.html' %}</div>
   {% endif %}
 </div>

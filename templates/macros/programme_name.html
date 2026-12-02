@@ -1,4 +1,9 @@
 {# Presentation only: preserve stored names, slugs, routing and permissions. #}
-{% macro programme_name(value) -%}
-{{ 'Retirement Centre Management' if value == 'AIT Retirement Centre Management' else value }}
+{% macro programme_name(value, slug=None) -%}
+{%- set norm_slug = (slug or '')|trim|lower -%}
+{%- if norm_slug == 'billing' or value == 'Billing' -%}Property Management
+{%- elif norm_slug == 'retire' or value == 'AIT Retirement Centre Management' -%}Retirement Centre Management
+{%- elif norm_slug in ('mechanic', 'protrade') -%}ProTrade
+{%- else -%}{{ value }}
+{%- endif -%}
 {%- endmacro %}

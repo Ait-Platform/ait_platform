@@ -301,7 +301,17 @@ def output(context):
         verify_preview(data, token)
         if request.method == 'POST' and values.get('action') == 'finalise':
             from . import lease_soa_finalisation as finalisation
-            created, _ = finalisation.finalise(context['property']['id'], context['tenant']['id'], context)
+            from .utilities_tokens import InsufficientUtilitiesTokens
+            try:
+                created, _ = finalisation.finalise(context['property']['id'], context['tenant']['id'], context)
+            except InsufficientUtilitiesTokens as exc:
+                posting.db.session.rollback()
+                return render_template(
+                    'program_billing/pm_soa_statement.html',
+                    **context,
+                    preview_token=preview_token(data),
+                    error=exc.description,
+                ), exc.code
             flash(
                 'Statement of Account finalised. Contributing transactions are now locked.'
                 if created else 'This Statement of Account period is already finalised.',

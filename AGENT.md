@@ -3205,3 +3205,55 @@ free meter readings at 0 balance, and cross-manager isolation. Python/Jinja2 syn
 and `git diff --check` pass. No database migration was added or executed.
 **On HOLD:** Lease Hub token pricing, Ledger Hub token pricing, country-based architecture,
 Folder Management, and all unrelated HOLD items.
+
+
+## PM Lease Hub & Ledger Hub SOA Token Charges (Part 4B) - 2 December 2026
+
+Implemented `Part 4B` only — **no database migration required or executed** (reuses existing
+`universal_token_tariff`, `ait_token_wallet`, `ait_token_transaction`, and
+`bil_utilities_capture_audit` tables from Part 4A).
+
+1. **Central Token Tariffs (`utilities_tokens.py`, `admin/general/routes.py`):**
+   - Added centrally configurable tariffs under `program_slug='billing'` (`Property Management`)
+     in `universal_token_tariff`, auto-seeded and editable via Admin -> Security -> Token Tariffs:
+     - `lease_new_agreement` (initial: 20 tokens)
+     - `lease_renewal` (initial: 20 tokens)
+     - `lease_addendum` (initial: 10 tokens)
+     - `soa_finalisation` (initial: 10 tokens)
+2. **Lease Hub Finalisation Charges (`utilities_tokens.py`, `lease_history.py`, `lease_snapshot.py`, `lease_history.html`, `lease_management.html`):**
+   - **New Lease Agreement (20 tokens)** and **Lease Renewal (20 tokens):** Charged flat
+     (irrespective of complexity or duration) atomically upon explicit **Finalise Lease** on
+     Lease Output (`action='finalise_lease'`). Re-finalising, viewing, downloading, emailing,
+     or regenerating an already-finalised lease remains free. Historical leases (`signed_original`
+     or approved generations) are detected as historically finalised and are never retrospectively
+     charged. Free **Start Lease Renewal** / **Start New Lease** draft controls appear on Lease
+     Management once the active lease is finalised, preserving all existing leases and history.
+   - **New Lease Addendum (10 tokens):** Pre-validates wallet balance before storage upload and
+     deducts atomically in the publish transaction (`store()`, `kind='addendum_draft'`,
+     `state='available'`). Failed storage uploads incur 0 tokens. Drafting, clause selection,
+     previewing (`addendum_preview`), and viewing/downloading/emailing existing addenda remain free.
+   - Insufficient balance returns HTTP `402` with a clear error message and atomic rollback.
+3. **Ledger Hub SOA Finalisation Charges (`utilities_tokens.py`, `lease_soa_finalisation.py`, `lease_soa_banking.py`, `pm_soa_statement.html`):**
+   - **Statement of Account (10 tokens per debtor per accounting month):** Charged atomically
+     inside `lease_soa_finalisation.finalise()` upon successful finalisation of a debtor's SOA.
+   - Regenerating, viewing, printing, PDF downloading, emailing, correcting, or re-finalising
+     an already-charged or historically finalised (`soa_finalised`) accounting month remains free.
+   - Routine ledger activities (debtor registration, rent posting, payment capture, fixed charges,
+     adjustments/corrections, ledger enquiries) remain completely free.
+   - Insufficient balance returns HTTP `402` with an inline alert banner and rolls back cleanly
+     without locking or inserting `soa_finalised`.
+4. **Global Wallet Integrity:**
+   - Preserves manager-owned global wallet, advisory locks, `FOR UPDATE` balance checks,
+     duplicate-charge receipts (`pm_token_lease`, `pm_token_addendum`, `pm_token_soa`),
+     cross-manager isolation, and descriptive `ait_token_transaction` audit records.
+
+Verification: Minimum focused verification (**7 passed** in `5.12s` across
+`test_part4b_lease_and_soa_tokens.py` and `test_part4a_pm_wallet_and_utilities_tokens.py`)
+on guarded local TEMP PostgreSQL (`ait_local_db`), covering new lease & renewal finalisation
+(20 tokens), addendum finalisation (10 tokens), preview/draft/regeneration free, storage-failure
+rollback, historical preservation, SOA finalisation (10 tokens per debtor per month, same-month
+slice/regeneration free, second debtor charged, historical pre-4B month free), prospective central
+tariff updates, HTTP 402 atomic rollback on insufficient balance, cross-manager isolation, and
+all Part 4A Utilities & Dashboard checks. Python AST, Jinja2 template parse, and `git diff --check`
+pass. No database migration was added or executed.
+**Preserved on HOLD:** Country-based architecture, Folder Management, and all unrelated HOLD items.

@@ -1,11 +1,13 @@
-"""Atomic Property Management Utilities token charges using global wallet & central tariffs.
+"""Atomic Property Management token charges using global wallet & central tariffs.
 
 Charges apply ONLY to:
-  1. New meter registrations (per meter, with a once-off minimum per property).
-  2. New municipal bill reconciliations (per bill, with a once-per-month minimum per property).
+  1. Utilities — New meter registrations (per meter, once-off minimum per property).
+  2. Utilities — New municipal bill reconciliations (per bill, once-per-month minimum per property).
+  3. Lease Hub — Finalised new lease agreements, lease renewals, and new lease addenda.
+  4. Ledger Hub — Finalised Statements of Account (per debtor per accounting month).
 
-All other Utilities activities (meter reading capture/edits, METSOA generation, reports,
-preview, print, PDF download, email, and edits/replays of existing meters or reconciliations)
+All other activities (meter reading capture/edits, METSOA generation, drafting/editing/previewing
+leases & addenda, regenerating existing finalised documents, and routine ledger activities)
 are completely free.
 
 Reuses existing tables with zero schema migrations:
@@ -26,15 +28,23 @@ PROGRAM_LABEL = 'Property Management'
 
 METER_AUDIT_KIND = 'pm_token_meter'
 RECON_AUDIT_KIND = 'pm_token_recon'
+LEASE_AUDIT_KIND = 'pm_token_lease'
+ADDENDUM_AUDIT_KIND = 'pm_token_addendum'
+SOA_AUDIT_KIND = 'pm_token_soa'
 
 # Initial central seed values for universal_token_tariff (1 token = R1 in South Africa).
 # Admin manages live rates in Admin -> Security -> Token Tariffs (/admin/tariffs).
-CENTRAL_UTILITIES_TARIFFS = (
+CENTRAL_PM_TARIFFS = (
     ('meter_registration_per_meter', 10),
     ('meter_registration_minimum', 20),
     ('municipal_reconciliation_per_bill', 10),
     ('municipal_reconciliation_minimum', 20),
+    ('lease_new_agreement', 20),
+    ('lease_renewal', 20),
+    ('lease_addendum', 10),
+    ('soa_finalisation', 10),
 )
+CENTRAL_UTILITIES_TARIFFS = CENTRAL_PM_TARIFFS
 
 
 class InsufficientUtilitiesTokens(HTTPException):
@@ -149,8 +159,8 @@ def _record_audit_receipt(session, property_id, kind, record_id, payload):
     session.execute(
         text("""
             INSERT INTO bil_utilities_capture_audit
-                (property_id, kind, record_id, actor_id, before_data, after_data)
-            VALUES (:p, :k, :r, :u, NULL, CAST(:a AS json))
+                (property_id, kind, record_id, actor_id, after_data)
+            VALUES (:p, :k, :r, :u, CAST(:a AS json))
         """),
         {
             'p': int(property_id),
@@ -363,3 +373,227 @@ def charge_municipal_reconciliation(
         ),
     )
     return dict(tokens_charged=tokens_due, transaction_id=txn_id, statement_id=int(statement_id))
+
+
+def charge_lease_finalisation(property_id, draft_id, lease_kind='new_lease', session=None):
+    """Charge manager's global wallet atomically upon finalising a lease agreement or renewal.
+
+    - Reads live rate from central universal_token_tariff ('billing'):
+        * lease_new_agreement (default 20)
+        * lease_renewal (default 20)
+    - Applies flat charge irrespective of complexity or lease duration.
+    - Duplicate-charge guard keyed on draft_id ensures re-finalisation or regeneration is free.
+    """
+    kind = str(lease_kind or 'new_lease').strip().lower()
+    if kind not in ('new_lease', 'renewal'):
+        abort(400, description='Select New Lease Agreement or Lease Renewal.')
+    draft_key = str(draft_id).strip()
+    if not draft_key:
+        abort(400, description='A saved lease draft is required.')
+
+    sess = session or db.session
+    prop = _owned_property(property_id, sess)
+    _require_wallet_infrastructure(sess)
+
+    sess.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+        {'lock_key': f'pm-token-lease:{prop["manager_id"]}:{prop["id"]}:{draft_key}'},
+    )
+
+    existing_receipt = sess.execute(
+        text("""
+            SELECT id FROM bil_utilities_capture_audit
+            WHERE property_id = :p AND kind = :k AND after_data->>'draft_id' = :d
+            LIMIT 1
+        """),
+        {'p': prop['id'], 'k': LEASE_AUDIT_KIND, 'd': draft_key},
+    ).first()
+    if existing_receipt:
+        return dict(tokens_charged=0, transaction_id=None, draft_id=draft_key, lease_kind=kind)
+
+    tariffs = central_utilities_tariffs(sess, lock=True)
+    tariff_action = 'lease_renewal' if kind == 'renewal' else 'lease_new_agreement'
+    tokens_due = tariffs[tariff_action]
+    activity_label = 'Lease Renewal' if kind == 'renewal' else 'New Lease Agreement'
+    description = (
+        f'{PROGRAM_LABEL} | {prop["name"]} (#{prop["id"]}) | '
+        f'{activity_label} | Once-off'
+    )
+    txn_id = _deduct_and_record(sess, prop['manager_id'], tokens_due, description)
+
+    _record_audit_receipt(
+        sess,
+        prop['id'],
+        LEASE_AUDIT_KIND,
+        prop['id'],
+        dict(
+            programme=PROGRAM_SLUG,
+            property_id=prop['id'],
+            property_name=prop['name'],
+            activity=tariff_action,
+            billing_period='once-off',
+            draft_id=draft_key,
+            lease_kind=kind,
+            tariff_action=tariff_action,
+            tokens_charged=tokens_due,
+            wallet_transaction_id=txn_id,
+        ),
+    )
+    return dict(tokens_charged=tokens_due, transaction_id=txn_id, draft_id=draft_key, lease_kind=kind)
+
+
+def precheck_lease_addendum_balance(property_id, session=None):
+    """Validate sufficient tokens before uploading/publishing a new lease addendum.
+
+    Prevents orphaned pending documents or external object uploads when balance is insufficient.
+    """
+    sess = session or db.session
+    prop = _owned_property(property_id, sess)
+    _require_wallet_infrastructure(sess)
+    tariffs = central_utilities_tariffs(sess, lock=False)
+    tokens_due = tariffs['lease_addendum']
+    if tokens_due <= 0:
+        return 0
+    wallet = sess.execute(
+        text('SELECT id, balance FROM ait_token_wallet WHERE user_id = :u'),
+        {'u': int(prop['manager_id'])},
+    ).mappings().first()
+    available = int(wallet['balance']) if wallet and wallet['balance'] is not None else 0
+    if not wallet or available < tokens_due:
+        raise InsufficientUtilitiesTokens(
+            description=(
+                f'Insufficient tokens. This action requires {tokens_due} tokens '
+                f'(available balance: {available} tokens). Open Wallet & Tokens to top up before saving.'
+            )
+        )
+    return tokens_due
+
+
+def charge_lease_addendum(property_id, draft_id, addendum_id, addendum_number=None, session=None):
+    """Charge manager's global wallet atomically upon successful publication of a new lease addendum.
+
+    - Reads live rate from central universal_token_tariff ('billing' -> 'lease_addendum', default 10).
+    - Duplicate-charge guard keyed on addendum_id ensures existing addenda are never re-charged.
+    """
+    draft_key = str(draft_id).strip()
+    addendum_key = str(addendum_id).strip()
+    if not draft_key or not addendum_key:
+        abort(400, description='A saved lease addendum reference is required.')
+
+    sess = session or db.session
+    prop = _owned_property(property_id, sess)
+    _require_wallet_infrastructure(sess)
+
+    sess.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+        {'lock_key': f'pm-token-addendum:{prop["manager_id"]}:{prop["id"]}:{addendum_key}'},
+    )
+
+    existing_receipt = sess.execute(
+        text("""
+            SELECT id FROM bil_utilities_capture_audit
+            WHERE property_id = :p AND kind = :k AND after_data->>'addendum_id' = :a
+            LIMIT 1
+        """),
+        {'p': prop['id'], 'k': ADDENDUM_AUDIT_KIND, 'a': addendum_key},
+    ).first()
+    if existing_receipt:
+        return dict(tokens_charged=0, transaction_id=None, addendum_id=addendum_key)
+
+    tariffs = central_utilities_tariffs(sess, lock=True)
+    tokens_due = tariffs['lease_addendum']
+    label = f'Lease Addendum #{addendum_number}' if addendum_number else 'Lease Addendum'
+    description = (
+        f'{PROGRAM_LABEL} | {prop["name"]} (#{prop["id"]}) | '
+        f'{label} | Once-off'
+    )
+    txn_id = _deduct_and_record(sess, prop['manager_id'], tokens_due, description)
+
+    _record_audit_receipt(
+        sess,
+        prop['id'],
+        ADDENDUM_AUDIT_KIND,
+        prop['id'],
+        dict(
+            programme=PROGRAM_SLUG,
+            property_id=prop['id'],
+            property_name=prop['name'],
+            activity='lease_addendum',
+            billing_period='once-off',
+            draft_id=draft_key,
+            addendum_id=addendum_key,
+            addendum_number=addendum_number,
+            tariff_action='lease_addendum',
+            tokens_charged=tokens_due,
+            wallet_transaction_id=txn_id,
+        ),
+    )
+    return dict(tokens_charged=tokens_due, transaction_id=txn_id, addendum_id=addendum_key)
+
+
+def charge_soa_finalisation(property_id, tenant_id, accounting_month, tenant_label=None, session=None):
+    """Charge manager's global wallet atomically upon finalising a debtor's SOA for an accounting month.
+
+    - Reads live rate from central universal_token_tariff ('billing' -> 'soa_finalisation', default 10).
+    - Charges at most once per debtor per accounting month (YYYY-MM).
+    - Regenerating, correcting, or re-finalising an already charged or historically finalised
+      accounting month incurs zero charge.
+    """
+    month_key = str(accounting_month or '').strip()
+    if not month_key:
+        abort(400, description='Accounting month is required for SOA finalisation.')
+
+    sess = session or db.session
+    prop = _owned_property(property_id, sess)
+    _require_wallet_infrastructure(sess)
+
+    sess.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+        {'lock_key': f'pm-token-soa:{prop["manager_id"]}:{prop["id"]}:{int(tenant_id)}:{month_key}'},
+    )
+
+    # Duplicate-charge & historical guard: if this debtor/month was already charged OR
+    # already had a finalised SOA (e.g. historical pre-Part 4B or earlier slice in the month),
+    # do not charge again.
+    prior_charge_or_finalisation = sess.execute(
+        text("""
+            SELECT id FROM bil_utilities_capture_audit
+            WHERE property_id = :p
+              AND record_id = :t
+              AND kind IN (:k_charge, 'soa_finalised')
+              AND after_data->>'month' = :m
+            LIMIT 1
+        """),
+        {'p': prop['id'], 't': int(tenant_id), 'k_charge': SOA_AUDIT_KIND, 'm': month_key},
+    ).first()
+    if prior_charge_or_finalisation:
+        return dict(tokens_charged=0, transaction_id=None, tenant_id=int(tenant_id), month=month_key)
+
+    tariffs = central_utilities_tariffs(sess, lock=True)
+    tokens_due = tariffs['soa_finalisation']
+    debtor_label = str(tenant_label or '').strip() or f'Debtor #{int(tenant_id)}'
+    description = (
+        f'{PROGRAM_LABEL} | {prop["name"]} (#{prop["id"]}) | '
+        f'Statement of Account ({debtor_label}) | {month_key}'
+    )
+    txn_id = _deduct_and_record(sess, prop['manager_id'], tokens_due, description)
+
+    _record_audit_receipt(
+        sess,
+        prop['id'],
+        SOA_AUDIT_KIND,
+        int(tenant_id),
+        dict(
+            programme=PROGRAM_SLUG,
+            property_id=prop['id'],
+            property_name=prop['name'],
+            activity='soa_finalisation',
+            month=month_key,
+            tenant_id=int(tenant_id),
+            debtor_label=debtor_label,
+            tariff_action='soa_finalisation',
+            tokens_charged=tokens_due,
+            wallet_transaction_id=txn_id,
+        ),
+    )
+    return dict(tokens_charged=tokens_due, transaction_id=txn_id, tenant_id=int(tenant_id), month=month_key)

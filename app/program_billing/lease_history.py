@@ -76,9 +76,13 @@ def store(draft,kind,filename,mime,payload,metadata,*,continuation=False,payload
     Locks/version predicates prevent concurrent lost updates to draft JSONB.
     """
     from app.program_billing import lease_storage as storage
+    from werkzeug.exceptions import HTTPException
     storage.destination()
     history=ledger(draft)
     if len(history['documents'])>=100:abort(409,description='Document history limit reached. Preserve existing documents before further uploads.')
+    if kind=='addendum_draft':
+        from app.program_billing.utilities_tokens import precheck_lease_addendum_balance
+        precheck_lease_addendum_balance(draft['property_id'],session=db.session)
     identifier=uuid.uuid4();extension='.docx' if mime==MIME else '.pdf'
     key=storage.key_for(draft['property_id'],draft['id'],identifier,extension)
     version=1+max((entry['version'] for entry in history['documents'] if entry['kind']==kind),default=0)
@@ -108,7 +112,15 @@ def store(draft,kind,filename,mime,payload,metadata,*,continuation=False,payload
         target['state']='available'
         published=db.session.execute(text("UPDATE bil_lease_document SET state='available',verified_at=now() WHERE id=:id AND state='pending' RETURNING id"),{'id':identifier}).scalar_one_or_none()
         if published is None:raise ValueError('This pending document was not published.')
+        if kind=='addendum_draft':
+            from app.program_billing.utilities_tokens import charge_lease_addendum
+            charge=charge_lease_addendum(draft['property_id'],draft['id'],identifier,addendum_number=target.get('addendum_number'),session=db.session)
+            target['tokens_charged']=charge['tokens_charged']
+            target['wallet_transaction_id']=charge['transaction_id']
         update_locked(current,items)
+    except HTTPException:
+        db.session.rollback()
+        raise
     except Exception as error:
         db.session.rollback()
         current_app.logger.warning('Lease history upload unconfirmed error=%s',type(error).__name__)
@@ -164,14 +176,107 @@ def addendum_bytes(master,original,wording,number):
     return result.getvalue()
 
 
+def lease_finalisation_state(draft):
+    items=draft['items'] or {}
+    saved=items.get('_lease_finalisation')
+    if isinstance(saved,dict) and saved.get('finalised_at'):
+        kind=saved.get('lease_kind') or 'new_lease'
+        return dict(
+            is_finalised=True,
+            historical=False,
+            lease_kind=kind,
+            label='Lease Renewal' if kind=='renewal' else 'Lease Agreement',
+            finalised_at=saved.get('finalised_at',''),
+            finalised_by_name=saved.get('finalised_by_name',''),
+            tokens_charged=saved.get('tokens_charged',0),
+        )
+    has_signed_original=any(e.get('kind')=='signed_original' and e.get('state')=='available' for e in ledger(draft)['documents'])
+    has_approved_gen=any(g.get('signature_or_issuance_approved') is True for g in items.get('_generations',[])+items.get('_ait_standard',{}).get('generations',[]))
+    if has_signed_original or has_approved_gen:
+        return dict(
+            is_finalised=True,
+            historical=True,
+            lease_kind=items.get('_lease_kind') or 'new_lease',
+            label='Lease Agreement',
+            finalised_at='',
+            finalised_by_name='',
+            tokens_charged=0,
+        )
+    return None
+
+
 @billing_bp.route('/billing/leases/property/<int:property_id>/history',methods=['GET','POST'],endpoint='lease_history')
 @snapshot.endpoint
 def history(property_id):
+    def _finalisation_state(record):
+        items=record['items'] or {}
+        saved=items.get('_lease_finalisation')
+        if isinstance(saved,dict) and saved.get('finalised_at'):
+            kind=saved.get('lease_kind') or 'new_lease'
+            return dict(
+                is_finalised=True,
+                historical=False,
+                lease_kind=kind,
+                label='Lease Renewal' if kind=='renewal' else 'Lease Agreement',
+                finalised_at=saved.get('finalised_at',''),
+                finalised_by_name=saved.get('finalised_by_name',''),
+                tokens_charged=saved.get('tokens_charged',0),
+            )
+        docs=items.get('_lease_history',{}).get('documents',[])
+        has_signed_original=any(e.get('kind')=='signed_original' and e.get('state')=='available' for e in docs)
+        has_approved_gen=any(g.get('signature_or_issuance_approved') is True for g in items.get('_generations',[])+items.get('_ait_standard',{}).get('generations',[]))
+        if has_signed_original or has_approved_gen:
+            return dict(
+                is_finalised=True,
+                historical=True,
+                lease_kind=items.get('_lease_kind') or 'new_lease',
+                label='Lease Agreement',
+                finalised_at='',
+                finalised_by_name='',
+                tokens_charged=0,
+            )
+        return None
+    is_finalise=request.method=='POST' and request.form.get('action')=='finalise_lease'
     prop,draft=context(property_id)
-    if request.method=='POST' and request.form.get('action') in ('sc_pdf_preview','sc_pdf_confirm','record_signature_review'):
+    if is_finalise:
+        draft=locked(property_id,draft['id'])
+    errors=[];status_code=200
+    if is_finalise:
+        from app.program_billing.utilities_tokens import charge_lease_finalisation,InsufficientUtilitiesTokens
+        existing=_finalisation_state(draft)
+        if existing:
+            flash('This lease agreement is already finalised. Regenerating, downloading or emailing this document remains free.','success')
+            return redirect(url_for('billing_bp.lease_history',property_id=property_id,draft_id=draft['id']))
+        lease_kind=(request.form.get('lease_kind') or draft['items'].get('_lease_kind') or 'new_lease').strip().lower()
+        if lease_kind not in ('new_lease','renewal'):
+            abort(400,description='Select New Lease Agreement or Lease Renewal.')
+        try:
+            charge=charge_lease_finalisation(property_id,draft['id'],lease_kind=lease_kind,session=db.session)
+            actor_name=(getattr(current_user,'name',None) or getattr(current_user,'email',None) or f'User {current_user.id}').strip()
+            items=deepcopy(draft['items'])
+            items['_lease_kind']=lease_kind
+            items['_lease_finalisation']=dict(
+                schema_version=1,
+                lease_kind=lease_kind,
+                finalised_at=now(),
+                finalised_by=int(current_user.id),
+                finalised_by_name=actor_name,
+                tokens_charged=charge['tokens_charged'],
+                wallet_transaction_id=charge['transaction_id'],
+            )
+            update_locked(draft,items)
+        except InsufficientUtilitiesTokens as error:
+            db.session.rollback()
+            errors.append(error.description)
+            status_code=error.code
+        else:
+            label='Lease renewal finalised.' if lease_kind=='renewal' else 'Lease agreement finalised.'
+            flash(f'{label} Regenerating, viewing, downloading or emailing this document remains free.','success')
+            return redirect(url_for('billing_bp.lease_history',property_id=property_id,draft_id=draft['id']))
+    elif request.method=='POST' and request.form.get('action') in ('sc_pdf_preview','sc_pdf_confirm','record_signature_review'):
         from flask import jsonify
         return jsonify(error='This old upload form is no longer used. Select Upload / Replace PDF on Output.'),410
-    if request.method=='POST' and request.form.get('action') in ('sc_pdf_upload',):
+    elif request.method=='POST' and request.form.get('action') in ('sc_pdf_upload',):
         from werkzeug.exceptions import HTTPException
         from flask import jsonify
         try:
@@ -179,7 +284,7 @@ def history(property_id):
             return handle(prop,draft)
         except HTTPException as error:
             db.session.rollback();return jsonify(error=error.description),error.code
-    if request.method=='POST' and request.form.get('action') in ('sc_import_preview','sc_import_confirm','map_upload'):
+    elif request.method=='POST' and request.form.get('action') in ('sc_import_preview','sc_import_confirm','map_upload'):
         from werkzeug.exceptions import HTTPException
         from flask import jsonify
         try:
@@ -191,12 +296,14 @@ def history(property_id):
         except HTTPException as error:
             db.session.rollback()
             return jsonify(error=error.description),error.code
-    if request.method=='POST':
+    elif request.method=='POST':
         # Preserve old upload-form submissions without duplicating the upload handler.
         return redirect(url_for('billing_bp.lease_signed_copy',property_id=property_id,draft_id=draft['id']),code=307)
     from .lease_kit import action_documents
     return render_pm_template('program_billing/lease_history.html',title='Output',property=prop,lease_draft=draft,
-        action_documents=action_documents(property_id,draft['id']),addendum_documents=addendum_history(draft,property_id),unavailable=None)
+        action_documents=action_documents(property_id,draft['id']),addendum_documents=addendum_history(draft,property_id),
+        lease_finalisation=_finalisation_state(draft),default_lease_kind=draft['items'].get('_lease_kind','new_lease'),
+        errors=errors,unavailable=None),status_code
 
 
 @billing_bp.route('/billing/leases/property/<int:property_id>/signed-copy',methods=['GET','POST'],endpoint='lease_signed_copy')
@@ -648,8 +755,10 @@ def addendum(property_id):
         arrangement=utility_record(property_id,request.args['utility_arrangement_id'])
         arrangement_wording=arrangement['details']['utility_allocation_method']
         if arrangement['details'].get('utility_references'):arrangement_wording+='\n'+arrangement['details']['utility_references']
+    status_code=200
     if request.method=='POST' and request.form.get('action') in ('upload_pdf','create_pdf'):
         from app.program_billing import lease_storage as storage
+        from app.program_billing.utilities_tokens import InsufficientUtilitiesTokens
         request.max_content_length=storage.MAX_BYTES+1024*1024
         try:
             original_id=request.form.get('original_id','')
@@ -676,10 +785,13 @@ def addendum(property_id):
                     payload_builder=lambda number:addendum_pdf(prop,reference,wording,number,subject,provisions,source_items))
             flash('Addendum PDF saved. Open it below. The original lease is unchanged.','success')
             return redirect(url_for('billing_bp.lease_addendum',property_id=property_id,draft_id=draft['id'],workspace='view',saved_addendum=entry['id'],clause_lease=request.form.get('original_id') or request.form.get('clause_lease')))
-        except ValueError as error:errors.append(str(error))
-        draft=locked(property_id,draft['id'])
+        except InsufficientUtilitiesTokens as error:
+            db.session.rollback();errors.append(error.description);status_code=error.code
+        except ValueError as error:errors.append(str(error));status_code=400
+        if status_code!=402:draft=locked(property_id,draft['id'])
     elif request.method=='POST':
         from app.program_billing import lease_storage as storage,lease_property_master as masters
+        from app.program_billing.utilities_tokens import InsufficientUtilitiesTokens
         request.max_content_length=storage.MAX_BYTES+1024*1024
         try:
             wording=request.form.get('wording','')
@@ -710,10 +822,12 @@ def addendum(property_id):
                 payload_builder=lambda number:addendum_bytes(layout,original,wording,number))
             flash('Draft addendum generated and stored. The original agreement is unchanged.','success')
             return redirect(url_for('billing_bp.lease_history_document',property_id=property_id,document_id=entry['id'],draft_id=draft['id']))
-        except ValueError as error:errors.append(str(error))
+        except InsufficientUtilitiesTokens as error:
+            db.session.rollback();errors.append(error.description);status_code=error.code
+        except ValueError as error:errors.append(str(error));status_code=400
     register=full_lease_selection_state(draft)
     return render_pm_template('program_billing/lease_addendum.html',title='Addendum',property=prop,lease_draft=draft,
-        clause_register=register,auto_subject=addendum_subject(full_lease_selection_state(draft)['selected']),precedence=addendum_precedence(),workspace_storage_key='lease-addendum:'+str(current_user.id)+':'+str(prop['id'])+':'+str(draft['id'])+':'+register['lease_key'],next_number=next_addendum_number(draft,None if register['lease_key']=='draft' else register['lease_key']),originals=originals(draft),addendums=addendum_history(draft,property_id),arrangement_wording=arrangement_wording,errors=errors,unavailable=None),400 if errors else 200
+        clause_register=register,auto_subject=addendum_subject(full_lease_selection_state(draft)['selected']),precedence=addendum_precedence(),workspace_storage_key='lease-addendum:'+str(current_user.id)+':'+str(prop['id'])+':'+str(draft['id'])+':'+register['lease_key'],next_number=next_addendum_number(draft,None if register['lease_key']=='draft' else register['lease_key']),originals=originals(draft),addendums=addendum_history(draft,property_id),arrangement_wording=arrangement_wording,errors=errors,unavailable=None),(status_code if errors else 200)
 
 
 def signer():return URLSafeTimedSerializer(current_app.config['SECRET_KEY'],salt='lease-view-version-001')

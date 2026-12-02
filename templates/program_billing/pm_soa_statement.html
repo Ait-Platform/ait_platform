@@ -11,6 +11,7 @@
 <div class="soa-no-print h-2 bg-slate-700"></div>
 <div class="p-6 soa-sheet">
 <div class="soa-no-print">{% include 'partials/flash_messages.html' %}</div>
+{% if error|default('') %}<div role="alert" class="soa-no-print my-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{{ error }}</div>{% endif %}
 <div class="soa-no-print flex items-center justify-between gap-4">
 <h1 class="text-2xl font-bold text-slate-900">Statement of Account</h1>
 <a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2" href="{{ url_for('billing_bp.pm_soa_ledger',property_id=property.id,tenant_id=tenant.id) }}">Back to Tenant Ledger</a>

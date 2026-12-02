@@ -127,6 +127,9 @@ def create_draft(property_id):
     identifier=uuid.uuid4()
     from .lease_core_master import pin_new
     core_items=pin_new({})
+    lease_kind=(request.form.get('lease_kind') or 'new_lease').strip().lower()
+    if lease_kind=='renewal':
+        core_items['_lease_kind']='renewal'
     row=db.session.execute(text('''INSERT INTO bil_lease_draft(id,property_id,manager_id,registration_token,source_version,items)
         VALUES (:d,:p,:u,:t,:v,CAST(:items AS jsonb)) ON CONFLICT (manager_id,registration_token) DO NOTHING RETURNING id'''),
         {'d':identifier,'p':property_id,'u':current_user.id,'t':token,'v':CATALOG['version'],'items':json.dumps(core_items)}).scalar_one_or_none()

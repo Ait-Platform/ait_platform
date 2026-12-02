@@ -2,6 +2,24 @@
 {% block workspace %}
 <link rel="stylesheet" href="{{ url_for('static',filename='css/lease_kit.css') }}">
 <section id="lease-document-actions" class="mt-5" aria-label="Output">
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
+{% if lease_finalisation|default(none) %}
+<span id="lease-finalised-badge" class="rounded-lg border border-green-300 bg-green-50 px-3 py-1.5 text-sm font-semibold text-green-900">Finalised {{ lease_finalisation.label }}{% if lease_finalisation.finalised_at %} ({{ lease_finalisation.finalised_at[:10] }} — {{ lease_finalisation.finalised_by_name }}){% else %} (Historical signed copy on file){% endif %}</span>
+<span class="text-xs text-slate-600">Regenerating, opening, downloading or emailing this finalised document is free.</span>
+{% else %}
+<span class="text-sm text-slate-700">Draft lease — previewing and editing are free. Finalise when ready to issue.</span>
+<form id="lease-finalise-form" method="post" class="flex flex-wrap items-center gap-2" onsubmit="return confirm('Finalise this lease document? Tokens will be deducted from your global wallet once upon finalisation.');">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="finalise_lease">
+<label for="lease-finalise-kind" class="sr-only">Lease Type</label>
+<select id="lease-finalise-kind" name="lease_kind" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm">
+<option value="new_lease" {% if default_lease_kind|default('new_lease')!='renewal' %}selected{% endif %}>New Lease Agreement</option>
+<option value="renewal" {% if default_lease_kind|default('new_lease')=='renewal' %}selected{% endif %}>Lease Renewal</option>
+</select>
+<button id="finalise-lease-button" type="submit" class="rounded-lg border border-slate-300 bg-green-100 px-4 py-1.5 text-sm font-semibold text-slate-900 hover:bg-green-200">Finalise Lease</button>
+</form>
+{% endif %}
+</div>
 {% include 'program_billing/lease_sc_help.html' %}
 <table class="w-full border-collapse text-left"><thead><tr><th scope="col">Document</th><th scope="col">Email PDF</th><th scope="col">Open PDF</th></tr></thead><tbody>
 {% for document in action_documents %}<tr data-component="{{ document.key }}" data-label="{{ document.label }}" data-pdf-url="{{ document.pdf_url }}" data-email-url="{{ document.email_url }}">

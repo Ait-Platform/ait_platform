@@ -245,6 +245,17 @@ def finalise(property_id, tenant_id, context):
         locked_entry_ids=locked_entry_ids,
     ), sort_keys=True).encode()).hexdigest()
 
+    from .utilities_tokens import charge_soa_finalisation
+    accounting_month = stmt.get('month') or end.strftime('%Y-%m')
+    debtor_label = (tenant.get('account_number') or tenant.get('name') or '').strip() or f'Debtor #{tenant_id}'
+    charge = charge_soa_finalisation(
+        property_id,
+        tenant_id,
+        accounting_month,
+        tenant_label=debtor_label,
+        session=posting.db.session,
+    )
+
     record = dict(
         finalisation_id=str(uuid.uuid4()),
         property_id=property_id,
@@ -263,6 +274,8 @@ def finalise(property_id, tenant_id, context):
         finalised_by=current_user.id,
         finalised_by_name=actor_name,
         finalised_at=finalised_at,
+        tokens_charged=charge['tokens_charged'],
+        wallet_transaction_id=charge['transaction_id'],
     )
     posting.db.session.execute(text('''INSERT INTO bil_utilities_capture_audit
         (property_id, kind, record_id, actor_id, after_data)

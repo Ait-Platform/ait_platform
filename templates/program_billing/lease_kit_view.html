@@ -13,6 +13,13 @@
 </section>
 {% endfor %}
 </div>
+{% if lease_draft %}
+<nav id="lease-workflow-actions" aria-label="Lease document workflow actions" class="mt-6 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4">
+  <a href="{{ url_for('billing_bp.lease_addendum', property_id=property.id, draft_id=lease_draft.id) }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Addendum</a>
+  <a href="{{ url_for('billing_bp.lease_history', property_id=property.id, draft_id=lease_draft.id) }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Output</a>
+  <a href="{{ url_for('billing_bp.lease_signed_copy', property_id=property.id, draft_id=lease_draft.id) }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Signed Copy</a>
+</nav>
+{% endif %}
 {% if selected_component in ['core','lease'] or (selected_component=='special_conditions' and states['special_conditions'].get('state')=='filed_pdf') %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="{{ url_for('static',filename='js/lease_kit.js') }}" defer></script>

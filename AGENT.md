@@ -3394,3 +3394,50 @@ remain untouched on HOLD for a future maintenance exercise (`84` currently remai
   `test_pm_utilities_statements` (`5` F, `4` E), `test_pm_municipal_accounts` (`2` F, `1` E),
   `test_pm_municipal_metsoa` (`3` F, `1` E).
 - **Preserved on HOLD:** Country-based architecture, Folder Management, and all unrelated HOLD items.
+
+
+## PM Hub Navigation Principle, Property & Owner, Lease Hub & Collective Owner Name - 2 December 2026
+
+Implemented approved live-verification refinements (starting from `7b5f2924`) — **no database
+migration required or executed** (Collective Owner Name reuses existing `bil_utilities_capture_audit`
+with `kind='collective_owner'`).
+
+### 1. Approved PM Hub Navigation Principle
+- The **six-tile PM Dashboard** is the central navigation board for Property Management.
+- Within **Property & Owner** and **Lease Hub**:
+  - Do not repeat the horizontal PM navigation menu.
+  - Do not display **Change Property** (property switching happens on the PM Dashboard).
+  - Retain and display the selected property information.
+  - **Back** returns directly to the six-tile PM Dashboard, retaining the selected property.
+  - **Close** closes the active workspace without leaving the hub.
+  - Use **natural-width** action buttons (`inline-flex`), not equal-width buttons, following AIT styling.
+
+### 2. Property & Owner (`property_owner.html`)
+- Replaced permanently expanded form/table with three natural-width hub actions:
+  **Create Property | Property Register | Close** (both workspaces closed by default; only one open at
+  a time; **Close** returns to the clean hub; validation errors keep **Create Property** open).
+- Renamed **My Properties** to **Property Register** with the explanatory note:
+  *"Click on a property name, address or owner's name to view or edit the corresponding information."*
+- Preserved all clickable edit fields, address/owner modals, Property Portfolio, Add Owner, Ledger, and
+  Utilities actions.
+
+### 3. Lease Hub & Collective Owner Name (`lease_management.html`, `lease_management.py`, `owner_short_name.py`, `lease_soa_banking.py`, `lease_capture_banking.html`, `lease_kit_view.html`)
+- Renamed **Lease Management** to **Lease Hub** with simplified natural-width hub actions:
+  **Data Capture | View Lease | Close** (removed Bank, Addendum, Output, and Signed Copy from the
+  hub-level menu while preserving contextual access inside Data Capture → Banking and View Lease,
+  without restructuring Data Capture or View Lease).
+- Removed the **Existing drafts** block from the interface without deleting or interfering with draft
+  records, recovery, renewals, or finalisation.
+- Renamed **Select Property** to **Property Details**, removed the property dropdown (retaining the
+  dashboard-selected property via `pm_selected_property`), enlarged/darkened field text with clear
+  labels (Property Name, Saved Address, all Registered Owners), and added manual **Collective Owner Name**
+  capture (`POST /billing/leases/property/<property_id>/collective-owner-name`, one per property,
+  never auto-generated, editable/clearable, strictly manager- and property-isolated).
+- Reused the saved **Collective Owner Name** automatically on Statements of Account (`issuer_details()`),
+  preserving full registered legal owner names for formal leases and preserving existing SOA fallback
+  behaviour whenever no collective name is captured.
+
+Verification: Minimum focused verification (**4 passed** in `2.30s` in
+`test_pm_hub_refinements_and_collective_owner.py`) on guarded local TEMP PostgreSQL (`ait_local_db`),
+plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
+**Preserved on HOLD:** All unrelated HOLD items and pre-existing technical debt.

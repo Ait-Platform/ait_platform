@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block title %}Property Management{% endblock %}
+{% block title %}Property &amp; Owner | Property Management{% endblock %}
 {% block flashes %}{% endblock %}
 {% block content %}
 <div class="mx-auto max-w-6xl px-4 py-10">
@@ -8,54 +8,66 @@
     <div class="p-6">
       {% include "partials/flash_messages.html" %}
       <div class="flex items-center justify-between gap-4">
-        <h1 class="text-2xl font-semibold text-slate-900">Property Management</h1>
-        <a href="{{ url_for('billing_bp.learner_dashboard', property_id=selected_property.id) if selected_property else url_for('billing_bp.learner_dashboard') }}" class="rounded-lg bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700">Back</a>
+        <h1 class="text-2xl font-semibold text-slate-900">Property &amp; Owner</h1>
+        <a href="{{ url_for('billing_bp.learner_dashboard', property_id=selected_property.id) if selected_property else url_for('billing_bp.learner_dashboard') }}" class="inline-flex items-center rounded-lg bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition">Back</a>
       </div>
       {% if selected_property %}
-      <div id="pm-selected-property-banner" class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3">
-        <div><span class="text-xs font-semibold uppercase tracking-wide text-orange-800">Selected Property</span><div class="text-lg font-bold text-slate-900">{{ selected_property.name }}</div></div>
-        <a href="{{ url_for('billing_bp.learner_dashboard', change_property='1') }}" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Change Property</a>
+      <div id="pm-selected-property-banner" class="mt-4 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3">
+        <span class="text-xs font-semibold uppercase tracking-wide text-orange-800">Selected Property</span>
+        <div class="text-lg font-bold text-slate-900">{{ selected_property.name }}</div>
       </div>
       {% endif %}
-      {% set pm_menu_active = 'property_owner' %}{% include 'program_billing/menu.html' %}
-      {% if not ledger_workflow %}
-      <h2 class="mt-4 text-xl font-semibold">Property &amp; Owner</h2>
+
+      <nav id="property-owner-actions" aria-label="Property &amp; Owner actions" class="mt-5 flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
+        <button type="button" id="po-btn-create" data-po-open="create" aria-pressed="{{ 'true' if error else 'false' }}" class="inline-flex items-center rounded-lg border border-orange-300 bg-orange-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-orange-100 transition">Create Property</button>
+        <button type="button" id="po-btn-register" data-po-open="register" aria-pressed="{{ 'true' if ledger_workflow and not error else 'false' }}" class="inline-flex items-center rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-blue-100 transition">Property Register</button>
+        <button type="button" id="po-btn-close" data-po-close class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition">Close</button>
+      </nav>
+
       <style>
         #property-name { border: 1px solid #b8cbd7; }
         #property-name:focus { border-color: #5289b0; outline: none; box-shadow: 0 0 0 3px #e4eff7; }
+        #property-owner-actions button[aria-pressed="true"] { box-shadow: inset 0 -3px #475569; }
       </style>
-      <form method="POST" action="{{ url_for('billing_bp.property_owner') }}" class="mt-6 flex flex-wrap items-end gap-3">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div class="min-w-0 flex-1"><label for="property-name" class="mb-2 block text-sm font-semibold">Property Name</label><input id="property-name" name="property_name" value="{{ property_name }}" maxlength="100" required autofocus class="w-full rounded-lg border border-slate-300 px-3 py-2"></div>
-        <button type="submit" class="rounded-lg bg-orange-600 px-4 py-2 font-semibold text-white hover:bg-orange-700">Save Property</button>
-      </form>
-      {% if error %}<p role="alert" class="mt-3 text-sm text-red-700">{{ error }}</p>{% endif %}
-      {% endif %}
-      <div class="mt-8 flex flex-wrap items-center justify-between gap-3">
-        <h2 class="text-lg font-semibold text-slate-800">My Properties</h2>
-        <a href="{{ url_for('billing_bp.property_portfolio') }}" class="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Property Portfolio</a>
-      </div>
-      <p class="mt-2 text-sm text-slate-600">Existing properties are listed automatically. Property names open property management; Ledger opens that property's tenant account. Multiple tenants require an explicit choice. {% if owners_enabled %}Assign new or existing owners using the modal.{% else %}Owner assignment remains unavailable until the ownership schema is ready.{% endif %}</p>
-      <div class="mt-4 overflow-x-auto rounded-lg border border-slate-200">
-        <table id="my-properties-table" class="w-full table-fixed text-left text-sm">
-          <thead class="bg-slate-50"><tr><th class="p-3">Property</th><th class="p-3">Address</th><th class="p-3">Owners</th><th class="p-3">Actions</th></tr></thead>
-          <tbody>
-            {% for property in properties %}
-            <tr class="border-t border-slate-200">
-              <td class="p-3 font-semibold"><a href="{{ url_for('billing_bp.property_edit', property_id=property.id) }}" class="text-blue-700 underline">{{ property.name }}</a>{% if property.is_archived %}<span class="ml-2 text-xs text-slate-500">Archived</span>{% endif %}</td>
-              <td class="p-3 break-words whitespace-normal [overflow-wrap:anywhere]"><button type="button" data-address-dialog="address-{{ property.id }}" class="max-w-full whitespace-normal break-words text-left text-blue-700 underline">{{ property.address or 'Assign Address' }}</button></td>
-              <td class="p-3" data-property-owners="{{ property.id }}">
-                <div data-owner-names class="space-y-1">{% if owners_enabled %}{% for owner in owners_by_property.get(property.id, []) %}
-                  <div><button type="button" data-owner-edit="{{ owner|tojson|forceescape }}" data-owner-property-id="{{ property.id }}" data-owner-property-name="{{ property.name }}" data-owner-edit-url="{{ url_for('billing_bp.owner_edit', owner_id=owner.owner_id) }}" class="text-blue-700 underline">{{ owner.name }}</button></div>
-                {% endfor %}{% endif %}</div>
-                <button type="button" data-open-owner data-property-id="{{ property.id }}" data-property-name="{{ property.name }}" class="mt-2 text-blue-700 underline">+ Add Owner</button>
-              </td>
-              <td class="p-3"><div class="flex flex-wrap gap-2">{% if property.is_archived %}<button type="button" disabled class="rounded-lg bg-slate-100 px-3 py-2 text-slate-500">Ledger</button><button type="button" disabled class="rounded-lg bg-slate-100 px-3 py-2 text-slate-500">Utilities</button>{% else %}<a href="{{ url_for('billing_bp.tenant_accounts',property_id=property.id,workflow='ledger') }}" class="inline-flex rounded-lg bg-blue-100 px-3 py-2 font-semibold text-slate-900" aria-label="Ledger for {{ property.name }}">Ledger</a><a href="{{ url_for('billing_bp.utilities_hub',property_id=property.id) }}" class="inline-flex rounded-lg bg-green-100 px-3 py-2 font-semibold text-slate-900" aria-label="Utilities for {{ property.name }}">Utilities</a>{% endif %}</div></td>
-            </tr>
-            {% else %}<tr><td colspan="4" class="p-6 text-slate-600">{{ "No properties registered. Add a property from Property & Owner." if ledger_workflow else "No properties registered yet. Enter a property name above to begin." }}</td></tr>{% endfor %}
-          </tbody>
-        </table>
-      </div>
+
+      <section id="po-workspace-create" data-po-workspace="create" class="mt-6 rounded-xl border border-slate-200 bg-slate-50/50 p-5" {% if not error %}hidden{% endif %}>
+        <h2 class="text-lg font-semibold text-slate-900">Create Property</h2>
+        <form method="POST" action="{{ url_for('billing_bp.property_owner') }}" class="mt-4 flex flex-wrap items-end gap-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="min-w-0 flex-1"><label for="property-name" class="mb-2 block text-sm font-semibold text-slate-800">Property Name</label><input id="property-name" name="property_name" value="{{ property_name }}" maxlength="100" required class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900"></div>
+          <button type="submit" class="inline-flex items-center rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700 transition">Save Property</button>
+        </form>
+        {% if error %}<p role="alert" class="mt-3 text-sm text-red-700">{{ error }}</p>{% endif %}
+      </section>
+
+      <section id="po-workspace-register" data-po-workspace="register" class="mt-6" {% if not ledger_workflow or error %}hidden{% endif %}>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-lg font-semibold text-slate-900">Property Register</h2>
+          <a href="{{ url_for('billing_bp.property_portfolio') }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Property Portfolio</a>
+        </div>
+        <p class="mt-2 text-sm text-slate-700">Click on a property name, address or owner's name to view or edit the corresponding information.</p>
+        <div class="mt-4 overflow-x-auto rounded-lg border border-slate-200">
+          <table id="my-properties-table" class="w-full table-fixed text-left text-sm">
+            <thead class="bg-slate-50"><tr><th class="p-3">Property</th><th class="p-3">Address</th><th class="p-3">Owners</th><th class="p-3">Actions</th></tr></thead>
+            <tbody>
+              {% for property in properties %}
+              <tr class="border-t border-slate-200">
+                <td class="p-3 font-semibold"><a href="{{ url_for('billing_bp.property_edit', property_id=property.id) }}" class="text-blue-700 underline">{{ property.name }}</a>{% if property.is_archived %}<span class="ml-2 text-xs text-slate-500">Archived</span>{% endif %}</td>
+                <td class="p-3 break-words whitespace-normal [overflow-wrap:anywhere]"><button type="button" data-address-dialog="address-{{ property.id }}" class="max-w-full whitespace-normal break-words text-left text-blue-700 underline">{{ property.address or 'Assign Address' }}</button></td>
+                <td class="p-3" data-property-owners="{{ property.id }}">
+                  <div data-owner-names class="space-y-1">{% if owners_enabled %}{% for owner in owners_by_property.get(property.id, []) %}
+                    <div><button type="button" data-owner-edit="{{ owner|tojson|forceescape }}" data-owner-property-id="{{ property.id }}" data-owner-property-name="{{ property.name }}" data-owner-edit-url="{{ url_for('billing_bp.owner_edit', owner_id=owner.owner_id) }}" class="text-blue-700 underline">{{ owner.name }}</button></div>
+                  {% endfor %}{% endif %}</div>
+                  <button type="button" data-open-owner data-property-id="{{ property.id }}" data-property-name="{{ property.name }}" class="mt-2 text-blue-700 underline">+ Add Owner</button>
+                </td>
+                <td class="p-3"><div class="flex flex-wrap gap-2">{% if property.is_archived %}<button type="button" disabled class="rounded-lg bg-slate-100 px-3 py-2 text-slate-500">Ledger</button><button type="button" disabled class="rounded-lg bg-slate-100 px-3 py-2 text-slate-500">Utilities</button>{% else %}<a href="{{ url_for('billing_bp.tenant_accounts',property_id=property.id,workflow='ledger') }}" class="inline-flex rounded-lg bg-blue-100 px-3 py-2 font-semibold text-slate-900" aria-label="Ledger for {{ property.name }}">Ledger</a><a href="{{ url_for('billing_bp.utilities_hub',property_id=property.id) }}" class="inline-flex rounded-lg bg-green-100 px-3 py-2 font-semibold text-slate-900" aria-label="Utilities for {{ property.name }}">Utilities</a>{% endif %}</div></td>
+              </tr>
+              {% else %}<tr><td colspan="4" class="p-6 text-slate-600">{{ "No properties registered. Use Create Property to begin." }}</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       {% include "program_billing/owner_assignment_preview.html" %}
       {% for property in properties %}
       <dialog id="address-{{ property.id }}" class="w-full max-w-lg rounded-xl border border-slate-200 p-6 shadow-xl">
@@ -73,14 +85,39 @@
   </div>
 </div>
 <script>
-for (const button of document.querySelectorAll('[data-address-dialog]')) {
-  button.addEventListener('click', () => {
-    const dialog = document.getElementById(button.dataset.addressDialog);
-    dialog.showModal(); dialog.querySelector('textarea').focus();
-  });
-}
-for (const button of document.querySelectorAll('[data-close-dialog]')) {
-  button.addEventListener('click', () => button.closest('dialog').close());
-}
+(function () {
+  const workspaces = Array.from(document.querySelectorAll('[data-po-workspace]'));
+  const openButtons = Array.from(document.querySelectorAll('[data-po-open]'));
+  const closeButton = document.querySelector('[data-po-close]');
+
+  function setWorkspace(name) {
+    for (const panel of workspaces) {
+      panel.hidden = panel.dataset.poWorkspace !== name;
+    }
+    for (const btn of openButtons) {
+      btn.setAttribute('aria-pressed', btn.dataset.poOpen === name ? 'true' : 'false');
+    }
+    if (name === 'create') {
+      const input = document.getElementById('property-name');
+      if (input) input.focus();
+    }
+  }
+
+  for (const btn of openButtons) {
+    btn.addEventListener('click', () => setWorkspace(btn.dataset.poOpen));
+  }
+  if (closeButton) {
+    closeButton.addEventListener('click', () => setWorkspace(''));
+  }
+  for (const button of document.querySelectorAll('[data-address-dialog]')) {
+    button.addEventListener('click', () => {
+      const dialog = document.getElementById(button.dataset.addressDialog);
+      dialog.showModal(); dialog.querySelector('textarea').focus();
+    });
+  }
+  for (const button of document.querySelectorAll('[data-close-dialog]')) {
+    button.addEventListener('click', () => button.closest('dialog').close());
+  }
+})();
 </script>
 {% endblock %}

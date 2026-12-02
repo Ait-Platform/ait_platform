@@ -3,7 +3,7 @@ from io import BytesIO
 from pathlib import Path
 import re
 
-from flask import abort, current_app, render_template, request, send_file, session
+from flask import abort, current_app, flash, redirect, render_template, request, send_file, session, url_for
 from flask_login import current_user
 from jinja2 import ChoiceLoader, FileSystemLoader
 from sqlalchemy import select, inspect, literal
@@ -18,7 +18,7 @@ from app.program_billing.lease_documents import (
 )
 
 STATUS = "DRAFT - NOT FOR SIGNATURE OR ISSUANCE"
-ENDPOINTS = {"billing_bp.pm_lease_management", "billing_bp.pm_lease_preview", "billing_bp.pm_lease_word"}
+ENDPOINTS = {"billing_bp.pm_lease_management", "billing_bp.pm_lease_preview", "billing_bp.pm_lease_word", "billing_bp.pm_lease_collective_owner_name"}
 
 
 def log_lease_database_error(stage, error):
@@ -96,10 +96,13 @@ def lease_management():
     review_property_id = authorised_review_property()
     requested = request.args.get("property_id")
     if requested is None:
-        saved = session.get('lease_workspace_property', {})
-        if isinstance(saved, dict) and saved.get('user_id') == current_user.id:
-            saved_id = saved.get('property_id')
-            if any(prop['id'] == saved_id for prop in properties):requested = str(saved_id)
+        for session_key in ('pm_selected_property', 'lease_workspace_property'):
+            saved = session.get(session_key, {})
+            if isinstance(saved, dict) and saved.get('user_id') == current_user.id:
+                saved_id = saved.get('property_id')
+                if any(prop['id'] == saved_id for prop in properties):
+                    requested = str(saved_id)
+                    break
     selected = None
     if requested is not None:
         if not requested.isdecimal() or int(requested) <= 0:
@@ -131,14 +134,51 @@ def lease_management():
             available = False
             current_app.logger.warning("PM lease review unavailable; property selection remains available.")
     snapshot={}
+    collective_owner=''
     if selected is not None:
         from app.program_billing.lease_snapshot import snapshot_context
+        from app.program_billing.owner_short_name import collective_owner_name
         snapshot=snapshot_context(selected['id'])
+        collective_owner=collective_owner_name(selected['id'], db.session)
     return render_pm_template("program_billing/lease_management.html",
         properties=properties, selected_property=selected, leases=leases,
         document_name=WORD_NAME if associated else None, status=STATUS,
         available=available, associated=associated,listing_warning=listing_warning,
-        selected_owners=selected_owners,owner_information_available=owner_information_available,**snapshot)
+        selected_owners=selected_owners,owner_information_available=owner_information_available,
+        collective_owner_name=collective_owner,**snapshot)
+
+
+@billing_bp.post("/billing/leases/property/<int:property_id>/collective-owner-name", endpoint="pm_lease_collective_owner_name")
+def save_lease_collective_owner_name(property_id):
+    require_pm_user()
+    statement = select(BilProperty.id).where(
+        BilProperty.id == property_id,
+        BilProperty.manager_id == current_user.id,
+        BilProperty.is_archived == False,
+    )
+    try:
+        owned = db.session.execute(statement.execution_options(autoflush=False)).scalar_one_or_none()
+    except SQLAlchemyError as error:
+        log_lease_database_error("collective_owner_scope", error)
+        abort(503, description="Property access could not be verified.")
+    if owned is None:
+        abort(404)
+    from app.program_billing.owner_short_name import save_collective_owner_name
+    raw_name = request.form.get("collective_owner_name", "")
+    try:
+        saved_name = save_collective_owner_name(property_id, raw_name, db.session, current_user.id)
+        db.session.commit()
+    except SQLAlchemyError as error:
+        db.session.rollback()
+        log_lease_database_error("collective_owner_save", error)
+        abort(503, description="Collective owner name could not be saved.")
+    flash(
+        "Collective owner name saved for Statements of Account."
+        if saved_name else "Collective owner name cleared.",
+        "success",
+    )
+    draft_id = (request.form.get("draft_id") or "").strip() or None
+    return redirect(url_for("billing_bp.pm_lease_management", property_id=property_id, draft_id=draft_id))
 
 
 

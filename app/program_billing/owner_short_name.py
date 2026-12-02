@@ -11,6 +11,7 @@ from sqlalchemy import inspect, text
 
 SHORT_NAME_KIND = 'owner_short_name'
 SOA_SHORT_NAME_KIND = 'soa_short_name'
+COLLECTIVE_OWNER_KIND = 'collective_owner'
 SHORT_NAME_MAX_LEN = 100
 
 
@@ -166,3 +167,39 @@ def selected_soa_short_name(property_id, session, manager_id):
         if choice['owner_id'] == oid:
             return choice
     return None
+
+
+def collective_owner_name(property_id, session):
+    """Return the manually saved Collective Owner Name for a property, or '' if unset."""
+    if property_id is None or not store_ready(session):
+        return ''
+    raw = session.execute(text('''SELECT after_data FROM bil_utilities_capture_audit
+        WHERE property_id=:p AND kind=:kind AND record_id=:p
+        ORDER BY id DESC LIMIT 1'''), dict(p=int(property_id), kind=COLLECTIVE_OWNER_KIND)).scalar()
+    data = _decode_json(raw)
+    return (data.get('collective_owner_name') or '').strip()
+
+
+def save_collective_owner_name(property_id, raw_name, session, actor_id):
+    """Persist one manually entered Collective Owner Name per property for SOA display.
+
+    Never auto-generates a name and never alters registered legal owner records or leases.
+    """
+    cleaned = clean_short_name(raw_name)
+    if not store_ready(session):
+        abort(503, description='Collective owner name storage requires the PM audit table. No changes were saved.')
+    current = collective_owner_name(property_id, session)
+    if cleaned == current:
+        return cleaned
+    payload = dict(
+        property_id=int(property_id),
+        collective_owner_name=cleaned,
+        updated_by=int(actor_id),
+        updated_at=datetime.now(timezone.utc).isoformat(),
+    )
+    session.execute(text('''INSERT INTO bil_utilities_capture_audit
+        (property_id, kind, record_id, actor_id, after_data)
+        VALUES (:p, :kind, :p, :u, CAST(:data AS json))'''),
+        dict(p=int(property_id), kind=COLLECTIVE_OWNER_KIND, u=int(actor_id),
+             data=json.dumps(payload, sort_keys=True)))
+    return cleaned

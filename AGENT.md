@@ -2970,3 +2970,41 @@ phone/email, `In Account with: Nanhoo`, repeated transaction column headings on 
 `E&OE` left / `Page X of Y` right footers, and absence of browser/site chrome.
 Python/Jinja2 syntax checks and `git diff --check` pass. No database migration was added or
 executed. RCM, Folder Management, ProTrade and unrelated functionality remain on HOLD.
+
+
+## PM Meter Readings comparison row (Part 1) - 2 December 2026
+
+Focused presentation and warning addition for Property Management Meter Readings (`Part 1`
+only) reusing existing `bil_meter_reading` property-scoped queries — **no database migration
+required or executed**.
+
+1. **Reading Comparison Row (`utilities_capture.py`, `utilities_capture.html`, `pm_reading_comparison.js`):**
+   - Added a compact read-only comparison row (`#reading-comparison-row`) inside the Meter
+     Readings capture/edit form (`#utilities-capture`) displaying:
+     - **Previous Reading Date**
+     - **Previous Meter Reading** (with `kL`/`kWh` unit)
+     - **Current Meter Reading**
+     - **Calculated Consumption** (exact decimal subtraction `current - previous`)
+   - Displays a visible amber alert (`#reading-comparison-warning`, `role="alert"`) whenever
+     the entered current reading is **equal to or lower than** the previous reading, and adds
+     the matching non-blocking backend post-save warning when a saved reading equals the
+     preceding recorded reading (alongside the existing lower-reading warning).
+   - Server-renders initial preview values (including Edit mode, excluding the edited record
+     itself) and updates live in the browser when changing Meter, Reading Date, or Reading
+     using property-scoped reading history (`#reading-history-data`).
+2. **Preservation & Scope Holds:**
+   - Existing reading capture, validation, duplicate-month confirmation, deletion, audit
+     trails, historical records, `bil_consumption` calculations, and MAR (`kind='statements'`)
+     remain completely unchanged.
+   - **On HOLD:** Part 2 (Franchise control in Admin -> Security -> Bridge), Part 3 (PM
+     navigation redesign), Part 4 (Global Token Wallet integration), plus existing RCM,
+     Folder Management, ProTrade and unrelated holds.
+
+Verification: Focused PM Meter Readings verification (**26 passed** across
+`test_pm_reading_comparison_row.py`, `test_pm_reading_capture_success.py`,
+`test_pm_reading_display.py`, `test_pm_decreasing_readings.py` and
+`test_pm_utilities_capture.py`) on guarded local TEMP PostgreSQL, including Playwright
+headless browser coverage of live previous/current/consumption updates, exact decimal
+subtraction, equal/lower warnings, historical date switching, no-previous-reading handling,
+and save persistence. Python/Jinja2 syntax checks and `git diff --check` pass. No database
+migration was added or executed.

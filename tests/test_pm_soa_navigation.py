@@ -1,7 +1,7 @@
 """Existing PM property table -> scoped registered tenant -> existing ledger."""
 import types,sys,unittest
 from unittest.mock import patch
-from flask import request,abort,render_template,redirect,url_for,flash,current_app
+from flask import request,abort,render_template,redirect,url_for,flash,current_app,session
 from sqlalchemy import text,select,Table,MetaData
 from sqlalchemy.orm import registry
 from sqlalchemy.exc import SQLAlchemyError
@@ -21,26 +21,32 @@ class LedgerNavigationTests(unittest.TestCase):
         owners=types.ModuleType('app.program_billing.owner_management')
         owners.owners_enabled=lambda:False;owners.owner_rows=lambda p:[]
         mocked=patch.dict(sys.modules,{'app.program_billing.owner_management':owners});mocked.start();self.addCleanup(mocked.stop)
+        from app.program_billing.pm_property_context import (
+            PM_SELECTED_PROPERTY_KEY, remember_selected_property, clear_selected_property,
+        )
         env=dict(select=select,db=self.db,BilProperty=Property,current_user=self.user,request=request,
-            render_pm_template=render_template,abort=abort,redirect=redirect,url_for=url_for,
-            flash=flash,current_app=current_app,SQLAlchemyError=SQLAlchemyError)
-        loader.functions('app/program_billing/property_management.py',{'property_owner_page'},env)
+            session=session,render_pm_template=render_template,abort=abort,redirect=redirect,url_for=url_for,
+            flash=flash,current_app=current_app,SQLAlchemyError=SQLAlchemyError,
+            PM_SELECTED_PROPERTY_KEY=PM_SELECTED_PROPERTY_KEY,
+            remember_selected_property=remember_selected_property,
+            clear_selected_property=clear_selected_property)
+        loader.functions('app/program_billing/property_management.py',{'_manager_properties','resolve_selected_property','property_owner_page'},env)
         self.app._got_first_request=False
         def dashboard():
             if request.headers.get('X-Test-Owner')!='yes':abort(403)
             return env['property_owner_page']()
         self.app.view_functions['billing_bp.learner_dashboard']=dashboard
-        for endpoint in ('billing_bp.property_owner','billing_bp.property_edit','billing_bp.property_address','bridge_bp.bridge'):
+        for endpoint in ('billing_bp.property_owner','billing_bp.property_edit','billing_bp.property_address','billing_bp.utilities_output','bridge_bp.bridge'):
             if endpoint not in self.app.view_functions:
-                self.app.add_url_rule('/navigation-test/'+endpoint+'/<int:property_id>' if endpoint.endswith(('property_edit','property_address')) else '/navigation-test/'+endpoint,endpoint=endpoint,view_func=lambda **kw:'Existing property action')
+                self.app.add_url_rule('/navigation-test/'+endpoint+'/<int:property_id>' if endpoint.endswith(('property_edit','property_address','utilities_output')) else '/navigation-test/'+endpoint,endpoint=endpoint,view_func=lambda **kw:'Existing property action')
         self.app.jinja_loader=ChoiceLoader([DictLoader({'program_billing/owner_assignment_preview.html':''}),self.app.jinja_loader])
     def test_property_row_ledger_button_uses_property_id_without_radio_or_menu_entry(self):
-        dashboard=self.client.get('/soa-test/learner_dashboard',headers=self.headers)
+        dashboard=self.client.get('/soa-test/learner_dashboard?property_id=26',headers=self.headers)
         self.assertEqual(dashboard.status_code,200,dashboard.text)
         tree=html.fromstring(dashboard.data)
         self.assertFalse(tree.xpath('//nav[@aria-label="Property Management"]/a[text()="Ledger"]'))
         self.assertEqual(tree.xpath('//nav/a[@aria-current="page"]/text()'),['Property & Owner'])
-        self.assertEqual(tree.xpath('//nav[@aria-label="Property Management"]/a/text()'),['Property & Owner','Lease','Property Portfolio','Folders'])
+        self.assertEqual(tree.xpath('//nav[@aria-label="Property Management"]/a/text()'),['Property & Owner','Lease Hub','Ledger Hub','Utilities Hub','Output'])
         self.assertNotIn('Unrelated property',dashboard.text)
         self.assertFalse(tree.xpath('//select[@id="soa-property"]|//input[@type="radio"]|//form[@id="property-ledger-form"]|//button[text()="Open Ledger"]'))
         rows=tree.xpath('//*[@id="my-properties-table"]/tbody/tr')

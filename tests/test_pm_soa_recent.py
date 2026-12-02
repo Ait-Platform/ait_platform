@@ -54,6 +54,9 @@ class RecentSOATests(unittest.TestCase):
         self.app.add_url_rule('/manager/tenant_accounts/<int:property_id>/branding',endpoint='billing_bp.pm_soa_branding',view_func=env['pm_soa_branding'],methods=['GET','POST'])
         self.app.add_url_rule('/manager/tenant_accounts/<int:property_id>/branding/<uuid:identifier>/preview',endpoint='billing_bp.pm_soa_brand_asset',view_func=env['pm_soa_brand_asset'])
         self.app.add_url_rule('/manager/tenant_accounts/<int:property_id>/tenant/<int:tenant_id>/statement',endpoint='billing_bp.pm_soa_statement',view_func=env['pm_soa_statement'],methods=['GET','POST'])
+        for ep,path in [('billing_bp.property_owner','/soa-test/property_owner'),('billing_bp.utilities_output','/soa-test/utilities_output/<int:property_id>')]:
+            if ep not in self.app.view_functions:
+                self.app.add_url_rule(path,endpoint=ep,view_func=lambda **kw:'')
         self.url='/manager/tenant_accounts';self.headers={'X-Test-Owner':'yes'}
     def rows(self,response):return html.fromstring(response.data).xpath('//tbody/tr')
     def test_saved_lease_selection_discovers_tenant_without_property_or_debtor_link(self):

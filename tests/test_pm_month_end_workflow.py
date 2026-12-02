@@ -495,6 +495,8 @@ class StatementLayoutAndBalancesTests(unittest.TestCase):
 
     def setUp(self):
         banking_fixture.BankingSOATests.setUp(self)
+        from pm_token_test_fixture import install_pm_token_wallet_fixture
+        install_pm_token_wallet_fixture(self, create_audit_table=False)
     def test_soa_access_report_layout_balances_and_footer(self):
         self.assertEqual(self.select().status_code, 204)
         # Debit balance (R1,300.00)

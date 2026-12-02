@@ -10,6 +10,7 @@ from lxml import html
 import test_pm_municipal_accounts as fixture
 
 class UtilitiesCaptureTests(fixture.MunicipalAccountsTests):
+    _creates_own_utilities_audit = True
     readings_url='/billing/utilities/26/meter-readings'
     statements_url='/billing/utilities/26/metro-reconciliation'
     def setUp(self):

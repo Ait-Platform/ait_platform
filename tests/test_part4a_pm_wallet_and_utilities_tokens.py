@@ -24,35 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class Part4AUtilitiesTokenTests(capture_fixture.UtilitiesCaptureTests):
     def setUp(self):
         super().setUp()
-        # Create isolated TEMP global wallet, transaction, and central tariff tables (never touching public tables)
-        self.session.execute(text(
-            'CREATE TEMP TABLE ait_token_wallet ('
-            'id serial PRIMARY KEY, user_id integer NOT NULL UNIQUE, balance integer NOT NULL DEFAULT 0, '
-            'created_at timestamp DEFAULT now())'
-        ))
-        self.session.execute(text(
-            'CREATE TEMP TABLE ait_token_transaction ('
-            'id serial PRIMARY KEY, wallet_id integer NOT NULL REFERENCES ait_token_wallet(id), '
-            'amount integer NOT NULL, description varchar(255), created_at timestamp DEFAULT now())'
-        ))
-        self.session.execute(text(
-            'CREATE TEMP TABLE universal_token_tariff ('
-            'id serial PRIMARY KEY, program_slug varchar(50) NOT NULL, action_name varchar(100) NOT NULL, '
-            'base_token_cost integer NOT NULL DEFAULT 10, created_at timestamp DEFAULT now(), '
-            'CONSTRAINT uq_program_action UNIQUE (program_slug, action_name))'
-        ))
-        # Manager 7 starts with 200 tokens; Manager 8 starts with 50 tokens
-        self.session.execute(text('INSERT INTO ait_token_wallet(id, user_id, balance) VALUES (1, 7, 200), (2, 8, 50)'))
-        self.session.execute(text("SELECT setval(pg_get_serial_sequence('ait_token_wallet','id'), 2)"))
-        self.session.commit()
-        self.conn.commit()
-
-        from app.program_billing import utilities_tokens
-        for name, val in [('db', self.db), ('current_user', self.user)]:
-            m = patch.object(utilities_tokens, name, val)
-            m.start()
-            self.addCleanup(m.stop)
-        self.tokens = utilities_tokens
+        from pm_token_test_fixture import install_pm_token_wallet_fixture
+        self.tokens = install_pm_token_wallet_fixture(self, balances={7: 200, 8: 50}, create_audit_table=False)
 
     def wallet_balance(self, user_id=7):
         return self.session.execute(

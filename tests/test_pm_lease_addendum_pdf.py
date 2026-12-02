@@ -39,6 +39,8 @@ class AddendumPDFTests(unittest.TestCase):
             wrapped=env[function];self.app.view_functions['billing_bp.'+endpoint]=wrapped
             self.app.add_url_rule(path,endpoint='billing_bp.'+endpoint,view_func=wrapped,methods=methods)
         self.app.after_request(env['private_history'])
+        from pm_token_test_fixture import install_pm_token_wallet_fixture
+        install_pm_token_wallet_fixture(self, create_audit_table=True)
     def signed(self):
         with self.app.test_request_context('/?draft_id='+str(self.draft),headers=self.headers):
             self.history_env['store'](self.history_env['locked'](26,self.draft),'signed_original','Original.pdf','application/pdf',self.pdf(),{'lease_reference':'Almond lease 2026-01','particulars':copy.deepcopy(self.stored()['items'])},continuation=True)

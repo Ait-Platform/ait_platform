@@ -63,11 +63,16 @@ class RentReminderTests(unittest.TestCase):
         loader.functions('app/program_billing/routes.py',{'pm_soa_workspace_reminders'},env)
         self.app._got_first_request=False
         self.app.context_processor(env['pm_soa_workspace_reminders'])
-        def real_workspace():
+        def real_workspace(**kw):
             return render_template_string('<div id="workspace-tile">{% include "program_billing/pm_soa_rent_reminders.html" %}</div>')
+        # Part 4A: Rent reminders removed from PM dashboard and preserved in Ledger Hub.
         self.app.view_functions['billing_bp.learner_dashboard']=real_workspace
-        response=self.client.get('/soa-test/learner_dashboard',headers=self.headers)
-        self.assertEqual(response.status_code,200,response.text)
-        self.assertEqual(len(html.fromstring(response.data).xpath('//*[@id="workspace-tile"]//*[@data-rent-reminder]')),1)
+        dash_resp=self.client.get('/soa-test/learner_dashboard',headers=self.headers)
+        self.assertEqual(dash_resp.status_code,200,dash_resp.text)
+        self.assertEqual(len(html.fromstring(dash_resp.data).xpath('//*[@id="workspace-tile"]//*[@data-rent-reminder]')),0)
+        self.app.view_functions['billing_bp.pm_soa_ledger']=real_workspace
+        ledger_resp=self.client.get(self.path(),headers=self.headers)
+        self.assertEqual(ledger_resp.status_code,200,ledger_resp.text)
+        self.assertEqual(len(html.fromstring(ledger_resp.data).xpath('//*[@id="workspace-tile"]//*[@data-rent-reminder]')),1)
         # Unrelated PM pages do not receive repeated workspace reminders.
         self.assertNotIn('data-rent-reminder',self.client.get(self.path()+'/fixed',headers=self.headers).text)

@@ -9,11 +9,24 @@ from test_pm_directory_register import ROOT, browser_html
 class DirectoryLayoutTests(unittest.TestCase):
     def test_main_menu_colours_consistent_sizing_and_active_state(self):
         app=Flask('menu-layout');app.jinja_loader=FileSystemLoader(str(ROOT/'templates'))
-        expected=[('Property & Owner','#eff6ff','#93c5fd'),('Lease','#f0fdf4','#86efac'),('Property Portfolio','#fefce8','#fcd34d'),('Folders','#f5f3ff','#c4b5fd')]
+        # Part 3: Property-scoped 5-item PM navigation menu (Folders removed from PM menu only).
+        expected=[
+            ('Property & Owner','#eff6ff','#93c5fd'),
+            ('Lease Hub','#f0fdf4','#86efac'),
+            ('Ledger Hub','#eef2ff','#a5b4fc'),
+            ('Utilities Hub','#ecfdf5','#6ee7b7'),
+            ('Output','#fefce8','#fcd34d'),
+        ]
         with app.test_request_context():
-            rendered=render_template('program_billing/menu.html',pm_menu_active='directories',url_for=lambda endpoint,**kw:'/'+endpoint)
+            rendered=render_template(
+                'program_billing/menu.html',
+                pm_menu_active='output',
+                selected_property={'id':26,'name':'Almond'},
+                url_for=lambda endpoint,**kw:'/'+endpoint,
+            )
         links=html.fromstring(rendered).xpath('//a')
-        self.assertEqual(len(links),4)
+        self.assertEqual(len(links),5)
+        self.assertNotIn('Folders',[link.text for link in links])
         for link,(label,background,border) in zip(links,expected):
             self.assertEqual(link.text,label)
             self.assertIn('background-color:'+background,link.get('style'))

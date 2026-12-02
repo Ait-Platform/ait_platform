@@ -3336,3 +3336,61 @@ migrations executed).
   - Pre-existing multi-head structure (22 heads across independent feature tracks) was preserved
     untouched; no migrations were executed.
 - **Preserved on HOLD:** Country-based architecture, Folder Management, and all unrelated HOLD items.
+
+
+## Post-Baseline Corrective Cleanup & Final Regression Reconciliation - 2 December 2026
+
+Executed the approved limited corrective actions following the `cb6e7688` pre-Part-1 baseline
+comparison (`HEAD` `809d8923`):
+
+1. **Circular Import Cleanup (`pm_property_context.py`, `property_management.py`, `routes.py`):**
+   - Extracted `PM_SELECTED_PROPERTY_KEY`, `remember_selected_property(property_id, user_id=None)`,
+     and `clear_selected_property()` into dependency-safe leaf module
+     `app/program_billing/pm_property_context.py` (no import of `routes.py` or `billing_bp`).
+   - Re-exported the helpers in `property_management.py` and switched `routes.py` (`utilities_hub`,
+     `tenant_accounts`) to import from `pm_property_context.py`, preserving selected-property
+     retention, manager isolation, and navigation behaviour.
+2. **Reusable Token Wallet Test Fixture (`tests/pm_token_test_fixture.py`):**
+   - Created `install_pm_token_wallet_fixture(...)` provisioning isolated TEMP tables
+     (`ait_token_wallet`, `ait_token_transaction`, `universal_token_tariff`, and optional
+     `bil_utilities_capture_audit`) funded for chargeable PM operations without mocking or bypassing
+     real atomic token charging.
+   - Wired into `test_pm_utilities_configuration.py`, `test_pm_utilities_capture.py`,
+     `test_pm_lease_addendum_pdf.py`, `test_pm_month_end_workflow.py`,
+     `test_part4a_pm_wallet_and_utilities_tokens.py`, and `test_part4b_lease_and_soa_tokens.py`,
+     preserving all dedicated zero-balance, HTTP `402` rollback, duplicate-charge, and historical
+     protection assertions.
+3. **Test Fixture Stub & Redesign Expectation Alignment:**
+   - Updated the outdated fixture stubs in `test_pm_soa_navigation.py`, `test_pm_soa_recent.py`,
+     `test_pm_metsoa_setup_safety.py`, `test_budget_bridge_and_wallet.py`, `test_protrade_enrollment.py`,
+     and `test_pm_property_management.py`, and aligned the 3 redesign expectation tests
+     (`test_pm_directory_layout.py`, `test_pm_property_management.py`, `test_pm_soa_reminders.py`)
+     to the approved Parts 2–4B architecture while preserving all substantive security and financial
+     assertions.
+4. **Final Sequential Verification (Guarded Local `ait_local_db` Only, No Migrations):**
+   - **Dedicated Parts 1–4B (`5` modules):** **16/16 PASSED** (`0` failures, `0` errors).
+   - **35 Affected Modules (sequential):** Dropped from `107` failures / `85` errors (`192` total on
+     `4661bf48`) to **`33` failures / `51` errors (`84` total)** — **`0` new failures or errors vs the
+     `cb6e7688` pre-Part-1 baseline (`33` F / `53` E = `86` total)**, with 15 previously-green
+     affected modules restored to 100% PASS and 2 baseline `test_pm_municipal_accounts` errors
+     incidentally resolved by the TEMP audit fixture.
+
+### Technical Debt on HOLD — Pre-Existing Pre-Part-1 Test Failures (`cb6e7688` Baseline)
+The following pre-existing test failures/errors were confirmed on `cb6e7688` prior to Part 1 and
+remain untouched on HOLD for a future maintenance exercise (`84` currently remaining on `HEAD`;
+`86` on `cb6e7688`):
+- **Auth / Bridge / Startup Fixtures:** `test_bridge` (`1` E non-unittest script),
+  `test_auth_bridge_redirects` (`13` E `app.auth.rcm_context`),
+  `test_startup_enrollment_preservation` (`4` E `operator_mode`),
+  `test_budget_bridge_and_wallet` (`1` E `AuthPricing` in Paystack top-up mock).
+- **ProTrade Legacy Fixtures/Tests:** `test_protrade_dashboard` (`10` E `mechanic_bp.protrade_output` stub),
+  `test_protrade_debtor_business_scope` (`1` F), `test_protrade_document_tokens` (`1` F),
+  `test_protrade_pricing` (`1` F).
+- **PM Pre-Existing Failures/Fixtures:** `test_pm_owner_config` (`13` E `PM_OWNER_WRITES_APPROVED`),
+  `test_pm_navigation` (`9` F), `test_pm_directory_layout` (`1` F), `test_pm_property_management`
+  (`1` F `test_dashboard_bridge_and_five_item_menu_order`), `test_pm_lease_document_actions` (`1` F),
+  `test_pm_lease_lessee_persistence` (`1` F), `test_pm_soa_display` (`1` F),
+  `test_pm_utilities_configuration` (`2` F), `test_pm_utilities_reconciliation` (`4` F, `3` E),
+  `test_pm_utilities_statements` (`5` F, `4` E), `test_pm_municipal_accounts` (`2` F, `1` E),
+  `test_pm_municipal_metsoa` (`3` F, `1` E).
+- **Preserved on HOLD:** Country-based architecture, Folder Management, and all unrelated HOLD items.

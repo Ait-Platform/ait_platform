@@ -7,22 +7,11 @@ from app.extensions import db
 from app.models.billing import BilProperty
 from app.program_billing.routes import billing_bp
 from app.program_billing.lease_management import render_pm_template
-
-PM_SELECTED_PROPERTY_KEY = "pm_selected_property"
-
-
-def remember_selected_property(property_id):
-    if property_id is None:
-        session.pop(PM_SELECTED_PROPERTY_KEY, None)
-        return
-    session[PM_SELECTED_PROPERTY_KEY] = {
-        "user_id": current_user.id,
-        "property_id": int(property_id),
-    }
-
-
-def clear_selected_property():
-    session.pop(PM_SELECTED_PROPERTY_KEY, None)
+from app.program_billing.pm_property_context import (
+    PM_SELECTED_PROPERTY_KEY,
+    remember_selected_property,
+    clear_selected_property,
+)
 
 
 def _manager_properties():
@@ -52,7 +41,7 @@ def resolve_selected_property(properties=None, active_only=False, allow_session=
         prop = next((p for p in candidates if p["id"] == pid), None)
         if prop is None:
             abort(404)
-        remember_selected_property(prop["id"])
+        remember_selected_property(prop["id"], user_id=current_user.id)
         return prop
     if allow_session:
         saved = session.get(PM_SELECTED_PROPERTY_KEY)
@@ -99,12 +88,12 @@ def property_owner_page():
                         is_archived=False, onboarding_status="completed")
                     db.session.add(prop)
                     db.session.commit()
-                    remember_selected_property(prop.id)
+                    remember_selected_property(prop.id, user_id=current_user.id)
                     flash("Property saved. You can now assign its address.", "success")
                     return redirect(url_for("billing_bp.property_owner", property_id=prop.id))
                 else:
                     db.session.rollback()
-                    remember_selected_property(existing)
+                    remember_selected_property(existing, user_id=current_user.id)
                     flash("That property is already in your register. Use its existing record below.", "info")
                     return redirect(url_for("billing_bp.property_owner", property_id=existing))
             except SQLAlchemyError as exc:

@@ -51,10 +51,11 @@ class ProTradeEnrollmentTests(unittest.TestCase):
             name: types.ModuleType(name)
             for name in (
                 "app", "app.auth", "app.auth.routes", "app.bridge", "app.bridge.helpers",
-                "app.sace_activity", "app.models", "app.models.auth", "app.models.practice_crm",
+                "app.franchisees", "app.sace_activity", "app.models", "app.models.auth", "app.models.practice_crm",
                 "app.extensions", "app.utils", "app.utils.enrollment", "app.quote", "app.quote.routes"
             )
         }
+        modules["app.franchisees"].should_show_franchise_bridge_tile = Mock(return_value=False)
         modules["app.sace_activity"].resolve_response = Mock(return_value=None)
         modules["app.models.practice_crm"].CrmPracticeUser = types.SimpleNamespace(query=crm)
         modules["app.utils.enrollment"].ensure_free_enrollment = self.ensure_free_mock

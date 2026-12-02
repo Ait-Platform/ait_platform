@@ -104,9 +104,13 @@ class PropertyManagementTests(unittest.TestCase):
         for endpoint in ('pm_lease_management','utilities_hub','tenant_accounts'):
             if endpoint=='pm_lease_management' and getattr(self,'load_lease_workspace',False):continue
             blueprint.add_url_rule('/fixture/'+endpoint,endpoint=endpoint,view_func=lambda:'fixture')
+        blueprint.add_url_rule('/fixture/utilities_output/<int:property_id>',endpoint='utilities_output',view_func=lambda property_id:'fixture')
+        payments=Blueprint('payment_bp',__name__)
+        payments.add_url_rule('/fixture/wallet/<subject_slug>',endpoint='wallet_topup',view_func=lambda subject_slug:'fixture')
         bridge=Blueprint('bridge_bp',__name__)
         bridge.add_url_rule('/bridge',endpoint='bridge',view_func=login_required(lambda:'Bridge'))
         self.app.register_blueprint(bridge)
+        self.app.register_blueprint(payments)
         self.app.register_blueprint(blueprint)
         self.client = self.app.test_client()
         self.sign_in(7)
@@ -143,16 +147,28 @@ class PropertyManagementTests(unittest.TestCase):
         return self.session.execute(sa.text('SELECT count(*) FROM bil_property')).scalar()
 
     def test_default_dashboard_reuses_property_owner_working_area(self):
-        response=self.client.get('/billing/dashboard')
-        self.assertEqual(response.status_code,200)
-        html=response.get_data(as_text=True)
+        # Part 3/4A: /billing/dashboard opens property-first selection, then 6-tile hub;
+        # /billing/property-owner retains the Property & Owner working area with manager isolation.
+        select_page=self.client.get('/billing/dashboard')
+        self.assertEqual(select_page.status_code,200)
+        select_html=select_page.get_data(as_text=True)
+        self.assertIn('pm-select-property',select_html)
+        self.assertIn('Almond',select_html)
+        self.assertNotIn('Other manager',select_html)
+        hub_page=self.client.get('/billing/dashboard?property_id=26')
+        self.assertEqual(hub_page.status_code,200)
+        hub_html=hub_page.get_data(as_text=True)
+        for label in ('Property &amp; Owner','Lease Hub','Ledger Hub','Utilities Hub','Output','Wallet &amp; Tokens'):
+            self.assertIn(label,hub_html)
+        for endpoint in ('pm_lease_management','utilities_hub','tenant_accounts','utilities_output/26'):
+            self.assertIn('/fixture/'+endpoint,hub_html)
+        owner_page=self.client.get('/billing/property-owner?property_id=26')
+        self.assertEqual(owner_page.status_code,200)
+        owner_html=owner_page.get_data(as_text=True)
         for content in ('Save Property','My Properties','Almond','Original address','<dialog','Add Owner'):
-            self.assertIn(content,html)
-        self.assertNotIn('Other manager',html)
-        self.assertNotIn('Property Management modules',html)
-        self.assertIn('aria-current="page"',html)
-        for endpoint in ('pm_lease_management','utilities_hub','tenant_accounts'):
-            self.assertIn('/fixture/'+endpoint,html)
+            self.assertIn(content,owner_html)
+        self.assertNotIn('Other manager',owner_html)
+        self.assertIn('aria-current="page"',owner_html)
         self.assertEqual(self.count(),2)
 
     def test_dashboard_and_home_require_authentication(self):

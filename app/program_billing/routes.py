@@ -2955,8 +2955,8 @@ def utilities_hub():
     if property_id:
         property_id=property_scope(property_id)
         selected_property=BilProperty.query.get_or_404(property_id)
-        from app.program_billing.property_management import remember_selected_property
-        remember_selected_property(selected_property.id)
+        from app.program_billing.pm_property_context import remember_selected_property
+        remember_selected_property(selected_property.id, user_id=current_user.id)
     properties=BilProperty.query.filter_by(manager_id=current_user.id).all() if not selected_property else []
     month=values.get('billing_month') or datetime.now().strftime('%Y-%m')
     if not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',month):month=datetime.now().strftime('%Y-%m')
@@ -3128,8 +3128,8 @@ def tenant_accounts():
     selected_property=next((prop for prop in properties if prop.id==selected_id),None)
     if selected_id is not None and selected_property is None:abort(404)
     if selected_property is not None:
-        from app.program_billing.property_management import remember_selected_property
-        remember_selected_property(selected_property.id)
+        from app.program_billing.pm_property_context import remember_selected_property
+        remember_selected_property(selected_property.id, user_id=current_user.id)
     ledger_workflow=request.args.get('workflow')=='ledger'
     if ledger_workflow and len(request.args.getlist('property_id'))>1:abort(400)
     if ledger_workflow and selected_property is None:

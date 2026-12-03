@@ -23,7 +23,7 @@
       Download Word
     </a>
     {% endif %}
-    <a href="{{ url_for('billing_bp.lease_core_master', workspace='replace', working_id=selected_working.id if selected_working else None) }}"
+    <a href="{{ url_for('billing_bp.lease_core_master', workspace='replace') }}"
        class="inline-flex items-center rounded-lg px-4 py-2 text-sm font-semibold border transition-colors {{ 'bg-slate-800 text-white border-slate-800' if active_workspace=='replace' else 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50' }}">
       Replace Core Lease
     </a>
@@ -40,99 +40,30 @@
 
 {% if current_master %}
 {% if active_workspace == 'replace' %}
-<section class="mt-6 space-y-6" aria-label="Replace Core Lease">
-  <div class="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+<section class="mt-6" aria-label="Replace Core Lease">
+  <div class="rounded-xl border border-slate-200 bg-white p-6 space-y-4 max-w-2xl">
     <div>
-      <h2 class="text-lg font-semibold text-slate-900">1. Upload Revised Word Document</h2>
+      <h2 class="text-lg font-semibold text-slate-900">Replace Core Lease</h2>
       <p class="mt-1 text-sm text-slate-600">
-        Upload the revised Residential Core Lease Agreement in Word (<code>.docx</code>) format. A PDF preview is generated automatically for review before activation.
+        Upload the reviewed Residential Core Lease Agreement in Word (<code>.docx</code>) format. Upon clicking Replace, the file is validated, converted to PDF, indexed for Special Conditions, and activated immediately for all new and unfinalised leases. Finalised and signed leases remain unchanged.
       </p>
     </div>
 
     <form method="post" enctype="multipart/form-data" class="space-y-4">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="action" value="prepare">
+      <input type="hidden" name="action" value="replace">
       <div>
-        <label for="working_docx" class="block text-sm font-semibold text-slate-800">Revised Word Document (.docx)</label>
+        <label for="working_docx" class="block text-sm font-semibold text-slate-800">Choose Word File</label>
         <input id="working_docx" type="file" name="working_docx" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required
                class="mt-1.5 block w-full rounded-md border border-slate-300 bg-white p-2 text-sm">
       </div>
       <div>
-        <button type="submit" class="inline-flex items-center rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition-colors">
-          Upload &amp; Generate Preview
+        <button type="submit" class="inline-flex items-center rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition-colors">
+          Replace
         </button>
       </div>
     </form>
   </div>
-
-  {% if selected_working %}
-  <div class="rounded-xl border border-slate-200 bg-slate-50 p-5 space-y-5">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h2 class="text-lg font-semibold text-slate-900">2. Preview Revised Core Lease</h2>
-        <p class="mt-1 text-sm text-slate-600">
-          Staged file: <strong>{{ selected_working.filename }}</strong>
-        </p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        {% if eligible_working|length > 1 %}
-        <form method="get" action="{{ url_for('billing_bp.lease_core_master') }}" class="flex items-center gap-2">
-          <input type="hidden" name="workspace" value="replace">
-          <label for="working_select" class="sr-only">Select staged Word document</label>
-          <select id="working_select" name="working_id" onchange="this.form.submit()" class="text-sm">
-            {% for work in eligible_working %}
-            <option value="{{ work.id }}" {% if selected_working.id == work.id %}selected{% endif %}>{{ work.filename }}</option>
-            {% endfor %}
-          </select>
-        </form>
-        {% endif %}
-        <a href="{{ url_for('billing_bp.lease_core_master_working_file', working_id=selected_working.id, kind='word') }}"
-           class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">
-          Download Staged Word
-        </a>
-      </div>
-    </div>
-
-    <div class="rounded-xl border border-slate-200 bg-white p-4">
-      {% with viewer_prefix='core-master-preview', viewer_pdf_url=url_for('billing_bp.lease_core_master_working_file', working_id=selected_working.id, kind='pdf'), viewer_label='Revised Core Lease Preview' %}
-        {% include 'program_billing/lease_core_viewer.html' %}
-      {% endwith %}
-    </div>
-
-    <form method="post" enctype="multipart/form-data" class="rounded-xl border border-emerald-200 bg-white p-5 space-y-4">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="action" value="publish">
-      <input type="hidden" name="working_id" value="{{ selected_working.id }}">
-
-      <div>
-        <h3 class="text-base font-semibold text-slate-900">3. Confirm Replacement</h3>
-        <p class="mt-1 text-sm text-slate-600">
-          Confirming activates this document as AIT's sole active Core Lease Agreement for all new and unfinalised leases and automatically updates the Special Conditions clause index. Finalised and signed leases remain unchanged.
-        </p>
-      </div>
-
-      {% if not selected_has_preview %}
-      <div class="rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-950">
-        <label for="published_pdf" class="block font-semibold">Attach PDF Copy</label>
-        <p class="mt-0.5 text-xs">Automatic PDF conversion was unavailable when this Word file was uploaded. Attach the PDF exported from Word to complete replacement.</p>
-        <input id="published_pdf" type="file" name="published_pdf" accept=".pdf,application/pdf"
-               class="mt-2 block w-full rounded-md border border-slate-300 bg-white p-2 text-sm">
-      </div>
-      {% endif %}
-
-      <label class="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 p-3.5 text-sm text-amber-950 cursor-pointer">
-        <input type="checkbox" name="approve_publication" value="1" required class="mt-1 h-4 w-4 rounded border-amber-400">
-        <span>I have reviewed the preview and confirm replacing AIT's active Core Lease Agreement for all new and unfinalised leases.</span>
-      </label>
-
-      <div>
-        <button type="submit" class="inline-flex items-center rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors">
-          Confirm Replacement
-        </button>
-      </div>
-    </form>
-  </div>
-  {% endif %}
 </section>
 
 {% else %}

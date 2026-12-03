@@ -19,7 +19,7 @@ def security_communication_logs():
 
     from app.models.auth import InviteLog
     logs = InviteLog.query.order_by(InviteLog.sent_at.desc()).all()
-    return render_template("shared/invite_logs_page.html", logs=logs, is_admin_view=True, back_url=url_for("admin_bp.security_dashboard"))
+    return render_template("shared/invite_logs_page.html", logs=logs, is_admin_view=True, back_url=url_for("admin_bp.index"))
 
 @admin_bp.route("/security/paystack-logs", endpoint="paystack_payment_logs")
 @login_required

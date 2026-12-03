@@ -114,9 +114,7 @@ class CoreMasterTests(unittest.TestCase):
             ),
             require_admin=core.require_admin,
             publications=core.publications,
-            working_copies=core.working_copies,
-            prepare=core.prepare,
-            publish=core.publish,
+            replace=core.replace,
             update_draft=core.update_draft,
             read_object=core.read_object,
             DOCX=core.DOCX,
@@ -137,6 +135,8 @@ class CoreMasterTests(unittest.TestCase):
         )
         functions('app/program_billing/lease_core_admin.py', {'admin', 'file', 'working_file', 'private'}, env)
         self.app._got_first_request = False
+        from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
+        self.app.jinja_loader = ChoiceLoader([DictLoader({'layout.html': '{% block content %}{% endblock %}'}), FileSystemLoader(ROOT / 'templates')])
         self.app.add_url_rule('/billing/admin/core-lease-master', endpoint='billing_bp.lease_core_master', view_func=env['admin'], methods=['GET', 'POST'])
         self.app.add_url_rule('/billing/admin/core-lease-master/<int:version>/<kind>', endpoint='billing_bp.lease_core_master_file', view_func=env['file'])
         self.app.add_url_rule('/billing/admin/core-lease-master/working/<working_id>/<kind>', endpoint='billing_bp.lease_core_master_working_file', view_func=env['working_file'])
@@ -173,12 +173,49 @@ class CoreMasterTests(unittest.TestCase):
                 approval_confirmed=True,
             )
 
-    def test_admin_hub_tile_and_platform_admin_only_access(self):
-        # Main Admin Hub links to Lease Master Documents
+    def test_consolidated_admin_hub_and_back_links(self):
         admin_index_src = (ROOT / 'templates/admin/index.html').read_text(encoding='utf-8')
-        self.assertIn("url_for('billing_bp.lease_core_master')", admin_index_src)
-        self.assertIn('Lease Master Documents', admin_index_src)
+        # Consistent 3-column tile grid, no separate Security tile
+        self.assertIn('grid-cols-1 md:grid-cols-3', admin_index_src)
+        self.assertNotIn('admin_bp.security_dashboard', admin_index_src)
+        # Existing Admin Hub tiles + all 9 Security Administration tiles present directly on Admin Hub
+        for expected_endpoint, expected_title in [
+            ("billing_bp.lease_core_master", 'Lease Master Documents'),
+            ("admin_bp.modules_control", 'Platform Welcome Modules Control'),
+            ("admin_bp.bridge_modules_control", 'Platform Bridge Modules Control'),
+            ("admin_bp.manage_vouchers", 'Voucher Management'),
+            ("admin_bp.manage_promo_contacts", 'Promo Contacts'),
+            ("admin_bp.manage_pricing", 'Global Pricing Engine'),
+            ("admin_bp.global_tariffs", 'Token Tariffs'),
+            ("admin_bp.security_communication_logs", 'My Invites / Comm Logs'),
+            ("admin_bp.paystack_payment_logs", 'Paystack Live Payments'),
+            ("admin_bp.sace_management", 'SACE Management'),
+        ]:
+            self.assertIn(expected_endpoint, admin_index_src)
+            self.assertIn(expected_title, admin_index_src)
 
+        # Back from each administrative facility returns directly to main Admin Hub (admin_bp.index)
+        for rel_path in [
+            'templates/admin/modules_control.html',
+            'templates/admin/bridge_modules_control.html',
+            'templates/admin/vouchers.html',
+            'templates/admin/promo_contacts.html',
+            'templates/admin/security/pricing.html',
+            'templates/admin/tariffs.html',
+            'templates/admin/security/paystack_logs.html',
+            'templates/admin/security/sace_management.html',
+            'templates/admin/settings.html',
+            'templates/admin/programs.html',
+            'templates/program_billing/lease_core_master.html',
+        ]:
+            src = (ROOT / rel_path).read_text(encoding='utf-8')
+            self.assertIn("url_for('admin_bp.index')", src, rel_path)
+            self.assertNotIn("url_for('admin_bp.security_dashboard')", src, rel_path)
+
+        sec_routes_src = (ROOT / 'app/admin/security/routes.py').read_text(encoding='utf-8')
+        self.assertIn('back_url=url_for("admin_bp.index")', sec_routes_src)
+
+    def test_admin_hub_tile_and_platform_admin_only_access(self):
         before = copy.deepcopy(dict(self.stored()))
         page = self.client.get(self.url)
         self.assertEqual(page.status_code, 200, page.text)
@@ -209,143 +246,107 @@ class CoreMasterTests(unittest.TestCase):
         self.assertIn('attachment', word_dl.headers['Content-Disposition'])
         self.assertIn('AIT-Core-Lease-Agreement.docx', word_dl.headers['Content-Disposition'])
         self.assertIn('no-store', word_dl.headers['Cache-Control'])
-
-        # Upload Word-only revised master -> auto-converts to PDF, redirects to Replace Core Lease with preview, does NOT publish
-        uploaded = self.client.post(
-            self.url,
-            data={'csrf_token': self.csrf, 'action': 'prepare', 'working_docx': (io.BytesIO(self.word()), 'RevisedCore.docx')},
-            content_type='multipart/form-data',
-        )
-        self.assertEqual(uploaded.status_code, 302, uploaded.text)
-        self.assertIn('workspace=replace', uploaded.location)
-        self.assertEqual(self.master.current()['version'], 1)
-        working = self.master.working_copies()
-        self.assertEqual(len(working), 1)
-        self.assertEqual(working[0]['preview_pdf']['source'], 'auto_converted')
-        self.assertTrue(working[0]['headings_extracted'])
         self.assertEqual(dict(self.stored()), before)
 
-        # Preview staged PDF and download staged Word
-        wid = working[0]['id']
-        prev_pdf = self.client.get(f'{self.url}/working/{wid}/pdf')
-        self.assertEqual(prev_pdf.status_code, 200)
-        self.assertEqual(prev_pdf.data, self.auto_pdf_bytes)
-        self.assertIn('no-store', prev_pdf.headers['Cache-Control'])
-        prev_word = self.client.get(f'{self.url}/working/{wid}/word')
-        self.assertEqual(prev_word.status_code, 200)
-
-        # Non-admin & unauthenticated denied (403) across ALL routes including working preview & restore
+        # Non-admin & unauthenticated denied (403) across ALL routes
         self.allowed = False
         for method, path, data in [
             ('get', self.url, None),
+            ('get', self.url + '?workspace=replace', None),
             ('get', self.url + '/1/pdf', None),
             ('get', self.url + '/1/word', None),
-            ('get', f'{self.url}/working/{wid}/pdf', None),
-            ('post', self.url, {'csrf_token': self.csrf, 'action': 'publish', 'approve_publication': '1'}),
+            ('post', self.url, {'csrf_token': self.csrf, 'action': 'replace'}),
             ('post', self.url, {'csrf_token': self.csrf, 'action': 'restore', 'target_version': '1', 'approve_restore': '1'}),
         ]:
             self.assertEqual(getattr(self.client, method)(path, data=data).status_code, 403)
         self.user.is_authenticated = False
         self.assertEqual(self.client.get(self.url).status_code, 403)
 
-    def test_word_only_upload_optional_pdf_override_explicit_approval_and_heading_index(self):
-        # 1. Word-only upload with auto PDF conversion + extracted clause headings
-        up = self.client.post(
-            self.url,
-            data={'csrf_token': self.csrf, 'action': 'prepare', 'working_docx': (io.BytesIO(self.word()), 'AutoCore.docx')},
-            content_type='multipart/form-data',
-        )
-        self.assertEqual(up.status_code, 302, up.text)
-        work = self.master.working_copies()[0]
-        self.assertEqual(self.render_mock.call_count, 1)
-
-        # Replace Core Lease preserves the existing staged revised document for preview & activation without re-uploading
-        replace_page = self.client.get(f'{self.url}?workspace=replace')
-        self.assertEqual(replace_page.status_code, 200, replace_page.text)
-        self.assertIn('AutoCore.docx', replace_page.text)
-        self.assertIn('core-master-preview', replace_page.text)
-        self.assertIn('Confirm Replacement', replace_page.text)
-        self.assertIn('approve_publication', replace_page.text)
-        # No manual clause-heading textarea or SHA-256 shown on Replace Core Lease
-        self.assertNotIn('name="headings"', replace_page.text)
-        self.assertNotIn('SHA-256', replace_page.text)
-
-        # 2. Explicit administrator confirmation required before replacement (rejected when unchecked)
-        unapproved = self.client.post(
-            self.url,
-            data={
-                'csrf_token': self.csrf,
-                'action': 'publish',
-                'working_id': work['id'],
-            },
-            content_type='multipart/form-data',
-        )
-        self.assertEqual(unapproved.status_code, 400)
-        self.assertIn('Please confirm replacement', unapproved.text)
-        self.assertEqual(self.master.current()['version'], 1)
-
-        # 3. Confirming replacement WITHOUT manual headings automatically extracts & validates the clause index!
-        approved = self.client.post(
-            self.url,
-            data={
-                'csrf_token': self.csrf,
-                'action': 'publish',
-                'working_id': work['id'],
-                'approve_publication': '1',
-            },
-            content_type='multipart/form-data',
-        )
-        self.assertEqual(approved.status_code, 302, approved.text)
-        v2 = self.master.current()
-        self.assertEqual(v2['version'], 2)
-        self.assertTrue(v2['approval_confirmed'])
-        self.assertEqual(v2['approved_by'], 7)
-        self.assertEqual(v2['pdf_source'], 'auto_converted')
-        with self.app.test_request_context('/'):
-            h2 = self.master.headings(v2)
-            self.assertEqual(h2['entries'], [
-                {'reference': '1.1', 'title': 'Revised Parties'},
-                {'reference': '2.1', 'title': 'Revised Premises'},
-            ])
-
-        # 4. Pre-existing staged Word copy without pre-generated preview_pdf can still preview & activate without re-uploading
+    def test_one_step_replace_core_lease_ui_activation_and_failure_rollback(self):
+        # Seed a pre-existing legacy working copy in R2 to prove previously uploaded working copies are NEVER exposed!
         with self.app.test_request_context('/'):
             from werkzeug.datastructures import FileStorage
-            raw_docx = self.word()
-            legacy_work_obj = self.master.upload_object(raw_docx, self.master.DOCX, 'docx')
-            legacy_work_id = str(uuid.uuid4())
-            legacy_work = dict(
-                legacy_work_obj,
-                id=legacy_work_id,
-                filename='ExistingStaged.docx',
-                base_version=2,
-                prepared_at='2026-12-03T09:00:00+00:00',
-                prepared_by=7,
-            )
-            self.storage.upload(
-                self.master.PREFIX + 'working/' + legacy_work_id + '.json',
-                json.dumps(legacy_work, sort_keys=True).encode(),
-                'application/json',
-            )
-        prev_existing = self.client.get(f'{self.url}/working/{legacy_work_id}/pdf')
-        self.assertEqual(prev_existing.status_code, 200)
-        self.assertEqual(prev_existing.data, self.auto_pdf_bytes)
-        pub_v3 = self.client.post(
+            self.master.prepare(FileStorage(stream=io.BytesIO(self.word()), filename='OldStagedSecret.docx'))
+        self.render_mock.reset_mock()
+
+        # Replace Core Lease UI contains ONLY Choose Word File + Replace, with zero staged/preview/confirmation elements
+        replace_page = self.client.get(f'{self.url}?workspace=replace')
+        self.assertEqual(replace_page.status_code, 200, replace_page.text)
+        tree = html.fromstring(replace_page.data)
+        self.assertIn('Choose Word File', replace_page.text)
+        buttons = [' '.join(b.text_content().split()) for b in tree.xpath('//section[@aria-label="Replace Core Lease"]//button')]
+        self.assertEqual(buttons, ['Replace'])
+        file_inputs = tree.xpath('//section[@aria-label="Replace Core Lease"]//input[@type="file"]/@name')
+        self.assertEqual(file_inputs, ['working_docx'])
+        # Ensure removed UI elements and old working copies are completely absent
+        for removed in (
+            'OldStagedSecret.docx',
+            'working_select',
+            'Download Staged Word',
+            'core-master-preview',
+            'approve_publication',
+            'Confirm Replacement',
+            'Upload &amp; Generate Preview',
+            'name="headings"',
+            'SHA-256',
+        ):
+            self.assertNotIn(removed, replace_page.text)
+
+        # 1. Invalid file format fails cleanly with 400 and retains existing active Core Lease (v1)
+        bad_file = self.client.post(
             self.url,
-            data={
-                'csrf_token': self.csrf,
-                'action': 'publish',
-                'working_id': legacy_work_id,
-                'approve_publication': '1',
-            },
+            data={'csrf_token': self.csrf, 'action': 'replace', 'working_docx': (io.BytesIO(b'not a docx'), 'Wrong.txt')},
             content_type='multipart/form-data',
         )
-        self.assertEqual(pub_v3.status_code, 302, pub_v3.text)
-        v3 = self.master.current()
-        self.assertEqual(v3['version'], 3)
+        self.assertEqual(bad_file.status_code, 400)
+        self.assertEqual(self.master.current()['version'], 1)
+
+        # 2. PDF conversion failure fails cleanly with 400 and retains existing active Core Lease (v1)
+        with patch.object(self.render_mock, 'side_effect', side_effect=RuntimeError('Converter unavailable')):
+            self.render_mock.side_effect = RuntimeError('Converter unavailable')
+            conv_fail = self.client.post(
+                self.url,
+                data={'csrf_token': self.csrf, 'action': 'replace', 'working_docx': (io.BytesIO(self.word()), 'BrokenConvert.docx')},
+                content_type='multipart/form-data',
+            )
+        self.render_mock.side_effect = lambda docx_bytes: self.auto_pdf_bytes
+        self.assertEqual(conv_fail.status_code, 400)
+        self.assertIn('remains unchanged', conv_fail.text)
+        self.assertEqual(self.master.current()['version'], 1)
+
+        # 3. Valid Word upload activates immediately on Replace, auto-converts PDF, auto-generates clause index,
+        # flashes success message, and returns to View Core Lease
+        uploaded_docx = self.word()
+        replaced = self.client.post(
+            self.url,
+            data={'csrf_token': self.csrf, 'action': 'replace', 'working_docx': (io.BytesIO(uploaded_docx), 'RevisedCore2026.docx')},
+            content_type='multipart/form-data',
+        )
+        self.assertEqual(replaced.status_code, 302, replaced.text)
+        self.assertIn('workspace=view', replaced.location)
+
+        view_after = self.client.get(replaced.location)
+        self.assertEqual(view_after.status_code, 200, view_after.text)
+        self.assertIn('Core Lease Agreement replaced', view_after.text)
+        self.assertIn('/2/pdf', view_after.text)
+
+        v2 = self.master.current()
+        self.assertEqual(v2['version'], 2)
+        self.assertEqual(v2['pdf_source'], 'auto_converted')
+        self.assertEqual(v2['approved_by'], 7)
         with self.app.test_request_context('/'):
-            self.assertEqual(self.master.read_object(v3, 'pdf'), self.auto_pdf_bytes)
-            self.assertEqual(len(self.master.headings(v3)['entries']), 2)
+            self.assertEqual(self.master.read_object(v2, 'pdf'), self.auto_pdf_bytes)
+            self.assertEqual(
+                self.master.headings(v2)['entries'],
+                [
+                    {'reference': '1.1', 'title': 'Revised Parties'},
+                    {'reference': '2.1', 'title': 'Revised Premises'},
+                ],
+            )
+        # Download Word returns the exact uploaded Word master
+        dl_v2_word = self.client.get(self.url + '/2/word')
+        self.assertEqual(dl_v2_word.status_code, 200)
+        self.assertEqual(dl_v2_word.data, uploaded_docx)
 
     def test_unfinalised_leases_auto_apply_new_master_while_finalised_approved_and_signed_keep_historical_snapshot(self):
         # Helper to insert additional drafts with preserved particulars
@@ -479,42 +480,24 @@ class CoreMasterTests(unittest.TestCase):
             h3 = self.master.headings(v3)
             self.assertEqual(len(h3['entries']), 114)  # exact v1 heading index restored!
 
-    def test_publish_route_version_race_and_explicit_eligible_draft_update(self):
-        with self.app.test_request_context('/'):
-            from werkzeug.datastructures import FileStorage
-            work = self.master.prepare(FileStorage(stream=io.BytesIO(self.word()), filename='Working.docx'))
+    def test_replace_route_version_race_and_explicit_eligible_draft_update(self):
         response = self.client.post(
             self.url,
             data={
                 'csrf_token': self.csrf,
-                'action': 'publish',
-                'approve_publication': '1',
-                'headings': '1 | Synthetic heading',
-                'working_id': work['id'],
-                'published_pdf': (io.BytesIO(self.pdf()), 'Core.pdf'),
+                'action': 'replace',
+                'working_docx': (io.BytesIO(self.word()), 'Working.docx'),
             },
             content_type='multipart/form-data',
         )
         self.assertEqual(response.status_code, 302, response.text)
-        race = self.client.post(
-            self.url,
-            data={
-                'csrf_token': self.csrf,
-                'action': 'publish',
-                'approve_publication': '1',
-                'headings': '1 | Synthetic heading',
-                'working_id': work['id'],
-                'published_pdf': (io.BytesIO(self.pdf()), 'Core.pdf'),
-            },
-            content_type='multipart/form-data',
-        )
-        self.assertEqual(race.status_code, 400)
         self.assertEqual(self.master.current()['version'], 2)
+        # Concurrent replacement collision against same sequential manifest key is rejected cleanly without overwriting v2
         with self.app.test_request_context('/'):
             from werkzeug.datastructures import FileStorage
             with patch.object(self.master, 'current', side_effect=self.master.legacy):
                 with self.assertRaises(ValueError):
-                    self.master.publish(work['id'], FileStorage(stream=io.BytesIO(self.pdf()), filename='Concurrent.pdf'))
+                    self.master.replace(FileStorage(stream=io.BytesIO(self.word()), filename='Concurrent.docx'))
         self.assertEqual(self.master.current()['version'], 2)
         before = copy.deepcopy(self.stored()['items'])
         version = self.stored()['version']

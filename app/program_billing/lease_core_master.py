@@ -469,6 +469,72 @@ def ensure_working_preview(record):
     )
 
 
+def replace(upload):
+    """Validate a Word master, convert it to PDF, generate the clause index, and activate it immediately.
+
+    If file validation, PDF conversion, clause-index validation, or immutable R2 storage fails,
+    no publication manifest is written and the existing active Core Lease remains unchanged.
+    """
+    from . import lease_storage as storage
+    actor = require_admin()
+    base = current()
+    if not _has_uploaded_file(upload):
+        raise ValueError('Choose a Word (.docx) document to replace the Core Lease Agreement.')
+    name, mime, docx_bytes, _ = storage.validate_master(upload)
+
+    try:
+        from .lease_certificate_render import render_pdf
+        pdf_bytes = render_pdf(docx_bytes)
+        pages = _validate_pdf_bytes(pdf_bytes)
+    except Exception:
+        raise ValueError(
+            'Could not convert the uploaded Word document to a valid PDF. The current Core Lease Agreement remains unchanged.'
+        ) from None
+
+    extracted = extract_headings_from_pdf(pdf_bytes)
+    if extracted:
+        resolved_headings = validate_headings(extracted)
+    else:
+        try:
+            base_entries = headings(base).get('entries', [])
+        except Exception:
+            base_entries = []
+        resolved_headings = validate_headings(base_entries)
+
+    docx_obj = upload_object(docx_bytes, mime, 'docx')
+    pdf_obj = upload_object(pdf_bytes, 'application/pdf', 'pdf')
+    now_iso = datetime.now(timezone.utc).isoformat()
+    source_docx = dict(
+        docx_obj,
+        id=str(uuid.uuid4()),
+        filename=name,
+        base_version=base['version'],
+        prepared_at=now_iso,
+        prepared_by=int(actor.id),
+    )
+    record = dict(
+        pdf_obj,
+        version=base['version'] + 1,
+        pages=pages,
+        published_at=now_iso,
+        published_by=int(actor.id),
+        approved_at=now_iso,
+        approved_by=int(actor.id),
+        approval_confirmed=True,
+        status='published',
+        legacy=False,
+        legacy_source=False,
+        source_docx=source_docx,
+        pdf_source='auto_converted',
+        previous_version=base['version'],
+        headings=resolved_headings,
+    )
+    # Unique immutable key makes concurrent replacements conflict rather than overwrite.
+    storage.upload(manifest_key(record['version']), json.dumps(record, sort_keys=True).encode(), 'application/json')
+    sync_unfinalised_drafts_core_master(record)
+    return record
+
+
 def publish(identifier, upload=None, heading_entries=None, *, approval_confirmed=True):
     """Publish an approved immutable Core Master version from a staged working copy."""
     from . import lease_storage as storage

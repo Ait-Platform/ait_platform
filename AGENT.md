@@ -3666,3 +3666,20 @@ Focused UI and navigation refinement on `2da2f8fb` (**no database migration, no 
 
 Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **4/4 passed** in `6.13s` (`tests/test_pm_lessor_rep_and_debtor_code.py` including headless Chromium Playwright interactive check + `tests/test_pm_lease_terminology_and_owner_sync.py`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
 **Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.
+
+
+## Consolidated Admin Hub & One-Step Core Lease Replacement - 3 December 2026
+
+Focused refinement on `ae397e08` (**no database migration, no legal content or captured-particulars changes**):
+- **Part 1 — Consolidated Admin Hub (`templates/admin/index.html`, `app/admin/security/routes.py`, `templates/admin/modules_control.html`, `templates/admin/bridge_modules_control.html`, `templates/admin/promo_contacts.html`, `templates/admin/security/pricing.html`, `templates/admin/security/paystack_logs.html`, `templates/admin/security/sace_management.html`, `templates/admin/settings.html`, `templates/admin/programs.html`):**
+  - Consolidated the Admin Hub and Security Administration boards into one Admin Hub in a uniform three-column tile grid (`grid-cols-1 md:grid-cols-3 gap-6`).
+  - Moved all nine Security Administration tiles (**Platform Welcome Modules Control**, **Platform Bridge Modules Control**, **Voucher Management**, **Promo Contacts**, **Global Pricing Engine**, **Token Tariffs**, **My Invites / Comm Logs**, **Paystack Live Payments**, **SACE Management**) directly onto the main Admin Hub and removed the separate **Security** navigation tile.
+  - Updated **Back** links across every consolidated administrative facility to return directly to the main Admin Hub (`admin_bp.index`) while preserving all existing routes, permissions, and security controls.
+- **Part 2 — One-Step Core Lease Replacement (`app/program_billing/lease_core_master.py`, `app/program_billing/lease_core_admin.py`, `templates/program_billing/lease_core_master.html`):**
+  - Retained the three navigation buttons (**View Core Lease | Download Word | Replace Core Lease**) and **Back** to Admin Hub.
+  - Simplified **Replace Core Lease** to contain only **Choose Word File** and **Replace**, removing the staged document dropdown, staged Word download, separate preview step, confirmation checkbox, and multi-step publication workflow from the interface. Previously uploaded working copies are never exposed.
+  - Added atomic one-step `lease_core_master.replace(upload)`: validates `.docx` format, auto-converts to PDF, validates PDF integrity, automatically extracts and validates the Special Conditions clause index, uploads immutable `.docx`/`.pdf` objects with read-back verification, writes an immutable sequential manifest, syncs all unfinalised non-historical leases automatically, displays a clear success flash message, and redirects back to **View Core Lease**.
+  - On any validation, conversion, clause-index, or storage failure, no manifest is written and the existing active Core Lease remains unchanged. Finalised, issuance-approved, and signed leases continue to preserve their exact historical immutable R2 master snapshot.
+
+Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **9/9 passed** in `3.94s` (`tests/test_pm_lease_core_master.py`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
+**Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.

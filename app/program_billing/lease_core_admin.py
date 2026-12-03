@@ -8,14 +8,12 @@ from .lease_core_master import (
     DOCX,
     headings,
     parse_headings,
-    prepare,
     publications,
-    publish,
     read_object,
+    replace,
     require_admin,
     save_headings,
     update_draft,
-    working_copies,
 )
 from . import lease_storage as storage
 
@@ -24,44 +22,27 @@ from . import lease_storage as storage
 def admin():
     import sys
     from werkzeug.exceptions import HTTPException
-    from .lease_core_master import restore
+    from .lease_core_master import replace as replace_core_master, restore
     require_admin()
     errors = []
     if request.method == 'POST':
         request.max_content_length = storage.MAX_BYTES + 1024 * 1024
         try:
             action = request.form.get('action')
-            if action == 'headings':
+            if action == 'replace':
+                replace_core_master(request.files.get('working_docx'))
+                flash(
+                    'Core Lease Agreement replaced. All new and unfinalised leases now use the updated Core Lease Agreement.',
+                    'success',
+                )
+                return redirect(url_for('billing_bp.lease_core_master', workspace='view'))
+            elif action == 'headings':
                 save_headings(
                     request.form.get('core_version'),
                     request.form.get('headings'),
                     request.form.get('heading_revision'),
                 )
                 flash('Core clause index updated.', 'success')
-                return redirect(url_for('billing_bp.lease_core_master', workspace='view'))
-            elif action == 'prepare':
-                record = prepare(request.files.get('working_docx'), request.files.get('override_pdf'))
-                if record.get('preview_pdf'):
-                    flash('Revised Word document uploaded and converted for preview. Review the preview below and confirm replacement when ready.', 'success')
-                else:
-                    flash('Revised Word document uploaded. Automatic PDF conversion was unavailable in this environment; attach a PDF copy below to confirm replacement.', 'warning')
-                return redirect(url_for('billing_bp.lease_core_master', workspace='replace', working_id=record['id']))
-            elif action == 'publish':
-                approved = request.form.get('approve_publication') == '1'
-                if not approved:
-                    raise ValueError('Please confirm replacement before activating the revised Core Lease Agreement.')
-                raw_headings = (request.form.get('headings') or '').strip()
-                parsed_headings = parse_headings(raw_headings) if raw_headings else None
-                publish(
-                    request.form.get('working_id'),
-                    request.files.get('published_pdf'),
-                    parsed_headings,
-                    approval_confirmed=True,
-                )
-                flash(
-                    'Core Lease Agreement replaced. All new and unfinalised leases now use the updated Core Lease Agreement; finalised and signed leases remain unchanged.',
-                    'success',
-                )
                 return redirect(url_for('billing_bp.lease_core_master', workspace='view'))
             elif action == 'restore':
                 approved = request.form.get('approve_restore') == '1'
@@ -87,11 +68,10 @@ def admin():
                 raise
             db.session.rollback()
             current_app.logger.exception('Lease Master Documents action failed')
-            errors.append('Core Lease storage action failed. The current Core Lease Agreement remains unchanged.')
+            errors.append('Core Lease replacement failed. The current Core Lease Agreement remains unchanged.')
 
     try:
         versions = publications()
-        working = working_copies()
     except Exception:
         current_app.logger.exception('Core Lease registry unavailable')
         return render_pm_template(
@@ -99,28 +79,12 @@ def admin():
             title='Lease Master Documents',
             workspace='view',
             current_master=None,
-            eligible_working=[],
-            selected_working=None,
-            selected_has_preview=False,
             errors=errors + ['The private Core registry is unavailable. Verify existing R2 object read, write and list permissions.'],
         ), 503
 
     current_master = versions[-1]
-    eligible_working = [w for w in working if w.get('base_version') == current_master['version']]
-    requested_working_id = (request.values.get('working_id') or '').strip()
-    selected_working = next((w for w in eligible_working if w.get('id') == requested_working_id), None)
-    if selected_working is None and eligible_working:
-        selected_working = eligible_working[0]
-    selected_has_preview = bool(
-        selected_working and isinstance(selected_working.get('preview_pdf'), dict) and selected_working['preview_pdf'].get('storage_key')
-    )
-
-    workspace = request.args.get('workspace', 'view')
-    if workspace in ('edit', 'preview', 'publish', 'replace'):
-        workspace = 'replace'
-    else:
-        workspace = 'view'
-    if request.method == 'POST' and errors and request.form.get('action') in ('prepare', 'publish'):
+    workspace = 'replace' if request.args.get('workspace') == 'replace' else 'view'
+    if request.method == 'POST' and errors and request.form.get('action') == 'replace':
         workspace = 'replace'
 
     return render_pm_template(
@@ -128,9 +92,6 @@ def admin():
         title='Lease Master Documents',
         workspace=workspace,
         current_master=current_master,
-        eligible_working=eligible_working,
-        selected_working=selected_working,
-        selected_has_preview=selected_has_preview,
         errors=errors,
     ), 400 if errors else 200
 

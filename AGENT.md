@@ -3683,3 +3683,19 @@ Focused refinement on `ae397e08` (**no database migration, no legal content or c
 
 Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **9/9 passed** in `3.94s` (`tests/test_pm_lease_core_master.py`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
 **Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.
+
+
+## Direct PDF Upload for Core Lease Replacement - 3 December 2026
+
+Focused change on `bc4bdccc` to Admin Hub → **Lease Master Documents** → **Replace Core Lease** (**no database migration, no legal content or captured-particulars changes**):
+- **Direct PDF upload UI (`templates/program_billing/lease_core_master.html`, `app/program_billing/lease_core_admin.py`):**
+  - Replaced **Choose Word File** with **Choose PDF File** (`input#core_pdf[name="core_pdf"][accept=".pdf,application/pdf"]`) and removed all obsolete Word upload and conversion instructions from the Replace Core Lease workspace.
+  - Retained **View Core Lease | Download Word | Replace Core Lease**, **Back** to Admin Hub, and the single **Choose PDF File** + **Replace** form (no staging, dropdowns, confirmation checkboxes, or separate publication steps).
+- **Direct PDF validation, clause indexing & R2 activation (`app/program_billing/lease_core_master.py`):**
+  - Removed Word-to-PDF conversion from `replace(upload)`.
+  - Validates the uploaded `.pdf` (`storage.validate_upload` + strict `_validate_pdf_bytes`), automatically extracts and validates the Special Conditions clause index, stores the PDF directly in immutable private R2 (`pdf_source='direct_pdf_upload'`, `source_docx=None`), activates immediately upon successful processing, automatically applies to all new and unfinalised leases, flashes a clear success message, and returns to **View Core Lease**.
+  - **Download Word** continues using the existing PDF-to-Word facility (`lease_sc_pdf.converted_word`).
+  - Any non-PDF, corrupt PDF, clause-index, or storage failure aborts before manifest write and retains the existing active Core Lease unchanged; finalised, issuance-approved, and signed leases preserve their exact historical master snapshot.
+
+Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **9/9 passed** in `3.86s` (`tests/test_pm_lease_core_master.py`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
+**Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.

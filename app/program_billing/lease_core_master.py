@@ -359,7 +359,7 @@ def format_headings(entries):
 def _validate_pdf_bytes(payload):
     from pypdf import PdfReader
     if not isinstance(payload, bytes) or not payload.startswith(b'%PDF-'):
-        raise ValueError('The staged Core PDF is not a valid PDF document.')
+        raise ValueError('The uploaded file is not a valid PDF document.')
     try:
         reader = PdfReader(BytesIO(payload), strict=True)
         if reader.is_encrypted or len(reader.pages) < 1:
@@ -368,7 +368,7 @@ def _validate_pdf_bytes(payload):
             page.get_contents()
         return len(reader.pages)
     except Exception:
-        raise ValueError('The staged Core PDF must be a valid, unencrypted PDF.') from None
+        raise ValueError('The uploaded file must be a valid, unencrypted PDF document.') from None
 
 
 def _has_uploaded_file(upload):
@@ -470,26 +470,20 @@ def ensure_working_preview(record):
 
 
 def replace(upload):
-    """Validate a Word master, convert it to PDF, generate the clause index, and activate it immediately.
+    """Validate an uploaded PDF Core Lease, generate the clause index, store in private R2, and activate immediately.
 
-    If file validation, PDF conversion, clause-index validation, or immutable R2 storage fails,
+    If PDF validation, clause-index generation, or immutable R2 storage fails,
     no publication manifest is written and the existing active Core Lease remains unchanged.
     """
     from . import lease_storage as storage
     actor = require_admin()
     base = current()
     if not _has_uploaded_file(upload):
-        raise ValueError('Choose a Word (.docx) document to replace the Core Lease Agreement.')
-    name, mime, docx_bytes, _ = storage.validate_master(upload)
-
-    try:
-        from .lease_certificate_render import render_pdf
-        pdf_bytes = render_pdf(docx_bytes)
-        pages = _validate_pdf_bytes(pdf_bytes)
-    except Exception:
-        raise ValueError(
-            'Could not convert the uploaded Word document to a valid PDF. The current Core Lease Agreement remains unchanged.'
-        ) from None
+        raise ValueError('Choose a PDF (.pdf) file to replace the Core Lease Agreement.')
+    name, extension, mime, pdf_bytes, _ = storage.validate_upload(upload)
+    if extension != '.pdf':
+        raise ValueError('Choose a valid PDF (.pdf) file. The current Core Lease Agreement remains unchanged.')
+    pages = _validate_pdf_bytes(pdf_bytes)
 
     extracted = extract_headings_from_pdf(pdf_bytes)
     if extracted:
@@ -501,21 +495,13 @@ def replace(upload):
             base_entries = []
         resolved_headings = validate_headings(base_entries)
 
-    docx_obj = upload_object(docx_bytes, mime, 'docx')
-    pdf_obj = upload_object(pdf_bytes, 'application/pdf', 'pdf')
+    pdf_obj = upload_object(pdf_bytes, mime, 'pdf')
     now_iso = datetime.now(timezone.utc).isoformat()
-    source_docx = dict(
-        docx_obj,
-        id=str(uuid.uuid4()),
-        filename=name,
-        base_version=base['version'],
-        prepared_at=now_iso,
-        prepared_by=int(actor.id),
-    )
     record = dict(
         pdf_obj,
         version=base['version'] + 1,
         pages=pages,
+        filename=name,
         published_at=now_iso,
         published_by=int(actor.id),
         approved_at=now_iso,
@@ -524,8 +510,8 @@ def replace(upload):
         status='published',
         legacy=False,
         legacy_source=False,
-        source_docx=source_docx,
-        pdf_source='auto_converted',
+        source_docx=None,
+        pdf_source='direct_pdf_upload',
         previous_version=base['version'],
         headings=resolved_headings,
     )

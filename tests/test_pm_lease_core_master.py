@@ -269,17 +269,23 @@ class CoreMasterTests(unittest.TestCase):
             self.master.prepare(FileStorage(stream=io.BytesIO(self.word()), filename='OldStagedSecret.docx'))
         self.render_mock.reset_mock()
 
-        # Replace Core Lease UI contains ONLY Choose Word File + Replace, with zero staged/preview/confirmation elements
+        # Replace Core Lease UI contains ONLY Choose PDF File + Replace, with zero Word-upload/conversion or staged elements
         replace_page = self.client.get(f'{self.url}?workspace=replace')
         self.assertEqual(replace_page.status_code, 200, replace_page.text)
         tree = html.fromstring(replace_page.data)
-        self.assertIn('Choose Word File', replace_page.text)
+        self.assertIn('Choose PDF File', replace_page.text)
         buttons = [' '.join(b.text_content().split()) for b in tree.xpath('//section[@aria-label="Replace Core Lease"]//button')]
         self.assertEqual(buttons, ['Replace'])
         file_inputs = tree.xpath('//section[@aria-label="Replace Core Lease"]//input[@type="file"]/@name')
-        self.assertEqual(file_inputs, ['working_docx'])
-        # Ensure removed UI elements and old working copies are completely absent
+        self.assertEqual(file_inputs, ['core_pdf'])
+        file_accept = tree.xpath('//section[@aria-label="Replace Core Lease"]//input[@type="file"]/@accept')
+        self.assertEqual(file_accept, ['.pdf,application/pdf'])
+        # Ensure removed Word-upload/conversion instructions, staged UI, and old working copies are completely absent
         for removed in (
+            'Choose Word File',
+            'working_docx',
+            '.docx',
+            'converted to PDF',
             'OldStagedSecret.docx',
             'working_select',
             'Download Staged Word',
@@ -292,38 +298,44 @@ class CoreMasterTests(unittest.TestCase):
         ):
             self.assertNotIn(removed, replace_page.text)
 
-        # 1. Invalid file format fails cleanly with 400 and retains existing active Core Lease (v1)
+        # 1. Non-PDF uploads (.docx and .txt) fail cleanly with 400 and retain existing active Core Lease (v1)
+        word_rejected = self.client.post(
+            self.url,
+            data={'csrf_token': self.csrf, 'action': 'replace', 'core_pdf': (io.BytesIO(self.word()), 'Revised.docx')},
+            content_type='multipart/form-data',
+        )
+        self.assertEqual(word_rejected.status_code, 400)
+        self.assertIn('remains unchanged', word_rejected.text)
+        self.assertEqual(self.master.current()['version'], 1)
+
         bad_file = self.client.post(
             self.url,
-            data={'csrf_token': self.csrf, 'action': 'replace', 'working_docx': (io.BytesIO(b'not a docx'), 'Wrong.txt')},
+            data={'csrf_token': self.csrf, 'action': 'replace', 'core_pdf': (io.BytesIO(b'not a pdf'), 'Wrong.txt')},
             content_type='multipart/form-data',
         )
         self.assertEqual(bad_file.status_code, 400)
         self.assertEqual(self.master.current()['version'], 1)
 
-        # 2. PDF conversion failure fails cleanly with 400 and retains existing active Core Lease (v1)
-        with patch.object(self.render_mock, 'side_effect', side_effect=RuntimeError('Converter unavailable')):
-            self.render_mock.side_effect = RuntimeError('Converter unavailable')
-            conv_fail = self.client.post(
-                self.url,
-                data={'csrf_token': self.csrf, 'action': 'replace', 'working_docx': (io.BytesIO(self.word()), 'BrokenConvert.docx')},
-                content_type='multipart/form-data',
-            )
-        self.render_mock.side_effect = lambda docx_bytes: self.auto_pdf_bytes
-        self.assertEqual(conv_fail.status_code, 400)
-        self.assertIn('remains unchanged', conv_fail.text)
+        # 2. Corrupt PDF fails cleanly with 400 and retains existing active Core Lease (v1)
+        corrupt_pdf = self.client.post(
+            self.url,
+            data={'csrf_token': self.csrf, 'action': 'replace', 'core_pdf': (io.BytesIO(b'%PDF-1.7\ncorrupt'), 'Broken.pdf')},
+            content_type='multipart/form-data',
+        )
+        self.assertEqual(corrupt_pdf.status_code, 400)
         self.assertEqual(self.master.current()['version'], 1)
 
-        # 3. Valid Word upload activates immediately on Replace, auto-converts PDF, auto-generates clause index,
-        # flashes success message, and returns to View Core Lease
-        uploaded_docx = self.word()
+        # 3. Valid PDF upload activates immediately WITHOUT Word-to-PDF conversion, stores PDF in R2,
+        # auto-generates clause index, flashes success message, and returns to View Core Lease
+        uploaded_pdf = self._make_pdf_with_headings(['1.1 Revised Parties', '2.1 Revised Premises'])
         replaced = self.client.post(
             self.url,
-            data={'csrf_token': self.csrf, 'action': 'replace', 'working_docx': (io.BytesIO(uploaded_docx), 'RevisedCore2026.docx')},
+            data={'csrf_token': self.csrf, 'action': 'replace', 'core_pdf': (io.BytesIO(uploaded_pdf), 'RevisedCore2026.pdf')},
             content_type='multipart/form-data',
         )
         self.assertEqual(replaced.status_code, 302, replaced.text)
         self.assertIn('workspace=view', replaced.location)
+        self.assertEqual(self.render_mock.call_count, 0)
 
         view_after = self.client.get(replaced.location)
         self.assertEqual(view_after.status_code, 200, view_after.text)
@@ -332,10 +344,11 @@ class CoreMasterTests(unittest.TestCase):
 
         v2 = self.master.current()
         self.assertEqual(v2['version'], 2)
-        self.assertEqual(v2['pdf_source'], 'auto_converted')
+        self.assertEqual(v2['pdf_source'], 'direct_pdf_upload')
+        self.assertIsNone(v2['source_docx'])
         self.assertEqual(v2['approved_by'], 7)
         with self.app.test_request_context('/'):
-            self.assertEqual(self.master.read_object(v2, 'pdf'), self.auto_pdf_bytes)
+            self.assertEqual(self.master.read_object(v2, 'pdf'), uploaded_pdf)
             self.assertEqual(
                 self.master.headings(v2)['entries'],
                 [
@@ -343,10 +356,11 @@ class CoreMasterTests(unittest.TestCase):
                     {'reference': '2.1', 'title': 'Revised Premises'},
                 ],
             )
-        # Download Word returns the exact uploaded Word master
+        # Download Word still works via existing PDF-to-Word conversion facility (valid .docx ZIP payload)
         dl_v2_word = self.client.get(self.url + '/2/word')
         self.assertEqual(dl_v2_word.status_code, 200)
-        self.assertEqual(dl_v2_word.data, uploaded_docx)
+        self.assertIn('AIT-Core-Lease-Agreement.docx', dl_v2_word.headers['Content-Disposition'])
+        self.assertTrue(dl_v2_word.data.startswith(b'PK\x03\x04'))
 
     def test_unfinalised_leases_auto_apply_new_master_while_finalised_approved_and_signed_keep_historical_snapshot(self):
         # Helper to insert additional drafts with preserved particulars
@@ -481,12 +495,13 @@ class CoreMasterTests(unittest.TestCase):
             self.assertEqual(len(h3['entries']), 114)  # exact v1 heading index restored!
 
     def test_replace_route_version_race_and_explicit_eligible_draft_update(self):
+        uploaded_pdf = self._make_pdf_with_headings(['1.1 Revised Parties'])
         response = self.client.post(
             self.url,
             data={
                 'csrf_token': self.csrf,
                 'action': 'replace',
-                'working_docx': (io.BytesIO(self.word()), 'Working.docx'),
+                'core_pdf': (io.BytesIO(uploaded_pdf), 'RevisedCore.pdf'),
             },
             content_type='multipart/form-data',
         )
@@ -497,7 +512,7 @@ class CoreMasterTests(unittest.TestCase):
             from werkzeug.datastructures import FileStorage
             with patch.object(self.master, 'current', side_effect=self.master.legacy):
                 with self.assertRaises(ValueError):
-                    self.master.replace(FileStorage(stream=io.BytesIO(self.word()), filename='Concurrent.docx'))
+                    self.master.replace(FileStorage(stream=io.BytesIO(uploaded_pdf), filename='Concurrent.pdf'))
         self.assertEqual(self.master.current()['version'], 2)
         before = copy.deepcopy(self.stored()['items'])
         version = self.stored()['version']

@@ -30,7 +30,7 @@ def admin():
         try:
             action = request.form.get('action')
             if action == 'replace':
-                replace_core_master(request.files.get('working_docx'))
+                replace_core_master(request.files.get('core_pdf'))
                 flash(
                     'Core Lease Agreement replaced. All new and unfinalised leases now use the updated Core Lease Agreement.',
                     'success',

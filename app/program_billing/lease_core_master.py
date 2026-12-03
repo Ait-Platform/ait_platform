@@ -433,22 +433,58 @@ def prepare(upload, override_pdf=None):
     return record
 
 
+def validate_headings(entries):
+    """Validate an automatically extracted or supplied clause-heading list."""
+    result = []
+    seen = set()
+    for entry in entries or []:
+        if not isinstance(entry, Mapping):
+            continue
+        reference = str(entry.get('reference') or '').strip()
+        title = str(entry.get('title') or '').strip()
+        if not re.fullmatch(r'\d+(?:\.\d+)*', reference) or not title or len(title) > 500 or '\x00' in title:
+            raise ValueError('Each clause heading must have a valid clause number and title.')
+        if reference in seen:
+            raise ValueError('Duplicate Core heading reference: ' + reference)
+        seen.add(reference)
+        result.append(dict(reference=reference, title=title))
+    if not result:
+        raise ValueError('Could not generate a valid clause index for the revised Core Lease.')
+    return result
+
+
+def ensure_working_preview(record):
+    """Return PDF bytes for a staged working copy, generating via Word->PDF if needed."""
+    staged_pdf = record.get('preview_pdf')
+    if isinstance(staged_pdf, Mapping) and staged_pdf.get('storage_key'):
+        return read_object(staged_pdf, 'pdf'), staged_pdf
+    docx_bytes = read_object(record, 'docx')
+    from .lease_certificate_render import render_pdf
+    pdf_bytes = render_pdf(docx_bytes)
+    pages = _validate_pdf_bytes(pdf_bytes)
+    return pdf_bytes, dict(
+        pages=pages,
+        source='auto_converted',
+        filename=re.sub(r'\.docx$', '.pdf', record.get('filename') or 'Core-Lease.docx', flags=re.I),
+    )
+
+
 def publish(identifier, upload=None, heading_entries=None, *, approval_confirmed=True):
     """Publish an approved immutable Core Master version from a staged working copy."""
     from . import lease_storage as storage
     actor = require_admin()
     if approval_confirmed is not True:
-        raise ValueError('Explicit administrator approval is required before publishing a revised Core Lease Master.')
+        raise ValueError('Explicit administrator confirmation is required before replacing the Core Lease Agreement.')
     work = working_record(identifier)
     base = current()
     if work['base_version'] != base['version']:
-        raise ValueError('The published Core changed. Prepare the correction against the current version before publishing.')
+        raise ValueError('The active Core Lease changed. Please upload the revised Word document again before confirming.')
     read_object(work, 'docx')
 
     if _has_uploaded_file(upload):
         _, extension, mime, payload, _ = storage.validate_upload(upload)
         if extension != '.pdf':
-            raise ValueError('Publish a PDF rendered from the saved working DOCX.')
+            raise ValueError('Upload a valid PDF file.')
         pages = _validate_pdf_bytes(payload)
         pdf_obj = upload_object(payload, mime, 'pdf')
         pdf_source = 'manual_override'
@@ -463,11 +499,28 @@ def publish(identifier, upload=None, heading_entries=None, *, approval_confirmed
         )
         pdf_source = staged_pdf.get('source', 'auto_converted')
     else:
-        raise ValueError('Select the corrected PDF rendered from the working DOCX, or re-upload the revised Word document with automatic conversion enabled.')
+        try:
+            payload, _ = ensure_working_preview(work)
+            pages = _validate_pdf_bytes(payload)
+            pdf_obj = upload_object(payload, 'application/pdf', 'pdf')
+            pdf_source = 'auto_converted'
+        except Exception:
+            raise ValueError('Automatic PDF conversion is unavailable in this environment. Attach a PDF copy or re-upload the revised Word document.') from None
 
-    resolved_headings = heading_entries
-    if resolved_headings is None:
-        resolved_headings = work.get('extracted_headings') or []
+    if heading_entries is not None:
+        resolved_headings = validate_headings(heading_entries) if heading_entries else []
+    else:
+        extracted = extract_headings_from_pdf(payload)
+        if extracted:
+            resolved_headings = validate_headings(extracted)
+        elif work.get('extracted_headings'):
+            resolved_headings = validate_headings(work['extracted_headings'])
+        else:
+            try:
+                base_entries = headings(base).get('entries', [])
+            except Exception:
+                base_entries = []
+            resolved_headings = validate_headings(base_entries) if base_entries else []
 
     now_iso = datetime.now(timezone.utc).isoformat()
     record = dict(

@@ -3632,3 +3632,22 @@ Focused layout and navigation refinement on `64b8e46e` (**no database migration,
 
 Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **6/6 passed** in `4.42s` (`test_pm_live_refinements_part5.PMLiveRefinementsPart5Tests.test_dashboard_tile_order_and_lease_hub_layout` + `tests/test_pm_hub_refinements_and_collective_owner.py`, including headless Chromium Playwright verification), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
 **Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.
+
+
+## Simplified Lease Master Documents (Single Standard Core Lease Agreement) - 3 December 2026
+
+Simplified **Lease Master Documents** on `ea63e00e` to reflect the principle that AIT maintains one standard Residential Core Lease Agreement while preserving immutable R2 version storage internally (**no database migration, no legal content changes, no deletion of historical records**):
+- **Simplified Admin UI (`templates/program_billing/lease_core_master.html`, `templates/admin/index.html`, `app/program_billing/lease_core_admin.py`):**
+  - Replaced multi-tab versioning UI with three clean menu buttons: **View Core Lease | Download Word | Replace Core Lease**, retaining **Back** to Admin Hub.
+  - **Replace Core Lease** provides a simple 3-step workflow: (1) Upload revised Word document, (2) Automatically generate and display the PDF preview, (3) Confirm replacement.
+  - Preserved existing staged revised documents in R2 (`private/leases/core-master/working/`) and added on-demand `ensure_working_preview()` so an already-staged revised Word document can be previewed and activated immediately without re-uploading.
+  - Removed visible Version History, Restore Previous Version, manual clause-heading maintenance, SHA-256 hashes, and technical version terminology from the UI.
+- **Automatic Clause-Heading Index Generation & Validation (`app/program_billing/lease_core_master.py`):**
+  - Added `validate_headings()` and automatic extraction/validation during `publish()` so confirming a replacement automatically generates and validates the clause-heading index used by Special Conditions / Full Lease without manual entry.
+- **Manager Core Lease Viewer (`templates/program_billing/lease_core_viewer.html`):**
+  - Removed the visible version banner from the property manager's Core Lease viewer while keeping internal cache-busting (`core_v`/`core_h`) and anti-cache HTTP headers intact.
+- **Internal Historical Protection Preserved:**
+  - All historical published versions and objects remain immutable in private R2 storage; finalised, issuance-approved, and signed leases continue to resolve their exact historical Core Lease untouched, while all new and unfinalised leases automatically receive the active replacement without altering captured particulars.
+
+Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **8/8 passed** in `3.67s` (`tests/test_pm_lease_core_master.py`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
+**Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.

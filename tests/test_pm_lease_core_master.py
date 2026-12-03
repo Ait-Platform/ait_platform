@@ -188,8 +188,16 @@ class CoreMasterTests(unittest.TestCase):
         back_hrefs = tree.xpath('//a[contains(normalize-space(.), "Back")]/@href')
         self.assertIn('/admin/', back_hrefs)
         nav_labels = [t.strip() for t in tree.xpath('//nav[@aria-label="Lease Master Documents"]/a/text()')]
-        self.assertEqual(nav_labels, ['View Current Master', 'Upload Revised Master', 'Preview & Publish', 'Version History (1)'])
+        self.assertEqual(nav_labels, ['View Core Lease', 'Download Word', 'Replace Core Lease'])
         self.assertTrue(tree.xpath('//*[@data-viewer-prefix="core-master"]'))
+        # No visible Version History, Restore, manual headings maintenance, SHA-256, or technical version terms
+        for removed_text in ('Version History', 'Restore Previous', 'Restore v1', 'SHA-256', 'Maintain Versioned', 'Version 1'):
+            self.assertNotIn(removed_text, page.text)
+
+        # Property manager Core Lease viewer has no version banner
+        viewer_tpl = (ROOT / 'templates/program_billing/lease_core_viewer.html').read_text(encoding='utf-8')
+        self.assertNotIn('core-master-version-banner', viewer_tpl)
+        self.assertNotIn('Version {{', viewer_tpl)
 
         # Download Current Master (editable Word) & Open PDF
         pdf = self.client.get(self.url + '/1/pdf')
@@ -199,17 +207,17 @@ class CoreMasterTests(unittest.TestCase):
         word_dl = self.client.get(self.url + '/1/word')
         self.assertEqual(word_dl.status_code, 200)
         self.assertIn('attachment', word_dl.headers['Content-Disposition'])
-        self.assertIn('Core-Lease-v1.docx', word_dl.headers['Content-Disposition'])
+        self.assertIn('AIT-Core-Lease-Agreement.docx', word_dl.headers['Content-Disposition'])
         self.assertIn('no-store', word_dl.headers['Cache-Control'])
 
-        # Upload Word-only revised master -> auto-converts to PDF, redirects to Preview, does NOT publish
+        # Upload Word-only revised master -> auto-converts to PDF, redirects to Replace Core Lease with preview, does NOT publish
         uploaded = self.client.post(
             self.url,
             data={'csrf_token': self.csrf, 'action': 'prepare', 'working_docx': (io.BytesIO(self.word()), 'RevisedCore.docx')},
             content_type='multipart/form-data',
         )
         self.assertEqual(uploaded.status_code, 302, uploaded.text)
-        self.assertIn('workspace=preview', uploaded.location)
+        self.assertIn('workspace=replace', uploaded.location)
         self.assertEqual(self.master.current()['version'], 1)
         working = self.master.working_copies()
         self.assertEqual(len(working), 1)
@@ -251,36 +259,38 @@ class CoreMasterTests(unittest.TestCase):
         work = self.master.working_copies()[0]
         self.assertEqual(self.render_mock.call_count, 1)
 
-        # Preview page shows staged PDF viewer and pre-filled extracted clause headings
-        preview_page = self.client.get(f'{self.url}?workspace=preview&working_id={work["id"]}')
-        self.assertEqual(preview_page.status_code, 200, preview_page.text)
-        self.assertIn('1.1 | Revised Parties', preview_page.text)
-        self.assertIn('2.1 | Revised Premises', preview_page.text)
-        self.assertIn('approve_publication', preview_page.text)
+        # Replace Core Lease preserves the existing staged revised document for preview & activation without re-uploading
+        replace_page = self.client.get(f'{self.url}?workspace=replace')
+        self.assertEqual(replace_page.status_code, 200, replace_page.text)
+        self.assertIn('AutoCore.docx', replace_page.text)
+        self.assertIn('core-master-preview', replace_page.text)
+        self.assertIn('Confirm Replacement', replace_page.text)
+        self.assertIn('approve_publication', replace_page.text)
+        # No manual clause-heading textarea or SHA-256 shown on Replace Core Lease
+        self.assertNotIn('name="headings"', replace_page.text)
+        self.assertNotIn('SHA-256', replace_page.text)
 
-        # 2. Explicit administrator approval required before publish (rejected when unchecked)
+        # 2. Explicit administrator confirmation required before replacement (rejected when unchecked)
         unapproved = self.client.post(
             self.url,
             data={
                 'csrf_token': self.csrf,
                 'action': 'publish',
                 'working_id': work['id'],
-                'headings': '1.1 | Revised Parties\n2.1 | Revised Premises',
             },
             content_type='multipart/form-data',
         )
         self.assertEqual(unapproved.status_code, 400)
-        self.assertIn('Explicit administrator approval is required', unapproved.text)
+        self.assertIn('Please confirm replacement', unapproved.text)
         self.assertEqual(self.master.current()['version'], 1)
 
-        # 3. Approved publish activates v2 using auto-converted PDF (no manual PDF upload needed!)
+        # 3. Confirming replacement WITHOUT manual headings automatically extracts & validates the clause index!
         approved = self.client.post(
             self.url,
             data={
                 'csrf_token': self.csrf,
                 'action': 'publish',
                 'working_id': work['id'],
-                'headings': '1.1 | Revised Parties\n2.1 | Revised Premises',
                 'approve_publication': '1',
             },
             content_type='multipart/form-data',
@@ -298,30 +308,34 @@ class CoreMasterTests(unittest.TestCase):
                 {'reference': '2.1', 'title': 'Revised Premises'},
             ])
 
-        # 4. Upload with optional manual PDF override skips auto-conversion
-        override_pdf = self._make_pdf_with_headings(['1.1 Override Parties', '3.1 Override Rental'])
-        up_override = self.client.post(
-            self.url,
-            data={
-                'csrf_token': self.csrf,
-                'action': 'prepare',
-                'working_docx': (io.BytesIO(self.word()), 'OverrideCore.docx'),
-                'override_pdf': (io.BytesIO(override_pdf), 'OverrideCore.pdf'),
-            },
-            content_type='multipart/form-data',
-        )
-        self.assertEqual(up_override.status_code, 302, up_override.text)
-        self.assertEqual(self.render_mock.call_count, 1)  # NOT called again because override PDF supplied!
-        w_ov = next(w for w in self.master.working_copies() if w['filename'] == 'OverrideCore.docx')
-        self.assertEqual(w_ov['preview_pdf']['source'], 'manual_override')
-
+        # 4. Pre-existing staged Word copy without pre-generated preview_pdf can still preview & activate without re-uploading
+        with self.app.test_request_context('/'):
+            from werkzeug.datastructures import FileStorage
+            raw_docx = self.word()
+            legacy_work_obj = self.master.upload_object(raw_docx, self.master.DOCX, 'docx')
+            legacy_work_id = str(uuid.uuid4())
+            legacy_work = dict(
+                legacy_work_obj,
+                id=legacy_work_id,
+                filename='ExistingStaged.docx',
+                base_version=2,
+                prepared_at='2026-12-03T09:00:00+00:00',
+                prepared_by=7,
+            )
+            self.storage.upload(
+                self.master.PREFIX + 'working/' + legacy_work_id + '.json',
+                json.dumps(legacy_work, sort_keys=True).encode(),
+                'application/json',
+            )
+        prev_existing = self.client.get(f'{self.url}/working/{legacy_work_id}/pdf')
+        self.assertEqual(prev_existing.status_code, 200)
+        self.assertEqual(prev_existing.data, self.auto_pdf_bytes)
         pub_v3 = self.client.post(
             self.url,
             data={
                 'csrf_token': self.csrf,
                 'action': 'publish',
-                'working_id': w_ov['id'],
-                'headings': '1.1 | Override Parties\n3.1 | Override Rental',
+                'working_id': legacy_work_id,
                 'approve_publication': '1',
             },
             content_type='multipart/form-data',
@@ -329,9 +343,9 @@ class CoreMasterTests(unittest.TestCase):
         self.assertEqual(pub_v3.status_code, 302, pub_v3.text)
         v3 = self.master.current()
         self.assertEqual(v3['version'], 3)
-        self.assertEqual(v3['pdf_source'], 'manual_override')
         with self.app.test_request_context('/'):
-            self.assertEqual(self.master.read_object(v3, 'pdf'), override_pdf)
+            self.assertEqual(self.master.read_object(v3, 'pdf'), self.auto_pdf_bytes)
+            self.assertEqual(len(self.master.headings(v3)['entries']), 2)
 
     def test_unfinalised_leases_auto_apply_new_master_while_finalised_approved_and_signed_keep_historical_snapshot(self):
         # Helper to insert additional drafts with preserved particulars
@@ -427,19 +441,19 @@ class CoreMasterTests(unittest.TestCase):
         self.assertEqual(self.master.current()['version'], 2)
         objects_before_restore = copy.deepcopy(self.objects)
 
-        # History workspace renders both v2 (Current) and v1 (Previous) with Restore form
-        hist = self.client.get(f'{self.url}?workspace=history')
-        self.assertEqual(hist.status_code, 200, hist.text)
-        self.assertIn('Restore v1', hist.text)
-        self.assertIn('Download Word', hist.text)
+        # Visible UI does NOT expose Version History or Restore buttons, while internal R2 immutability & restore remain intact
+        view_page = self.client.get(self.url)
+        self.assertEqual(view_page.status_code, 200, view_page.text)
+        self.assertNotIn('Restore v1', view_page.text)
+        self.assertNotIn('Version History', view_page.text)
 
-        # Restore without explicit approval checkbox is rejected (400)
+        # Internal restore without explicit approval checkbox is rejected (400)
         denied = self.client.post(
             self.url,
             data={'csrf_token': self.csrf, 'action': 'restore', 'target_version': '1'},
         )
         self.assertEqual(denied.status_code, 400)
-        self.assertIn('Explicit administrator approval is required', denied.text)
+        self.assertIn('Explicit administrator confirmation is required', denied.text)
         self.assertEqual(self.master.current()['version'], 2)
 
         # Approved restore of v1 publishes immutable v3 referencing v1 (retaining v1 & v2 untouched!)

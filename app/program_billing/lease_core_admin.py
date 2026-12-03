@@ -1,4 +1,4 @@
-"""Platform-administrator-only interface over the existing private Core source."""
+"""Platform-administrator-only interface over AIT's standard Residential Core Lease."""
 from io import BytesIO
 from flask import abort, current_app, flash, redirect, request, send_file, url_for
 from app.extensions import db
@@ -24,7 +24,7 @@ from . import lease_storage as storage
 def admin():
     import sys
     from werkzeug.exceptions import HTTPException
-    from .lease_core_master import format_headings, restore
+    from .lease_core_master import restore
     require_admin()
     errors = []
     if request.method == 'POST':
@@ -37,49 +37,47 @@ def admin():
                     request.form.get('headings'),
                     request.form.get('heading_revision'),
                 )
-                flash('Core clause headings updated. The published Core PDF is unchanged.', 'success')
-                return redirect(url_for('billing_bp.lease_core_master', workspace='history'))
+                flash('Core clause index updated.', 'success')
+                return redirect(url_for('billing_bp.lease_core_master', workspace='view'))
             elif action == 'prepare':
                 record = prepare(request.files.get('working_docx'), request.files.get('override_pdf'))
                 if record.get('preview_pdf'):
-                    flash('Revised Word master uploaded and converted for preview. Review the preview and clause headings, then explicitly approve to publish.', 'success')
+                    flash('Revised Word document uploaded and converted for preview. Review the preview below and confirm replacement when ready.', 'success')
                 else:
-                    flash('Revised Word master uploaded. Automatic PDF conversion was unavailable in this environment; attach a PDF export before publishing.', 'warning')
-                return redirect(url_for('billing_bp.lease_core_master', workspace='preview', working_id=record['id']))
+                    flash('Revised Word document uploaded. Automatic PDF conversion was unavailable in this environment; attach a PDF copy below to confirm replacement.', 'warning')
+                return redirect(url_for('billing_bp.lease_core_master', workspace='replace', working_id=record['id']))
             elif action == 'publish':
                 approved = request.form.get('approve_publication') == '1'
                 if not approved:
-                    raise ValueError('Explicit administrator approval is required before publishing a revised Core Lease Master.')
-                parsed_headings = parse_headings(request.form.get('headings'))
-                published = publish(
+                    raise ValueError('Please confirm replacement before activating the revised Core Lease Agreement.')
+                raw_headings = (request.form.get('headings') or '').strip()
+                parsed_headings = parse_headings(raw_headings) if raw_headings else None
+                publish(
                     request.form.get('working_id'),
                     request.files.get('published_pdf'),
                     parsed_headings,
                     approval_confirmed=True,
                 )
                 flash(
-                    f"Core Lease Master v{published['version']} approved and published. New and unfinalised leases now use v{published['version']}; finalised, issuance-approved and signed leases retain their historical master.",
+                    'Core Lease Agreement replaced. All new and unfinalised leases now use the updated Core Lease Agreement; finalised and signed leases remain unchanged.',
                     'success',
                 )
                 return redirect(url_for('billing_bp.lease_core_master', workspace='view'))
             elif action == 'restore':
                 approved = request.form.get('approve_restore') == '1'
                 if not approved:
-                    raise ValueError('Explicit administrator approval is required before restoring a previous Core Lease Master.')
-                restored = restore(request.form.get('target_version'), approval_confirmed=True)
-                flash(
-                    f"Restored Core Lease Master v{restored['restored_from_version']} as immutable v{restored['version']}. Previous versions remain preserved; finalised, issuance-approved and signed leases remain untouched.",
-                    'success',
-                )
-                return redirect(url_for('billing_bp.lease_core_master', workspace='history'))
+                    raise ValueError('Explicit administrator confirmation is required before restoring a previous Core Lease.')
+                restore(request.form.get('target_version'), approval_confirmed=True)
+                flash('Core Lease Agreement restored.', 'success')
+                return redirect(url_for('billing_bp.lease_core_master', workspace='view'))
             elif action == 'update_draft':
                 update_draft(
                     int(request.form.get('property_id', '')),
                     request.form.get('draft_id'),
                     request.form.get('version'),
                 )
-                flash('Eligible draft Core version updated. Finalised, signed and issued leases remain unchanged.', 'success')
-                return redirect(url_for('billing_bp.lease_core_master', workspace='history'))
+                flash('Eligible draft updated.', 'success')
+                return redirect(url_for('billing_bp.lease_core_master', workspace='view'))
             else:
                 abort(400)
         except ValueError as error:
@@ -89,82 +87,50 @@ def admin():
                 raise
             db.session.rollback()
             current_app.logger.exception('Lease Master Documents action failed')
-            errors.append('Private Core storage action failed. No new publication was confirmed. Check the service log; earlier versions remain available.')
+            errors.append('Core Lease storage action failed. The current Core Lease Agreement remains unchanged.')
 
     try:
         versions = publications()
         working = working_copies()
-        heading_rows = [dict(master=row, headings=headings(row)) for row in versions]
     except Exception:
         current_app.logger.exception('Core Lease registry unavailable')
         return render_pm_template(
             'program_billing/lease_core_master.html',
             title='Lease Master Documents',
-            versions=[],
-            working=[],
+            workspace='view',
+            current_master=None,
             eligible_working=[],
             selected_working=None,
-            preview_headings_text='',
-            heading_rows=[],
-            admin_names={},
+            selected_has_preview=False,
             errors=errors + ['The private Core registry is unavailable. Verify existing R2 object read, write and list permissions.'],
         ), 503
 
-    current = versions[-1]
-    eligible_working = [w for w in working if w.get('base_version') == current['version']]
+    current_master = versions[-1]
+    eligible_working = [w for w in working if w.get('base_version') == current_master['version']]
     requested_working_id = (request.values.get('working_id') or '').strip()
     selected_working = next((w for w in eligible_working if w.get('id') == requested_working_id), None)
     if selected_working is None and eligible_working:
         selected_working = eligible_working[0]
-
-    if request.method == 'POST' and request.form.get('action') == 'publish' and 'headings' in request.form:
-        preview_headings_text = request.form.get('headings', '')
-    elif selected_working and selected_working.get('extracted_headings'):
-        preview_headings_text = format_headings(selected_working['extracted_headings'])
-    elif heading_rows:
-        preview_headings_text = format_headings(heading_rows[-1]['headings'].get('entries', []))
-    else:
-        preview_headings_text = ''
+    selected_has_preview = bool(
+        selected_working and isinstance(selected_working.get('preview_pdf'), dict) and selected_working['preview_pdf'].get('storage_key')
+    )
 
     workspace = request.args.get('workspace', 'view')
-    if request.method == 'POST' and errors:
-        post_action = request.form.get('action')
-        if post_action == 'prepare':
-            workspace = 'edit'
-        elif post_action == 'publish':
-            workspace = 'preview'
-        elif post_action in ('restore', 'headings', 'update_draft'):
-            workspace = 'history'
-
-    admin_names = {}
-    try:
-        ids = {
-            int(row[field])
-            for row in versions
-            for field in ('published_by', 'approved_by')
-            if row.get(field) is not None
-        } | {int(row['prepared_by']) for row in working if row.get('prepared_by') is not None}
-        if ids:
-            from app.models.auth import User
-            users = db.session.query(User).filter(User.id.in_(ids)).all()
-            admin_names = {
-                int(u.id): (getattr(u, 'name', None) or getattr(u, 'email', None) or f'Admin #{u.id}')
-                for u in users
-            }
-    except Exception:
-        admin_names = {}
+    if workspace in ('edit', 'preview', 'publish', 'replace'):
+        workspace = 'replace'
+    else:
+        workspace = 'view'
+    if request.method == 'POST' and errors and request.form.get('action') in ('prepare', 'publish'):
+        workspace = 'replace'
 
     return render_pm_template(
         'program_billing/lease_core_master.html',
         title='Lease Master Documents',
         workspace=workspace,
-        versions=versions,
-        working=working,
+        current_master=current_master,
         eligible_working=eligible_working,
         selected_working=selected_working,
-        preview_headings_text=preview_headings_text,
-        heading_rows=heading_rows,
-        admin_names=admin_names,
+        selected_has_preview=selected_has_preview,
         errors=errors,
     ), 400 if errors else 200
 
@@ -188,14 +154,14 @@ def file(version, kind):
         BytesIO(payload),
         mimetype=mime,
         as_attachment=(kind == 'word'),
-        download_name='Core-Lease-v' + str(version) + ('.docx' if kind == 'word' else '.pdf'),
+        download_name='AIT-Core-Lease-Agreement' + ('.docx' if kind == 'word' else '.pdf'),
         max_age=0,
     )
 
 
 @billing_bp.get('/billing/admin/core-lease-master/working/<working_id>/<kind>', endpoint='lease_core_master_working_file')
 def working_file(working_id, kind):
-    from .lease_core_master import working_record
+    from .lease_core_master import ensure_working_preview, working_record
     require_admin()
     if kind not in ('pdf', 'word'):
         abort(404)
@@ -209,18 +175,18 @@ def working_file(working_id, kind):
             BytesIO(payload),
             mimetype=DOCX,
             as_attachment=True,
-            download_name=record.get('filename') or f'Core-Lease-Working-{working_id}.docx',
+            download_name=record.get('filename') or 'Revised-Core-Lease.docx',
             max_age=0,
         )
-    staged_pdf = record.get('preview_pdf')
-    if not isinstance(staged_pdf, dict) or not staged_pdf.get('storage_key'):
+    try:
+        payload, meta = ensure_working_preview(record)
+    except Exception:
         abort(404)
-    payload = read_object(staged_pdf, 'pdf')
     return send_file(
         BytesIO(payload),
         mimetype='application/pdf',
         as_attachment=False,
-        download_name=staged_pdf.get('filename') or f'Core-Lease-Preview-{working_id}.pdf',
+        download_name=(meta or {}).get('filename') or 'Revised-Core-Lease-Preview.pdf',
         max_age=0,
     )
 
@@ -232,7 +198,9 @@ def private(response):
         'billing_bp.lease_core_master_file',
         'billing_bp.lease_core_master_working_file',
     ):
-        response.headers['Cache-Control'] = 'private, no-store'
+        response.headers['Cache-Control'] = 'private, no-store, no-cache, must-revalidate, max-age=0'
+        response.headers['Pragma'] = 'no-cache'
+        response.headers['Expires'] = '0'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'same-origin'
     return response

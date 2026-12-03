@@ -1,15 +1,333 @@
-{% extends 'layout.html' %}
-{% block content %}<link rel="stylesheet" href="{{ url_for('static',filename='css/lease_kit.css') }}"><div class="mx-auto my-6 max-w-5xl overflow-hidden rounded-xl bg-white shadow"><div class="h-2 bg-blue-300"></div><div class="p-6">
-{% include 'partials/flash_messages.html' %}<div class="flex items-center justify-between gap-3"><h1 class="text-2xl font-semibold">Core Lease Master</h1><a class="rounded bg-slate-100 px-3 py-2" href="{{ url_for('billing_bp.admin_dashboard') }}">Back</a></div>
-<nav class="mt-4 flex flex-wrap justify-end gap-2" aria-label="Core Lease Master"><a class="rounded bg-blue-100 px-3 py-2" href="{{ url_for('billing_bp.lease_core_master',workspace='view') }}">View Core Lease</a><a class="rounded bg-yellow-100 px-3 py-2" href="{{ url_for('billing_bp.lease_core_master',workspace='edit') }}">Edit Core Lease</a><a class="rounded bg-green-100 px-3 py-2" href="{{ url_for('billing_bp.lease_core_master',workspace='publish') }}">Publish New Version</a></nav>
-{% for error in errors %}<p class="mt-3 text-red-800" role="alert">{{ error }}</p>{% endfor %}
-{% if versions %}{% set current=versions|last %}<p class="mt-4">Version {{ current.version }} · Published: {{ current.published_at or 'Original publication date not recorded' }} · Status: Current published master</p>
-{% set workspace=request.args.get('workspace','view') %}
-{% if workspace=='edit' %}<h2 class="mt-5 font-semibold">Prepare corrections</h2><p class="mt-2">Download the working Word document, edit it in Word, and save a revised DOCX. The published PDF remains unchanged. For version 1, Word is converted from the approved PDF: check wording, tables, numbering and layout carefully.</p><a class="mt-3 inline-block underline text-blue-800" href="{{ url_for('billing_bp.lease_core_master_file',version=current.version,kind='word') }}">Download editable Word</a>
-<form method="post" enctype="multipart/form-data" class="mt-4"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="prepare"><label class="block">Revised working DOCX<input type="file" name="working_docx" accept=".docx" required autofocus class="mt-1 block rounded border border-slate-300 p-2"></label><button class="mt-3 rounded bg-blue-100 px-3 py-2">Save Working Copy</button></form>
-{% elif workspace=='publish' %}<h2 class="mt-5 font-semibold">Publish an immutable version</h2><p class="mt-2">Save the revised working Word document as PDF. Upload that PDF here. The published PDF is the sole Core used for new leases; its paired DOCX is retained for future editing. Existing drafts retain their pinned version.</p>
-<form method="post" enctype="multipart/form-data" class="mt-4"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="publish"><label class="block">Saved working copy<select name="working_id" required autofocus class="mt-1 block rounded border border-slate-300 p-2">{% for work in working if work.base_version==current.version %}<option value="{{ work.id }}">{{ work.filename }} · {{ work.prepared_at }}</option>{% endfor %}</select></label><label class="mt-3 block">PDF rendered from that working copy<input type="file" name="published_pdf" accept=".pdf,application/pdf" required class="mt-1 block rounded border border-slate-300 p-2"></label><label class="mt-3 block">Actual clause numbers and headings (number | heading per line)<textarea name="headings" required rows="12" class="block w-full rounded border border-slate-300 p-2"></textarea></label><button class="mt-3 rounded bg-green-100 px-3 py-2">Publish New Version</button></form>
-<details class="mt-5"><summary>Explicitly update an eligible draft to the current Core</summary><p>Signed or issued particulars are excluded. This does not overwrite any historical PDF.</p><form method="post" class="mt-3"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="update_draft">{% for field,label in [('property_id','Property ID'),('draft_id','Draft ID'),('version','Current draft version')] %}<label class="mt-2 block">{{ label }}<input name="{{ field }}" required class="block rounded border border-slate-300 p-2"></label>{% endfor %}<button class="mt-3 rounded bg-yellow-100 px-3 py-2">Update Eligible Draft</button></form></details>
-{% else %}{% with viewer_prefix='core-master',viewer_pdf_url=url_for('billing_bp.lease_core_master_file',version=current.version,kind='pdf'),viewer_label='Published Core Lease' %}{% include 'program_billing/lease_core_viewer.html' %}{% endwith %}{% endif %}
-<details class="mt-5"><summary>Maintain versioned Core clause headings</summary><p>References and headings only. This does not change the published Core PDF.</p>{% for row in heading_rows|default([]) %}<form method="post" class="mt-4"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="headings"><input type="hidden" name="core_version" value="{{ row.master.version }}"><input type="hidden" name="heading_revision" value="{{ row.headings.revision }}"><label>Core version {{ row.master.version }} — heading revision {{ row.headings.revision }}<textarea name="headings" rows="12" class="block w-full rounded border border-slate-300 p-2" required>{% for entry in row.headings.entries %}{{ entry.reference }} | {{ entry.title }}{{ '\n' }}{% endfor %}</textarea></label><button class="mt-2 rounded bg-blue-100 px-3 py-2">Save Headings</button></form>{% endfor %}</details><h2 class="mt-5 font-semibold">Published version history</h2><table class="mt-2 w-full text-left"><thead><tr><th>Version</th><th>Publication date</th><th>Administrator</th><th>Document</th></tr></thead><tbody>{% for record in versions|reverse %}<tr><td class="py-2">{{ record.version }}{{ ' (current)' if record.version==current.version else '' }}</td><td>{{ record.published_at or 'Not recorded (legacy source)' }}</td><td>{{ record.published_by or 'Legacy approved source' }}</td><td><a class="underline text-blue-800" target="_blank" rel="noopener" href="{{ url_for('billing_bp.lease_core_master_file',version=record.version,kind='pdf') }}">Open PDF</a></td></tr>{% endfor %}</tbody></table>
-{% endif %}</div></div><script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script><script src="{{ url_for('static',filename='js/lease_kit.js') }}" defer></script>{% endblock %}
+{% extends "admin/admin_layout.html" %}
+
+{% block admin_page_title %}Lease Master Documents{% endblock %}
+{% block admin_title %}Lease Master Documents{% endblock %}
+{% block admin_color %}bg-slate-800{% endblock %}
+{% block admin_back_url %}{{ url_for('admin_bp.index') }}{% endblock %}
+{% block admin_back_text %}Back{% endblock %}
+
+{% block admin_content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/lease_kit.css') }}">
+
+{% set active_workspace = workspace|default(request.args.get('workspace', 'view')) %}
+{% if active_workspace == 'publish' %}{% set active_workspace = 'preview' %}{% endif %}
+
+<div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+  <nav class="flex flex-wrap items-center gap-2" aria-label="Lease Master Documents">
+    <a href="{{ url_for('billing_bp.lease_core_master', workspace='view') }}"
+       class="inline-flex items-center rounded-lg px-3.5 py-2 text-sm font-semibold border transition-colors {{ 'bg-slate-800 text-white border-slate-800' if active_workspace=='view' else 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50' }}">
+      View Current Master
+    </a>
+    <a href="{{ url_for('billing_bp.lease_core_master', workspace='edit') }}"
+       class="inline-flex items-center rounded-lg px-3.5 py-2 text-sm font-semibold border transition-colors {{ 'bg-slate-800 text-white border-slate-800' if active_workspace=='edit' else 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50' }}">
+      Upload Revised Master
+    </a>
+    <a href="{{ url_for('billing_bp.lease_core_master', workspace='preview', working_id=selected_working.id if selected_working else None) }}"
+       class="inline-flex items-center rounded-lg px-3.5 py-2 text-sm font-semibold border transition-colors {{ 'bg-slate-800 text-white border-slate-800' if active_workspace=='preview' else 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50' }}">
+      Preview &amp; Publish{% if eligible_working %} ({{ eligible_working|length }}){% endif %}
+    </a>
+    <a href="{{ url_for('billing_bp.lease_core_master', workspace='history') }}"
+       class="inline-flex items-center rounded-lg px-3.5 py-2 text-sm font-semibold border transition-colors {{ 'bg-slate-800 text-white border-slate-800' if active_workspace=='history' else 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50' }}">
+      Version History ({{ versions|length }})
+    </a>
+  </nav>
+
+  {% if versions %}
+  {% set current = versions|last %}
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="{{ url_for('billing_bp.lease_core_master_file', version=current.version, kind='word') }}"
+       class="inline-flex items-center rounded-lg bg-orange-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-orange-700 transition-colors">
+      Download Current Master (Word)
+    </a>
+    <a href="{{ url_for('billing_bp.lease_core_master_file', version=current.version, kind='pdf') }}" target="_blank" rel="noopener"
+       class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
+      Open Current PDF
+    </a>
+  </div>
+  {% endif %}
+</div>
+
+{% if errors %}
+<div role="alert" class="mt-4 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+  <ul class="list-disc pl-5 space-y-1">
+    {% for error in errors %}<li>{{ error }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{% if versions %}
+{% set current = versions|last %}
+<div class="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 flex flex-wrap items-center justify-between gap-2">
+  <div>
+    <span class="font-semibold text-slate-900">Active Residential Core Lease Master:</span>
+    <span class="ml-1 inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">Version {{ current.version }}</span>
+    {% if current.restored_from_version %}
+    <span class="ml-1 inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">Restored from v{{ current.restored_from_version }}</span>
+    {% endif %}
+    <span class="ml-2 text-slate-600">Pages: {{ current.pages }} &middot; Published: {{ current.published_at or 'Legacy baseline' }} &middot; SHA-256: <code class="text-xs">{{ current.sha256[:12] }}</code></span>
+  </div>
+  <div class="text-xs text-slate-500">
+    Applies automatically to new &amp; unfinalised leases. Finalised, issuance-approved &amp; signed leases retain their historical master.
+  </div>
+</div>
+
+{% if active_workspace == 'edit' %}
+<section class="mt-6 space-y-5" aria-label="Upload Revised Master">
+  <div>
+    <h2 class="text-lg font-semibold text-slate-900">Upload Revised Master (Word)</h2>
+    <p class="mt-1 text-sm text-slate-600">
+      1. Download the current editable Word master, make approved legal edits in Microsoft Word, and upload the revised <code>.docx</code> below.
+      Uploading stages a private working copy and automatically converts it to PDF for review; it does <strong>not</strong> activate or publish until explicitly approved.
+      {% if current.legacy %}
+      For Version 1, the editable Word download is converted from the baseline PDF: review formatting, numbering and tables carefully before uploading.
+      {% endif %}
+    </p>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" class="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="prepare">
+
+    <div>
+      <label for="working_docx" class="block text-sm font-semibold text-slate-800">Revised Master Word Document (.docx) <span class="text-red-600">*</span></label>
+      <input id="working_docx" type="file" name="working_docx" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required
+             class="mt-1.5 block w-full rounded-md border border-slate-300 bg-white p-2 text-sm">
+    </div>
+
+    <div class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+      <label for="override_pdf" class="block text-sm font-semibold text-slate-800">Optional PDF Override (.pdf)</label>
+      <p class="mt-1 text-xs text-slate-600">Leave blank to automatically convert the uploaded Word document to PDF. Supply a Word-exported PDF only if you require an exact manual typography override.</p>
+      <input id="override_pdf" type="file" name="override_pdf" accept=".pdf,application/pdf"
+             class="mt-2 block w-full rounded-md border border-slate-300 bg-white p-2 text-sm">
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3 pt-1">
+      <button type="submit" class="inline-flex items-center rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition-colors">
+        Upload &amp; Preview Revised Master
+      </button>
+      <a href="{{ url_for('billing_bp.lease_core_master_file', version=current.version, kind='word') }}"
+         class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
+        Download Current Master (Word)
+      </a>
+    </div>
+  </form>
+</section>
+
+{% elif active_workspace == 'preview' %}
+<section class="mt-6 space-y-6" aria-label="Preview and Publish Revised Master">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="text-lg font-semibold text-slate-900">Preview Revised Master &amp; Publish Approved Version</h2>
+      <p class="mt-1 text-sm text-slate-600">Inspect the staged revised document and verify the clause-heading index before giving explicit administrator approval to publish as <strong>Version {{ current.version + 1 }}</strong>.</p>
+    </div>
+  </div>
+
+  {% if eligible_working %}
+  <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+    <form method="get" action="{{ url_for('billing_bp.lease_core_master') }}" class="flex flex-wrap items-end gap-3">
+      <input type="hidden" name="workspace" value="preview">
+      <div class="flex-1 min-w-[260px]">
+        <label for="working_select" class="block text-xs font-semibold uppercase tracking-wide text-slate-600">Staged Revised Master (based on Version {{ current.version }})</label>
+        <select id="working_select" name="working_id" onchange="this.form.submit()" class="mt-1">
+          {% for work in eligible_working %}
+          <option value="{{ work.id }}" {% if selected_working and selected_working.id == work.id %}selected{% endif %}>
+            {{ work.filename }} &middot; Uploaded {{ work.prepared_at }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      {% if selected_working %}
+      <a href="{{ url_for('billing_bp.lease_core_master_working_file', working_id=selected_working.id, kind='word') }}"
+         class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">
+        Download Staged Word
+      </a>
+      {% if selected_working.preview_pdf %}
+      <a href="{{ url_for('billing_bp.lease_core_master_working_file', working_id=selected_working.id, kind='pdf') }}" target="_blank" rel="noopener"
+         class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">
+        Open Staged PDF
+      </a>
+      {% endif %}
+      {% endif %}
+    </form>
+
+    {% if selected_working %}
+    <div class="mt-3 text-xs text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+      <span><strong>Word File:</strong> {{ selected_working.filename }} (SHA-256 <code>{{ selected_working.sha256[:12] }}</code>)</span>
+      <span><strong>Uploaded by:</strong> {{ admin_names.get(selected_working.prepared_by, 'Admin #' ~ selected_working.prepared_by) }}</span>
+      {% if selected_working.preview_pdf %}
+      <span><strong>Preview PDF:</strong> {{ selected_working.preview_pdf.pages }} page(s) &middot; {{ 'Manual PDF override' if selected_working.preview_pdf.source == 'manual_override' else 'Automatic Word-to-PDF conversion' }} &middot; SHA-256 <code>{{ selected_working.preview_pdf.sha256[:12] }}</code></span>
+      {% else %}
+      <span class="text-amber-800 font-semibold">Automatic PDF preview unavailable in this environment — attach a PDF override below to publish.</span>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% if selected_working and selected_working.preview_pdf %}
+  <div class="rounded-xl border border-slate-200 bg-white p-4">
+    <h3 class="text-sm font-semibold text-slate-800 mb-3">Staged Revised Master Preview (Not Yet Published)</h3>
+    {% with viewer_prefix='core-master-preview', viewer_pdf_url=url_for('billing_bp.lease_core_master_working_file', working_id=selected_working.id, kind='pdf'), viewer_label='Staged Revised Core Lease Preview' %}
+      {% include 'program_billing/lease_core_viewer.html' %}
+    {% endwith %}
+  </div>
+  {% endif %}
+
+  {% if selected_working %}
+  <form method="post" enctype="multipart/form-data" class="rounded-xl border border-emerald-200 bg-emerald-50/40 p-5 space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="publish">
+    <input type="hidden" name="working_id" value="{{ selected_working.id }}">
+
+    <div>
+      <h3 class="text-base font-semibold text-slate-900">Approve &amp; Publish as Version {{ current.version + 1 }}</h3>
+      <p class="mt-1 text-sm text-slate-600">Verify the clause-heading index below matches the revised document exactly (one <code>clause_number | heading</code> per line). Publishing automatically makes Version {{ current.version + 1 }} active for new and unfinalised leases while keeping finalised, issuance-approved and signed leases on their historical master.</p>
+    </div>
+
+    <div>
+      <label for="publish_headings" class="block text-sm font-semibold text-slate-800">
+        Clause Heading Index for Version {{ current.version + 1 }} <span class="text-red-600">*</span>
+        {% if selected_working.headings_extracted %}
+        <span class="ml-2 inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800">Extracted from revised PDF — please verify</span>
+        {% else %}
+        <span class="ml-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Pre-filled from Version {{ current.version }} — update to match revised document</span>
+        {% endif %}
+      </label>
+      <textarea id="publish_headings" name="headings" rows="12" required class="mt-1.5 font-mono text-xs">{{ preview_headings_text }}</textarea>
+    </div>
+
+    <div class="rounded-lg border border-slate-200 bg-white p-3.5">
+      <label for="published_pdf" class="block text-sm font-semibold text-slate-800">
+        Optional PDF Override at Publication {% if not selected_working.preview_pdf %}<span class="text-red-600">* (Required because auto-preview was unavailable)</span>{% endif %}
+      </label>
+      <p class="mt-0.5 text-xs text-slate-600">Leave blank to publish the exact staged preview PDF shown above, or attach a Word-exported PDF to override it.</p>
+      <input id="published_pdf" type="file" name="published_pdf" accept=".pdf,application/pdf" {% if not selected_working.preview_pdf %}required{% endif %}
+             class="mt-1.5 block w-full rounded-md border border-slate-300 bg-white p-2 text-sm">
+    </div>
+
+    <label class="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 p-3.5 text-sm text-amber-950 cursor-pointer">
+      <input type="checkbox" name="approve_publication" value="1" required class="mt-1 h-4 w-4 rounded border-amber-400">
+      <span>
+        <strong>Explicit Administrator Approval:</strong> I have previewed the revised Residential Core Lease Master and verified that the clause-heading index matches the revised document. I approve publishing Version {{ current.version + 1 }} for new and unfinalised leases.
+      </span>
+    </label>
+
+    <div>
+      <button type="submit" class="inline-flex items-center rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors">
+        Publish Approved Master (Version {{ current.version + 1 }})
+      </button>
+    </div>
+  </form>
+  {% endif %}
+  {% else %}
+  <div class="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+    No revised working master has been uploaded against Version {{ current.version }} yet.
+    <a href="{{ url_for('billing_bp.lease_core_master', workspace='edit') }}" class="ml-1 font-semibold underline">Upload Revised Master</a> first to preview and publish.
+  </div>
+  {% endif %}
+</section>
+
+{% elif active_workspace == 'history' %}
+<section class="mt-6 space-y-6" aria-label="Version History">
+  <div>
+    <h2 class="text-lg font-semibold text-slate-900">Immutable Version History</h2>
+    <p class="mt-1 text-sm text-slate-600">Every published version is stored immutably in private Cloudflare R2 storage. Restoring a previous version publishes a new sequential version referencing the verified historical master without overwriting or deleting any prior version or altering finalised/signed leases.</p>
+  </div>
+
+  <div class="overflow-x-auto rounded-xl border border-slate-200">
+    <table class="min-w-full divide-y divide-slate-200 text-sm">
+      <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
+        <tr>
+          <th class="px-4 py-3">Version</th>
+          <th class="px-4 py-3">Status</th>
+          <th class="px-4 py-3">Published / Approved</th>
+          <th class="px-4 py-3">Administrator</th>
+          <th class="px-4 py-3">Pages / SHA-256</th>
+          <th class="px-4 py-3">Documents &amp; Restore</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100 bg-white">
+        {% for record in versions|reverse %}
+        <tr>
+          <td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">v{{ record.version }}</td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            {% if record.version == current.version %}
+            <span class="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">Current</span>
+            {% else %}
+            <span class="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">Previous</span>
+            {% endif %}
+            {% if record.restored_from_version %}
+            <span class="ml-1 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Restored from v{{ record.restored_from_version }}</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 text-slate-600 whitespace-nowrap">{{ record.published_at or 'Legacy baseline' }}</td>
+          <td class="px-4 py-3 text-slate-700 whitespace-nowrap">
+            {% if record.published_by is not none %}
+              {{ admin_names.get(record.published_by, 'Admin #' ~ record.published_by) }}
+            {% else %}
+              Legacy approved source
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 text-slate-600 whitespace-nowrap">
+            {{ record.pages }}p &middot; <code class="text-xs">{{ record.sha256[:12] }}</code>
+          </td>
+          <td class="px-4 py-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <a class="text-blue-700 font-medium hover:underline" target="_blank" rel="noopener"
+                 href="{{ url_for('billing_bp.lease_core_master_file', version=record.version, kind='pdf') }}">Open PDF</a>
+              <a class="text-blue-700 font-medium hover:underline"
+                 href="{{ url_for('billing_bp.lease_core_master_file', version=record.version, kind='word') }}">Download Word</a>
+              {% if record.version != current.version %}
+              <form method="post" class="inline-flex flex-wrap items-center gap-2 border-l border-slate-200 pl-3">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="restore">
+                <input type="hidden" name="target_version" value="{{ record.version }}">
+                <label class="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                  <input type="checkbox" name="approve_restore" value="1" required class="h-3.5 w-3.5 rounded border-slate-300">
+                  <span>Confirm restore</span>
+                </label>
+                <button type="submit" class="inline-flex items-center rounded-md bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700">
+                  Restore v{{ record.version }}
+                </button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <details class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+    <summary class="cursor-pointer font-semibold text-slate-800">Maintain Versioned Core Clause Headings</summary>
+    <p class="mt-2 text-xs text-slate-600">References and headings only (one <code>clause_number | heading</code> per line). Updating a heading revision never alters the immutable published Core PDF.</p>
+    {% for row in heading_rows|default([])|reverse %}
+    <form method="post" class="mt-4 rounded-lg border border-slate-200 bg-white p-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="headings">
+      <input type="hidden" name="core_version" value="{{ row.master.version }}">
+      <input type="hidden" name="heading_revision" value="{{ row.headings.revision }}">
+      <label class="block text-sm font-semibold text-slate-800">
+        Version {{ row.master.version }} &mdash; Heading Revision {{ row.headings.revision }}
+        <textarea name="headings" rows="10" class="mt-1.5 font-mono text-xs" required>{% for entry in row.headings.entries %}{{ entry.reference }} | {{ entry.title }}{{ '\n' }}{% endfor %}</textarea>
+      </label>
+      <button type="submit" class="mt-2 inline-flex items-center rounded-lg bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-900">
+        Save Headings
+      </button>
+    </form>
+    {% endfor %}
+  </details>
+</section>
+
+{% else %}
+<section class="mt-6" aria-label="Current Published Master">
+  {% with viewer_prefix='core-master', viewer_pdf_url=url_for('billing_bp.lease_core_master_file', version=current.version, kind='pdf'), viewer_label='Published Core Lease Master' %}
+    {% include 'program_billing/lease_core_viewer.html' %}
+  {% endwith %}
+</section>
+{% endif %}
+{% endif %}
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+<script src="{{ url_for('static', filename='js/lease_kit.js') }}" defer></script>
+{% endblock %}

@@ -94,7 +94,11 @@ def store(draft,kind,filename,mime,payload,metadata,*,continuation=False,payload
     entry=dict(metadata,id=str(identifier),kind=kind,version=version,uploaded_by=int(current_user.id),uploaded_at=now(),
         state='pending',signature_status='not-verified',filename=filename,sha256=sha256(payload).hexdigest())
     history['documents'].append(entry)
-    items=deepcopy(draft['items']);items['_lease_history']=history
+    items=deepcopy(draft['items'])
+    if kind=='signed_original':
+        from .lease_core_master import freeze_snapshot
+        items=freeze_snapshot(items,draft=draft)
+    items['_lease_history']=history
     db.session.execute(text("""INSERT INTO bil_lease_document
         (id,draft_id,property_id,manager_id,item_key,storage_key,filename,mime_type,size_bytes,sha256)
         VALUES (:id,:d,:p,:u,:item,:key,:filename,:mime,:size,:hash)"""),
@@ -272,6 +276,8 @@ def history(property_id):
                 if changed_tenants:
                     items.setdefault('_parties',{})['lessees']=draft_lessees
                     items['_parties']['lessee']=deepcopy(draft_lessees[0])
+            from .lease_core_master import freeze_snapshot
+            items=freeze_snapshot(items,draft=draft)
             items['_lease_kind']=lease_kind
             items['_lease_finalisation']=dict(
                 schema_version=1,

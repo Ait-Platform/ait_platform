@@ -3616,3 +3616,19 @@ Investigated and resolved why existing unfinalised leases could still display Ve
 
 Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **11/11 passed** in `6.74s` (`tests/test_pm_lease_core_master.py` **8/8** + `tests/test_pm_lease_terminology_and_owner_sync.py` **3/3**), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
 **Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.
+
+
+## Lease Hub & Lease Data Capture Layout and Workspace Refinements - 3 December 2026
+
+Focused layout and navigation refinement on `64b8e46e` (**no database migration, no business-logic or validation changes**):
+- **Lease Hub (`templates/program_billing/lease_management.html`):**
+  - Removed the **Close** button (`#lease-hub-close`) and its unused state script while retaining **Data Capture**, **View Lease**, **Back**, **Property Details**, and the **Collective Owner Name** popup modal.
+- **Lease Data Capture (`templates/program_billing/lease_capture_section.html`, `app/static/css/lease_capture.css`, `app/static/js/lease_capture.js`, `app/program_billing/lease_certificate_view.py`):**
+  - Displayed the selected property heading as **`Property: <name>`** (`#capture-property-heading.capture-property-heading`) in a larger (`20px`), darker (`#0f172a`), bold (`700`) font.
+  - Retained **View Lease** and **Back** in their existing top-right header positions and retained all seven existing coloured menu buttons (**Parties**, **Premises**, **Lease Period**, **Financial**, **Banking**, **Special Conditions**, **Signing**) as permanent workspace selectors.
+  - Rendered the active section inside a distinct AIT workspace panel (`#capture-workspace.capture-workspace`) immediately below the permanent menu, with the workspace heading on the left and **Save** (or **+ Add SC** on Special Conditions) and **Close** (`#capture-close`) on the right.
+  - Clicking **Close** collapses `#capture-workspace` (`?closed=1`), clears `aria-current="page"` on the menu, and leaves `Property: <name>` and all seven permanent menu buttons visible; clicking any section button replaces the open workspace (one workspace active at a time).
+  - Protected unsaved changes via `#capture-unsaved-dialog` (**Save and Continue** supporting `capture_return='close'`, **Discard and Continue**, and **Continue editing**) when closing or switching sections.
+
+Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **6/6 passed** in `4.42s` (`test_pm_live_refinements_part5.PMLiveRefinementsPart5Tests.test_dashboard_tile_order_and_lease_hub_layout` + `tests/test_pm_hub_refinements_and_collective_owner.py`, including headless Chromium Playwright verification), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
+**Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.

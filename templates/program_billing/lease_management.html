@@ -17,7 +17,6 @@
       <nav id="lease-hub-actions" aria-label="Lease Hub actions" class="mt-4 flex flex-wrap items-center justify-end gap-2 border-b border-slate-200 pb-4">
         <a href="{{ url_for('billing_bp.lease_certificate_edit', property_id=selected_property.id, draft_id=lease_draft.id if lease_draft else None) }}" class="inline-flex items-center rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-blue-100 transition">Data Capture</a>
         <a href="{{ url_for('billing_bp.lease_live_view', property_id=selected_property.id, draft_id=lease_draft.id if lease_draft else None) }}" class="inline-flex items-center rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-100 transition">View Lease</a>
-        <button type="button" id="lease-hub-close" disabled class="ml-2 inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition disabled:cursor-not-allowed disabled:opacity-40">Close</button>
       </nav>
 
       <section id="property-details" class="mt-6 rounded-xl border border-slate-200 bg-slate-50/50 p-5">
@@ -94,25 +93,17 @@
 </div>
 <script>
 (function () {
-  const closeBtn = document.getElementById('lease-hub-close');
   const openModalBtn = document.getElementById('open-collective-owner-modal');
   const modal = document.getElementById('collective-owner-modal');
   const cancelBtn = document.getElementById('cancel-collective-owner-modal');
   const input = document.getElementById('collective-owner-name');
   const details = document.getElementById('property-details');
 
-  function syncCloseState() {
-    if (!closeBtn) return;
-    const hasOpenWorkspace = Boolean(modal && modal.open);
-    closeBtn.disabled = !hasOpenWorkspace;
-  }
-
-  function closeActiveWorkspace() {
+  function closeCollectiveModal() {
     if (modal && modal.open) {
       if (input) input.value = input.dataset.savedValue || '';
       modal.close();
     }
-    syncCloseState();
     if (details) details.hidden = false;
   }
 
@@ -120,7 +111,6 @@
     openModalBtn.addEventListener('click', () => {
       if (input) input.value = input.dataset.savedValue || '';
       modal.showModal();
-      syncCloseState();
       if (input) {
         input.focus();
         input.select();
@@ -128,18 +118,13 @@
     });
   }
   if (cancelBtn) {
-    cancelBtn.addEventListener('click', closeActiveWorkspace);
-  }
-  if (closeBtn) {
-    closeBtn.addEventListener('click', closeActiveWorkspace);
+    cancelBtn.addEventListener('click', closeCollectiveModal);
   }
   if (modal) {
-    modal.addEventListener('close', syncCloseState);
     modal.addEventListener('cancel', () => {
       if (input) input.value = input.dataset.savedValue || '';
     });
   }
-  syncCloseState();
 })();
 </script>
 {% endblock %}

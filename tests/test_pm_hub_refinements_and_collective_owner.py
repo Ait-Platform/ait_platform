@@ -203,14 +203,12 @@ class PropertyOwnerAndLeaseHubRefinementTests(unittest.TestCase):
         self.assertNotIn('Change Property', resp.text)
         self.assertEqual(tree.xpath('//a[normalize-space()="Back"]/@href'), ['/billing/dashboard?property_id=26'])
 
-        # Right-aligned below Back: Data Capture | View Lease | Close (disabled on clean hub); Create Lease removed
+        # Right-aligned below Back: Data Capture | View Lease (Close removed); Create Lease removed
         nav = tree.get_element_by_id('lease-hub-actions')
         self.assertIn('justify-end', nav.get('class', ''))
         nav_actions = [el.text_content().strip() for el in nav.xpath('./*')]
-        self.assertEqual(nav_actions, ['Data Capture', 'View Lease', 'Close'])
-        close_btn = tree.get_element_by_id('lease-hub-close')
-        self.assertEqual(close_btn.text_content().strip(), 'Close')
-        self.assertIsNotNone(close_btn.get('disabled'))
+        self.assertEqual(nav_actions, ['Data Capture', 'View Lease'])
+        self.assertFalse(tree.xpath('//*[@id="lease-hub-close"]'))
         self.assertNotIn('Create Lease', resp.text)
         for removed in ('Bank', 'Addendum', 'Output', 'Signed Copy'):
             self.assertNotIn(removed, nav_actions)
@@ -318,18 +316,16 @@ class PropertyOwnerAndLeaseHubRefinementTests(unittest.TestCase):
                 self.assertTrue(page.locator('#po-workspace-register').is_hidden())
                 self.assertTrue(page.locator('#po-btn-close').is_disabled())
 
-                # 2) Lease Hub: Close disabled initially; clicking + Add opens modal; Cancel closes without saving
+                # 2) Lease Hub: Close removed; clicking + Add opens modal; Cancel closes without saving
                 page2 = browser.new_page(viewport={'width': 1280, 'height': 800})
                 page2.set_content(lh_html)
-                self.assertTrue(page2.locator('#lease-hub-close').is_disabled())
+                self.assertEqual(page2.locator('#lease-hub-close').count(), 0)
                 self.assertFalse(page2.locator('#collective-owner-modal').evaluate('el => el.open'))
                 page2.click('#open-collective-owner-modal')
                 self.assertTrue(page2.locator('#collective-owner-modal').evaluate('el => el.open'))
-                self.assertFalse(page2.locator('#lease-hub-close').is_disabled())
                 page2.fill('#collective-owner-name', 'Unsaved Draft Name')
                 page2.click('#cancel-collective-owner-modal')
                 self.assertFalse(page2.locator('#collective-owner-modal').evaluate('el => el.open'))
-                self.assertTrue(page2.locator('#lease-hub-close').is_disabled())
                 self.assertEqual(page2.locator('#collective-owner-name').input_value(), '')
                 self.assertTrue(page2.locator('#property-details').is_visible())
             finally:

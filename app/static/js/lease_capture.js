@@ -11,14 +11,33 @@
   let originalState = state();
   let submitting = false;
   let scEntryDirty = () => false;
-  const dirty = () => state() !== originalState || scEntryDirty();
+  const workspace = document.getElementById('capture-workspace');
+  const closeBtn = document.getElementById('capture-close');
+  const dirty = () => !(workspace && workspace.hidden) && (state() !== originalState || scEntryDirty());
   const back = document.querySelector('[data-capture-back]');
   const unsaved = document.getElementById('capture-unsaved-dialog');
   let destination = back;
+  function collapseWorkspace() {
+    if (workspace) workspace.hidden = true;
+    document.querySelectorAll('[data-capture-section]').forEach(link => link.removeAttribute('aria-current'));
+    if (closeBtn && closeBtn.dataset.closeUrl) {
+      window.history?.replaceState(null, '', closeBtn.dataset.closeUrl);
+    }
+  }
   document.querySelectorAll('[data-capture-back],[data-capture-section]').forEach(link => link.addEventListener('click', function (event) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !dirty()) return;
     event.preventDefault();destination = link;unsaved.showModal();
   }));
+  if (closeBtn) {
+    closeBtn.addEventListener('click', function () {
+      if (dirty()) {
+        destination = closeBtn;
+        unsaved.showModal();
+        return;
+      }
+      collapseWorkspace();
+    });
+  }
   document.getElementById('capture-save-back').addEventListener('click', function () {
     unsaved.close();
     if (!form.reportValidity()) return;
@@ -28,7 +47,13 @@
     if (clauseSave) clauseSave.click();else form.requestSubmit(document.getElementById('capture-save'));
   });
   document.getElementById('capture-discard-back').addEventListener('click', function () {
-    submitting = true;window.location.assign(destination.href);
+    unsaved.close();
+    submitting = true;
+    if (destination === closeBtn && closeBtn && closeBtn.dataset.closeUrl) {
+      window.location.assign(closeBtn.dataset.closeUrl);
+      return;
+    }
+    window.location.assign(destination.href);
   });
   form.addEventListener('submit', function () { submitting = true; });
   window.addEventListener('beforeunload', function (event) {
@@ -513,6 +538,11 @@
           url.searchParams.set('draft_id', payload.draft_id);
           link.href = url.href;
         });
+        if (closeBtn && closeBtn.dataset.closeUrl) {
+          const cu = new URL(closeBtn.dataset.closeUrl, window.location.href);
+          cu.searchParams.set('draft_id', payload.draft_id);
+          closeBtn.dataset.closeUrl = cu.href;
+        }
         window.history?.replaceState(null, '', payload.capture_url);
         lessorRepModal.close();
       } catch (err) {
@@ -601,6 +631,11 @@
       document.querySelectorAll('[data-capture-back],[data-capture-section]').forEach(link => {
         const url = new URL(link.href,window.location.href);url.searchParams.set('draft_id',result.draft_id);link.href = url.href;
       });
+      if (closeBtn && closeBtn.dataset.closeUrl) {
+        const cu = new URL(closeBtn.dataset.closeUrl, window.location.href);
+        cu.searchParams.set('draft_id', result.draft_id);
+        closeBtn.dataset.closeUrl = cu.href;
+      }
       window.history?.replaceState(null,'',result.capture_url);
       showTenantDetails(result.tenant);refreshSelected();markTenantSaved();
       const paymentReference = document.getElementById('tenant-payment-reference');

@@ -336,17 +336,61 @@ class PMLiveRefinementsPart5Tests(unittest.TestCase):
             ['Property & Owner', 'Lease Hub', 'Utilities Hub', 'Ledger Hub', 'Output', 'Wallet & Tokens'],
         )
 
-        # Lease Hub with no draft: Create Lease button removed, Data Capture & View Lease right-aligned below Back
+        # Lease Hub with no draft: Create Lease & Close removed; Data Capture & View Lease right-aligned below Back
         hub = self.client.get('/billing/leases?property_id=26')
         self.assertEqual(hub.status_code, 200, hub.text)
         hub_tree = html.fromstring(hub.data)
         self.assertNotIn('Create Lease', hub.text)
         nav = hub_tree.get_element_by_id('lease-hub-actions')
         self.assertIn('justify-end', nav.get('class', ''))
-        self.assertEqual([el.text_content().strip() for el in nav.xpath('./*')], ['Data Capture', 'View Lease', 'Close'])
-        self.assertIsNotNone(hub_tree.get_element_by_id('lease-hub-close').get('disabled'))
+        self.assertEqual([el.text_content().strip() for el in nav.xpath('./*')], ['Data Capture', 'View Lease'])
+        self.assertFalse(hub_tree.xpath('//*[@id="lease-hub-close"]'))
         self.assertEqual(hub_tree.xpath('//a[normalize-space()="Back"]/@href'), ['/billing/dashboard?property_id=26'])
         self.assertIsNotNone(hub_tree.get_element_by_id('open-collective-owner-modal'))
+
+        # Lease Data Capture layout: bold Property heading, View Lease + Back, 7 permanent coloured buttons,
+        # distinct workspace below menu with heading left and Save + Close right, collapse & save-and-close flow
+        cap = self.client.get('/billing/leases/property/26/certificate/financial')
+        self.assertEqual(cap.status_code, 200, cap.text)
+        cap_tree = html.fromstring(cap.data)
+        prop_heading = cap_tree.get_element_by_id('capture-property-heading')
+        self.assertEqual(prop_heading.text_content().strip(), 'Property: Almond')
+        self.assertIn('capture-property-heading', prop_heading.get('class', ''))
+        tabs = cap_tree.xpath('//nav[@aria-label="Data Capture sections"]/a/@data-capture-section')
+        self.assertEqual(tabs, ['parties', 'premises', 'period', 'financial', 'banking', 'additional', 'signing'])
+        self.assertEqual(cap_tree.xpath('//nav[@aria-label="Data Capture sections"]/a[@aria-current="page"]/@data-capture-section'), ['financial'])
+        ws = cap_tree.get_element_by_id('capture-workspace')
+        self.assertIsNone(ws.get('hidden'))
+        ws_header = ws.xpath('.//div[contains(@class,"capture-workspace-header")]')[0]
+        self.assertEqual(ws_header.xpath('./h2/text()'), ['Financial'])
+        self.assertEqual([b.text_content().strip() for b in ws_header.xpath('.//button')], ['Save', 'Close'])
+        self.assertEqual(cap_tree.xpath('//a[normalize-space()="View Lease"]/@data-capture-return'), ['view'])
+        self.assertTrue(cap_tree.xpath('//a[normalize-space()="Back"]/@data-capture-back'))
+
+        # Closing collapses workspace while keeping property heading and all 7 permanent buttons visible
+        closed = self.client.get('/billing/leases/property/26/certificate/financial?closed=1')
+        self.assertEqual(closed.status_code, 200, closed.text)
+        closed_tree = html.fromstring(closed.data)
+        self.assertEqual(closed_tree.get_element_by_id('capture-property-heading').text_content().strip(), 'Property: Almond')
+        self.assertEqual(len(closed_tree.xpath('//nav[@aria-label="Data Capture sections"]/a')), 7)
+        self.assertEqual(closed_tree.xpath('//nav[@aria-label="Data Capture sections"]/a[@aria-current="page"]'), [])
+        self.assertIsNotNone(closed_tree.get_element_by_id('capture-workspace').get('hidden'))
+
+        # Saving with capture_return=close saves particulars and redirects to collapsed workspace (?closed=1)
+        reg_token = cap_tree.xpath('//input[@name="registration_token"]/@value')[0]
+        saved_close = self.client.post(
+            '/billing/leases/property/26/certificate/financial',
+            data={
+                'action': 'save',
+                'capture_return': 'close',
+                'registration_token': reg_token,
+                'lessor_count': '1',
+                'lessee_count': '1',
+                'MONTHLY_RENT': '9500.00',
+            },
+        )
+        self.assertEqual(saved_close.status_code, 302, saved_close.text)
+        self.assertIn('closed=1', saved_close.location)
 
     # 3. Unit Register (add, duplicate prevention, edit, select, whole property, legacy preservation, isolation)
     def test_unit_register_crud_selection_whole_property_and_isolation(self):

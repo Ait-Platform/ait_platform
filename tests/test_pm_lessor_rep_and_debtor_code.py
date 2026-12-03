@@ -271,6 +271,140 @@ class LessorRepresentativeAndDebtorCodeTests(base_fixture.PMLiveRefinementsPart5
         self.assertIn('TR-0000000000000014', notes_val)
         self.assertEqual(code_val, 'MAR014')
 
+    def test_parties_workspace_two_button_hub_separation_and_unsaved_protection(self):
+        self._seed_tenant_with_debtor_code(14, 'Mary Ndlovu', '9001015009081', 'MAR014')
+
+        # Create a draft with tenant MAR014 linked
+        sel = self.client.post(
+            '/billing/leases/property/26/certificate/parties',
+            data={
+                'action': 'save_tenant_selection',
+                'selected_tenant_id': '14',
+                'registration_token': str(uuid.uuid4()),
+            },
+            headers={'Accept': 'application/json'},
+        )
+        self.assertEqual(sel.status_code, 200, sel.text)
+        draft_id = sel.get_json()['draft_id']
+        version = str(sel.get_json()['version'])
+
+        # 1. Opening Parties presents ONLY two top-level buttons: Lessor(s) | Lessee(s); neither opens automatically
+        page = self.client.get(f'/billing/leases/property/26/certificate/parties?draft_id={draft_id}')
+        self.assertEqual(page.status_code, 200, page.text)
+        tree = html.fromstring(page.data)
+        selectors = tree.xpath('//div[@aria-label="Parties sections"]/button')
+        self.assertEqual([b.text_content().strip() for b in selectors], ['Lessor(s)', 'Lessee(s)'])
+        self.assertEqual([b.get('aria-pressed') for b in selectors], ['false', 'false'])
+        lessors_panel = tree.get_element_by_id('party-lessors')
+        lessees_panel = tree.get_element_by_id('party-lessees')
+        self.assertIsNotNone(lessors_panel.get('hidden'))
+        self.assertIsNotNone(lessees_panel.get('hidden'))
+
+        # Save and Close retained in workspace header
+        ws_header = tree.xpath('//*[@id="capture-workspace"]//div[contains(@class,"capture-workspace-header")]')[0]
+        self.assertEqual(ws_header.xpath('./h2/text()'), ['Parties'])
+        self.assertEqual([b.text_content().strip() for b in ws_header.xpath('.//button')], ['Save', 'Close'])
+
+        # 2. Lessor(s) panel contains ONLY registered Lessor(s), ID particulars, appointed rep, Edit Representative, warnings; NO Lessee info
+        self.assertTrue(lessors_panel.xpath('.//*[@id="display_LESSOR_1_NAME"]'))
+        self.assertTrue(lessors_panel.xpath('.//*[@id="display_LESSOR_1_IDENTITY_NUMBER"]'))
+        self.assertTrue(lessors_panel.xpath('.//*[@id="lessor-rep-display"]'))
+        self.assertTrue(lessors_panel.xpath('.//*[@id="edit-lessor-representative"]'))
+        self.assertTrue(lessors_panel.xpath('.//*[@id="lessor-rep-confirm-notice"]'))
+        for forbidden_in_lessors in ('tenant-payment-reference', 'party-current-lessees', 'select-tenant', 'add-lessee', 'capture-lessees'):
+            self.assertFalse(lessors_panel.xpath(f'.//*[@id="{forbidden_in_lessors}"]'))
+        self.assertNotIn('MAR014', lessors_panel.text_content())
+        self.assertNotIn('Mary Ndlovu', lessors_panel.text_content())
+
+        # 3. Lessee(s) panel contains ONLY Debtor Code, existing Lessee(s), Select Existing Tenant, Add Lessee; NO Lessor info
+        self.assertTrue(lessees_panel.xpath('.//*[@id="tenant-payment-reference"]'))
+        self.assertIn('MAR014', lessees_panel.xpath('string(.//*[@id="tenant-payment-reference"])'))
+        self.assertTrue(lessees_panel.xpath('.//*[@id="party-current-lessees"]'))
+        self.assertTrue(lessees_panel.xpath('.//*[@id="select-tenant"]'))
+        self.assertTrue(lessees_panel.xpath('.//*[@id="add-lessee"]'))
+        for forbidden_in_lessees in ('display_LESSOR_1_NAME', 'lessor-rep-display', 'edit-lessor-representative', 'lessor-rep-confirm-notice'):
+            self.assertFalse(lessees_panel.xpath(f'.//*[@id="{forbidden_in_lessees}"]'))
+        self.assertNotIn('A. Nanhoo', lessees_panel.text_content())
+
+        # 4. Save and Continue switching from Lessee(s) -> Lessor(s) saves and redirects to ?party=lessors
+        reg_token = tree.xpath('//input[@name="registration_token"]/@value')[0]
+        save_switch = self.client.post(
+            f'/billing/leases/property/26/certificate/parties?draft_id={draft_id}',
+            data={
+                'action': 'save',
+                'capture_return': 'party',
+                'capture_return_party': 'lessors',
+                'draft_id': draft_id,
+                'version': version,
+                'registration_token': reg_token,
+                'lessor_count': '1',
+                'lessee_count': '1',
+                'LESSEE_1_PARTY_TYPE': 'natural_person',
+                'LESSEE_1_LEGAL_NAME': 'Mary Ndlovu',
+                'LESSEE_1_IDENTITY_NUMBER': '9001015009081',
+                'LESSEE_1_ADDRESS': '10 Main Rd',
+                'LESSEE_1_EMAIL': 'mary@example.com',
+                'LESSEE_1_PHONE': '0821110000',
+            },
+        )
+        self.assertEqual(save_switch.status_code, 302, save_switch.text)
+        self.assertIn('party=lessors', save_switch.location)
+        after_switch = self.client.get(save_switch.location)
+        self.assertEqual(after_switch.status_code, 200)
+        sw_tree = html.fromstring(after_switch.data)
+        self.assertIsNone(sw_tree.get_element_by_id('party-lessors').get('hidden'))
+        self.assertIsNotNone(sw_tree.get_element_by_id('party-lessees').get('hidden'))
+
+        # 5. Interactive headless browser check: switching sections, single-open rule, Edit/Remove, and unsaved protection
+        from playwright.sync_api import sync_playwright
+        js_src = (ROOT / 'app/static/js/lease_capture.js').read_text(encoding='utf-8')
+        css_src = (ROOT / 'app/static/css/lease_capture.css').read_text(encoding='utf-8')
+        inline_html = page.text.replace(
+            '<script src="/static/js/lease_capture.js?v=20261203-parties-subworkspaces" defer></script>',
+            f'<style>{css_src}</style><script>{js_src}</script>',
+        )
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                bp = browser.new_page(viewport={'width': 1280, 'height': 900})
+                bp.set_content(inline_html)
+                # Initially neither section open; both buttons visible
+                self.assertTrue(bp.locator('#show-lessors').is_visible())
+                self.assertTrue(bp.locator('#show-lessees').is_visible())
+                self.assertTrue(bp.locator('#party-lessors').is_hidden())
+                self.assertTrue(bp.locator('#party-lessees').is_hidden())
+
+                # Click Lessor(s) -> Lessor(s) visible, Lessee(s) hidden, both selector buttons stay visible
+                bp.click('#show-lessors')
+                self.assertTrue(bp.locator('#party-lessors').is_visible())
+                self.assertTrue(bp.locator('#party-lessees').is_hidden())
+                self.assertTrue(bp.locator('#show-lessors').is_visible())
+                self.assertTrue(bp.locator('#show-lessees').is_visible())
+
+                # Click Lessee(s) -> Lessee(s) visible with Debtor Code + existing Lessee Edit/Remove; Lessor(s) hidden
+                bp.click('#show-lessees')
+                self.assertTrue(bp.locator('#party-lessees').is_visible())
+                self.assertTrue(bp.locator('#party-lessors').is_hidden())
+                self.assertIn('MAR014', bp.locator('#tenant-payment-reference').text_content())
+                self.assertIn('Mary Ndlovu', bp.locator('#party-current-lessees').text_content())
+                self.assertTrue(bp.locator('#party-current-lessees button', has_text='Edit').is_visible())
+                self.assertTrue(bp.locator('#party-current-lessees button', has_text='Remove').is_visible())
+
+                # Edit existing Lessee -> make unsaved change -> click Lessor(s) -> unsaved dialog blocks switch
+                bp.locator('#party-current-lessees button', has_text='Edit').click()
+                bp.fill('#field_LESSEE_1_EMAIL', 'unsaved-change@example.com')
+                bp.click('#show-lessors')
+                self.assertTrue(bp.locator('#capture-unsaved-dialog').evaluate('el => el.open'))
+                self.assertTrue(bp.locator('#party-lessees').is_visible())
+                bp.locator('#capture-unsaved-dialog button', has_text='Continue editing').click()
+                self.assertFalse(bp.locator('#capture-unsaved-dialog').evaluate('el => el.open'))
+
+                # Clicking Close with unsaved changes ALSO triggers unsaved dialog
+                bp.click('#capture-close')
+                self.assertTrue(bp.locator('#capture-unsaved-dialog').evaluate('el => el.open'))
+            finally:
+                browser.close()
+
 
 if __name__ == '__main__':
     unittest.main()

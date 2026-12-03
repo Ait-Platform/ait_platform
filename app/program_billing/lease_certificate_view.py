@@ -348,6 +348,8 @@ def edit(property_id,section_key):
             flash(definition[1]+' saved.','success')
             if request.form.get('capture_return')=='section' and form.capture_section(request.form.get('capture_return_section')):
                 return redirect(url_for('billing_bp.lease_capture_section',property_id=property_id,section_key=request.form['capture_return_section'],draft_id=draft['id']))
+            if request.form.get('capture_return')=='party' and request.form.get('capture_return_party') in ('lessors','lessees'):
+                return redirect(url_for('billing_bp.lease_capture_section',property_id=property_id,section_key='parties',draft_id=draft['id'],party=request.form['capture_return_party']))
             if request.form.get('capture_return')=='close':
                 return redirect(url_for('billing_bp.lease_capture_section',property_id=property_id,section_key=section_key,draft_id=draft['id'],closed='1'))
             if request.form.get('capture_return')=='view':
@@ -504,6 +506,7 @@ def edit(property_id,section_key):
         capture_sections=[{'key':key,'label':label.split('. ',1)[-1],
             'url':url_for('billing_bp.lease_capture_section',section_key=key,**arguments)} for key,label,_,_ in form.CAPTURE_SECTIONS],
         tenant_references=tenant_ref_entries,
+        initial_party_section=(request.args.get('party') if section_key=='parties' and request.args.get('party') in ('lessors','lessees') else ''),
         workspace_closed=(request.args.get('closed')=='1' and not errors),
         capture_close_url=url_for('billing_bp.lease_capture_section',section_key=section_key,closed='1',**arguments),
         capture_view=url_for('billing_bp.lease_live_view',**arguments),

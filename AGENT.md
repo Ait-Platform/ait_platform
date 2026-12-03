@@ -3651,3 +3651,18 @@ Simplified **Lease Master Documents** on `ea63e00e` to reflect the principle tha
 
 Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **8/8 passed** in `3.67s` (`tests/test_pm_lease_core_master.py`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
 **Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.
+
+
+## Lease Data Capture — Parties Sub-Workspaces (`Lessor(s)` | `Lessee(s)`) - 3 December 2026
+
+Focused UI and navigation refinement on `2da2f8fb` (**no database migration, no Core Lease or business-logic changes**):
+- **Two-button Parties hub (`templates/program_billing/lease_capture_section.html`, `app/static/css/lease_capture.css`, `app/static/js/lease_capture.js`, `app/program_billing/lease_certificate_view.py`):**
+  - Opening **Parties** initially presents only two permanent selector buttons (**Lessor(s) | Lessee(s)**) with neither section open automatically (`hidden` on both `#party-lessors` and `#party-lessees`).
+  - **Lessor(s)** displays only registered Lessor(s), identification/registration particulars, appointed representative, **Edit Representative** button, and applicable ownership/representative confirmation warnings (`#lessor-rep-confirm-notice`) — no Lessee information.
+  - **Lessee(s)** displays only Debtor Code (`#tenant-payment-reference`), existing Lessee(s) with **Edit** and **Remove** actions (`#party-current-lessees`), **Select Existing Tenant** (`#select-tenant`), and **Add Lessee** (`#add-lessee`) — no Lessor information.
+  - Both **Lessor(s)** and **Lessee(s)** buttons remain visible when either section is open; only one section displays at a time; **Save** and **Close** remain in their existing workspace header positions.
+  - Preserved unsaved-change protection (`#capture-unsaved-dialog`, including `capture_return='party'` / `?party=lessors|lessees` Save-and-Continue and Discard-and-Continue flows) when switching between Lessor(s) and Lessee(s), switching Data Capture sections, or closing the workspace.
+  - Applied `Lessor(s)` and `Lessee(s)` terminology consistently across headings, legends, and modal copy.
+
+Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **4/4 passed** in `6.13s` (`tests/test_pm_lessor_rep_and_debtor_code.py` including headless Chromium Playwright interactive check + `tests/test_pm_lease_terminology_and_owner_sync.py`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
+**Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.

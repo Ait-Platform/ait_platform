@@ -2,7 +2,7 @@
   'use strict';
   const form = document.getElementById('certificate-form');
   if (!form) return;
-  const ignored = new Set(['csrf_token','version','registration_token','capture_return','capture_return_section','lessor_count','lessee_count']);
+  const ignored = new Set(['csrf_token','version','registration_token','capture_return','capture_return_section','capture_return_party','lessor_count','lessee_count']);
   function state() {
     return JSON.stringify(Array.from(form.querySelectorAll('input[name],select[name],textarea[name]'))
       .filter(input => !ignored.has(input.name) && !(['checkbox','radio'].includes(input.type) && !input.checked) && input.value !== '')
@@ -41,14 +41,28 @@
   document.getElementById('capture-save-back').addEventListener('click', function () {
     unsaved.close();
     if (!form.reportValidity()) return;
-    document.getElementById('capture-return').value = destination.dataset.captureReturn || (destination.dataset.captureSection ? 'section' : 'back');
-    document.getElementById('capture-return-section').value = destination.dataset.captureSection || '';
+    const returnPartyInput = document.getElementById('capture-return-party');
+    if (destination && destination.dataset && destination.dataset.partyTab) {
+      document.getElementById('capture-return').value = 'party';
+      document.getElementById('capture-return-section').value = '';
+      if (returnPartyInput) returnPartyInput.value = destination.dataset.partyTab;
+    } else {
+      document.getElementById('capture-return').value = destination.dataset.captureReturn || (destination.dataset.captureSection ? 'section' : 'back');
+      document.getElementById('capture-return-section').value = destination.dataset.captureSection || '';
+      if (returnPartyInput) returnPartyInput.value = '';
+    }
     const clauseSave = document.getElementById('sc-save-clause');
     if (clauseSave) clauseSave.click();else form.requestSubmit(document.getElementById('capture-save'));
   });
   document.getElementById('capture-discard-back').addEventListener('click', function () {
     unsaved.close();
     submitting = true;
+    if (destination && destination.dataset && destination.dataset.partyTab) {
+      const targetUrl = new URL(form.getAttribute('action'), window.location.href);
+      targetUrl.searchParams.set('party', destination.dataset.partyTab);
+      window.location.assign(targetUrl.href);
+      return;
+    }
     if (destination === closeBtn && closeBtn && closeBtn.dataset.closeUrl) {
       window.location.assign(closeBtn.dataset.closeUrl);
       return;
@@ -365,14 +379,51 @@
   let newGroup = null;
   const choice = document.getElementById('party-tenant-choice');
   const selectionChanged = document.getElementById('tenant-selection-changed');
+  const lessorsPanel = document.getElementById('party-lessors');
+  const lesseesPanel = document.getElementById('party-lessees');
+  const showLessorsBtn = document.getElementById('show-lessors');
+  const showLesseesBtn = document.getElementById('show-lessees');
+  let activePartyTab = (lessorsPanel && !lessorsPanel.hidden) ? 'lessors' : (lesseesPanel && !lesseesPanel.hidden) ? 'lessees' : '';
+  function syncPartyButtons() {
+    if (showLessorsBtn) showLessorsBtn.setAttribute('aria-pressed', activePartyTab === 'lessors' ? 'true' : 'false');
+    if (showLesseesBtn) showLesseesBtn.setAttribute('aria-pressed', activePartyTab === 'lessees' ? 'true' : 'false');
+  }
+  function openPartySection(tabName) {
+    activePartyTab = tabName;
+    const initialMsg = document.getElementById('party-initial-message');
+    if (initialMsg) initialMsg.hidden = true;
+    if (lessorsPanel) lessorsPanel.hidden = tabName !== 'lessors';
+    if (lesseesPanel) lesseesPanel.hidden = tabName !== 'lessees';
+    if (tabName !== 'lessees') {
+      document.getElementById('party-tenant-selection').hidden = true;
+      groups.hidden = true;
+      Array.from(groups.children).forEach(group => { group.hidden = true; });
+      operation = tabName;
+    } else if (operation !== 'select' && operation !== 'add') {
+      document.getElementById('party-tenant-selection').hidden = true;
+      groups.hidden = true;
+      Array.from(groups.children).forEach(group => { group.hidden = true; });
+      operation = 'lessees';
+    }
+    syncPartyButtons();
+  }
   function show(operationName) {
-    document.getElementById('party-initial-message').hidden = true;
-    document.getElementById('party-lessors').hidden = operationName !== 'lessors';
+    const initialMsg = document.getElementById('party-initial-message');
+    if (initialMsg) initialMsg.hidden = true;
+    if (operationName === 'lessors') {
+      openPartySection('lessors');
+      return;
+    }
+    activePartyTab = 'lessees';
+    if (lessorsPanel) lessorsPanel.hidden = true;
+    if (lesseesPanel) lesseesPanel.hidden = false;
     document.getElementById('party-tenant-selection').hidden = operationName !== 'select';
     groups.hidden = operationName !== 'add';
     Array.from(groups.children).forEach(group => { group.hidden = true; });
     operation = operationName;
+    syncPartyButtons();
   }
+  syncPartyButtons();
   function hasParticulars(group) {
     return Array.from(group.querySelectorAll('textarea')).some(input => input.value.trim() !== '');
   }
@@ -385,7 +436,7 @@
     holder.innerHTML = prototype.innerHTML.replaceAll('LESSEE_1_', 'LESSEE_' + index + '_').replaceAll('Lessee 1', 'Lessee ' + index).replaceAll('tenant_register_id_1', 'tenant_register_id_' + index);
     const group = holder.content.firstElementChild;
     group.dataset.lesseeIndex = index;
-    group.querySelector('legend').textContent = 'Lessee';
+    group.querySelector('legend').textContent = 'Lessee(s)';
     groups.appendChild(group);
     count.value = String(groups.children.length);
     return group;
@@ -424,7 +475,7 @@
     Array.from(groups.children).forEach(group => {
       if (!hasParticulars(group) && !group.querySelector('.register-choice')?.value) return;
       const row = document.createElement('div');row.className = 'party-selected-row';
-      const label = document.createElement('span');label.textContent = group.querySelector('textarea')?.value || 'Lessee';
+      const label = document.createElement('span');label.textContent = group.querySelector('textarea')?.value || 'Lessee(s)';
       const edit = document.createElement('button');edit.type = 'button';edit.textContent = 'Edit';
       edit.addEventListener('click',() => {show('add');group.hidden = false;group.querySelector('textarea')?.focus();});
       const remove = document.createElement('button');remove.type = 'button';remove.textContent = 'Remove';remove.disabled = form.dataset.frozen === '1';
@@ -442,7 +493,17 @@
   groups.addEventListener('change',function (event) {
     if (event.target.matches('[data-lessee-type]')) lesseeTypeLabels(event.target.closest('fieldset'));
   });
-  document.getElementById('show-lessors').addEventListener('click', () => show('lessors'));
+  function requestPartySwitch(tabBtn, tabName) {
+    if (activePartyTab === tabName) return;
+    if (dirty() && unsaved && typeof unsaved.showModal === 'function') {
+      destination = tabBtn;
+      unsaved.showModal();
+      return;
+    }
+    openPartySection(tabName);
+  }
+  if (showLessorsBtn) showLessorsBtn.addEventListener('click', () => requestPartySwitch(showLessorsBtn, 'lessors'));
+  if (showLesseesBtn) showLesseesBtn.addEventListener('click', () => requestPartySwitch(showLesseesBtn, 'lessees'));
   const editLessorRepBtn = document.getElementById('edit-lessor-representative');
   const lessorRepModal = document.getElementById('lessor-representative-modal');
   const lessorRepForm = document.getElementById('lessor-representative-form');

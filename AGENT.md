@@ -3549,3 +3549,17 @@ Focused refinement on `8dcf8d47` (**no database migration required or executed**
   - Rent posting remains free of token charges.
 
 Verification: Focused verification (**9/9 passed** in `7.84s` in `tests/test_pm_soa_rent_plan.py`, including `test_manual_post_before_due_date_retains_scheduled_due_date_amount_and_duplicate_protection`) on guarded local TEMP PostgreSQL (`ait_local_db`). Zero migrations added or executed.
+
+
+## Lease Hub — Edit Owner's Representative Modal & Consistent Debtor Code Display - 3 December 2026
+
+Focused refinements on `bd4f4e76` (**no database migration required or executed**):
+- **Edit Representative modal under Lessors (`lease_capture_section.html`, `lease_certificate_view.py`, `lease_capture.js`):**
+  - Added an **Edit Representative** button under **Data Capture → Parties → Lessors** opening popup modal `<dialog id="lessor-representative-modal">` to appoint an active registered owner or manually enter/edit the owner's representative (`signatory_name`, `signatory_identity_number`, optional `signatory_capacity`).
+  - Saves atomically via `action='save_lessor_representative'` into existing `bil_lease_draft.items['_parties']['lessor']` (populating Certificate particulars, Cover, and Signature sections via existing `lease_certificate.py` and `lease_signing.py`) without altering registered owners (`bil_owner_identity` / `_contracting_lessors`) or lessee details (`_parties['lessees']`).
+  - Rejects foreign/unauthorised `owner_id` values and incomplete entries; successful saving updates the display and closes the modal automatically.
+- **Consistent Debtor Code display replacing internal Tenant Reference (`tenant_reference.py`, `tenant_register.py`, `lease_certificate_view.py`, `lease_kit.py`, `lease_capture_section.html`, `lease_capture.js`, `lease_kit_component.html`, `lease_signature_document.html`, `pm_soa_statement.html`):**
+  - Added shared `display_debtor_code()` helper and replaced displayed internal `TR-...` (`Tenant Reference`) with the tenant's existing **Debtor Code** (e.g. `MAR014`, `MIN015`) across Lease Hub (Data Capture → Parties, Select Existing Tenant, View Lease Cover, Certificate, and Signatures), Ledger Hub, and SOA (Details Section + Direct Payment Reference).
+  - Preserved internal `TR-...` references in `bil_tenant.notes` / draft snapshots and preserved existing permanent `customer_code` values untouched.
+
+Verification: Focused verification (**7/7 passed** in `4.71s` in `tests/test_pm_lessor_rep_and_debtor_code.py`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.

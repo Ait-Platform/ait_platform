@@ -38,11 +38,11 @@
 {% if section_key=='parties' %}
 <input id="lessee-count" name="lessee_count" type="hidden" value="{{ lessee_count }}">
 <div class="party-controls"><button type="button" id="show-lessors">Show Lessors</button><button type="button" id="select-tenant">Select Existing Tenant</button><button type="button" id="add-lessee" {% if frozen %}disabled{% endif %}>Add Lessee</button></div>
-<div id="tenant-payment-reference" class="mt-3 text-sm" aria-label="Tenant Reference">{% for tenant in tenant_references %}<p>Tenant Reference: {{ tenant.reference or 'Assigned when the tenant is selected' }}</p>{% endfor %}</div>
+<div id="tenant-payment-reference" class="mt-3 text-sm" aria-label="Debtor Code">{% for tenant in tenant_references %}<p>Debtor Code: {{ tenant.debtor_code or 'Assigned when the tenant is registered' }}</p>{% endfor %}</div>
 <div id="party-current-lessees" class="mt-3" aria-label="Selected lessees"></div>
 <section id="party-work-area" aria-label="Parties work area">
 <p id="party-initial-message">View existing Lessors, select a tenant or add a new Lessee.</p>
-<div id="party-lessors" hidden><h2>Lessors</h2>{{ fields(party_rows) }}<h3>Lessor representative</h3>{% if owner_representative %}<p>{{ owner_representative.name }} &middot; {{ owner_representative.identity_number }}</p>{% else %}<p>No unique representative match to an existing Owner is recorded. No representative has been assumed.</p>{% endif %}</div>
+<div id="party-lessors" hidden><h2>Lessors</h2>{{ fields(party_rows) }}<div class="mt-4 flex flex-wrap items-center justify-between gap-2"><h3>Lessor representative</h3><button type="button" id="edit-lessor-representative" class="capture-register-link" style="margin:0" {% if frozen %}disabled{% endif %}>Edit Representative</button></div><p id="lessor-rep-display" class="mt-2">{% if lessor_representative and (lessor_representative.signatory_name or lessor_representative.signatory_identity_number) %}{{ lessor_representative.signatory_name }}{% if lessor_representative.signatory_identity_number %} &middot; {{ lessor_representative.signatory_identity_number }}{% endif %}{% if lessor_representative.signatory_capacity %} ({{ lessor_representative.signatory_capacity }}){% endif %}{% elif owner_representative %}{{ owner_representative.name }} &middot; {{ owner_representative.identity_number }}{% else %}No owner representative appointed yet. Use Edit Representative to appoint or edit one.{% endif %}</p></div>
 <div id="party-tenant-selection" hidden><input type="hidden" name="tenant_selection_changed" id="tenant-selection-changed" value="0"><label class="capture-field" for="party-tenant-choice"><span>Select Existing Tenant</span><select id="party-tenant-choice" name="selected_tenant_id" {% if frozen %}disabled{% endif %}><option value="">Choose a tenant</option>{% for tenant in tenant_choices %}<option value="{{ tenant.id }}" {% if selected_tenant_ids|length==1 and selected_tenant_ids[0]==tenant.id|string %}selected{% endif %}>{{ tenant.legal_name }}</option>{% endfor %}</select></label><p id="party-tenant-status" role="status"></p><div id="party-selected-details" aria-live="polite"></div></div>
 <div id="capture-lessees" hidden>{% for rows in lessee_groups %}<fieldset data-lessee-index="{{ loop.index }}" hidden><legend>Lessee</legend>{{ lessee_fields(rows,loop.index,lessee_types[loop.index-1]) }}</fieldset>{% endfor %}</div>
 </section>
@@ -62,6 +62,51 @@
 {% if section_key=='period' %}<p>Expiry is calculated from commencement and duration. Renewal notice uses the existing three-calendar-month rule.</p><div id="period-conflicts" role="status" class="capture-date-conflicts" {% if not date_differences %}hidden{% endif %}><div id="period-differences"><p>Saved dates differ from the calculation:</p>{% for difference in date_differences %}<p>{{ difference.label }}: saved {{ difference.saved }}; calculated {{ difference.calculated }}.</p>{% endfor %}</div><label><input type="checkbox" name="confirm_period_dates" value="1"> Replace these saved dates with the calculated values</label></div>{% endif %}
 </form>
 <dialog id="capture-unsaved-dialog"><h2>Unsaved changes</h2><p>Save your changes before leaving this section?</p><div class="capture-dialog-actions"><button type="button" id="capture-save-back">Save and Continue</button><button type="button" id="capture-discard-back">Discard and Continue</button><button type="button" data-close-dialog="capture-unsaved-dialog">Continue editing</button></div></dialog>
+{% if section_key=='parties' and not frozen %}
+<dialog id="lessor-representative-modal" aria-labelledby="lessor-rep-modal-heading">
+  <div class="flex items-center justify-between gap-3">
+    <h2 id="lessor-rep-modal-heading" class="text-lg font-semibold">Edit Owner's Representative</h2>
+  </div>
+  <p class="mt-2 text-sm text-slate-600">Appoint or edit the representative signing for the Lessor on this lease. Registered owners and lessee details are not altered.</p>
+  <p id="lessor-rep-error" role="alert" class="mt-2 text-sm text-red-700" hidden></p>
+  <form id="lessor-representative-form" method="post" action="{{ url_for('billing_bp.lease_capture_section',property_id=property.id,section_key='parties',draft_id=lease_draft.id if lease_draft else None) }}" class="mt-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="save_lessor_representative">
+    <input type="hidden" name="draft_id" value="{{ lease_draft.id if lease_draft else '' }}">
+    <input type="hidden" name="version" value="{{ lease_draft.version if lease_draft else '' }}">
+    <input type="hidden" name="registration_token" value="{{ registration_token }}">
+    {% if owner_information %}
+    <label class="capture-field" for="lessor-rep-owner-select">
+      <span>Appoint Registered Owner (optional)</span>
+      <select id="lessor-rep-owner-select" name="lessor_owner_id">
+        <option value="">Other / Manual Representative</option>
+        {% for owner in owner_information %}
+        <option value="{{ owner.owner_id }}" data-name="{{ owner.name }}" data-identity="{{ owner.identity_number or '' }}" {% if lessor_representative and lessor_representative.owner_id is not none and lessor_representative.owner_id|string == owner.owner_id|string %}selected{% endif %}>{{ owner.name }}{% if owner.identity_number %} &middot; {{ owner.identity_number }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% else %}
+    <input type="hidden" name="lessor_owner_id" id="lessor-rep-owner-select" value="">
+    {% endif %}
+    <label class="capture-field" for="lessor-rep-name">
+      <span>Representative Full Name</span>
+      <input id="lessor-rep-name" name="lessor_signatory_name" type="text" maxlength="200" value="{{ lessor_representative.signatory_name if lessor_representative else '' }}" data-saved-value="{{ lessor_representative.signatory_name if lessor_representative else '' }}">
+    </label>
+    <label class="capture-field" for="lessor-rep-id">
+      <span>Representative ID Number</span>
+      <input id="lessor-rep-id" name="lessor_signatory_identity_number" type="text" maxlength="80" value="{{ lessor_representative.signatory_identity_number if lessor_representative else '' }}" data-saved-value="{{ lessor_representative.signatory_identity_number if lessor_representative else '' }}">
+    </label>
+    <label class="capture-field" for="lessor-rep-capacity">
+      <span>Capacity (optional)</span>
+      <input id="lessor-rep-capacity" name="lessor_signatory_capacity" type="text" maxlength="200" placeholder="e.g. Owner, Co-Owner, Director, Authorised Representative" value="{{ lessor_representative.signatory_capacity if lessor_representative else '' }}" data-saved-value="{{ lessor_representative.signatory_capacity if lessor_representative else '' }}">
+    </label>
+    <div class="capture-dialog-actions justify-end">
+      <button type="button" id="cancel-lessor-rep-modal">Cancel</button>
+      <button type="submit" id="save-lessor-rep-modal" style="background:#ea580c;color:#fff;padding:8px 16px;border-radius:6px;border:0;font-weight:600;cursor:pointer">Save</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
 {% if section_key=='premises' and not frozen %}
 <dialog id="unit-register-modal" aria-labelledby="unit-register-heading">
   <div class="flex items-center justify-between gap-3">
@@ -108,6 +153,6 @@
 </dialog>
 <script type="application/json" id="capture-property-units">{{ property_units|tojson }}</script>
 {% endif %}
-<script type="application/json" id="capture-tenants">{{ tenant_choices|tojson }}</script><script type="application/json" id="capture-banks">{{ bank_choices|tojson }}</script><script src="{{ url_for('static',filename='js/lease_capture.js',v='20261202-units-date') }}" defer></script>
+<script type="application/json" id="capture-tenants">{{ tenant_choices|tojson }}</script><script type="application/json" id="capture-banks">{{ bank_choices|tojson }}</script><script src="{{ url_for('static',filename='js/lease_capture.js',v='20261203-lessor-rep-debtor-code') }}" defer></script>
 </div></div>
 {% endblock %}

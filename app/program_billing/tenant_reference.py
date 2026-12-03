@@ -71,3 +71,10 @@ def customer_code(identifier,name,assigned=None):
     if assigned:return assigned
     prefix=''.join(char for char in (name or '') if char.isalpha()).upper()[:3].ljust(3,'X')
     return prefix+str(identifier).zfill(3)
+
+
+def display_debtor_code(identifier,name='',assigned=None):
+    """Consistent user-facing Debtor Code across Lease Hub, Ledger Hub, and SOA."""
+    if assigned:
+        return customer_code(int(identifier),name,assigned)
+    return account_number(int(identifier))

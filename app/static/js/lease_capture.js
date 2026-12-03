@@ -418,6 +418,109 @@
     if (event.target.matches('[data-lessee-type]')) lesseeTypeLabels(event.target.closest('fieldset'));
   });
   document.getElementById('show-lessors').addEventListener('click', () => show('lessors'));
+  const editLessorRepBtn = document.getElementById('edit-lessor-representative');
+  const lessorRepModal = document.getElementById('lessor-representative-modal');
+  const lessorRepForm = document.getElementById('lessor-representative-form');
+  const lessorRepDisplay = document.getElementById('lessor-rep-display');
+  if (editLessorRepBtn && lessorRepModal && lessorRepForm) {
+    const ownerSelect = document.getElementById('lessor-rep-owner-select');
+    const nameInput = document.getElementById('lessor-rep-name');
+    const idInput = document.getElementById('lessor-rep-id');
+    const capInput = document.getElementById('lessor-rep-capacity');
+    const errEl = document.getElementById('lessor-rep-error');
+    const cancelBtn = document.getElementById('cancel-lessor-rep-modal');
+
+    function restoreLessorRepFields() {
+      if (nameInput) nameInput.value = nameInput.dataset.savedValue || '';
+      if (idInput) idInput.value = idInput.dataset.savedValue || '';
+      if (capInput) capInput.value = capInput.dataset.savedValue || '';
+      if (ownerSelect && ownerSelect.tagName === 'SELECT' && ownerSelect.dataset.savedValue !== undefined) {
+        ownerSelect.value = ownerSelect.dataset.savedValue;
+      }
+      if (errEl) errEl.hidden = true;
+    }
+
+    if (ownerSelect && ownerSelect.tagName === 'SELECT') {
+      ownerSelect.dataset.savedValue = ownerSelect.value || '';
+      ownerSelect.addEventListener('change', () => {
+        const opt = ownerSelect.selectedOptions[0];
+        if (opt && opt.value) {
+          if (nameInput) nameInput.value = opt.dataset.name || '';
+          if (idInput) idInput.value = opt.dataset.identity || '';
+          if (capInput && !capInput.value.trim()) capInput.value = 'Owner';
+        }
+      });
+    }
+
+    editLessorRepBtn.addEventListener('click', () => {
+      restoreLessorRepFields();
+      lessorRepModal.showModal();
+      if (nameInput) nameInput.focus();
+    });
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', () => {
+        restoreLessorRepFields();
+        lessorRepModal.close();
+      });
+    }
+    lessorRepForm.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      if (errEl) errEl.hidden = true;
+      const body = new URLSearchParams(new FormData(lessorRepForm));
+      for (const field of ['version', 'draft_id', 'registration_token']) {
+        const mainInput = form.querySelector('[name="' + field + '"]');
+        if (mainInput) body.set(field, mainInput.value);
+      }
+      try {
+        const response = await fetch(lessorRepForm.getAttribute('action'), {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
+          body,
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.saved) {
+          throw new Error(payload.error || 'Could not save owner representative.');
+        }
+        const rep = payload.representative || {};
+        if (nameInput) { nameInput.value = rep.signatory_name || ''; nameInput.dataset.savedValue = nameInput.value; }
+        if (idInput) { idInput.value = rep.signatory_identity_number || ''; idInput.dataset.savedValue = idInput.value; }
+        if (capInput) { capInput.value = rep.signatory_capacity || ''; capInput.dataset.savedValue = capInput.value; }
+        if (ownerSelect && ownerSelect.tagName === 'SELECT') {
+          ownerSelect.value = rep.owner_id != null ? String(rep.owner_id) : '';
+          ownerSelect.dataset.savedValue = ownerSelect.value;
+        }
+        if (lessorRepDisplay) {
+          if (rep.signatory_name || rep.signatory_identity_number) {
+            let text = rep.signatory_name || '';
+            if (rep.signatory_identity_number) text += (text ? ' \u00b7 ' : '') + rep.signatory_identity_number;
+            if (rep.signatory_capacity) text += ' (' + rep.signatory_capacity + ')';
+            lessorRepDisplay.textContent = text;
+          } else {
+            lessorRepDisplay.textContent = 'No owner representative appointed yet. Use Edit Representative to appoint or edit one.';
+          }
+        }
+        form.querySelector('[name="version"]').value = String(payload.version);
+        form.querySelector('[name="draft_id"]').value = payload.draft_id;
+        lessorRepForm.querySelector('[name="version"]').value = String(payload.version);
+        lessorRepForm.querySelector('[name="draft_id"]').value = payload.draft_id;
+        form.setAttribute('action', payload.capture_url);
+        lessorRepForm.setAttribute('action', payload.capture_url);
+        document.querySelectorAll('[data-capture-back],[data-capture-section]').forEach(link => {
+          const url = new URL(link.href, window.location.href);
+          url.searchParams.set('draft_id', payload.draft_id);
+          link.href = url.href;
+        });
+        window.history?.replaceState(null, '', payload.capture_url);
+        lessorRepModal.close();
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = err.message || 'Could not save owner representative.';
+          errEl.hidden = false;
+        }
+      }
+    });
+  }
   document.getElementById('select-tenant').addEventListener('click', function () {
     show('select');choice.focus();
   });
@@ -499,7 +602,7 @@
       window.history?.replaceState(null,'',result.capture_url);
       showTenantDetails(result.tenant);refreshSelected();markTenantSaved();
       const paymentReference = document.getElementById('tenant-payment-reference');
-      if (paymentReference) paymentReference.textContent = 'Tenant Reference: '+(result.tenant.tenant_reference || '');
+      if (paymentReference) paymentReference.textContent = 'Debtor Code: '+(result.tenant.debtor_code || '');
       selectionStatus.textContent = 'Saved';
     } catch (error) {
       choice.value = savedChoice;

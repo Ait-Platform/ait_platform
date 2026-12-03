@@ -114,6 +114,7 @@
 <table class="soa-kv-table soa-details-kv">
 <tbody>
 <tr><th scope="row">Customer</th><td>{{ tenant.name }}</td></tr>
+<tr><th scope="row">Debtor Code</th><td>{{ tenant.customer_code or tenant.account_number }}</td></tr>
 <tr><th scope="row">Email</th><td>{{ tenant.email or 'Not recorded' }}</td></tr>
 <tr><th scope="row">Address</th><td><div>{{ property.name }}</div>{% if property.address %}<div class="whitespace-pre-line">{{ property.address }}</div>{% endif %}</td></tr>
 <tr><th scope="row">Statement Date</th><td>{{ statement.end.isoformat() }}</td></tr>

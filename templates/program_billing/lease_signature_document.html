@@ -1,5 +1,5 @@
 <article class="kit-text-page signature-document" aria-label="Signatures"><h2>SIGNATURES</h2>
-{% if tenant_reference %}<p>Tenant Reference: {{ tenant_reference }}</p>{% endif %}
+{% if debtor_code %}<p>Debtor Code: {{ debtor_code }}</p>{% endif %}
 {% for party in signature_rows|default(signing_rows|default([])) %}<section class="signature-party">
 <p class="signing-statement"><strong>{{ party.statement }}</strong></p><h3>{{ party.heading }}</h3>
 {% for signer in party.signers %}

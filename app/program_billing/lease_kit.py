@@ -91,15 +91,32 @@ def cover_blocks(items):
     return [{'kind':'paragraph','text':text} for text in ('\n'.join(landlords),'&','\n'.join(tenants))]
 
 
+def _selected_debtor_codes(items, tenants=()):
+    """Resolve user-facing Debtor Codes (e.g. MAR014) without altering saved snapshots."""
+    selected=certificate.selected_tenants(items)
+    by_id={str(row['id']):row.get('debtor_code','') for row in tenants if row.get('id') is not None}
+    missing=[row.get('tenant_id') for row in selected if row.get('tenant_id') is not None and not by_id.get(str(row.get('tenant_id')))]
+    if missing:
+        try:
+            from .tenant_register import debtor_codes_for
+            by_id.update(debtor_codes_for(missing))
+        except Exception:
+            pass
+    codes=[]
+    for party in selected:
+        tid=str(party.get('tenant_id') or '')
+        code=by_id.get(tid) or party.get('debtor_code') or ''
+        if code and code not in codes:
+            codes.append(code)
+    return codes
+
+
 def certificate_display_rows(sections, values, items, owners=(), tenants=()):
     """Share the same read-only party blocks between Certificate and assembled PDFs."""
     from .lease_certificate_parties import blocks
     rows=form.render_rows(sections,values)
-    selected=certificate.selected_tenants(items)
-    for party in selected:
-        if not party.get('tenant_reference'):
-            party['tenant_reference']=next((row.get('tenant_reference','') for row in tenants if str(row['id'])==str(party.get('tenant_id'))),'')
-    rows[0]['rows']=[{'label':'Tenant Reference','parts':[{'token':'[TENANT_REFERENCE]','value':' | '.join(row.get('tenant_reference','') for row in selected if row.get('tenant_reference'))}]}]
+    codes=_selected_debtor_codes(items,tenants)
+    rows[0]['rows']=[{'label':'Debtor Code','parts':[{'token':'[DEBTOR_CODE]','value':' | '.join(codes)}]}]
     rows[0]['party_blocks']=blocks(items,owners,tenants)
     # Read-only Certificate rows contain values separated by pipes, never empty tokens.
     for section in rows:
@@ -177,6 +194,7 @@ def preview_context(property_id):
     return dict(title='View Lease',property=prop,legal_blocks=legal_blocks,legal_text=legal_text,legal_heading=legal_heading,signature_lessors=lessors,signature_lessees=lessees,party_blocks=party_blocks,signing_rows=signing_rows,signature_rows=signature_sections(signing_rows,items.get('_parties',{}).get('lessor',{})),
         lessor_representative=items.get('_parties',{}).get('lessor',{}),
         lease_reference=values.get('[LEASE_REFERENCE]',''),
+        debtor_code=' | '.join(_selected_debtor_codes(saved_party_items,tenants)),
         tenant_reference=' | '.join(row.get('tenant_reference') or next((t.get('tenant_reference','') for t in tenants if str(t['id'])==str(row.get('tenant_id'))),'') for row in certificate.selected_tenants(items)),
         premises_name=values.get('[PROPERTY_NAME]',''),premises_address=values.get('[PROPERTY_ADDRESS]',''),
         pdf_url=url_for('billing_bp.lease_kit_pdf',component=selected,**arguments),

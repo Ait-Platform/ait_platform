@@ -275,7 +275,30 @@ def register_or_reuse_from_lease(property_id, lessee_row, *, original_tenant_id=
             db.session.execute(text('INSERT INTO bil_tenant_identity (tenant_id,manager_id,legal_name,identity_number,phone,email) VALUES (:t,:u,:n,:i,:p,:e)'),rep_params)
 
     ref=ensure(db.session,tenant_id,current_user.id)
-    return {'tenant_id':tenant_id,'tenant_reference':ref}
+    assigned_code=db.session.execute(text("SELECT to_jsonb(t)->>'customer_code' FROM bil_tenant t WHERE id=:t AND manager_id=:u"),
+        {'t':tenant_id,'u':current_user.id}).scalar()
+    from .tenant_reference import display_debtor_code
+    code=display_debtor_code(tenant_id,formatted['legal_name'],assigned_code)
+    return {'tenant_id':tenant_id,'tenant_reference':ref,'debtor_code':code}
+
+
+def debtor_codes_for(tenant_ids):
+    """Read-only lookup of existing Debtor Codes for authorised manager's tenants."""
+    ids=[int(i) for i in tenant_ids if str(i or '').isdigit()]
+    if not ids:
+        return {}
+    catalog=inspect(db.session.connection())
+    if not catalog.has_table('bil_tenant'):
+        return {}
+    cols={c['name'] for c in catalog.get_columns('bil_tenant')}
+    if not {'id','name','manager_id'}<=cols:
+        return {}
+    from .tenant_reference import display_debtor_code
+    rows_out=db.session.execute(
+        text("SELECT id,name,to_jsonb(t)->>'customer_code' AS customer_code FROM bil_tenant t WHERE id=ANY(:ids) AND manager_id=:u"),
+        {'ids':ids,'u':current_user.id},
+    ).mappings().all()
+    return {str(r['id']):display_debtor_code(int(r['id']),r['name'],r['customer_code']) for r in rows_out}
 
 @billing_bp.route('/billing/leases/property/<int:property_id>/tenants/select',methods=['GET','POST'],endpoint='lease_select_tenants')
 @billing_bp.route('/billing/leases/property/<int:property_id>/tenants',methods=['GET','POST'],endpoint='lease_tenants')

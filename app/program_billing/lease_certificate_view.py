@@ -93,7 +93,7 @@ def edit(property_id,section_key):
         pending=deepcopy(saved)
         original=next((row for row in certificate.selected_tenants(saved) if str(row.get('tenant_id'))==str(registered['id'])),{})
         party=deepcopy(original)
-        for key in ('party_type','legal_name','identity_number','address','email','phone','signatory_name','signatory_identity_number','signatory_capacity','representative_id','representative_phone','representative_email','tenant_reference'):
+        for key in ('party_type','legal_name','identity_number','address','email','phone','signatory_name','signatory_identity_number','signatory_capacity','representative_id','representative_phone','representative_email','tenant_reference','debtor_code'):
             party[key]=registered.get(key) or ''
         party.update(tenant_id=registered['id'],identity_source='bil_tenant')
         pending.setdefault('_parties',{}).update(lessees=[party],lessee=deepcopy(party))
@@ -106,6 +106,77 @@ def edit(property_id,section_key):
         arguments={'property_id':property_id,'draft_id':draft['id']}
         return jsonify(saved=True,tenant=party,version=version,draft_id=str(draft['id']),
             capture_url=url_for('billing_bp.lease_capture_section',section_key='parties',**arguments))
+    if request.method=='POST' and request.form.get('action')=='save_lessor_representative':
+        if section_key!='parties':abort(400)
+        snapshot.require_particulars_schema()
+        if frozen:abort(409,description='Issued or signed lease particulars are preserved.')
+        if draft and str(draft['version'])!=request.form.get('version'):abort(409,description='Reload the changed lease before editing the representative.')
+        wants_json=(request.headers.get('X-Requested-With')=='fetch' or request.accept_mimetypes.best=='application/json')
+        raw_owner_id=(request.form.get('lessor_owner_id') or '').strip()
+        raw_name=(request.form.get('lessor_signatory_name') or '').strip()
+        raw_id=(request.form.get('lessor_signatory_identity_number') or '').strip()
+        raw_cap=(request.form.get('lessor_signatory_capacity') or '').strip()
+        try:
+            owner_id=None
+            if raw_owner_id:
+                matched_owner=next((row for row in owners if str(row.get('owner_id'))==raw_owner_id),None)
+                if matched_owner is None:
+                    raise ValueError('Choose an active registered owner for this property or enter representative details manually.')
+                owner_id=matched_owner['owner_id']
+                if not raw_name:raw_name=(matched_owner.get('name') or '').strip()
+                if not raw_id:raw_id=(matched_owner.get('identity_number') or '').strip()
+            for label,val,limit in (('Representative name',raw_name,200),('Representative ID number',raw_id,80),('Representative capacity',raw_cap,200)):
+                if len(val)>limit or '\x00' in val or certificate.TOKEN.search(val):
+                    raise ValueError(f'{label} is invalid or too long.')
+            if any((raw_name,raw_id,raw_cap)) and (not raw_name or not raw_id):
+                raise ValueError('Enter both the representative full name and ID number, or leave all fields empty to clear.')
+            from .lease_text import human
+            pending=deepcopy(saved)
+            # Update ONLY _parties.lessor; registered owners (_contracting_lessors) and lessees remain untouched.
+            lessor_entry=deepcopy(pending.get('_parties',{}).get('lessor',{}))
+            if raw_name or raw_id:
+                lessor_entry.update(
+                    signatory_name=human(raw_name),
+                    signatory_identity_number=raw_id,
+                    signatory_capacity=raw_cap,
+                    identity_source='bil_owner' if owner_id is not None else 'lease_particulars',
+                    capacity_confirmed=False,
+                )
+                if owner_id is not None:
+                    lessor_entry['owner_id']=owner_id
+                else:
+                    lessor_entry.pop('owner_id',None)
+                pending.setdefault('_parties',{})['lessor']=lessor_entry
+            else:
+                for k in ('owner_id','signatory_name','signatory_identity_number','signatory_capacity','identity_source','capacity_confirmed'):
+                    lessor_entry.pop(k,None)
+                if lessor_entry:pending.setdefault('_parties',{})['lessor']=lessor_entry
+                elif '_parties' in pending:pending['_parties'].pop('lessor',None)
+            if draft:
+                if not saved.get('s1-01',{}).get('value'):
+                    pending['s1-01']={'value':'LEASE-'+str(draft['id'])}
+                workflow.save_items(draft,pending)
+                version=int(draft['version'])+1
+            else:
+                draft=workflow.create_parties_draft(property_id,pending,automatic_reference=True)
+                version=draft['version']
+            arguments={'property_id':property_id,'draft_id':draft['id']}
+            rep_payload={
+                'owner_id':lessor_entry.get('owner_id'),
+                'signatory_name':lessor_entry.get('signatory_name',''),
+                'signatory_identity_number':lessor_entry.get('signatory_identity_number',''),
+                'signatory_capacity':lessor_entry.get('signatory_capacity',''),
+            }
+            if wants_json:
+                return jsonify(saved=True,representative=rep_payload,version=version,draft_id=str(draft['id']),
+                    capture_url=url_for('billing_bp.lease_capture_section',section_key='parties',**arguments))
+            flash('Owner representative saved.','success')
+            return redirect(url_for('billing_bp.lease_capture_section',section_key='parties',**arguments))
+        except ValueError as err:
+            db.session.rollback()
+            if wants_json:
+                return jsonify(saved=False,error=str(err)),400
+            errors.append(str(err))
     if section_key=='period' and not frozen:
         start=request.values.get('COMMENCEMENT_DATE',values.get('[COMMENCEMENT_DATE]',''))
         duration=request.values.get('DURATION_MONTHS',values.get('[DURATION_MONTHS]',''))
@@ -220,6 +291,8 @@ def edit(property_id,section_key):
                         row['identity_source']='bil_tenant'
                         if linked_tenant.get('tenant_reference'):
                             row['tenant_reference']=linked_tenant['tenant_reference']
+                        if linked_tenant.get('debtor_code'):
+                            row['debtor_code']=linked_tenant['debtor_code']
                 pending.setdefault('_parties',{})['lessees']=formatted_rows
                 if formatted_rows:pending['_parties']['lessee']=deepcopy(formatted_rows[0])
                 else:pending['_parties'].pop('lessee',None)
@@ -334,7 +407,7 @@ def edit(property_id,section_key):
         for row in lessee_template:
             if row['label']=='Capacity / authority':row['label']='Representative capacity'
     tenant_choices=[] if frozen or section_key!='parties' else [
-        {key:row.get(key) for key in ('id','party_type','legal_name','identity_number','address','email','phone','signatory_name','signatory_identity_number','signatory_capacity','representative_phone','representative_email','tenant_reference')}
+        {key:row.get(key) for key in ('id','party_type','legal_name','identity_number','address','email','phone','signatory_name','signatory_identity_number','signatory_capacity','representative_phone','representative_email','tenant_reference','debtor_code')}
         for row in tenant_register.rows()]
     saved_bank=str(certificate.bank_snapshot(saved).get('bank_detail_id') or '')
     requested_bank=request.form.get('bank_detail_id',saved_bank)
@@ -391,6 +464,21 @@ def edit(property_id,section_key):
             selected_unit_id=str(raw_saved_unit)
         premises_portion_value=values.get('[LEASED_PORTION_DESCRIPTION]','')
     arguments={'property_id':property_id,'draft_id':draft['id'] if draft else None}
+    lessor_rep_state={
+        'owner_id':representative.get('owner_id') if representative.get('owner_id') is not None else (representative_owner.get('owner_id') if representative_owner else None),
+        'signatory_name':representative.get('signatory_name') or (representative_owner.get('name','') if representative_owner else ''),
+        'signatory_identity_number':representative.get('signatory_identity_number') or (representative_owner.get('identity_number','') if representative_owner else ''),
+        'signatory_capacity':representative.get('signatory_capacity',''),
+    }
+    saved_selected_lessees=certificate.selected_tenants(saved)
+    debtor_codes=tenant_register.debtor_codes_for([row.get('tenant_id') for row in saved_selected_lessees])
+    tenant_ref_entries=[]
+    for row in saved_selected_lessees:
+        tid=str(row.get('tenant_id') or '')
+        d_code=(next((t.get('debtor_code','') for t in tenants if str(t['id'])==tid),'')
+                or debtor_codes.get(tid,'') or row.get('debtor_code',''))
+        t_ref=row.get('tenant_reference') or next((t.get('tenant_reference','') for t in tenants if str(t['id'])==tid),'')
+        tenant_ref_entries.append({'name':row.get('legal_name',''),'debtor_code':d_code,'reference':t_ref})
     return render_pm_template('program_billing/lease_capture_section.html',title=definition[1],property=prop,
         lease_draft=draft,section_key=section_key,section=section,errors=errors,frozen=frozen,
         property_units=premises_units,selected_unit_id=selected_unit_id,premises_portion_value=premises_portion_value,
@@ -405,7 +493,7 @@ def edit(property_id,section_key):
         selected_bank=selected_bank,historical_financial=historical_financial,
         saved_bank_snapshot=certificate.bank_snapshot(saved),
         date_differences=date_differences,calculated_dates=calculated_dates,
-        owner_information=owners,owner_representative=representative_owner,
+        owner_information=owners,owner_representative=representative_owner,lessor_representative=lessor_rep_state,
         missing_bank_fields=[part['name'].replace('_',' ').title() for row in section['rows'] for part in row['parts']
             if section_key=='banking' and part.get('name') and not part.get('value')],
         selected_tenant_ids=[str(row.get('tenant_id') or '') for row in certificate.selected_tenants(items)],
@@ -413,6 +501,6 @@ def edit(property_id,section_key):
         registration_token=request.form.get('registration_token') or str(uuid.uuid4()),
         capture_sections=[{'key':key,'label':label.split('. ',1)[-1],
             'url':url_for('billing_bp.lease_capture_section',section_key=key,**arguments)} for key,label,_,_ in form.CAPTURE_SECTIONS],
-        tenant_references=[{'name':row.get('legal_name',''),'reference':row.get('tenant_reference') or next((t.get('tenant_reference','') for t in tenants if str(t['id'])==str(row.get('tenant_id'))),'')} for row in certificate.selected_tenants(saved)],
+        tenant_references=tenant_ref_entries,
         capture_view=url_for('billing_bp.lease_live_view',**arguments),
         capture_back=url_for('billing_bp.pm_lease_management',**arguments)),response_status if response_status!=200 else 400 if errors else 200

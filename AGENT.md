@@ -3501,3 +3501,39 @@ Implemented approved live-verification refinements with **no database migration 
 
 Verification: Focused verification (**10 passed, 0 skipped** in `6.88s` across `test_pm_live_refinements_part5.py` and `test_pm_hub_refinements_and_collective_owner.py`, including headless Chromium Playwright browser test) on guarded local TEMP PostgreSQL (`ait_local_db`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
 **Preserved on HOLD:** All unrelated HOLD items and pre-existing technical debt.
+
+
+## Wallet Currency Determination & Country-Based Architecture Principle - 3 December 2026
+
+Investigation only (starting `HEAD` `4f272707`; no payment routes, templates, pricing, financial logic, or schema modified).
+
+### Current Implementation of the `R100.00 ZAR` Token Bundle
+Verified in `app/payments/routes.py` (`wallet_topup`, `wallet_checkout`), `app/payments/country_prices.py` (`enabled_product_quote`, `selected_country`), `app/payments/paystack.py` (`COUNTRY_PRICE_SETTLEMENT_CURRENCY`, `create_paystack_transaction`), `app/models/auth.py` (`User`, `UserEnrollment`), and `templates/wallet_topup.html`:
+- **Hardcoded default bundle and currency:** `wallet_topup(subject_slug)` hardcodes `bundle_tokens = 50 if subject_slug == "budget" else 100`, `base_unit_cents = 5000 if subject_slug == "budget" else 10000` (`100.00`), `currency = "ZAR"`, `currency_symbol = "R"`, `price_cents = base_unit_cents`, and `zar_price_cents = base_unit_cents`.
+- **Not derived from a user-level registered country:** The `user` table (`User` model) has no registered `country_code` column; country codes exist only per-programme on `user_enrollment.country_code` (or transient session keys `country_code` / `pp_country`).
+- **Secondary per-enrollment display override:** When a `user_enrollment` row exists for `(current_user.id, auth_subject.id)`, `wallet_topup()` reads `enrollment.local_currency` (or falls back to `get_quote_for_subject_country(auth_subject.id, country_code)`), keeps `price_cents = base_unit_cents` (`100.00` local units under the legacy `1 token = 1 local currency unit` rule), and converts `zar_price_cents` from the enrollment/quote ZAR-to-local ratio. Where no non-ZAR enrollment exists (or enrollment is `ZA`/`ZAR`), `R100.00 ZAR` is shown.
+- **Dormant staged central product pricing hook:** `enabled_product_quote(subject_slug, 'wallet_topup', country)` overrides `currency`, `price_cents`, and `zar_price_cents` from `subject_country_price` **only** when the `product_code` column exists and Admin has published at least one active `product_code = 'wallet_topup'` row for that subject; otherwise it returns `None`.
+- **Hardcoded Paystack settlement currency (`ZAR`):** Both `wallet_topup()` (`wallet_quotes[subject_slug]['currency'] = 'ZAR'`) and `wallet_checkout()` (`session["topup_currency"] = "ZAR"`) hardcode Paystack settlement to `ZAR` across all wallet top-ups (`COUNTRY_PRICE_SETTLEMENT_CURRENCY = "ZAR"`). When display `currency != 'ZAR'`, `templates/wallet_topup.html` explicitly shows `(You will be charged R<zar_price> ZAR)`.
+
+### Future Country-Based Architecture Principle (ON HOLD)
+- **Architectural principle:** In the future country-based architecture, the **user's registered country** (single canonical account-level country) will determine the applicable display currency and central token pricing configuration, replacing hardcoded currency defaults while keeping explicit, centrally governed settlement rules.
+- **Status:** **ON HOLD — do not implement country-based architecture at this stage.**
+
+
+## RCM — Shared Paystack Return Workflow Reference (ON HOLD) - 3 December 2026
+
+Recorded as a reference for future **RCM** development; **RCM remains on HOLD** and should reuse the existing shared Paystack payment infrastructure rather than introducing an independent payment system.
+
+Verified in `app/__init__.py`, `app/payments/paystack.py`, `app/payments/paystack_security.py`, and `templates/payments/success.html`:
+- **Existing return route:** `GET /payments/paystack/success` (`paystack_bp.paystack_success`, mounted at `/payments/paystack`, rendering `templates/payments/success.html`).
+- **Pending payment verification notification:** If synchronous callback verification raises or cannot complete immediately, `paystack_success()` rolls back `db.session`, logs the error, and flashes `"Payment verification is pending. Please check your wallet before retrying."` (`info`) inside the tile.
+- **Payment acknowledgement:** Displays `"Thanks — payment received"` to acknowledge gateway return without treating return-page arrival as proof of settlement.
+- **Background verification:** Displays `"We’re confirming your payment in the background. You’ll be redirected to your dashboard in a moment."` while `POST /payments/paystack/webhook` (`paystack_bp.paystack_webhook`, verified via HMAC-SHA512 `x-paystack-signature`) independently processes `charge.success` events asynchronously.
+- **Automatic dashboard redirection:** For authenticated users, schedules a `5000 ms` (`5 s`) client-side redirect (`window.location.href`) to `target_url` (unauthenticated users receive a `"Sign in to Continue →"` link with `next=login_target`).
+- **Manual Continue to Dashboard button:** Always renders an explicit `"Continue to Dashboard →"` link to `target_url` so navigation does not rely solely on JavaScript timers.
+- **Distinguishing payment received vs. payment successfully verified:** Gateway redirect arrival (`"payment received"` / pending state) must never be conflated with verified settlement. Only after server-side Paystack API verification succeeds does `paystack_success()` confirm fulfillment (`"Payment verified and applied successfully!"`).
+- **Server-side verification before credit or entitlement:** `paystack_security.verified_transaction()` verifies every reference server-side against `GET https://api.paystack.co/transaction/verify/<reference>` using the server's Paystack secret key, validating `status == 'success'`, exact `reference`, positive integer `amount`, 3-letter `currency`, production `domain == 'live'` on Render, and signed `order_token` (`URLSafeSerializer` binding `reference`, `email`, `subject`, `amount`, `currency`, `tokens`) **before** `fulfill_order()` grants wallet tokens, enrolment access, or RCM home entitlement (`fulfill_home_payment`).
+- **Duplicate payment processing prevention:** `fulfill_order()` serialises by `reference` using `pg_advisory_xact_lock(hashtextextended('paystack-reference:' || reference, 0))` and checks `PaystackPayment.query.filter_by(gateway_reference=reference).first()` before recording payment or crediting entitlements, preventing callback/webhook race duplicates.
+- **Appropriate return to originating programme:** `templates/payments/success.html` maps `subject` to the originating programme's destination (`billing_topup`, `cultural_fire`, `cultural_fire_topup`, `spv_investment`, `spv_registration`, `home`, `reading`, fallback `auth_bp.bridge_dashboard`). Future RCM integration should add RCM's authorised return destination to this shared return flow so users return cleanly to the originating RCM workspace.
+
+**Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.

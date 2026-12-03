@@ -118,18 +118,25 @@ def current():
 
 
 def is_historical(draft):
-    """Return True if a draft is finalised, issuance-approved, signed, or non-draft."""
+    """Return True if a draft is finalised, issuance-approved, signed, or non-draft.
+
+    Only genuinely available signed originals (not pending/failed upload attempts)
+    classify a lease as signed/historical.
+    """
     if not draft or not isinstance(draft, Mapping):
         return False
     status = draft.get('status')
-    if status is not None and status != 'draft':
+    if status is not None and str(status).strip().lower() not in ('', 'draft'):
         return True
     items = draft.get('items') if isinstance(draft.get('items'), Mapping) else {}
     from .lease_kit import is_lease_finalised_or_signed
     if is_lease_finalised_or_signed(items):
         return True
     docs = items.get('_lease_history', {}).get('documents', [])
-    if any(str(entry.get('kind') or '').startswith('signed_') for entry in docs):
+    if any(
+        entry.get('kind') == 'signed_original' and entry.get('state', 'available') == 'available'
+        for entry in docs
+    ):
         return True
     if draft.get('id') is not None and draft.get('property_id') is not None:
         try:
@@ -183,8 +190,79 @@ def pinned(draft):
         return saved or legacy()
     try:
         return current()
-    except Exception:
+    except Exception as error:
+        try:
+            from flask import current_app
+            current_app.logger.warning(
+                'Core Lease Master live resolution fell back to saved draft pin draft=%s error=%s',
+                draft.get('id') if isinstance(draft, Mapping) else None,
+                type(error).__name__,
+            )
+        except Exception:
+            pass
         return saved or legacy()
+
+
+def sync_unfinalised_drafts_core_master(master, *, session=None):
+    """Push newly published or restored Core Master onto all unfinalised, non-historical drafts.
+
+    Preserves every captured lease particular untouched, keeps draft optimistic-lock
+    version stable so active Data Capture sessions do not hit spurious 409 conflicts,
+    and never alters finalised, issuance-approved, or signed leases.
+    """
+    if not isinstance(master, Mapping) or master.get('version') is None:
+        return 0
+    sess = db.session if session is None else session
+    try:
+        from sqlalchemy import inspect as sa_inspect
+        conn = sess.connection() if hasattr(sess, 'connection') else None
+        if conn is not None:
+            catalog = sa_inspect(conn)
+            if not catalog.has_table('bil_lease_draft'):
+                return 0
+            cols = {c['name'] for c in catalog.get_columns('bil_lease_draft')}
+            if not {'id', 'property_id', 'items', 'status'} <= cols:
+                return 0
+            has_docs = catalog.has_table('bil_lease_document')
+        else:
+            has_docs = False
+        drafts = sess.execute(text('''SELECT id, property_id, items, status FROM bil_lease_draft
+            WHERE COALESCE(LOWER(BTRIM(status)), 'draft') = 'draft'
+            FOR UPDATE''')).mappings().all()
+        signed_doc_ids = set()
+        if has_docs:
+            signed_doc_ids = {
+                row[0] for row in sess.execute(text('''SELECT DISTINCT draft_id FROM bil_lease_document
+                    WHERE item_key='history-signed_original' AND COALESCE(state, 'available') = 'available' '''))
+            }
+        updated_count = 0
+        for row in drafts:
+            current_items = row['items'] if isinstance(row['items'], Mapping) else {}
+            if row['id'] in signed_doc_ids or is_historical(row):
+                continue
+            if current_items.get('_core_master') == dict(master):
+                continue
+            synced = deepcopy(dict(current_items))
+            synced['_core_master'] = deepcopy(dict(master))
+            sess.execute(
+                text('UPDATE bil_lease_draft SET items=CAST(:items AS jsonb), updated_at=now() WHERE id=:id'),
+                {'items': json.dumps(synced), 'id': row['id']},
+            )
+            updated_count += 1
+        if updated_count:
+            sess.commit()
+        return updated_count
+    except Exception as error:
+        try:
+            sess.rollback()
+        except Exception:
+            pass
+        try:
+            from flask import current_app
+            current_app.logger.warning('Core master sync to unfinalised drafts skipped error=%s', type(error).__name__)
+        except Exception:
+            pass
+        return 0
 
 
 def read_object(record, extension):
@@ -411,6 +489,7 @@ def publish(identifier, upload=None, heading_entries=None, *, approval_confirmed
     )
     # Unique immutable key makes concurrent publications conflict rather than overwrite.
     storage.upload(manifest_key(record['version']), json.dumps(record, sort_keys=True).encode(), 'application/json')
+    sync_unfinalised_drafts_core_master(record)
     return record
 
 
@@ -460,6 +539,7 @@ def restore(target_version, *, approval_confirmed=False):
         headings=restored_headings,
     )
     storage.upload(manifest_key(record['version']), json.dumps(record, sort_keys=True).encode(), 'application/json')
+    sync_unfinalised_drafts_core_master(record)
     return record
 
 

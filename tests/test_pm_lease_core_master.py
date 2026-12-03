@@ -563,9 +563,9 @@ class CoreMasterTests(unittest.TestCase):
             denied = self.client.get(self.url)
             self.assertEqual(denied.status_code, 503)
             self.assertIn('read, write and list permissions', denied.text)
-            # When registry listing fails, existing draft falls back cleanly without crashing
-            self.assertEqual(self.master.pinned(self.stored())['version'], 1)
-        # When registry is healthy, unfinalised draft automatically resolves v2
+            # Even when R2 listing fails, the unfinalised draft already synced to v2 on publish!
+            self.assertEqual(self.master.pinned(self.stored())['version'], 2)
+        # When registry is healthy, unfinalised draft also resolves v2
         self.assertEqual(self.master.pinned(self.stored())['version'], 2)
 
     def test_versioned_heading_maintenance_is_admin_only_and_never_changes_core_pdf(self):
@@ -603,6 +603,126 @@ class CoreMasterTests(unittest.TestCase):
         )
         self.assertEqual(denied.status_code, 403)
         self.assertEqual(self.master.headings(source), record)
+
+    def test_stale_pin_sync_pending_signed_upload_and_viewer_pdf_cache_busting(self):
+        from app.program_billing import lease_kit, lease_kit_pdf, lease_property_payments
+        pay_env = {'db': self.db, 'text': text}
+        functions('app/program_billing/lease_property_payments.py', {'signed'}, pay_env)
+        real_signed = pay_env['signed']
+
+        def insert_draft(items_extra=None):
+            did = uuid.uuid4()
+            base_items = {
+                '_core_master': self.master.legacy(),
+                '_contracting_lessors': {'identities': [{'owner_id': 1, 'name': 'Dale Legal Owner', 'identity_number': '7001015009081'}]},
+                '_parties': {'lessees': [{'tenant_id': 14, 'legal_name': 'Mary Ndlovu', 'debtor_code': 'MAR014'}]},
+                '_amounts': {'monthly_rent': 'R 8,500.00'},
+            }
+            if items_extra:
+                base_items.update(items_extra)
+            self.session.execute(
+                text(
+                    "INSERT INTO bil_lease_draft (id, property_id, manager_id, registration_token, source_version, items, version, status) "
+                    "VALUES (:id, 26, 7, :tok, 'r01', CAST(:items AS jsonb), 3, 'draft')"
+                ),
+                {'id': did, 'tok': uuid.uuid4(), 'items': json.dumps(base_items)},
+            )
+            self.session.commit()
+            return self.session.execute(text('SELECT * FROM bil_lease_draft WHERE id=:id'), {'id': did}).mappings().first()
+
+        # 1. Draft with a failed/pending signed upload must NOT be misclassified as historical!
+        pending_draft = insert_draft({
+            '_lease_history': {
+                'documents': [
+                    {'id': str(uuid.uuid4()), 'kind': 'signed_original', 'state': 'pending', 'filename': 'aborted.pdf'},
+                ]
+            }
+        })
+        self.session.execute(
+            text(
+                "INSERT INTO bil_lease_document (id, draft_id, property_id, manager_id, item_key, storage_key, filename, mime_type, size_bytes, sha256, state) "
+                "VALUES (:id, :d, 26, 7, 'history-signed_original', 'k', 'aborted.pdf', 'application/pdf', 10, 'abc', 'pending')"
+            ),
+            {'id': uuid.uuid4(), 'd': pending_draft['id']},
+        )
+        # 2. Genuinely finalised draft on v1 MUST remain historical!
+        finalised_draft = insert_draft({
+            '_lease_finalisation': {'finalised_at': '2026-04-01T10:00:00+00:00', 'finalised_by': 7},
+        })
+        self.session.commit()
+
+        with patch.object(lease_property_payments, 'signed', side_effect=real_signed, create=True):
+            # Publish v2 -> syncs unfinalised drafts (including pending-upload draft!) without bumping optimistic-lock version
+            v2_pdf = self._make_pdf_with_headings(['1.1 V2 Active Clause'])
+            v2 = self.publish(pdf_bytes=v2_pdf)
+            self.assertEqual(v2['version'], 2)
+
+            refreshed_pending = self.session.execute(
+                text('SELECT * FROM bil_lease_draft WHERE id=:id'), {'id': pending_draft['id']}
+            ).mappings().first()
+            refreshed_finalised = self.session.execute(
+                text('SELECT * FROM bil_lease_draft WHERE id=:id'), {'id': finalised_draft['id']}
+            ).mappings().first()
+
+            self.assertFalse(self.master.is_historical(refreshed_pending))
+            self.assertFalse(lease_kit.is_lease_finalised_or_signed(refreshed_pending['items']))
+            self.assertFalse(real_signed(refreshed_pending))
+            # Stale DB pin was synced to v2, optimistic-lock version stayed 3, captured particulars intact!
+            self.assertEqual(refreshed_pending['items']['_core_master']['version'], 2)
+            self.assertEqual(refreshed_pending['version'], 3)
+            self.assertEqual(refreshed_pending['items']['_amounts']['monthly_rent'], 'R 8,500.00')
+            self.assertEqual(self.master.pinned(refreshed_pending)['version'], 2)
+            self.assertEqual(self.master.core_for(refreshed_pending), v2_pdf)
+
+            # Once the signed document becomes 'available', real_signed & is_historical immediately freeze it
+            self.session.execute(
+                text("UPDATE bil_lease_document SET state='available' WHERE draft_id=:d"),
+                {'d': pending_draft['id']},
+            )
+            self.session.commit()
+            self.assertTrue(real_signed(refreshed_pending))
+            self.assertTrue(self.master.is_historical(refreshed_pending))
+            # Revert to pending for URL assertions below
+            self.session.execute(
+                text("UPDATE bil_lease_document SET state='pending' WHERE draft_id=:d"),
+                {'d': pending_draft['id']},
+            )
+            self.session.commit()
+
+            # Finalised draft stays strictly on historical v1!
+            self.assertTrue(self.master.is_historical(refreshed_finalised))
+            self.assertEqual(refreshed_finalised['items']['_core_master']['version'], 1)
+            self.assertEqual(self.master.pinned(refreshed_finalised)['version'], 1)
+            self.assertNotEqual(self.master.core_for(refreshed_finalised), v2_pdf)
+
+            # Register kit_pdf / kit_email routes on test app to verify cache-busted URLs & anti-cache headers
+            self.app._got_first_request = False
+            if 'billing_bp.lease_kit_pdf' not in self.app.view_functions:
+                self.app.add_url_rule('/billing/leases/property/<int:property_id>/kit.pdf', endpoint='billing_bp.lease_kit_pdf', view_func=lambda **kw: 'ok')
+            if 'billing_bp.lease_kit_email' not in self.app.view_functions:
+                self.app.add_url_rule('/billing/leases/property/<int:property_id>/kit/email', endpoint='billing_bp.lease_kit_email', view_func=lambda **kw: 'ok')
+
+            with self.app.test_request_context('/'):
+                docs_unfin = lease_kit.action_documents(26, refreshed_pending['id'], draft=refreshed_pending)
+                core_doc = next(d for d in docs_unfin if d['key'] == 'core')
+                full_doc = next(d for d in docs_unfin if d['key'] == 'lease')
+                self.assertIn('core_v=2', core_doc['pdf_url'])
+                self.assertIn(f"core_h={v2['sha256'][:12]}", core_doc['pdf_url'])
+                self.assertIn('core_v=2', full_doc['pdf_url'])
+
+                docs_fin = lease_kit.action_documents(26, refreshed_finalised['id'], draft=refreshed_finalised)
+                core_doc_fin = next(d for d in docs_fin if d['key'] == 'core')
+                self.assertIn('core_v=1', core_doc_fin['pdf_url'])
+
+                # build_pdf('core', context) uses resolved v2 for unfinalised and historical v1 for finalised
+                self.assertEqual(
+                    lease_kit_pdf.build_pdf('core', {'lease_draft': refreshed_pending, 'core_master': self.master.pinned(refreshed_pending)}),
+                    v2_pdf,
+                )
+                self.assertNotEqual(
+                    lease_kit_pdf.build_pdf('core', {'lease_draft': refreshed_finalised, 'core_master': self.master.pinned(refreshed_finalised)}),
+                    v2_pdf,
+                )
 
 
 if __name__ == '__main__':

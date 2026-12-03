@@ -215,8 +215,9 @@ def add_utilities(property_id,details):
 
 
 def signed(draft):
-    if any(e.get('kind')=='signed_original' for e in draft['items'].get('_lease_history',{}).get('documents',[])):return True
-    return db.session.execute(text("SELECT 1 FROM bil_lease_document WHERE draft_id=:d AND property_id=:p AND item_key='history-signed_original' LIMIT 1"),{'d':draft['id'],'p':draft['property_id']}).first() is not None
+    docs=draft['items'].get('_lease_history',{}).get('documents',[]) if isinstance(draft.get('items'),dict) else []
+    if any(e.get('kind')=='signed_original' and e.get('state','available')=='available' for e in docs):return True
+    return db.session.execute(text("SELECT 1 FROM bil_lease_document WHERE draft_id=:d AND property_id=:p AND item_key='history-signed_original' AND COALESCE(state,'available')='available' LIMIT 1"),{'d':draft['id'],'p':draft['property_id']}).first() is not None
 
 
 def apply_selection(property_id,draft,form):

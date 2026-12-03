@@ -185,7 +185,9 @@ def view(property_id):
 @billing_bp.after_request
 def private_preview(response):
     if request.endpoint in ('billing_bp.lease_live_view','billing_bp.lease_kit_pdf','billing_bp.lease_kit_email','billing_bp.lease_pdf_status','billing_bp.lease_certificate_pdf','billing_bp.lease_certificate_word','billing_bp.lease_certificate_edit','billing_bp.lease_capture_section','billing_bp.lease_property_units'):
-        response.headers['Cache-Control']='private, no-store'
+        response.headers['Cache-Control']='private, no-store, no-cache, must-revalidate, max-age=0'
+        response.headers['Pragma']='no-cache'
+        response.headers['Expires']='0'
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='same-origin' if request.endpoint in ('billing_bp.lease_capture_section','billing_bp.lease_certificate_edit','billing_bp.lease_property_units') else 'no-referrer'
     return response
@@ -288,8 +290,14 @@ def kit_pdf(property_id):
         abort(503,description='The review PDF could not be generated. No lease data or issuance status was changed.')
     response=send_file(BytesIO(payload),mimetype='application/pdf',as_attachment=request.args.get('download')=='1',
         download_name='AIT-Lease-'+component+'-REVIEW.pdf',conditional=False,etag=False,max_age=0)
-    response.headers['Cache-Control']='private, no-store'
+    response.headers['Cache-Control']='private, no-store, no-cache, must-revalidate, max-age=0'
+    response.headers['Pragma']='no-cache'
+    response.headers['Expires']='0'
     response.headers['X-Content-Type-Options']='nosniff'
+    if component in ('core','lease') and context.get('core_master_version') is not None:
+        response.headers['X-Core-Master-Version']=str(context['core_master_version'])
+        response.headers['X-Core-Master-SHA256']=str(context.get('core_master_sha256',''))[:12]
+        response.headers['X-Core-Master-Mode']='historical' if context.get('core_master_is_historical') else 'current'
     if context['lease_draft']:
         response.headers['X-Lease-PDF-Token']=kit_email_signer().dumps(kit_email_selection(context,payload))
     response.headers['Content-Security-Policy']="frame-ancestors 'self'"

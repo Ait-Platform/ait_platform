@@ -8,7 +8,7 @@
   let busy = false, selection = null, printFrame = null, printUrl = null;
   function setBusy(value) { busy = value; buttons.forEach(button => { button.disabled = value; }); byId('email-send').disabled = value; }
   async function load(row) {
-    const response = await fetch(row.dataset.pdfUrl, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
+    const response = await fetch(row.dataset.pdfUrl, { credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } });
     if (!response.ok || !(response.headers.get('Content-Type') || '').includes('application/pdf')) throw new Error('PDF unavailable');
     return { bytes: await response.arrayBuffer(), token: response.headers.get('X-Lease-PDF-Token') };
   }

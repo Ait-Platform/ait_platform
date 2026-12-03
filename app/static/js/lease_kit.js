@@ -58,7 +58,7 @@
       if (!window.pdfjsLib) throw new Error('PDF viewer unavailable');
       // Reuse the PDF.js runtime and worker used by AIT's controlled document viewer.
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
-      const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
+      const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } });
       if (!response.ok || !(response.headers.get('Content-Type') || '').includes('application/pdf')) throw new Error('PDF unavailable');
       const bytes = await response.arrayBuffer();
       const loaded = await window.pdfjsLib.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false }).promise;

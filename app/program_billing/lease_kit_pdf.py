@@ -189,8 +189,13 @@ def compiled_presentation(payload,cover_pages):
 
 
 def build_pdf(component, context):
-    from .lease_core_master import core_for
+    from .lease_core_master import core_for, read_object
     draft=context.get('lease_draft');filed=bool(draft and draft['items'].get('_sc_pdf_current'));sc_pdf=None
+    resolved_core = context.get('core_master')
+    def _core_payload():
+        if isinstance(resolved_core, dict) and resolved_core.get('storage_key'):
+            return read_object(resolved_core, 'pdf')
+        return core_for(draft)
     if filed and component in ('special_conditions','lease'):
         from .lease_sc_pdf import retrieve
         sc_pdf,_=retrieve(context['property'],draft)
@@ -198,14 +203,14 @@ def build_pdf(component, context):
         raise ValueError('Legacy Supplementary Conditions require review before assembly')
     from pypdf import PdfReader, PdfWriter
     if component == 'core':
-        return core_for(draft)
+        return _core_payload()
     if component=='special_conditions' and filed:return sc_pdf
     if component != 'lease':
         return html_pdf(component, context)
     writer = PdfWriter()
     cover_pages=0;sections=[]
     for key in ('cover', 'certificate', 'core', 'special_conditions', 'signature'):
-        payload = core_for(draft) if key == 'core' else sc_pdf if key=='special_conditions' and filed else html_pdf(key, context)
+        payload = _core_payload() if key == 'core' else sc_pdf if key=='special_conditions' and filed else html_pdf(key, context)
         reader=PdfReader(BytesIO(payload))
         if key=='cover':cover_pages=len(reader.pages)
         start=len(writer.pages)+1;writer.append(reader);sections.append(dict(source=key,start=start,end=len(writer.pages)))

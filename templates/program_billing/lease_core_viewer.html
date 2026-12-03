@@ -1,5 +1,8 @@
 {% set viewer_prefix=viewer_prefix|default('lease-kit') %}
 <section id="{{ viewer_prefix }}-document" data-lease-pdf-viewer data-viewer-prefix="{{ viewer_prefix }}" data-pdf-url="{{ viewer_pdf_url|default(core_pdf_url|default(pdf_url)) }}" aria-label="{{ viewer_label|default('Core Lease') }} PDF viewer">
+{% if viewer_prefix=='lease-kit' and core_master_version is defined and core_master_version %}
+<p id="core-master-version-banner" class="mb-2 text-xs text-slate-600">Residential Core Lease Master: <strong>Version {{ core_master_version }}</strong>{% if core_master_is_historical|default(false) %} &middot; Historical snapshot preserved (finalised, issuance-approved, or signed lease){% else %} &middot; Current published master{% endif %}</p>
+{% endif %}
 <div id="{{ viewer_prefix }}-toolbar" class="lease-pdf-toolbar kit-controls" role="toolbar" aria-label="PDF controls">
 <div class="kit-viewer-group" role="group" aria-label="Document zoom">
 <button type="button" id="{{ viewer_prefix }}-zoom-out" class="lease-pdf-zoom-out" disabled>Zoom Out</button>

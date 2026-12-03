@@ -1,4 +1,5 @@
 """Read-only DIY Lease Kit selections over existing particulars and approved layouts."""
+from collections.abc import Mapping
 from copy import deepcopy
 import re
 from flask import abort,request,url_for
@@ -9,23 +10,51 @@ COMPONENTS=(('cover','Cover'),('certificate','Certificate'),('core','Core Lease'
 ORDER=('cover','certificate','core','special_conditions','signature')
 
 
-def action_documents(property_id, draft_id):
+def _core_cache_params(master):
+    if not isinstance(master, Mapping):
+        return {}
+    params = {}
+    if master.get('version') is not None:
+        params['core_v'] = str(master['version'])
+    if master.get('sha256'):
+        params['core_h'] = str(master['sha256'])[:12]
+    return params
+
+
+def action_documents(property_id, draft_id, *, draft=None):
     """Fixed row order; each action addresses its own protected PDF, never viewer state."""
-    return [{'key': key, 'label': 'Full Lease Agreement' if key == 'lease' else label,
-             'pdf_url': url_for('billing_bp.lease_kit_pdf', property_id=property_id, draft_id=draft_id, component=key),
-             'email_url': url_for('billing_bp.lease_kit_email', property_id=property_id, draft_id=draft_id, component=key)}
-            for key, label in COMPONENTS]
+    core_params = {}
+    try:
+        from .lease_core_master import pinned as pinned_core
+        core_params = _core_cache_params(pinned_core(draft))
+    except Exception:
+        core_params = {}
+    result = []
+    for key, label in COMPONENTS:
+        pdf_args = dict(property_id=property_id, draft_id=draft_id, component=key)
+        if key in ('core', 'lease') and core_params:
+            pdf_args.update(core_params)
+        result.append({
+            'key': key,
+            'label': 'Full Lease Agreement' if key == 'lease' else label,
+            'pdf_url': url_for('billing_bp.lease_kit_pdf', **pdf_args),
+            'email_url': url_for('billing_bp.lease_kit_email', property_id=property_id, draft_id=draft_id, component=key),
+        })
+    return result
 
 
 def is_lease_finalised_or_signed(items):
-    """Return True if a lease is finalised, signed, or approved for issuance."""
-    if not isinstance(items, dict):
+    """Return True if a lease is finalised, signed (available), or approved for issuance."""
+    if not isinstance(items, Mapping):
         return False
     fin = items.get('_lease_finalisation')
-    if isinstance(fin, dict) and fin.get('finalised_at'):
+    if isinstance(fin, Mapping) and fin.get('finalised_at'):
         return True
     history = items.get('_lease_history', {}).get('documents', [])
-    if any(e.get('kind') == 'signed_original' for e in history):
+    if any(
+        e.get('kind') == 'signed_original' and e.get('state', 'available') == 'available'
+        for e in history
+    ):
         return True
     generations = items.get('_generations', []) + items.get('_ait_standard', {}).get('generations', [])
     if any(g.get('signature_or_issuance_approved') is True for g in generations):
@@ -117,7 +146,7 @@ def sync_unfinalised_leases_for_property(property_id, owners, *, session=None, m
     if catalog.has_table('bil_lease_document'):
         signed_doc_ids = {
             row[0] for row in session.execute(text('''SELECT DISTINCT draft_id FROM bil_lease_document
-                WHERE property_id=:p AND item_key='history-signed_original' '''), dict(p=int(property_id)))
+                WHERE property_id=:p AND item_key='history-signed_original' AND COALESCE(state,'available')='available' '''), dict(p=int(property_id)))
         }
     updated_count = 0
     for draft in drafts:
@@ -292,17 +321,28 @@ def preview_context(property_id):
     raw_lessor=effective_items.get('_parties',{}).get('lessor',{})
     rep_confirm_required=bool(raw_lessor.get('representative_confirmation_required')) and not frozen
     active_lessor={} if rep_confirm_required else raw_lessor
+    from .lease_core_master import pinned as pinned_core, is_historical as core_is_historical
+    resolved_core=pinned_core(draft)
+    core_historical=core_is_historical(draft)
+    core_cache=_core_cache_params(resolved_core)
+    pdf_args=dict(arguments,component=selected)
+    if selected in ('core','lease'):pdf_args.update(core_cache)
+    core_pdf_args=dict(arguments,component='core',**core_cache)
     return dict(title='View Lease',property=prop,legal_blocks=legal_blocks,legal_text=legal_text,legal_heading=legal_heading,signature_lessors=lessors,signature_lessees=lessees,party_blocks=party_blocks,signing_rows=signing_rows,signature_rows=signature_sections(signing_rows,active_lessor),
         lessor_representative=active_lessor,
         representative_confirmation_required=rep_confirm_required,
+        core_master=resolved_core,
+        core_master_version=resolved_core.get('version'),
+        core_master_sha256=resolved_core.get('sha256',''),
+        core_master_is_historical=core_historical,
         lease_reference=values.get('[LEASE_REFERENCE]',''),
         debtor_code=' | '.join(_selected_debtor_codes(effective_items,tenants)),
         tenant_reference=' | '.join(row.get('tenant_reference') or next((t.get('tenant_reference','') for t in tenants if str(t['id'])==str(row.get('tenant_id'))),'') for row in certificate.selected_tenants(effective_items)),
         premises_name=values.get('[PROPERTY_NAME]',''),premises_address=values.get('[PROPERTY_ADDRESS]',''),
-        pdf_url=url_for('billing_bp.lease_kit_pdf',component=selected,**arguments),
+        pdf_url=url_for('billing_bp.lease_kit_pdf',**pdf_args),
         pdf_email_url=url_for('billing_bp.lease_kit_email',component=selected,**arguments),
         filed_sc_pdf_url=url_for('billing_bp.lease_kit_pdf',component='special_conditions',**arguments),
-        core_pdf_url=url_for('billing_bp.lease_kit_pdf',component='core',**arguments),
+        core_pdf_url=url_for('billing_bp.lease_kit_pdf',**core_pdf_args),
         pdf_view=selected in ('core','lease'),
         lease_draft=draft,viewer_only=True,kit_view=True,document_token='',selected_component=selected,
         components=[{'key':key,'label':label,'url':url_for('billing_bp.lease_live_view',component=key,**arguments)} for key,label in COMPONENTS],

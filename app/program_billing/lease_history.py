@@ -325,7 +325,7 @@ def history(property_id):
         return redirect(url_for('billing_bp.lease_signed_copy',property_id=property_id,draft_id=draft['id']),code=307)
     from .lease_kit import action_documents
     return render_pm_template('program_billing/lease_history.html',title='Output',property=prop,lease_draft=draft,
-        action_documents=action_documents(property_id,draft['id']),addendum_documents=addendum_history(draft,property_id),
+        action_documents=action_documents(property_id,draft['id'],draft=draft),addendum_documents=addendum_history(draft,property_id),
         lease_finalisation=_finalisation_state(draft),default_lease_kind=draft['items'].get('_lease_kind','new_lease'),
         errors=errors,unavailable=None),status_code
 

@@ -3600,3 +3600,19 @@ Approved implementation on `5a24dce9` reusing the existing private Cloudflare R2
 
 Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **7/7 passed** in `3.02s` (`tests/test_pm_lease_core_master.py`) and **3/3 passed** in `3.10s` (`tests/test_pm_lease_terminology_and_owner_sync.py`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed; no legal content altered; no revised master published.
 **Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.
+
+
+## Core Lease Viewer & Unfinalised Master Resolution Fix (Follow-Up to `48b1350e`) - 3 December 2026
+
+Investigated and resolved why existing unfinalised leases could still display Version 1 in the Lease Hub Core Lease viewer (**no database migration required or executed**):
+- **Root causes identified and fixed:**
+  1. **False historical classification on pending/failed signed uploads (`lease_core_master.py`, `lease_kit.py`, `lease_property_payments.py`):** `is_historical()`, `is_lease_finalised_or_signed()`, `lease_property_payments.signed()`, and `sync_unfinalised_leases_for_property()` checked `signed_original` / `history-signed_original` without requiring `state == 'available'`, meaning any pending/failed signed-copy upload attempt falsely locked an unfinalised draft as historical (v1) even while Output reported it as an unfinalised draft. All four checks now require `state == 'available'` (matching `lease_history.py:lease_finalisation_state`) and case-insensitive `'draft'` status checks.
+  2. **Stale `_core_master` DB pins & silent fallback (`lease_core_master.py`):** `publish()` and `restore()` now invoke `sync_unfinalised_drafts_core_master()` to update `items['_core_master']` across all non-historical drafts without bumping optimistic-lock `version` or touching any captured lease particulars (while strictly skipping finalised, issuance-approved, and signed leases). `pinned(draft)` still resolves `current()` dynamically for unfinalised leases and now logs a warning if live R2 listing ever fails rather than silently swallowing exceptions.
+  3. **Browser/viewer URL caching & version observability (`lease_kit.py`, `lease_kit_pdf.py`, `lease_preview.py`, `lease_history.py`, `lease_core_viewer.html`, `lease_kit_view.html`, `lease_history.html`, `lease_kit.js`, `lease_document_actions.js`):**
+     - Added resolved master cache-busting query params (`core_v=<version>&core_h=<sha256[:12]>`) to `core_pdf_url`, `pdf_url`, and `action_documents()` (`Core Lease` and `Full Lease Agreement`) across View Lease, Preview, Print, Download, and Output.
+     - Strengthened `kit_pdf` / `private_preview` response headers (`Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0`, `Pragma: no-cache`, `Expires: 0`, plus diagnostic `X-Core-Master-Version`, `X-Core-Master-SHA256`, and `X-Core-Master-Mode` headers) and added explicit `Cache-Control: no-cache` / `Pragma: no-cache` headers in `lease_kit.js` and `lease_document_actions.js`.
+     - Added a non-intrusive version indicator banner above the Lease Hub Core Lease viewer (`Residential Core Lease Master: Version X · Current published master` vs `Historical snapshot preserved (finalised, issuance-approved, or signed lease)`).
+     - `build_pdf()` consumes the single request-resolved `context['core_master']` so View Lease, Preview, Print, and Download always serve the exact same master version.
+
+Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **11/11 passed** in `6.74s` (`tests/test_pm_lease_core_master.py` **8/8** + `tests/test_pm_lease_terminology_and_owner_sync.py` **3/3**), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
+**Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.

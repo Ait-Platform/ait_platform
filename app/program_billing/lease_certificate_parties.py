@@ -83,10 +83,11 @@ def blocks(items, owners=(), tenants=()):
     saved_lessors = items.get('_contracting_lessors', {}).get('identities', [])
     saved_lessees = selected_tenants(items)
     groups = []
-    global_lessor = items.get('_parties', {}).get('lessor', {})
+    raw_global_lessor = items.get('_parties', {}).get('lessor', {})
+    global_lessor = {} if raw_global_lessor.get('representative_confirmation_required') else raw_global_lessor
     for title, label, saved, register, identifier, register_id in (
-        ('LESSORS', 'Lessor', saved_lessors, owners, 'owner_id', 'owner_id'),
-        ('LESSEES', 'Lessee', saved_lessees, tenants, 'tenant_id', 'id')):
+        ('LESSOR(S)', 'Lessor', saved_lessors, owners, 'owner_id', 'owner_id'),
+        ('LESSEE(S)', 'Lessee', saved_lessees, tenants, 'tenant_id', 'id')):
         entries = []
         for source_index, source in enumerate(saved):
             if not isinstance(source, dict):

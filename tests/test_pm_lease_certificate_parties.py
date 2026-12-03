@@ -30,7 +30,7 @@ class CertificatePartyTests(unittest.TestCase):
 
     def test_single_individuals_sign_personally_without_representative_slots(self):
         rendered,tree=self.rendered(self.items())
-        self.assertEqual(tree.xpath('//div[contains(@class,"certificate-party-block")]/h4/text()'),['LESSORS','LESSEES'])
+        self.assertEqual(tree.xpath('//div[contains(@class,"certificate-party-block")]/h4/text()'),['LESSOR(S)','LESSEE(S)'])
         self.assertEqual(tree.xpath('//tr[@class="certificate-party"]/th/text()'),['Lessor','Lessee'])
         self.assertNotIn('Representative',tree.text_content());self.assertNotIn('SIGNATORY',rendered)
         self.assertFalse(tree.xpath('//*[contains(@class,"certificate-party-warning")]'))

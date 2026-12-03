@@ -195,7 +195,8 @@ def values(items,property_record=None,owners=(),tenants=()):
 
         for key in ('name','identity_number'):put('LESSOR_'+str(index)+'_'+key.upper(),party.get(key) or registered.get(key))
 
-    parties=items.get('_parties',{});lessor=parties.get('lessor',{})
+    parties=items.get('_parties',{});raw_lessor=parties.get('lessor',{})
+    lessor={} if raw_lessor.get('representative_confirmation_required') else raw_lessor
 
     for key in ('signatory_name','signatory_identity_number','signatory_capacity'):put('LESSOR_'+key.upper(),lessor.get(key))
 
@@ -339,7 +340,7 @@ def repeat(root,tag,count,prefix):
 
         if prefix=='LESSOR':
 
-            row=node.find('.//{'+W+'}tr');next(row.iter('{'+W+'}t')).text='LESSORS — '+str(index)
+            row=node.find('.//{'+W+'}tr');next(row.iter('{'+W+'}t')).text='LESSOR(S) — '+str(index)
 
         for control in node.iter('{'+W+'}id'):control.set('{'+W+'}val',str((73000 if prefix=='LESSOR' else 74000)+index))
 
@@ -370,6 +371,11 @@ def document(items=None,property_record=None,owners=(),tenants=()):
         for node in texts[1:]:node.text=''
         paragraph.addprevious(extra)
     replace(root,document_values(items,property_record,owners,tenants))
+
+    for node in root.iter('{'+W+'}t'):
+        if node.text:
+            node.text=re.sub(r'\bLESSORS\b','LESSOR(S)',node.text)
+            node.text=re.sub(r'\bLESSEES\b','LESSEE(S)',node.text)
 
     for node in list(root.iter('{'+W+'}t')):
         if '\n' not in (node.text or ''):continue

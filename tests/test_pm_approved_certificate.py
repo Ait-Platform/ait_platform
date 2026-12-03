@@ -56,7 +56,7 @@ class WordMappingTests(unittest.TestCase):
         items['_premises']={'property_address':'Synthetic first line\nSynthetic second line'}
         out,missing=cert.document(items);text=visible(out)
         self.assertTrue(cert.xml(out).findall('.//{'+cert.W+'}br'))
-        self.assertIn('Synthetic Tenant 2',text);self.assertIn('LESSORS \u2014 5',text)
+        self.assertIn('Synthetic Tenant 2',text);self.assertIn('LESSOR(S) \u2014 5',text)
         self.assertIn('[ACCOUNT_NUMBER]',missing);self.assertNotIn('Legacy free text must not be selected',text)
         items['_certificate_banking']={'bank_detail_id':11,'bank_name':'Selected Snapshot Bank','account_number':'0002222222'}
         out,missing=cert.document(items)

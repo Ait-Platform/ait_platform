@@ -179,6 +179,8 @@ def owner_assign(property_id):
     elif payload.get('use_short_name_on_soa') is False and short_names.selected_soa_short_name_owner_id(property_id,db.session)==owner_id:
         short_names.save_soa_short_name_selection(property_id,None,db.session,current_user.id)
     result=owner_rows(property_id)
+    from app.program_billing.lease_kit import sync_unfinalised_leases_for_property
+    sync_unfinalised_leases_for_property(property_id,result,session=db.session,manager_id=current_user.id)
     db.session.commit()
     return jsonify(owners=result,property_id=property_id)
 
@@ -211,6 +213,16 @@ def owner_edit(owner_id):
             short_names.save_soa_short_name_selection(property_id,owner_id,db.session,current_user.id)
         elif short_names.selected_soa_short_name_owner_id(property_id,db.session)==owner_id:
             short_names.save_soa_short_name_selection(property_id,None,db.session,current_user.id)
+    from app.program_billing.lease_kit import sync_unfinalised_leases_for_property
+    affected_properties=set()
+    if property_id is not None:
+        affected_properties.add(int(property_id))
+    for row in db.session.execute(text('''SELECT DISTINCT a.property_id
+        FROM bil_property_ownership a JOIN bil_property p ON p.id=a.property_id
+        WHERE a.owner_id=:o AND p.manager_id=:u AND NOT p.is_archived'''),{'o':owner_id,'u':current_user.id}):
+        affected_properties.add(int(row[0]))
+    for pid in sorted(affected_properties):
+        sync_unfinalised_leases_for_property(pid,owner_rows(pid),session=db.session,manager_id=current_user.id)
     db.session.commit()
     flash("Owner changes saved.","success")
     return jsonify(owner_id=updated, message="Owner changes saved.")
@@ -225,7 +237,10 @@ def owner_assignment_edit(property_id,assignment_id):
     payload=request.get_json(silent=True) if request.method=='PATCH' else {'active':False}
     if not isinstance(payload,dict):abort(400)
     change_assignment(property_id,assignment_id,payload,old)
-    result=owner_rows(property_id);db.session.commit()
+    result=owner_rows(property_id)
+    from app.program_billing.lease_kit import sync_unfinalised_leases_for_property
+    sync_unfinalised_leases_for_property(property_id,result,session=db.session,manager_id=current_user.id)
+    db.session.commit()
     flash("Ownership assignment changes saved.","success")
     return jsonify(owners=result,property_id=property_id,message="Ownership assignment changes saved.")
 

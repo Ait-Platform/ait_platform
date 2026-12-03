@@ -3563,3 +3563,18 @@ Focused refinements on `bd4f4e76` (**no database migration required or executed*
   - Preserved internal `TR-...` references in `bil_tenant.notes` / draft snapshots and preserved existing permanent `customer_code` values untouched.
 
 Verification: Focused verification (**7/7 passed** in `4.71s` in `tests/test_pm_lessor_rep_and_debtor_code.py`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
+
+
+## Lease Terminology (`LESSOR(S)` / `LESSEE(S)`) & Property Owner Synchronisation - 3 December 2026
+
+Focused fixes on `d5a9b63b` (**no database migration required or executed**):
+- **Lease terminology (`lease_certificate_parties.py`, `lease_certificate.py`, `lease_certificate_layout.json`, `lease_certificate_party_blocks.html`):**
+  - Replaced `LESSORS` with `LESSOR(S)` and `LESSEES` with `LESSEE(S)` across Cover, Certificate, Full Lease, PDF output, and generated Word `.docx` documents (`LESSOR(S) — n`, `Recorded representative for Lessor(s)`, and rendered `<w:t>` nodes) without altering substantive lease clauses or locked master templates on disk.
+- **Automatic owner synchronisation for unfinalised leases (`lease_kit.py`, `lease_kit_pdf.py`, `lease_certificate_view.py`, `lease_certificate.py`, `lease_certificate_parties.py`, `owner_management.py`, `lease_capture_section.html`, `lease_kit_view.html`, `lease_capture.js`):**
+  - Added `is_lease_finalised_or_signed(items)` (covering `_lease_finalisation.finalised_at`, `signed_original` history/document records, and `signature_or_issuance_approved`), upgraded `developing_items(items, owners)` to sync `_contracting_lessors.identities` to current active registered owners' **full legal registered names** (`bil_owner_identity.display_name`, never Collective Owner Name or short name), and added `sync_unfinalised_leases_for_property()` called in `owner_edit`, `owner_assign`, and `owner_assignment_edit` before commit.
+  - Applied `developing_items()` across Data Capture (Parties & Signing Particulars), View Lease (Cover, Certificate, Signatures, Full Lease), Word `.docx`, and PDF output so both newly saved owner changes and pre-existing unfinalised drafts stay synchronised.
+  - When ownership changes on an unfinalised lease with an appointed representative, flags `_parties.lessor.representative_confirmation_required = True` (`capacity_confirmed = False`), displays an amber confirmation banner (`#lessor-rep-confirm-notice` / `#lease-rep-confirm-notice`), and withholds the unconfirmed representative from Cover, Certificate, Signatures, Full Lease, Word, and PDF without silently retaining or replacing them until explicitly confirmed via **Edit Representative → Save**.
+  - Preserves debtor codes, tenant details, financial amounts, lease period, premises/units, banking snapshots, and all other captured data; finalised and signed leases remain completely untouched.
+
+Verification: Verified with the **Dale** scenario on guarded local TEMP PostgreSQL (`ait_local_db`, no live production records touched): **5/5 passed** in `4.62s` (`tests/test_pm_lease_terminology_and_owner_sync.py` + `tests/test_pm_lessor_rep_and_debtor_code.py`) and **11/11 passed** in `6.11s` (`tests/test_pm_lease_certificate_parties.py`), plus Python AST, JSON, Jinja2 parse, and `git diff --check`. Zero migrations added or executed.
+**Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.

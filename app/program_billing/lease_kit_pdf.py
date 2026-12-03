@@ -76,6 +76,8 @@ def signature_parties(items):
     lessors = distinct_parties(items.get('_contracting_lessors', {}).get('identities', []))
     lessees = distinct_parties(selected_tenants(items))
     representative = items.get('_parties', {}).get('lessor', {})
+    if representative.get('representative_confirmation_required'):
+        representative = {}
     for party in lessors:
         owner_match = representative.get('owner_id') is not None and str(party.get('owner_id')) == str(representative['owner_id'])
         identity_match = bool(party.get('identity_number') and str(party['identity_number']) == str(representative.get('signatory_identity_number')))

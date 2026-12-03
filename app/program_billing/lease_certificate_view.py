@@ -26,10 +26,8 @@ def context(property_id,allow_blank=True):
     blank=(allow_blank and request.method=='GET' and request.args.get('blank')=='1') or draft is None
     items={} if blank else deepcopy(draft['items'])
     owners=[];tenants=[]
-    history=items.get('_lease_history',{}).get('documents',[])
-    frozen=any(e.get('kind')=='signed_original' for e in history) or any(
-        g.get('signature_or_issuance_approved') is True for g in
-        items.get('_generations',[])+items.get('_ait_standard',{}).get('generations',[]))
+    from .lease_kit import is_lease_finalised_or_signed
+    frozen=is_lease_finalised_or_signed(items)
     if not frozen:
         from app.program_billing import lease_workflow as workflow,tenant_register
         owners=workflow.owners_for(property_id)
@@ -40,8 +38,10 @@ def context(property_id,allow_blank=True):
 
 
 def payload(property_id):
+    from .lease_kit import developing_items,is_lease_finalised_or_signed
     prop,draft,items,owners,tenants=context(property_id)
-    output,unresolved=certificate.document(items,dict(prop) if items else None,owners,tenants)
+    effective=items if is_lease_finalised_or_signed(items) else developing_items(items,owners)
+    output,unresolved=certificate.document(effective,dict(prop) if effective else None,owners,tenants)
     return prop,draft,output,unresolved
 
 
@@ -64,14 +64,12 @@ def selector(property_id):
 def edit(property_id,section_key):
     from app.program_billing.lease_management import render_pm_template
     from app.program_billing import lease_workflow as workflow,lease_property_payments as payments,tenant_register
-    from .lease_kit import developing_items
+    from .lease_kit import developing_items,is_lease_finalised_or_signed
     definition=form.capture_section(section_key)
     if definition is None:abort(404)
     prop,draft,saved,owners,tenants=context(property_id,allow_blank=False)
-    items=developing_items(saved,owners)
-    frozen=(payments.signed(draft) if draft else False) or any(
-        generation.get('signature_or_issuance_approved') is True for generation in
-        saved.get('_generations',[])+saved.get('_ait_standard',{}).get('generations',[]))
+    frozen=(payments.signed(draft) if draft else False) or is_lease_finalised_or_signed(saved)
+    items=deepcopy(saved) if frozen else developing_items(saved,owners)
     bank_reason=payments.readiness() if section_key=='banking' else None
     linked=payments.existing_property_accounts(property_id) if section_key=='banking' and not bank_reason else []
     values=certificate.values(items,None if frozen else dict(prop),owners,tenants)
@@ -131,9 +129,10 @@ def edit(property_id,section_key):
             if any((raw_name,raw_id,raw_cap)) and (not raw_name or not raw_id):
                 raise ValueError('Enter both the representative full name and ID number, or leave all fields empty to clear.')
             from .lease_text import human
-            pending=deepcopy(saved)
+            pending=developing_items(saved,owners)
             # Update ONLY _parties.lessor; registered owners (_contracting_lessors) and lessees remain untouched.
             lessor_entry=deepcopy(pending.get('_parties',{}).get('lessor',{}))
+            lessor_entry.pop('representative_confirmation_required',None)
             if raw_name or raw_id:
                 lessor_entry.update(
                     signatory_name=human(raw_name),
@@ -148,7 +147,7 @@ def edit(property_id,section_key):
                     lessor_entry.pop('owner_id',None)
                 pending.setdefault('_parties',{})['lessor']=lessor_entry
             else:
-                for k in ('owner_id','signatory_name','signatory_identity_number','signatory_capacity','identity_source','capacity_confirmed'):
+                for k in ('owner_id','signatory_name','signatory_identity_number','signatory_capacity','identity_source','capacity_confirmed','representative_confirmation_required'):
                     lessor_entry.pop(k,None)
                 if lessor_entry:pending.setdefault('_parties',{})['lessor']=lessor_entry
                 elif '_parties' in pending:pending['_parties'].pop('lessor',None)
@@ -198,7 +197,7 @@ def edit(property_id,section_key):
             if draft and section_key=='signing':
                 stale=str(draft['version'])!=request.form.get('version')
                 token=request.form.get('signing_baseline','')
-                if (stale or token) and not lease_signing.check_baseline(token,saved,property_id,draft['id'],owners,tenants,request.form.get('confirm_signing_overwrite')=='1'):
+                if (stale or token) and not lease_signing.check_baseline(token,items,property_id,draft['id'],owners,tenants,request.form.get('confirm_signing_overwrite')=='1'):
                     raise SigningConflict('Signing or contracting parties changed elsewhere. Your entries are preserved. Review the latest saved information before confirming a replacement.')
             elif draft and str(draft['version'])!=request.form.get('version'):
                 abort(409,description='The draft changed. Reload before saving.')
@@ -241,7 +240,7 @@ def edit(property_id,section_key):
                                 edits['[LESSEE_'+str(index)+'_'+key.upper()+']']=registered.get(key) or ''
             if section_key=='signing':
                 from .lease_signing import update
-                pending=update(saved,request.form,owners,tenants)
+                pending=update(items,request.form,owners,tenants)
             elif section_key=='additional':
                 pending=deepcopy(saved)
                 sc_data=supplementary.submitted(request.form,saved)
@@ -439,7 +438,7 @@ def edit(property_id,section_key):
     saved_lessees=certificate.selected_tenants(items)
     lessee_types=[request.form.get('LESSEE_'+str(index+1)+'_PARTY_TYPE',saved_lessees[index].get('party_type','') if index<len(saved_lessees) else '') for index in range(lessee_count)]
     from .lease_signing import rows as signing_rows
-    signing_entries=signing_rows(saved,owners,tenants) if section_key=='signing' else []
+    signing_entries=signing_rows(items,owners,tenants) if section_key=='signing' else []
     if errors and section_key=='signing':
         for row in signing_entries:
             for key in ('place','date'):
@@ -469,6 +468,7 @@ def edit(property_id,section_key):
         'signatory_name':representative.get('signatory_name') or (representative_owner.get('name','') if representative_owner else ''),
         'signatory_identity_number':representative.get('signatory_identity_number') or (representative_owner.get('identity_number','') if representative_owner else ''),
         'signatory_capacity':representative.get('signatory_capacity',''),
+        'confirmation_required':bool(representative.get('representative_confirmation_required')) and not frozen,
     }
     saved_selected_lessees=certificate.selected_tenants(saved)
     debtor_codes=tenant_register.debtor_codes_for([row.get('tenant_id') for row in saved_selected_lessees])
@@ -482,8 +482,8 @@ def edit(property_id,section_key):
     return render_pm_template('program_billing/lease_capture_section.html',title=definition[1],property=prop,
         lease_draft=draft,section_key=section_key,section=section,errors=errors,frozen=frozen,
         property_units=premises_units,selected_unit_id=selected_unit_id,premises_portion_value=premises_portion_value,
-        signing_rows=signing_entries,unmatched_signing_entries=unmatched_signing,signing_conflict=signing_conflict,latest_signing_rows=lease_signing.rows(saved,owners,tenants) if signing_conflict else [],
-        signing_baseline=lease_signing.baseline(saved,property_id,draft['id'] if draft else None,owners,tenants,confirm=signing_conflict) if section_key=='signing' else '',
+        signing_rows=signing_entries,unmatched_signing_entries=unmatched_signing,signing_conflict=signing_conflict,latest_signing_rows=lease_signing.rows(items,owners,tenants) if signing_conflict else [],
+        signing_baseline=lease_signing.baseline(items,property_id,draft['id'] if draft else None,owners,tenants,confirm=signing_conflict) if section_key=='signing' else '',
         party_rows=party_rows,lessee_groups=lessee_groups,lessee_template=lessee_template,
         lessee_types=lessee_types,
         lessee_details=lessee_details,sc_headings=supplementary.HEADINGS,legacy_additional=legacy_additional,

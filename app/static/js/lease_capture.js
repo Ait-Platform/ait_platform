@@ -500,6 +500,8 @@
             lessorRepDisplay.textContent = 'No owner representative appointed yet. Use Edit Representative to appoint or edit one.';
           }
         }
+        const confirmNotice = document.getElementById('lessor-rep-confirm-notice');
+        if (confirmNotice) confirmNotice.hidden = true;
         form.querySelector('[name="version"]').value = String(payload.version);
         form.querySelector('[name="draft_id"]').value = payload.draft_id;
         lessorRepForm.querySelector('[name="version"]').value = String(payload.version);

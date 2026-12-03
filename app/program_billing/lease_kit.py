@@ -17,29 +17,121 @@ def action_documents(property_id, draft_id):
             for key, label in COMPONENTS]
 
 
-def developing_items(items,owners):
-    """Live owner corrections apply to working previews; stored/signed snapshots are untouched."""
-    result=deepcopy(items)
-    if not owners:return result
-    saved=result.get('_contracting_lessors',{}).get('identities',[])
-    if not saved:
-        saved=[{key:row.get(key) for key in ('owner_id','type','name','identity_number')} for row in owners]
-    else:
-        for party in saved:
-            matches=[row for row in owners if party.get('owner_id') is not None and str(row.get('owner_id'))==str(party['owner_id'])]
-            if not matches and party.get('identity_number'):
-                matches=[row for row in owners if row.get('identity_number')==party['identity_number']]
-            if len(matches)==1:
-                for key in ('name','identity_number','type'):party[key]=matches[0].get(key) or ''
-    result.setdefault('_contracting_lessors',{})['identities']=saved
-    representative=result.get('_parties',{}).get('lessor',{})
-    matches=[row for row in owners if representative.get('owner_id') is not None and str(row.get('owner_id'))==str(representative['owner_id'])]
-    if not matches and representative.get('signatory_identity_number'):
-        matches=[row for row in owners if row.get('identity_number')==representative['signatory_identity_number']]
-    if len(matches)==1:
-        representative['signatory_name']=matches[0].get('name') or ''
-        representative['signatory_identity_number']=matches[0].get('identity_number') or ''
+def is_lease_finalised_or_signed(items):
+    """Return True if a lease is finalised, signed, or approved for issuance."""
+    if not isinstance(items, dict):
+        return False
+    fin = items.get('_lease_finalisation')
+    if isinstance(fin, dict) and fin.get('finalised_at'):
+        return True
+    history = items.get('_lease_history', {}).get('documents', [])
+    if any(e.get('kind') == 'signed_original' for e in history):
+        return True
+    generations = items.get('_generations', []) + items.get('_ait_standard', {}).get('generations', [])
+    if any(g.get('signature_or_issuance_approved') is True for g in generations):
+        return True
+    return False
+
+
+def _owner_identities(owners):
+    """Canonical full registered owner records from Property & Owner (never Collective Owner Name)."""
+    return [
+        {
+            'owner_id': row.get('owner_id'),
+            'type': (row.get('type') or '').strip(),
+            'name': (row.get('name') or '').strip(),
+            'identity_number': (row.get('identity_number') or '').strip(),
+        }
+        for row in owners
+    ]
+
+
+def _ownership_signature(identities):
+    sig = []
+    for entry in identities or []:
+        if not isinstance(entry, dict):
+            continue
+        oid = str(entry.get('owner_id')) if entry.get('owner_id') is not None else ''
+        otype = (entry.get('type') or '').strip().casefold()
+        name = ' '.join((entry.get('name') or '').split()).casefold()
+        ident = re.sub(r'[^a-z0-9]', '', str(entry.get('identity_number') or '').casefold())
+        if oid or name or ident:
+            sig.append((oid, otype, name, ident))
+    return sorted(sig)
+
+
+def _has_recorded_representative(lessor):
+    if not isinstance(lessor, dict):
+        return False
+    return bool(
+        lessor.get('owner_id') is not None
+        or certificate.present(lessor.get('signatory_name'))
+        or certificate.present(lessor.get('signatory_identity_number'))
+    )
+
+
+def developing_items(items, owners, *, sync_empty=False):
+    """Synchronise full registered Property & Owner records into unfinalised leases.
+
+    Finalised or signed leases are returned completely untouched. Where ownership
+    changes while a representative is appointed, require explicit confirmation
+    rather than silently retaining or replacing the representative.
+    """
+    result = deepcopy(items) if isinstance(items, dict) else {}
+    if is_lease_finalised_or_signed(result):
+        return result
+    if not owners and not sync_empty:
+        return result
+    saved = result.get('_contracting_lessors', {}).get('identities', [])
+    synced = _owner_identities(owners)
+    ownership_changed = bool(saved) and _ownership_signature(saved) != _ownership_signature(synced)
+    result.setdefault('_contracting_lessors', {})['identities'] = synced
+    if ownership_changed:
+        lessor = result.get('_parties', {}).get('lessor')
+        if _has_recorded_representative(lessor):
+            lessor['representative_confirmation_required'] = True
+            lessor['capacity_confirmed'] = False
     return result
+
+
+def sync_unfinalised_leases_for_property(property_id, owners, *, session=None, manager_id=None):
+    """Push Property & Owner changes into all unfinalised, unsigned drafts for a property."""
+    import json
+    from flask_login import current_user
+    from sqlalchemy import inspect, text
+    if session is None:
+        from app.extensions import db
+        session = db.session
+    uid = current_user.id if manager_id is None else manager_id
+    catalog = inspect(session.connection())
+    if not catalog.has_table('bil_lease_draft'):
+        return 0
+    cols = {c['name'] for c in catalog.get_columns('bil_lease_draft')}
+    if not {'id', 'property_id', 'manager_id', 'items', 'status', 'version'} <= cols:
+        return 0
+    drafts = session.execute(text('''SELECT id, items, version FROM bil_lease_draft
+        WHERE property_id=:p AND manager_id=:u
+          AND COALESCE(status,'draft') NOT IN ('archived','cancelled','deleted')
+        FOR UPDATE'''), dict(p=int(property_id), u=int(uid))).mappings().all()
+    signed_doc_ids = set()
+    if catalog.has_table('bil_lease_document'):
+        signed_doc_ids = {
+            row[0] for row in session.execute(text('''SELECT DISTINCT draft_id FROM bil_lease_document
+                WHERE property_id=:p AND item_key='history-signed_original' '''), dict(p=int(property_id)))
+        }
+    updated_count = 0
+    for draft in drafts:
+        current_items = draft['items'] if isinstance(draft['items'], dict) else {}
+        if draft['id'] in signed_doc_ids or is_lease_finalised_or_signed(current_items):
+            continue
+        synced_items = developing_items(current_items, owners, sync_empty=True)
+        if synced_items != current_items:
+            session.execute(text('''UPDATE bil_lease_draft
+                SET items=CAST(:items AS jsonb), version=version+1, updated_at=now()
+                WHERE id=:id AND property_id=:p AND manager_id=:u'''),
+                dict(items=json.dumps(synced_items), id=draft['id'], p=int(property_id), u=int(uid)))
+            updated_count += 1
+    return updated_count
 
 
 def cover_blocks(items):
@@ -83,7 +175,9 @@ def cover_blocks(items):
             value=party.get(key)
             if certificate.present(value):lines.append(title+': '+str(value).strip())
         return lines
-    landlords=[names['landlords']]+representative_lines(items.get('_parties',{}).get('lessor',{}),'Lessor')
+    raw_lessor=items.get('_parties',{}).get('lessor',{})
+    active_lessor={} if raw_lessor.get('representative_confirmation_required') else raw_lessor
+    landlords=[names['landlords']]+representative_lines(active_lessor,'Lessor')
     tenants=['Lessee: '+names['tenants']]
     for group in groups:
         for _,representative in group['representatives']:
@@ -171,31 +265,39 @@ def preview_context(property_id):
     from .lease_document_format import legal_text,legal_heading,display_name,internal_reference
     from .lease_sc_blocks import legal_blocks
     prop=dict(prop);prop['name']=display_name(prop)
-    saved_party_items=deepcopy(items)
     selected=request.args.get('component','cover')
     if selected not in dict(COMPONENTS):abort(404)
-    states=component_states(items)
-    frozen=any(entry.get('kind')=='signed_original' for entry in items.get('_lease_history',{}).get('documents',[])) or any(
-        generation.get('signature_or_issuance_approved') is True for generation in
-        items.get('_generations',[])+items.get('_ait_standard',{}).get('generations',[]))
-    values=certificate.document_values(items,None if frozen else dict(prop),owners,tenants)
+    frozen=is_lease_finalised_or_signed(items)
+    if not frozen and draft is not None:
+        try:
+            from . import lease_property_payments as payments
+            frozen=payments.signed(draft)
+        except Exception:
+            pass
+    effective_items=deepcopy(items) if frozen else developing_items(items,owners)
+    states=component_states(effective_items)
+    values=certificate.document_values(effective_items,None if frozen else dict(prop),owners,tenants)
     if values.get('[PROPERTY_NAME]','').casefold()=='almond house' and property_id==26:values['[PROPERTY_NAME]']='Almond'
     for token,value in list(values.items()):
         if 'REFERENCE' in token and internal_reference(value):values[token]=''
-    sections=form.certificate_layout(*form.counts(items))
+    sections=form.certificate_layout(*form.counts(effective_items))
     unresolved=[token for token in form.tokens(sections) if not certificate.present(values.get(token))]
     arguments={'property_id':property_id,'draft_id':draft['id'] if draft else None}
     from .lease_certificate_parties import blocks
     from .lease_signing import rows as signing_particulars,signature_sections
-    party_blocks=blocks(saved_party_items,owners,tenants)
-    signing_rows=signing_particulars(saved_party_items,owners,tenants)
+    party_blocks=blocks(effective_items,owners,tenants)
+    signing_rows=signing_particulars(effective_items,owners,tenants)
     lessors=[party for group in party_blocks if group['label']=='Lessor' for party in group['parties']]
     lessees=[party for group in party_blocks if group['label']=='Lessee' for party in group['parties']]
-    return dict(title='View Lease',property=prop,legal_blocks=legal_blocks,legal_text=legal_text,legal_heading=legal_heading,signature_lessors=lessors,signature_lessees=lessees,party_blocks=party_blocks,signing_rows=signing_rows,signature_rows=signature_sections(signing_rows,items.get('_parties',{}).get('lessor',{})),
-        lessor_representative=items.get('_parties',{}).get('lessor',{}),
+    raw_lessor=effective_items.get('_parties',{}).get('lessor',{})
+    rep_confirm_required=bool(raw_lessor.get('representative_confirmation_required')) and not frozen
+    active_lessor={} if rep_confirm_required else raw_lessor
+    return dict(title='View Lease',property=prop,legal_blocks=legal_blocks,legal_text=legal_text,legal_heading=legal_heading,signature_lessors=lessors,signature_lessees=lessees,party_blocks=party_blocks,signing_rows=signing_rows,signature_rows=signature_sections(signing_rows,active_lessor),
+        lessor_representative=active_lessor,
+        representative_confirmation_required=rep_confirm_required,
         lease_reference=values.get('[LEASE_REFERENCE]',''),
-        debtor_code=' | '.join(_selected_debtor_codes(saved_party_items,tenants)),
-        tenant_reference=' | '.join(row.get('tenant_reference') or next((t.get('tenant_reference','') for t in tenants if str(t['id'])==str(row.get('tenant_id'))),'') for row in certificate.selected_tenants(items)),
+        debtor_code=' | '.join(_selected_debtor_codes(effective_items,tenants)),
+        tenant_reference=' | '.join(row.get('tenant_reference') or next((t.get('tenant_reference','') for t in tenants if str(t['id'])==str(row.get('tenant_id'))),'') for row in certificate.selected_tenants(effective_items)),
         premises_name=values.get('[PROPERTY_NAME]',''),premises_address=values.get('[PROPERTY_ADDRESS]',''),
         pdf_url=url_for('billing_bp.lease_kit_pdf',component=selected,**arguments),
         pdf_email_url=url_for('billing_bp.lease_kit_email',component=selected,**arguments),
@@ -205,7 +307,7 @@ def preview_context(property_id):
         lease_draft=draft,viewer_only=True,kit_view=True,document_token='',selected_component=selected,
         components=[{'key':key,'label':label,'url':url_for('billing_bp.lease_live_view',component=key,**arguments)} for key,label in COMPONENTS],
         selected_label=dict(COMPONENTS)[selected],component_labels=dict(COMPONENTS),states=states,print_available=states[selected]['printable'],
-        sections=certificate_display_rows(sections,values,saved_party_items,owners,tenants),unresolved=unresolved,preview=True,
+        sections=certificate_display_rows(sections,values,effective_items,owners,tenants),unresolved=unresolved,preview=True,
         assembly_order=ORDER,selected_documents=list(ORDER) if selected=='lease' else [selected],
         capture_url=url_for('billing_bp.lease_certificate_edit',**arguments),
         back_url=url_for('billing_bp.pm_lease_management',**arguments),unavailable=None)

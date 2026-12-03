@@ -5,6 +5,9 @@
 <nav id="lease-kit-selectors" aria-label="View Lease documents" class="mt-5">
 {% for component in components %}<a href="{{ component.url }}" data-component="{{ component.key }}" {% if selected_component==component.key %}aria-current="page"{% endif %} class="kit-document-choice">{{ component.label }}</a>{% endfor %}
 </nav>
+{% if representative_confirmation_required|default(false) %}
+<div id="lease-rep-confirm-notice" role="alert" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Property ownership has changed. Please confirm or update the appointed Lessor representative in <strong>Data Capture &rarr; Parties &rarr; Show Lessors &rarr; Edit Representative</strong> before issuing or signing.</div>
+{% endif %}
 <div id="lease-kit-content" class="lease-kit-html">
 {% for component_key in selected_documents|default([selected_component]) %}
 <section data-lease-component="{{ component_key }}" class="lease-component-section" aria-label="{{ component_labels[component_key] if component_labels is defined else component_key }}">

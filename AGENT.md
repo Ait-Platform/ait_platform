@@ -3699,3 +3699,14 @@ Focused change on `bc4bdccc` to Admin Hub → **Lease Master Documents** → **R
 
 Verification: Focused verification on guarded local TEMP PostgreSQL (`ait_local_db`): **9/9 passed** in `3.86s` (`tests/test_pm_lease_core_master.py`), plus Python AST, Jinja2 template parse, and `git diff --check`. Zero migrations added or executed.
 **Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.
+
+
+## Admin Hub Back Button Restoration - 3 December 2026
+
+Minor navigation correction on `3911dc67` (**no Core Lease modifications, no database migrations**):
+- **Consolidated Admin Hub (`templates/admin/index.html`):**
+  - Added `{% block admin_back_url %}{{ url_for('auth_bp.bridge_dashboard') }}{% endblock %}` so `admin_layout.html` renders the standard AIT **Back** button in the top-right corner aligned with the **Admin Hub** heading, returning the administrator to the canonical Bridge/dashboard entry point (`/bridge`) while preserving the three-column tile layout and all administrative functionality.
+- **Production verification recorded:** Direct PDF Core Lease replacement and retrieval confirmed working in production.
+
+Verification: Flask/Jinja2 render check confirmed top-right **Back** link (`/bridge`) aligned in the header row with `<h1>Admin Hub</h1>` and all 17 tiles in the 3-column grid; `test_pm_lease_core_master.CoreMasterTests.test_consolidated_admin_hub_and_back_links` passed (**1/1** in `0.54s`).
+**Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.

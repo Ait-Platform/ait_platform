@@ -175,8 +175,9 @@ class CoreMasterTests(unittest.TestCase):
 
     def test_consolidated_admin_hub_and_back_links(self):
         admin_index_src = (ROOT / 'templates/admin/index.html').read_text(encoding='utf-8')
-        # Consistent 3-column tile grid, no separate Security tile
+        # Consistent 3-column tile grid, top-right Back button to Bridge, no separate Security tile
         self.assertIn('grid-cols-1 md:grid-cols-3', admin_index_src)
+        self.assertIn("{% block admin_back_url %}{{ url_for('auth_bp.bridge_dashboard') }}{% endblock %}", admin_index_src)
         self.assertNotIn('admin_bp.security_dashboard', admin_index_src)
         # Existing Admin Hub tiles + all 9 Security Administration tiles present directly on Admin Hub
         for expected_endpoint, expected_title in [

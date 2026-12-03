@@ -2,6 +2,7 @@
 
 {% block admin_title %}Admin Hub{% endblock %}
 {% block admin_color %}bg-slate-800{% endblock %}
+{% block admin_back_url %}{{ url_for('auth_bp.bridge_dashboard') }}{% endblock %}
 
 {% block admin_content %}
 <div class="grid grid-cols-1 md:grid-cols-3 gap-6">

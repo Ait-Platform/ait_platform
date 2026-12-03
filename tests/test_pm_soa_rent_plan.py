@@ -49,12 +49,27 @@ class RentPlanTests(unittest.TestCase):
         self.assertEqual(self.session.execute(text('SELECT count(*) FROM bil_tenant_ledger')).scalar(),9)
     def test_future_unassigned_tampered_csrf_and_scope_rejected(self):
         self.assertEqual(self.act(self.plan_form()).status_code,302)
-        self.assertEqual(self.act(self.plan_form('post','2026-12-31')).status_code,400)
         self.assertEqual(self.act(self.plan_form('post','2026-02-27')).status_code,400)
         self.assertEqual(self.act(dict(self.plan_form(),posting_key='bad')).status_code,409)
         self.assertEqual(self.act(dict(self.plan_form(),csrf_token='bad')).status_code,400)
         self.assertEqual(self.act(self.plan_form(),28,33).status_code,404)
         self.assertEqual(self.session.execute(text('SELECT count(*) FROM bil_tenant_ledger')).scalar(),0)
+
+    def test_manual_post_before_due_date_retains_scheduled_due_date_amount_and_duplicate_protection(self):
+        # Clock is 2026-10-28; 2026-12-31 is an upcoming scheduled rent month.
+        response=self.act(self.plan_form('post','2026-12-31'))
+        self.assertEqual(response.status_code,302,response.text)
+        self.assertEqual(response.location,self.path()+'/fixed/rent')
+        # Duplicate retry for the same future scheduled month must not create a second entry.
+        self.assertEqual(self.act(self.plan_form('post','2026-12-31')).status_code,302)
+        rows=self.session.execute(text('SELECT txn_date,month,description,amount,ref FROM bil_tenant_ledger')).mappings().all()
+        self.assertEqual(len(rows),1)
+        recorded=rows[0]
+        self.assertEqual(recorded['txn_date'].date() if hasattr(recorded['txn_date'],'date') else recorded['txn_date'],date(2026,12,31))
+        self.assertEqual(recorded['month'],'2026-12')
+        self.assertEqual(recorded['description'],'Rent Due')
+        self.assertEqual(recorded['amount'],Decimal('35000.00'))
+        self.assertIn(f"Posted — {recorded['ref']}",self.client.get(self.path()+'/fixed/rent',headers=self.headers).text)
     def test_changed_draft_is_not_assigned_from_stale_page(self):
         data=self.plan_form()
         self.session.execute(text('UPDATE bil_lease_draft SET version=version+1'));self.session.commit()
@@ -95,7 +110,8 @@ class RentPlanTests(unittest.TestCase):
         tree=html.fromstring(rent.data)
         self.assertEqual(tree.xpath('//a[text()="Back to Fixed Charges"]/@href'),[self.path()+'/fixed'])
         self.assertEqual(tree.xpath('//*[@id="monthly-rent-plan"]/thead/tr/th/text()'),['Month','Debtor Code','Rental Amount','Status','Action'])
-        self.assertEqual(len(tree.xpath('//*[@id="monthly-rent-plan"]//button[@disabled]')),3)
+        self.assertEqual(len(tree.xpath('//*[@id="monthly-rent-plan"]//button[@disabled]')),0)
+        self.assertEqual(len(tree.xpath('//*[@id="monthly-rent-plan"]//button[normalize-space()="Post to SOA" and not(@disabled)]')),12)
 
     def test_unassigned_post_only_records_selected_due_month(self):
         response=self.act(self.plan_form('post','2026-03-31'))

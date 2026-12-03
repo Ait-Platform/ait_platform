@@ -417,7 +417,7 @@ def plan(property_id, tenant_id):
         status = 'Posted' if ref else ('Open' if due <= today() else 'Upcoming')
         rows.append(dict(month=due.strftime('%B %Y'), period=due.strftime('%Y-%m'), due=due,
                          debtor_code=debtor_code, amount=row_amount, ref=ref, status=status,
-                         closed=bool(ref), can_post=not ref and due <= today()))
+                         closed=bool(ref), can_post=not ref))
     deposit = _deposit_status(property_id, tenant_id, deposit_amount, debtor_code)
     return dict(draft_id=source_id, version=source_version, amount=amount, start=start, end=end,
                 day_of_month=due_day, debtor_code=debtor_code, has_adjustments=bool(adjustments),
@@ -481,8 +481,8 @@ def act(property_id, tenant_id, form):
     except ValueError:
         abort(400)
     row = next((r for r in result['rows'] if r['due'] == due), None)
-    if row is None or due > today():
-        abort(400, description='Only a due month in this lease schedule may be posted.')
+    if row is None:
+        abort(400, description='Only a scheduled month in this lease schedule may be posted.')
     from .pm_debtor_lifecycle import recurring_allowed
     if not recurring_allowed(posting.db.session, tenant_id, due):
         abort(409, description='Restore this archived debtor before posting rent.')

@@ -3537,3 +3537,15 @@ Verified in `app/__init__.py`, `app/payments/paystack.py`, `app/payments/paystac
 - **Appropriate return to originating programme:** `templates/payments/success.html` maps `subject` to the originating programme's destination (`billing_topup`, `cultural_fire`, `cultural_fire_topup`, `spv_investment`, `spv_registration`, `home`, `reading`, fallback `auth_bp.bridge_dashboard`). Future RCM integration should add RCM's authorised return destination to this shared return flow so users return cleanly to the originating RCM workspace.
 
 **Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.
+
+
+## Ledger Hub — Rent Register Manual Pre-Due-Date Posting - 3 December 2026
+
+Focused refinement on `8dcf8d47` (**no database migration required or executed**):
+- **Removed due-date restriction on manual Post to SOA (`lease_soa_rent_plan.py`, `pm_soa_rent_plan.html`):**
+  - Enabled **Post to SOA** for every unposted scheduled month in the Rent Register (`can_post = not ref`) and removed the `due > today()` rejection in `act()` so managers can manually post scheduled rent before its due date.
+  - Retained the scheduled rent due date (`txn_date = due`, `month = YYYY-MM`) and existing lease rental amounts (`_amount_for_due`) in `bil_tenant_ledger`.
+  - Preserved unscheduled-date rejection (`row is None` → 400), duplicate-posting protection (`already` check + advisory lock + unique `posting_key`), archived-debtor and finalised-SOA guards, and automatic `fixed.run_due()` behaviour.
+  - Rent posting remains free of token charges.
+
+Verification: Focused verification (**9/9 passed** in `7.84s` in `tests/test_pm_soa_rent_plan.py`, including `test_manual_post_before_due_date_retains_scheduled_due_date_amount_and_duplicate_protection`) on guarded local TEMP PostgreSQL (`ait_local_db`). Zero migrations added or executed.

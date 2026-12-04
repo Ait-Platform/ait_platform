@@ -102,6 +102,16 @@ class PMPricingPart4Tests(unittest.TestCase):
                 account_id integer NOT NULL,
                 period varchar(7) NOT NULL
             );
+            CREATE TEMP TABLE ref_country_currency (
+                alpha2 varchar(4) PRIMARY KEY,
+                name text NOT NULL,
+                currency varchar(10) NOT NULL,
+                is_active boolean DEFAULT true
+            );
+            INSERT INTO ref_country_currency (alpha2, name, currency, is_active) VALUES
+                ('ZA', 'South Africa', 'ZAR', true),
+                ('GB', 'United Kingdom', 'GBP', true),
+                ('IN', 'India', 'INR', true);
             SET search_path TO pg_temp;
         """))
         self.conn.commit()
@@ -114,7 +124,7 @@ class PMPricingPart4Tests(unittest.TestCase):
         app.jinja_loader = ChoiceLoader([
             DictLoader({
                 "layout.html": "{% block content %}{% endblock %}{% block scripts %}{% endblock %}",
-                "shared/country_selector.html": "{% macro render_country_selector(countries, subject_slug='billing') %}<select id='uniform_country_selector'></select>{% endmacro %}",
+                "shared/country_selector.html": "{% macro render_country_selector(countries, subject_slug='billing', selected_code='') %}<select id='uniform_country_selector'></select>{% endmacro %}",
             }),
             FileSystemLoader(ROOT / "templates"),
         ])
@@ -321,6 +331,126 @@ class PMPricingPart4Tests(unittest.TestCase):
         admin_index = (ROOT / "templates/admin/index.html").read_text(encoding="utf-8")
         self.assertIn("admin_bp.pm_activity_register", admin_index)
         self.assertIn("PM Activity Register", admin_index)
+
+    def test_pm_local_currency_one_to_one_rule_independent_of_subject_country_price(self):
+        from app.program_pricing import CURRENCY_SYMBOLS, format_local_amount
+        from app.program_billing.pm_pricing import (
+            classify_manager_portfolio,
+            country_currency_map,
+            pm_pricing_config,
+            resolve_pm_local_currency,
+        )
+
+        # 1. Exact 1:1 local currency table (ZAR, GBP, INR) without FX conversion or rounding
+        for cur, basic, comp, add_b, add_c in [
+            ("ZAR", "R50", "R75", "R25", "R37.50"),
+            ("GBP", "£50", "£75", "£25", "£37.50"),
+            ("INR", "₹50", "₹75", "₹25", "₹37.50"),
+            (None, "50 local currency units", "75 local currency units", "25 local currency units", "37.50 local currency units"),
+        ]:
+            self.assertEqual(format_local_amount(50, cur), basic)
+            self.assertEqual(format_local_amount(75, cur), comp)
+            self.assertEqual(format_local_amount(25, cur), add_b)
+            self.assertEqual(format_local_amount(Decimal("37.50"), cur), add_c)
+
+        # 2. Country currency resolves purely from ref_country_currency (subject_country_price not present in pg_temp!)
+        self.assertEqual(country_currency_map(self.session), {"ZA": "ZAR", "GB": "GBP", "IN": "INR"})
+        self.assertEqual(resolve_pm_local_currency(country_code="GB", session=self.session)["currency_code"], "GBP")
+        self.assertEqual(resolve_pm_local_currency(country_code="IN", session=self.session)["currency_code"], "INR")
+        self.assertIsNone(resolve_pm_local_currency(country_code=None, session=self.session)["currency_code"])
+
+        # 3. Verify GBP and INR render exact 1:1 local amounts across Public Pricing, Registration, PM Dashboard, Wallet & Tariffs
+        _, _, u_comm = self._seed_acceptance_users()
+        for cc, code, sym in [("GB", "GBP", "£"), ("IN", "INR", "₹")]:
+            cfg_dict = pm_pricing_config(session=self.session).to_dict(currency_code=code)
+            summary = classify_manager_portfolio(u_comm, session=self.session, currency_code=code)
+            with self.app.test_request_context(f"/billing/price?country={cc}"):
+                pub_html = render_template(
+                    "program_billing/price.html",
+                    countries=[],
+                    pm_pricing=cfg_dict,
+                    pm_currency={"country_code": cc, "currency_code": code, "currency_symbol": sym, "has_currency": True},
+                    country_currencies={"ZA": "ZAR", "GB": "GBP", "IN": "INR"},
+                    currency_symbols=CURRENCY_SYMBOLS,
+                )
+                for expected in (f"{sym}50", f"{sym}75", f"{sym}25", f"{sym}37.50"):
+                    self.assertIn(expected, pub_html)
+                self.assertNotIn("R50", pub_html)
+
+                reg_html = render_template(
+                    "auth/register.html",
+                    subject="billing",
+                    role="user",
+                    next_url="/billing/dashboard",
+                    values={},
+                    errors={},
+                    pm_pricing=cfg_dict,
+                )
+                for expected in (f"{sym}50", f"{sym}75", f"{sym}25", f"{sym}37.50"):
+                    self.assertIn(expected, reg_html)
+
+                hub_html = render_template(
+                    "program_billing/pm_hub.html",
+                    properties=[],
+                    all_properties_count=0,
+                    selected_property=None,
+                    ledger_workflow=False,
+                    pm_pricing_summary=summary,
+                )
+                self.assertIn(f"87.50 tokens ({sym}87.50)", hub_html)
+                self.assertIn(f"37.50 tokens ({sym}37.50)", hub_html)
+
+                wallet_html = render_template(
+                    "wallet_topup.html",
+                    wallet=types.SimpleNamespace(balance=120, transactions=[]),
+                    currency=code,
+                    currency_symbol=sym,
+                    price_display="50.00",
+                    price_cents=5000,
+                    zar_price_cents=110000,
+                    subject_slug="billing",
+                    tokens=50,
+                    min_tokens=50,
+                    pm_property_id=None,
+                    pm_summary=summary,
+                )
+                self.assertIn(f"87.50 tokens ({sym}87.50)", wallet_html)
+                self.assertIn(f"{sym}50", wallet_html)
+                self.assertIn(f"1 token = 1 {code}", wallet_html)
+
+        # 4. Neutral display (no hardcoded ZAR) when no country/currency is selected yet
+        neutral_cfg = pm_pricing_config(session=self.session).to_dict(currency_code=None)
+        neutral_summary = classify_manager_portfolio(u_comm, session=self.session, currency_code=None)
+        with self.app.test_request_context("/billing/price"):
+            pub_neutral = render_template("program_billing/price.html", countries=[], pm_pricing=neutral_cfg)
+            self.assertIn("50 local currency units", pub_neutral)
+            self.assertNotIn("R50", pub_neutral)
+            wallet_neutral = render_template(
+                "wallet_topup.html",
+                wallet=types.SimpleNamespace(balance=0, transactions=[]),
+                currency="",
+                currency_symbol="",
+                price_display="50.00",
+                price_cents=5000,
+                zar_price_cents=5000,
+                subject_slug="billing",
+                tokens=50,
+                min_tokens=50,
+                pm_property_id=None,
+                pm_summary=neutral_summary,
+            )
+            self.assertIn("50 local currency units", wallet_neutral)
+            self.assertNotIn("R50", wallet_neutral)
+
+        # 5. Admin Token Tariffs banner documents independent 1:1 local currency rule & billing_price does not query subject_country_price
+        tariffs_tpl = (ROOT / "templates/admin/tariffs.html").read_text(encoding="utf-8")
+        self.assertIn("independent of subject-country fixed pricing", tariffs_tpl)
+        self.assertIn("1 token = 1 local currency unit", tariffs_tpl)
+        routes_src = (ROOT / "app/program_billing/routes.py").read_text(encoding="utf-8")
+        bp_start = routes_src.index("def billing_price():")
+        bp_end = routes_src.index("def property_portfolio():", bp_start)
+        self.assertNotIn("get_quote_for_subject_country", routes_src[bp_start:bp_end])
+        self.assertNotIn("subject_country_price", routes_src[bp_start:bp_end])
 
 
 if __name__ == "__main__":

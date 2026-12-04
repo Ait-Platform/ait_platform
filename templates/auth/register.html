@@ -29,20 +29,26 @@
 
       {% if subject == 'billing' %}
       {% set p = pm_pricing or {
+        'currency_code': None,
         'basic_complimentary_tokens': 50,
         'basic_monthly_display': '50',
         'comprehensive_monthly_display': '75',
         'additional_basic_display': '25',
         'additional_comprehensive_display': '37.50',
-        'minimum_topup_tokens': 50
+        'basic_monthly_local': '50 local currency units',
+        'comprehensive_monthly_local': '75 local currency units',
+        'additional_basic_local': '25 local currency units',
+        'additional_comprehensive_local': '37.50 local currency units',
+        'minimum_topup_tokens': 50,
+        'minimum_topup_local': '50 local currency units'
       } %}
       <div id="pm-registration-pricing" class="mb-4 rounded-lg border border-orange-200 bg-orange-50 p-3.5 text-xs text-slate-800 space-y-1.5">
         <div class="font-semibold text-orange-900">Property Management Pricing (Automatic Classification)</div>
-        <p>No tier selection is required. Eligible registrations include <strong>{{ p.basic_complimentary_tokens }} complimentary tokens</strong> (once-off). 1 token = 1 local currency unit; minimum wallet top-up is {{ p.minimum_topup_tokens }} tokens.</p>
+        <p>No tier selection is required. Eligible registrations include <strong>{{ p.basic_complimentary_tokens }} complimentary tokens</strong> (once-off). <strong>1 token = 1 local currency unit</strong>; minimum wallet top-up is {{ p.minimum_topup_tokens }} tokens ({{ p.minimum_topup_local }}).</p>
         <ul class="list-disc pl-4 space-y-0.5 text-slate-700">
-          <li><strong>Basic:</strong> Property Management without Utilities Management ({{ p.basic_monthly_display }} tokens/month).</li>
-          <li><strong>Comprehensive:</strong> Property Management including Utilities Management ({{ p.comprehensive_monthly_display }} tokens/month).</li>
-          <li><strong>Commercial:</strong> Weighted pricing for multiple independent client portfolios (first client 100%; additional clients {{ p.additional_basic_display }} Basic / {{ p.additional_comprehensive_display }} Comprehensive).</li>
+          <li><strong>Basic:</strong> Property Management without Utilities Management ({{ p.basic_monthly_display }} tokens / {{ p.basic_monthly_local }} per month).</li>
+          <li><strong>Comprehensive:</strong> Property Management including Utilities Management ({{ p.comprehensive_monthly_display }} tokens / {{ p.comprehensive_monthly_local }} per month).</li>
+          <li><strong>Commercial:</strong> Weighted pricing for multiple independent client portfolios (first client 100%; additional clients {{ p.additional_basic_display }} tokens / {{ p.additional_basic_local }} Basic, {{ p.additional_comprehensive_display }} tokens / {{ p.additional_comprehensive_local }} Comprehensive).</li>
         </ul>
       </div>
       {% endif %}

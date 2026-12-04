@@ -117,12 +117,36 @@ def wallet_topup(subject_slug):
 
     if currency == "USD": currency_symbol = "$"
     elif currency == "GBP": currency_symbol = "£"
+    elif currency == "INR": currency_symbol = "₹"
     elif currency == "EUR": currency_symbol = "€"
     elif currency == "NGN": currency_symbol = "₦"
     elif currency == "GHS": currency_symbol = "₵"
     elif currency == "KES": currency_symbol = "KSh "
     elif currency == "RWF": currency_symbol = "FRw "
-    elif currency != "ZAR": currency_symbol = ""
+    elif currency != "ZAR": currency_symbol = f"{currency} " if currency else ""
+
+    # For Property Management ('billing'), local display currency & 1:1 local amount are independent
+    # of subject_country_price (1 token = 1 local currency unit). Paystack ZAR settlement remains separate.
+    pm_display_currency = None
+    pm_display_symbol = ""
+    if subject_slug == "billing":
+        from app.program_billing.pm_pricing import resolve_pm_local_currency
+        pm_cur = resolve_pm_local_currency(
+            user_id=current_user.id,
+            country_code=(country or session.get("country_code") or "").strip().upper() or None,
+            explicit_currency=(enrollment.local_currency if enrollment and enrollment.local_currency else None),
+            session=db.session,
+        )
+        pm_display_currency = pm_cur["currency_code"]
+        pm_display_symbol = pm_cur["currency_symbol"]
+        if pm_display_currency:
+            currency = pm_display_currency
+            currency_symbol = pm_display_symbol
+            price_cents = bundle_tokens * 100
+        else:
+            currency = ""
+            currency_symbol = ""
+            price_cents = bundle_tokens * 100
     
     wallet_quotes = dict(session.get('wallet_quotes', {}))
     wallet_quotes[subject_slug] = dict(user_id=current_user.id, tokens=bundle_tokens, min_tokens=min_tokens,
@@ -151,7 +175,12 @@ def wallet_topup(subject_slug):
     if subject_slug == "billing":
         try:
             from app.program_billing.pm_pricing import classify_manager_portfolio
-            pm_summary = classify_manager_portfolio(current_user.id, session=db.session)
+            with db.session.begin_nested():
+                pm_summary = classify_manager_portfolio(
+                    current_user.id,
+                    session=db.session,
+                    currency_code=pm_display_currency,
+                )
         except Exception:
             pm_summary = None
 

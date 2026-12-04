@@ -20,6 +20,24 @@ from sqlalchemy import text
 
 TWO_PLACES = Decimal("0.01")
 
+CURRENCY_SYMBOLS: Dict[str, str] = {
+    "ZAR": "R",
+    "GBP": "£",
+    "INR": "₹",
+    "USD": "$",
+    "EUR": "€",
+    "NGN": "₦",
+    "GHS": "₵",
+    "KES": "KSh ",
+    "RWF": "FRw ",
+    "AUD": "A$",
+    "CAD": "C$",
+    "NZD": "NZ$",
+    "BWP": "P",
+    "NAD": "N$",
+    "ZMW": "ZK",
+}
+
 
 def q2(value) -> Decimal:
     """Normalise a Decimal/int/str token quantity to exact 2 decimal places without rounding loss."""
@@ -32,6 +50,27 @@ def format_tokens(value) -> str:
     if d == d.to_integral_value():
         return str(int(d))
     return f"{d:.2f}"
+
+
+def currency_symbol_for(currency_code: Optional[str]) -> str:
+    """Return display symbol/prefix for an ISO currency code (never defaults to ZAR)."""
+    code = (currency_code or "").strip().upper()
+    if not code:
+        return ""
+    return CURRENCY_SYMBOLS.get(code, f"{code} ")
+
+
+def format_local_amount(value, currency_code: Optional[str]) -> str:
+    """Format a PM tariff in exact 1:1 local currency without FX conversion or rounding.
+
+    Examples: (50, 'ZAR') -> 'R50', (50, 'GBP') -> '£50', (50, 'INR') -> '₹50',
+    (37.50, 'GBP') -> '£37.50', (50, None) -> '50 local currency units'.
+    """
+    num = format_tokens(value)
+    code = (currency_code or "").strip().upper()
+    if not code:
+        return f"{num} local currency units"
+    return f"{currency_symbol_for(code)}{num}"
 
 
 @dataclass(frozen=True)
@@ -63,10 +102,15 @@ class TierTariffConfig:
         retained = q2(standard - ait_charge)
         return standard, ait_charge, retained
 
-    def to_dict(self) -> dict:
+    def to_dict(self, currency_code: Optional[str] = None) -> dict:
+        code = (currency_code or "").strip().upper() or None
+        add_basic = q2(self.basic_monthly_tokens * self.additional_multiplier)
+        add_comp = q2(self.comprehensive_monthly_tokens * self.additional_multiplier)
         return {
             "program_slug": self.program_slug,
             "program_label": self.program_label,
+            "currency_code": code,
+            "currency_symbol": currency_symbol_for(code),
             "basic_registration_fee": self.basic_registration_fee,
             "comprehensive_registration_fee": self.comprehensive_registration_fee,
             "basic_complimentary_tokens": self.basic_complimentary_tokens,
@@ -75,16 +119,23 @@ class TierTariffConfig:
             "comprehensive_monthly_tokens": self.comprehensive_monthly_tokens,
             "commercial_additional_rate_pct": self.commercial_additional_rate_pct,
             "minimum_topup_tokens": self.minimum_topup_tokens,
-            "additional_basic_monthly_tokens": q2(self.basic_monthly_tokens * self.additional_multiplier),
-            "additional_comprehensive_monthly_tokens": q2(self.comprehensive_monthly_tokens * self.additional_multiplier),
-            "additional_basic_retained_tokens": q2(self.basic_monthly_tokens - q2(self.basic_monthly_tokens * self.additional_multiplier)),
-            "additional_comprehensive_retained_tokens": q2(self.comprehensive_monthly_tokens - q2(self.comprehensive_monthly_tokens * self.additional_multiplier)),
+            "additional_basic_monthly_tokens": add_basic,
+            "additional_comprehensive_monthly_tokens": add_comp,
+            "additional_basic_retained_tokens": q2(self.basic_monthly_tokens - add_basic),
+            "additional_comprehensive_retained_tokens": q2(self.comprehensive_monthly_tokens - add_comp),
             "basic_monthly_display": format_tokens(self.basic_monthly_tokens),
             "comprehensive_monthly_display": format_tokens(self.comprehensive_monthly_tokens),
-            "additional_basic_display": format_tokens(self.basic_monthly_tokens * self.additional_multiplier),
-            "additional_comprehensive_display": format_tokens(self.comprehensive_monthly_tokens * self.additional_multiplier),
+            "additional_basic_display": format_tokens(add_basic),
+            "additional_comprehensive_display": format_tokens(add_comp),
             "basic_registration_display": format_tokens(self.basic_registration_fee),
             "comprehensive_registration_display": format_tokens(self.comprehensive_registration_fee),
+            "basic_monthly_local": format_local_amount(self.basic_monthly_tokens, code),
+            "comprehensive_monthly_local": format_local_amount(self.comprehensive_monthly_tokens, code),
+            "additional_basic_local": format_local_amount(add_basic, code),
+            "additional_comprehensive_local": format_local_amount(add_comp, code),
+            "basic_registration_local": format_local_amount(self.basic_registration_fee, code),
+            "comprehensive_registration_local": format_local_amount(self.comprehensive_registration_fee, code),
+            "minimum_topup_local": format_local_amount(self.minimum_topup_tokens, code),
         }
 
 

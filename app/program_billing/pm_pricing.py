@@ -18,8 +18,11 @@ from typing import Dict, FrozenSet, List, Optional, Tuple
 from sqlalchemy import text
 
 from app.program_pricing import (
+    CURRENCY_SYMBOLS,
     TierTariffConfig,
+    currency_symbol_for,
     ensure_programme_tier_tariffs,
+    format_local_amount,
     format_tokens,
     load_programme_tier_config,
     q2,
@@ -34,6 +37,101 @@ def pm_pricing_config(session=None, *, seed: bool = False) -> TierTariffConfig:
 
 def ensure_pm_pricing_tariffs(session=None) -> bool:
     return ensure_programme_tier_tariffs(PM_PROGRAM_SLUG, session=session)
+
+
+def country_currency_map(session=None) -> Dict[str, str]:
+    """Read active alpha2 -> ISO currency code mapping from ref_country_currency.
+
+    Independent of subject_country_price: used only to identify the user's local
+    currency for 1 token = 1 local currency unit display.
+    """
+    if session is None:
+        from app.extensions import db
+        session = db.session
+    if not _table_exists("ref_country_currency", session):
+        return {}
+    try:
+        with session.begin_nested():
+            rows = session.execute(
+                text("SELECT upper(alpha2) AS code, upper(currency) AS currency FROM ref_country_currency WHERE currency IS NOT NULL")
+            ).mappings().all()
+        return {
+            str(r["code"]).strip(): str(r["currency"]).strip()
+            for r in rows
+            if r["code"] and r["currency"]
+        }
+    except Exception:
+        return {}
+
+
+def resolve_pm_local_currency(
+    *,
+    user_id: Optional[int] = None,
+    country_code: Optional[str] = None,
+    explicit_currency: Optional[str] = None,
+    session=None,
+) -> dict:
+    """Resolve the user's local currency for PM display without consulting subject_country_price.
+
+    Never hardcodes ZAR when no country or currency is known.
+    """
+    if session is None:
+        from app.extensions import db
+        session = db.session
+
+    cc = (country_code or "").strip().upper() or None
+    cur = (explicit_currency or "").strip().upper() or None
+    if cur and (len(cur) != 3 or not cur.isalpha()):
+        cur = None
+
+    if not cur and cc and _table_exists("ref_country_currency", session):
+        try:
+            with session.begin_nested():
+                found = session.execute(
+                    text("SELECT upper(currency) FROM ref_country_currency WHERE upper(alpha2) = :cc LIMIT 1"),
+                    {"cc": cc},
+                ).scalar()
+            if found and len(str(found).strip()) == 3:
+                cur = str(found).strip().upper()
+        except Exception:
+            pass
+
+    if not cur and user_id is not None and _table_exists("user_enrollment", session) and _table_exists("auth_subject", session):
+        try:
+            with session.begin_nested():
+                enr = session.execute(
+                    text("""
+                        SELECT ue.country_code, ue.local_currency
+                        FROM user_enrollment ue
+                        JOIN auth_subject s ON s.id = ue.subject_id
+                        WHERE ue.user_id = :uid AND lower(s.slug) = 'billing'
+                        ORDER BY ue.id DESC
+                        LIMIT 1
+                    """),
+                    {"uid": int(user_id)},
+                ).mappings().first()
+            if enr:
+                if not cc and enr.get("country_code"):
+                    cc = str(enr["country_code"]).strip().upper() or None
+                if enr.get("local_currency") and len(str(enr["local_currency"]).strip()) == 3:
+                    cur = str(enr["local_currency"]).strip().upper()
+                elif cc and _table_exists("ref_country_currency", session):
+                    with session.begin_nested():
+                        found = session.execute(
+                            text("SELECT upper(currency) FROM ref_country_currency WHERE upper(alpha2) = :cc LIMIT 1"),
+                            {"cc": cc},
+                        ).scalar()
+                    if found and len(str(found).strip()) == 3:
+                        cur = str(found).strip().upper()
+        except Exception:
+            pass
+
+    return {
+        "country_code": cc,
+        "currency_code": cur,
+        "currency_symbol": currency_symbol_for(cur),
+        "has_currency": bool(cur),
+    }
 
 
 def _table_exists(name: str, session) -> bool:
@@ -155,6 +253,7 @@ def classify_manager_portfolio(
     *,
     config: Optional[TierTariffConfig] = None,
     assume_utilities_property_id: Optional[int] = None,
+    currency_code: Optional[str] = None,
 ) -> dict:
     """Compute live client portfolios, automatic tier classification, and exact monthly tariff.
 
@@ -248,10 +347,13 @@ def classify_manager_portfolio(
             "weight_pct": 100 if is_first else cfg.commercial_additional_rate_pct,
             "standard_tariff": standard_tariff,
             "standard_tariff_display": format_tokens(standard_tariff),
+            "standard_tariff_local": format_local_amount(standard_tariff, currency_code),
             "ait_charge": ait_charge,
             "ait_charge_display": format_tokens(ait_charge),
+            "ait_charge_local": format_local_amount(ait_charge, currency_code),
             "retained_portion": retained,
             "retained_portion_display": format_tokens(retained),
+            "retained_portion_local": format_local_amount(retained, currency_code),
         })
 
     client_count = len(client_breakdown)
@@ -271,8 +373,11 @@ def classify_manager_portfolio(
         total_standard = q2(cfg.basic_monthly_tokens)
         total_retained = Decimal("0.00")
 
+    resolved_currency = (currency_code or "").strip().upper() or None
     return {
         "manager_id": int(manager_id),
+        "currency_code": resolved_currency,
+        "currency_symbol": currency_symbol_for(resolved_currency),
         "classification": classification,
         "classification_label": classification_label,
         "independent_client_count": client_count,
@@ -280,12 +385,15 @@ def classify_manager_portfolio(
         "uses_utilities": any(c["uses_utilities"] for c in client_breakdown),
         "monthly_tariff": total_ait_charge,
         "monthly_tariff_display": format_tokens(total_ait_charge),
+        "monthly_tariff_local": format_local_amount(total_ait_charge, resolved_currency),
         "standard_total": total_standard,
         "standard_total_display": format_tokens(total_standard),
+        "standard_total_local": format_local_amount(total_standard, resolved_currency),
         "retained_total": total_retained,
         "retained_total_display": format_tokens(total_retained),
+        "retained_total_local": format_local_amount(total_retained, resolved_currency),
         "clients": client_breakdown,
-        "config": cfg.to_dict(),
+        "config": cfg.to_dict(currency_code=resolved_currency),
     }
 
 

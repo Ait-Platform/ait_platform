@@ -4,17 +4,26 @@
 
 {% block content %}
 {% set p = pm_pricing or {
+  'currency_code': None,
   'basic_registration_display': '50',
   'comprehensive_registration_display': '75',
+  'basic_registration_local': '50 local currency units',
+  'comprehensive_registration_local': '75 local currency units',
   'basic_complimentary_tokens': 50,
   'comprehensive_complimentary_tokens': 75,
   'basic_monthly_display': '50',
   'comprehensive_monthly_display': '75',
+  'basic_monthly_local': '50 local currency units',
+  'comprehensive_monthly_local': '75 local currency units',
   'additional_basic_display': '25',
   'additional_comprehensive_display': '37.50',
+  'additional_basic_local': '25 local currency units',
+  'additional_comprehensive_local': '37.50 local currency units',
   'commercial_additional_rate_pct': 50,
-  'minimum_topup_tokens': 50
+  'minimum_topup_tokens': 50,
+  'minimum_topup_local': '50 local currency units'
 } %}
+{% set selected_country_code = (pm_currency.country_code if pm_currency is defined and pm_currency and pm_currency.country_code else '') %}
 <div class="max-w-5xl mx-auto px-4 py-8">
 
   <!-- Single Main Tile -->
@@ -36,15 +45,16 @@
       <div class="space-y-6">
         <p class="text-slate-600 leading-relaxed">
           Property Management uses a simple, transparent three-tier monthly token tariff. You do not need to select a pricing tier when registering &mdash; AIT determines your classification automatically based on your actual usage.
-          <strong>1 token equals 1 local currency unit</strong>, with a minimum wallet top-up of <strong>{{ p.minimum_topup_tokens }} tokens</strong>.
+          <strong>1 token equals 1 local currency unit</strong> (no exchange-rate conversion or country multiplier is applied to PM tariffs; payment settlement conversion is handled separately at checkout).
+          Minimum wallet top-up: <strong>{{ p.minimum_topup_tokens }} tokens (<span data-pm-amount="{{ p.minimum_topup_tokens }}">{{ p.minimum_topup_local }}</span>)</strong>.
           There are no separate per-property, per-tenant, per-lease, per-addendum, per-meter, per-bill, or per-statement token charges.
         </p>
 
         <!-- Country Selector -->
         <div class="flex flex-col md:flex-row items-start md:items-center gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
-          <label class="text-sm font-semibold text-slate-700 whitespace-nowrap">Select your country for local pricing:</label>
+          <label class="text-sm font-semibold text-slate-700 whitespace-nowrap">Select your country to display local currency:</label>
           {% from 'shared/country_selector.html' import render_country_selector %}
-          {{ render_country_selector(countries, subject_slug='billing') }}
+          {{ render_country_selector(countries, subject_slug='billing', selected_code=selected_country_code) }}
         </div>
 
         <!-- Local Registration Quote Strip -->
@@ -56,12 +66,8 @@
             </p>
           </div>
           <div class="shrink-0 text-left sm:text-right">
-            <span id="registration_price" class="text-2xl font-bold text-orange-700">
-              {% if price.has_quote %}
-                {% if price.local_currency == 'ZAR' %}R {% else %}{{ price.local_currency }} {% endif %}{{ "%.2f"|format(price.local_amount / 100) }}
-              {% else %}
-                {{ p.basic_registration_display }} local
-              {% endif %}
+            <span id="registration_price" data-pm-amount="{{ p.basic_registration_display }}" class="text-2xl font-bold text-orange-700">
+              {{ p.basic_registration_local }}
             </span>
             <span id="once_off_label" class="text-slate-600 text-sm ml-1">once-off</span>
           </div>
@@ -78,14 +84,18 @@
                 Property Management without Utilities Management.
               </p>
               <ul class="mt-4 space-y-1.5 text-sm text-slate-700">
-                <li><strong>Once-off registration:</strong> {{ p.basic_registration_display }} local</li>
+                <li><strong>Once-off registration:</strong> <span data-pm-amount="{{ p.basic_registration_display }}">{{ p.basic_registration_local }}</span></li>
                 <li><strong>Complimentary tokens:</strong> {{ p.basic_complimentary_tokens }}</li>
                 <li><strong>Utilities Management:</strong> No</li>
               </ul>
             </div>
             <div class="mt-6 pt-4 border-t border-slate-200">
-              <span class="text-2xl font-bold text-orange-700">{{ p.basic_monthly_display }} tokens</span>
-              <span class="text-sm text-slate-500">/ month</span>
+              <div class="text-2xl font-bold text-orange-700">
+                {{ p.basic_monthly_display }} tokens <span class="text-sm font-medium text-slate-500">/ month</span>
+              </div>
+              <div class="mt-0.5 text-sm font-semibold text-slate-700">
+                <span data-pm-amount="{{ p.basic_monthly_display }}">{{ p.basic_monthly_local }}</span> / month
+              </div>
             </div>
           </div>
 
@@ -98,14 +108,18 @@
                 Property Management including Utilities Management.
               </p>
               <ul class="mt-4 space-y-1.5 text-sm text-slate-700">
-                <li><strong>Once-off registration:</strong> {{ p.comprehensive_registration_display }} local</li>
+                <li><strong>Once-off registration:</strong> <span data-pm-amount="{{ p.comprehensive_registration_display }}">{{ p.comprehensive_registration_local }}</span></li>
                 <li><strong>Complimentary tokens:</strong> {{ p.comprehensive_complimentary_tokens }}</li>
                 <li><strong>Utilities Management:</strong> Yes (activated upon registering a meter or municipal account)</li>
               </ul>
             </div>
             <div class="mt-6 pt-4 border-t border-orange-200">
-              <span class="text-2xl font-bold text-orange-700">{{ p.comprehensive_monthly_display }} tokens</span>
-              <span class="text-sm text-slate-500">/ month</span>
+              <div class="text-2xl font-bold text-orange-700">
+                {{ p.comprehensive_monthly_display }} tokens <span class="text-sm font-medium text-slate-500">/ month</span>
+              </div>
+              <div class="mt-0.5 text-sm font-semibold text-slate-700">
+                <span data-pm-amount="{{ p.comprehensive_monthly_display }}">{{ p.comprehensive_monthly_local }}</span> / month
+              </div>
             </div>
           </div>
 
@@ -118,8 +132,8 @@
                 Weighted pricing for multiple independent client portfolios.
               </p>
               <ul class="mt-4 space-y-1.5 text-sm text-slate-700">
-                <li><strong>First client:</strong> 100% of applicable tariff ({{ p.basic_monthly_display }} Basic / {{ p.comprehensive_monthly_display }} Comprehensive)</li>
-                <li><strong>Each additional client:</strong> {{ p.commercial_additional_rate_pct }}% ({{ p.additional_basic_display }} Basic / {{ p.additional_comprehensive_display }} Comprehensive)</li>
+                <li><strong>First client (100%):</strong> <span data-pm-amount="{{ p.basic_monthly_display }}">{{ p.basic_monthly_local }}</span> Basic / <span data-pm-amount="{{ p.comprehensive_monthly_display }}">{{ p.comprehensive_monthly_local }}</span> Comprehensive</li>
+                <li><strong>Additional client ({{ p.commercial_additional_rate_pct }}%):</strong> <span data-pm-amount="{{ p.additional_basic_display }}">{{ p.additional_basic_local }}</span> Basic / <span data-pm-amount="{{ p.additional_comprehensive_display }}">{{ p.additional_comprehensive_local }}</span> Comprehensive</li>
                 <li><strong>Utilities Management:</strong> Client dependent</li>
               </ul>
             </div>
@@ -134,7 +148,7 @@
         <div class="border-t border-slate-100 pt-8 text-center">
           <h4 class="text-lg font-bold text-slate-900 mb-4">Ready to get started?</h4>
 
-          <a id="register_btn" href="{{ url_for('auth_bp.register', subject='billing', next=url_for('billing_bp.learner_dashboard')) }}"
+          <a id="register_btn" href="{{ url_for('auth_bp.register', subject='billing', next=url_for('billing_bp.learner_dashboard'), country_code=selected_country_code) if selected_country_code else url_for('auth_bp.register', subject='billing', next=url_for('billing_bp.learner_dashboard')) }}"
              class="inline-block bg-orange-600 text-white py-3 px-8 rounded-xl font-bold text-lg hover:bg-orange-700 transition shadow-sm">Register &amp; Get Started</a>
 
           <p class="text-sm text-slate-500 mt-4">
@@ -151,45 +165,64 @@
 {% endblock %}
 
 {% block scripts %}
+  <script id="pm-country-currencies" type="application/json">{{ (country_currencies or {})|tojson }}</script>
+  <script id="pm-currency-symbols" type="application/json">{{ (currency_symbols or {})|tojson }}</script>
   <script>
     document.addEventListener('DOMContentLoaded', function() {
-      const priceDisplay = document.getElementById('registration_price');
       const registerBtn = document.getElementById('register_btn');
-      const onceOffLabel = document.getElementById('once_off_label');
       const baseUrl = "{{ url_for('auth_bp.register') }}";
       const nextUrl = "{{ url_for('billing_bp.learner_dashboard') }}";
+      const countryCurrencies = JSON.parse(document.getElementById('pm-country-currencies').textContent || '{}');
+      const currencySymbols = JSON.parse(document.getElementById('pm-currency-symbols').textContent || '{}');
+
+      function formatLocalAmount(amountStr, currencyCode) {
+        if (!currencyCode) {
+          return `${amountStr} local currency units`;
+        }
+        const code = String(currencyCode).trim().toUpperCase();
+        const symbol = Object.prototype.hasOwnProperty.call(currencySymbols, code)
+          ? currencySymbols[code]
+          : `${code} `;
+        return `${symbol}${amountStr}`;
+      }
+
+      // Apply exact 1:1 local currency display directly from Admin PM tariffs (never subject_country_price).
+      function applyCountryCurrency(countryCode, fallbackCurrency) {
+        const cc = String(countryCode || '').trim().toUpperCase();
+        const currency = countryCurrencies[cc] || (fallbackCurrency ? String(fallbackCurrency).trim().toUpperCase() : '');
+        document.querySelectorAll('[data-pm-amount]').forEach(function(el) {
+          el.textContent = formatLocalAmount(el.getAttribute('data-pm-amount') || '', currency);
+        });
+        if (cc && registerBtn) {
+          registerBtn.href = `${baseUrl}?subject=billing&next=${encodeURIComponent(nextUrl)}&country_code=${encodeURIComponent(cc)}`;
+        }
+      }
 
       document.addEventListener('countryPriceLoading', function(e) {
-        const country = e.detail.country;
-        registerBtn.href = `${baseUrl}?subject=billing&next=${encodeURIComponent(nextUrl)}&country_code=${country}`;
-        priceDisplay.innerHTML = '<i class="fas fa-spinner fa-spin text-lg"></i>';
-        if (onceOffLabel) onceOffLabel.style.display = 'inline';
+        applyCountryCurrency(e.detail.country, '');
       });
 
       document.addEventListener('countryPriceSuccess', function(e) {
-        const data = e.detail.data;
-        if (data.error) {
-          priceDisplay.innerHTML = '<span class="text-lg font-medium">Charged once-off if you continue with program</span>';
-          if (onceOffLabel) onceOffLabel.style.display = 'none';
-        } else {
-          priceDisplay.textContent = data.display_price;
-          if (onceOffLabel) onceOffLabel.style.display = 'inline';
-        }
+        // Use only the resolved ISO currency code if missing from map; NEVER overwrite PM amounts with subject_country_price values.
+        const data = e.detail.data || {};
+        applyCountryCurrency(e.detail.country, data.currency || '');
       });
 
-      document.addEventListener('countryPriceError', function() {
-        priceDisplay.innerHTML = '<span class="text-sm text-red-500">Error loading price</span>';
+      document.addEventListener('countryPriceError', function(e) {
+        applyCountryCurrency(e.detail.country, '');
       });
 
-      registerBtn.addEventListener('click', function(e) {
-        const selector = document.getElementById('uniform_country_selector');
-        if (selector && !selector.value) {
-          e.preventDefault();
-          selector.classList.remove('border-slate-300');
-          selector.classList.add('border-red-500', 'border-2');
-          alert("Please select your country from the dropdown before registering.");
-        }
-      });
+      if (registerBtn) {
+        registerBtn.addEventListener('click', function(e) {
+          const selector = document.getElementById('uniform_country_selector');
+          if (selector && !selector.value) {
+            e.preventDefault();
+            selector.classList.remove('border-slate-300');
+            selector.classList.add('border-red-500', 'border-2');
+            alert("Please select your country from the dropdown before registering.");
+          }
+        });
+      }
     });
   </script>
 {% endblock %}

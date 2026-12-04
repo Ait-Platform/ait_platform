@@ -102,21 +102,9 @@ def billing_about():
 
 @billing_bp.route('/billing/price')
 def billing_price():
-    from app.models.billing import BilPlatformSettings
     from app.models.auth import AuthSubject
-    from app.enrollment.logic import get_quote_for_subject_country
     from flask import request, session
     from flask_login import current_user
-    
-    settings = BilPlatformSettings.query.first()
-    if not settings:
-        settings = BilPlatformSettings(
-            base_price_cents=10000,
-            included_meters=2,
-            extra_meter_price_cents=2000
-        )
-        db.session.add(settings)
-        db.session.commit()
 
     subject = AuthSubject.query.filter(db.func.lower(AuthSubject.slug) == 'billing').first()
     if not subject:
@@ -141,37 +129,31 @@ def billing_price():
     if country_code:
         session["country_code"] = country_code
 
-    price_ctx = {
-        "has_quote": False,
-        "price_id": None,
-        "country_code": None,
-        "local_amount": None,
-        "local_currency": None,
-        "estimated_zar": None,
-        "fx_rate": None,
-        "is_discount": False,
-    }
-
-    if country_code:
-        row = get_quote_for_subject_country(subject.id, country_code)
-        if row:
-            price_ctx.update({
-                "price_id": row.id,
-                "country_code": row.country_code,
-                "local_amount": row.local_amount_cents,
-                "local_currency": row.local_currency,
-                "estimated_zar": row.zar_amount_cents,
-                "fx_rate": getattr(row, "fx_rate", None),
-                "is_discount": getattr(row, "is_discount", False),
-            })
-            price_ctx["has_quote"] = True
-
     from app.utils.country import get_active_countries
+    from app.program_pricing import CURRENCY_SYMBOLS
+    from app.program_billing.pm_pricing import (
+        country_currency_map,
+        pm_pricing_config,
+        resolve_pm_local_currency,
+    )
     countries = get_active_countries()
-    from app.program_billing.pm_pricing import pm_pricing_config
-    pm_pricing = pm_pricing_config(session=db.session).to_dict()
+    pm_currency = resolve_pm_local_currency(
+        user_id=current_user.id if current_user.is_authenticated else None,
+        country_code=country_code or None,
+        session=db.session,
+    )
+    pm_pricing = pm_pricing_config(session=db.session).to_dict(currency_code=pm_currency["currency_code"])
+    country_currencies = country_currency_map(session=db.session)
 
-    return render_template("program_billing/price.html", settings=settings, price=price_ctx, subject=subject, countries=countries, pm_pricing=pm_pricing)
+    return render_template(
+        "program_billing/price.html",
+        subject=subject,
+        countries=countries,
+        pm_pricing=pm_pricing,
+        pm_currency=pm_currency,
+        country_currencies=country_currencies,
+        currency_symbols=CURRENCY_SYMBOLS,
+    )
 
 @billing_bp.get("/billing/portfolio")
 @login_required

@@ -244,8 +244,10 @@ def register():
         pm_pricing = None
         if subject == "billing":
             try:
-                from app.program_billing.pm_pricing import pm_pricing_config
-                pm_pricing = pm_pricing_config(session=db.session).to_dict()
+                from app.program_billing.pm_pricing import pm_pricing_config, resolve_pm_local_currency
+                eff_country = (country_code or session.get("country_code") or "").strip().upper() or None
+                pm_currency = resolve_pm_local_currency(country_code=eff_country, session=db.session)
+                pm_pricing = pm_pricing_config(session=db.session).to_dict(currency_code=pm_currency["currency_code"])
             except Exception:
                 pm_pricing = None
 

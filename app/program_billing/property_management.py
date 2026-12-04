@@ -60,9 +60,18 @@ def pm_hub_page():
     selected_property = resolve_selected_property(active_properties, active_only=True, allow_session=True)
     pm_pricing_summary = None
     try:
-        from app.program_billing.pm_pricing import classify_manager_portfolio
+        from app.program_billing.pm_pricing import classify_manager_portfolio, resolve_pm_local_currency
         with db.session.begin_nested():
-            pm_pricing_summary = classify_manager_portfolio(current_user.id, session=db.session)
+            pm_cur = resolve_pm_local_currency(
+                user_id=current_user.id,
+                country_code=(session.get("country_code") or "").strip().upper() or None,
+                session=db.session,
+            )
+            pm_pricing_summary = classify_manager_portfolio(
+                current_user.id,
+                session=db.session,
+                currency_code=pm_cur["currency_code"],
+            )
     except Exception:
         pm_pricing_summary = None
     return render_pm_template(

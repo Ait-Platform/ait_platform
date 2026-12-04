@@ -49,12 +49,18 @@
                     
                     {% if subject_slug == 'billing' %}
                     {% set pm_cfg = pm_summary.config if pm_summary else {
+                      'currency_code': None,
                       'basic_monthly_display': '50',
                       'comprehensive_monthly_display': '75',
+                      'basic_monthly_local': '50 local currency units',
+                      'comprehensive_monthly_local': '75 local currency units',
                       'additional_basic_display': '25',
                       'additional_comprehensive_display': '37.50',
+                      'additional_basic_local': '25 local currency units',
+                      'additional_comprehensive_local': '37.50 local currency units',
                       'commercial_additional_rate_pct': 50,
-                      'minimum_topup_tokens': 50
+                      'minimum_topup_tokens': 50,
+                      'minimum_topup_local': '50 local currency units'
                     } %}
                     <div id="pm-wallet-classification" class="bg-white p-4 rounded-lg border border-orange-200 shadow-sm text-sm text-slate-700 text-left space-y-2">
                         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
@@ -71,7 +77,7 @@
                             </div>
                             <div class="rounded bg-slate-50 p-2 border border-slate-100">
                                 <div class="text-slate-500">Calculated Monthly Tariff</div>
-                                <div class="font-bold text-orange-700 text-sm">{{ pm_summary.monthly_tariff_display }} tokens</div>
+                                <div class="font-bold text-orange-700 text-sm">{{ pm_summary.monthly_tariff_display }} tokens ({{ pm_summary.monthly_tariff_local }})</div>
                             </div>
                         </div>
                         {% if pm_summary.clients %}
@@ -81,23 +87,23 @@
                                 {% for c in pm_summary.clients %}
                                 <li class="flex items-center justify-between gap-2 rounded bg-slate-50 px-2.5 py-1.5 border border-slate-100">
                                     <span><strong>{{ c.label }}</strong> &mdash; {{ c.tier_label }} ({% if c.is_first_client %}first client, 100%{% else %}additional client, {{ c.weight_pct }}%{% endif %})</span>
-                                    <span class="font-bold text-slate-900 whitespace-nowrap">{{ c.ait_charge_display }} tokens</span>
+                                    <span class="font-bold text-slate-900 whitespace-nowrap">{{ c.ait_charge_display }} tokens ({{ c.ait_charge_local }})</span>
                                 </li>
                                 {% endfor %}
                             </ul>
                             {% if pm_summary.classification == 'commercial' %}
                             <p class="mt-2 text-xs text-slate-600">
-                                Commercial user's retained portion (assuming clients pay standard tariffs): <strong>{{ pm_summary.retained_total_display }} tokens/month</strong>.
+                                Commercial user's retained portion (assuming clients pay standard tariffs): <strong>{{ pm_summary.retained_total_display }} tokens ({{ pm_summary.retained_total_local }}) / month</strong>.
                             </p>
                             {% endif %}
                         </div>
                         {% endif %}
                         {% endif %}
                         <ul class="list-disc pl-4 space-y-1 text-xs text-slate-600 pt-2 border-t border-slate-100">
-                            <li><strong>Basic:</strong> Property Management without Utilities Management ({{ pm_cfg.basic_monthly_display }} tokens/month).</li>
-                            <li><strong>Comprehensive:</strong> Property Management including Utilities Management ({{ pm_cfg.comprehensive_monthly_display }} tokens/month).</li>
-                            <li><strong>Commercial:</strong> Weighted pricing for multiple independent client portfolios (first client 100%, each additional client {{ pm_cfg.commercial_additional_rate_pct }}%).</li>
-                            <li>1 token = 1 local currency unit. Minimum top-up: {{ pm_cfg.minimum_topup_tokens }} tokens. No separate per-property, tenant, lease, addendum, meter, bill, or statement charges.</li>
+                            <li><strong>Basic:</strong> Property Management without Utilities Management ({{ pm_cfg.basic_monthly_display }} tokens / {{ pm_cfg.basic_monthly_local }} per month).</li>
+                            <li><strong>Comprehensive:</strong> Property Management including Utilities Management ({{ pm_cfg.comprehensive_monthly_display }} tokens / {{ pm_cfg.comprehensive_monthly_local }} per month).</li>
+                            <li><strong>Commercial:</strong> Weighted pricing for multiple independent client portfolios (first client 100%, each additional client {{ pm_cfg.commercial_additional_rate_pct }}%: {{ pm_cfg.additional_basic_local }} Basic / {{ pm_cfg.additional_comprehensive_local }} Comprehensive).</li>
+                            <li><strong>1 token = 1 local currency unit.</strong> Minimum top-up: {{ pm_cfg.minimum_topup_tokens }} tokens ({{ pm_cfg.minimum_topup_local }}). Payment settlement currency conversion is handled separately at checkout.</li>
                         </ul>
                     </div>
                     {% else %}
@@ -137,11 +143,15 @@
                             {% if subject_slug == 'budget' %}BudgetCash Top-Up ({{ tokens|default(50) }} Tokens){% elif subject_slug == 'billing' %}Property Management Top-Up (Min {{ min_tokens|default(50) }} Tokens){% else %}Standard Bundle ({{ tokens|default(100) }} Tokens){% endif %}
                         </div>
                         <div class="text-3xl font-black text-indigo-900">
-                            {{ currency_symbol }}{{ price_display }} <span class="text-sm font-medium text-indigo-600 ml-1">{{ currency }}</span>
+                            {% if subject_slug == 'billing' and not currency %}
+                            {{ tokens|default(min_tokens|default(50)) }} <span class="text-sm font-medium text-indigo-600 ml-1">local currency units</span>
+                            {% else %}
+                            {{ currency_symbol }}{{ tokens if subject_slug == 'billing' else price_display }} <span class="text-sm font-medium text-indigo-600 ml-1">{{ currency }}</span>
+                            {% endif %}
                         </div>
-                        {% if currency != 'ZAR' %}
+                        {% if currency and currency != 'ZAR' %}
                         <div class="text-xs text-slate-500 mt-2 font-medium">
-                            (You will be charged R{{ "%.2f"|format(zar_price_cents / 100) }} ZAR)
+                            (Payment settlement converted separately at checkout: R{{ "%.2f"|format(zar_price_cents / 100) }} ZAR)
                         </div>
                         {% endif %}
                     </div>
@@ -150,7 +160,7 @@
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                         {% if subject_slug == 'billing' %}
                         <div class="mb-4 text-left">
-                            <label for="billing-topup-tokens" class="block text-xs font-semibold text-indigo-900 mb-1">Tokens to purchase (minimum {{ min_tokens|default(50) }}, 1 token = 1 {{ currency }})</label>
+                            <label for="billing-topup-tokens" class="block text-xs font-semibold text-indigo-900 mb-1">Tokens to purchase (minimum {{ min_tokens|default(50) }}, 1 token = 1 {{ currency or 'local currency unit' }})</label>
                             <input id="billing-topup-tokens" type="number" name="tokens" min="{{ min_tokens|default(50) }}" step="1" value="{{ tokens|default(min_tokens|default(50)) }}" required class="w-full rounded-md border border-indigo-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900">
                         </div>
                         {% else %}

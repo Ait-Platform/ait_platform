@@ -104,7 +104,7 @@
             <span class="font-semibold text-slate-900">Pricing Classification:</span>
             <span class="inline-flex items-center rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-bold text-orange-900">{{ pm_pricing_summary.classification_label }}</span>
             <span class="text-slate-600">&middot; {{ pm_pricing_summary.independent_client_count }} independent {{ 'client' if pm_pricing_summary.independent_client_count == 1 else 'clients' }}</span>
-            <span class="text-slate-600">&middot; Monthly tariff: <strong class="text-slate-900">{{ pm_pricing_summary.monthly_tariff_display }} tokens</strong></span>
+            <span class="text-slate-600">&middot; Monthly tariff: <strong class="text-slate-900">{{ pm_pricing_summary.monthly_tariff_display }} tokens ({{ pm_pricing_summary.monthly_tariff_local }})</strong></span>
           </div>
           <a href="{{ url_for('payment_bp.wallet_topup', subject_slug='billing', property_id=selected_property.id) if selected_property else url_for('payment_bp.wallet_topup', subject_slug='billing') }}" class="text-xs font-semibold text-orange-700 hover:underline">
             View Wallet &amp; Pricing Breakdown &rarr;
@@ -117,13 +117,14 @@
             {% for c in pm_pricing_summary.clients %}
             <li class="flex items-center justify-between gap-2 rounded bg-white px-3 py-1.5 border border-slate-200">
               <span><strong>{{ c.label }}</strong> ({{ c.tier_label }} &mdash; {% if c.is_first_client %}first client, 100%{% else %}additional client, {{ c.weight_pct }}%{% endif %})</span>
-              <span class="font-semibold text-slate-900">{{ c.ait_charge_display }} tokens</span>
+              <span class="font-semibold text-slate-900">{{ c.ait_charge_display }} tokens ({{ c.ait_charge_local }})</span>
             </li>
             {% endfor %}
           </ul>
           <p class="mt-2 text-xs text-slate-500">
-            <strong>Basic:</strong> Property Management without Utilities Management ({{ pm_pricing_summary.config.basic_monthly_display }} tokens/month).
-            <strong>Comprehensive:</strong> Property Management including Utilities Management ({{ pm_pricing_summary.config.comprehensive_monthly_display }} tokens/month).
+            <strong>1 token = 1 local currency unit.</strong>
+            <strong>Basic:</strong> Property Management without Utilities Management ({{ pm_pricing_summary.config.basic_monthly_display }} tokens / {{ pm_pricing_summary.config.basic_monthly_local }} per month).
+            <strong>Comprehensive:</strong> Property Management including Utilities Management ({{ pm_pricing_summary.config.comprehensive_monthly_display }} tokens / {{ pm_pricing_summary.config.comprehensive_monthly_local }} per month).
             <strong>Commercial:</strong> Weighted pricing for multiple independent client portfolios.
           </p>
         </details>

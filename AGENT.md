@@ -3780,3 +3780,21 @@ Implemented on `d5c7836b` (**zero database migrations; ProTrade, BOQ, Franchise,
 Verification: Python AST + Jinja2 parse + `git diff --check` + `tests/test_pm_pricing_redesign_part4.py` (**2/2 passed** in `1.62s` on guarded local TEMP PostgreSQL `ait_local_db`).
 Post-Part-4 regression hardening: made read-only pricing lookups (`load_programme_tier_config`, `pm_pricing_config`) non-mutating (`seed=False` by default) and savepoint-isolated (`begin_nested()`) so optional pricing lookups on PM Dashboard or partial schemas can never abort a PostgreSQL transaction (`25P02`). Comprehensive regression run across Parts 1–4 + Core Lease Master + PM Dashboard/Lease Hub + Terminology & Owner Sync passed (**23/23** in `9.59s`).
 **Preserved on HOLD:** ProTrade, RCM, Folder Management, and wider country-based architecture.
+
+
+## PM Local Currency Pricing Correction (Independent of `subject_country_price`) - 4 December 2026
+
+Focused local currency display correction on `2b98966e` (**no changes to `subject_country_price`, country pricing architecture, Paystack settlement, registration/complimentary token allocation, monthly deductions, or database schema**):
+- **Distinction between independent pricing mechanisms:**
+  - `subject_country_price` remains an independent mechanism holding fixed country-specific local currency amounts and ZAR settlement payloads for programmes that use it.
+  - **Property Management (`billing`) pricing is completely independent of `subject_country_price`**: the numerical tariff configured in **Admin → Token Tariffs** automatically represents the identical numerical amount in the user's local currency (**1 token = 1 local currency unit**, with no exchange-rate conversion, purchasing-power adjustment, or country multiplier applied to PM tariffs: e.g., Basic `50` = `R50` / `£50` / `₹50`, Comprehensive `75` = `R75` / `£75` / `₹75`, Additional Basic `25` = `R25` / `£25` / `₹25`, Additional Comprehensive `37.50` = `R37.50` / `£37.50` / `₹37.50`). Payment settlement currency conversion remains a separate checkout/payment-processing concern.
+- **Corrected across all five PM surfaces (without hardcoding ZAR):**
+  - Shared helpers `currency_symbol_for()`, `format_local_amount()`, `country_currency_map()`, and `resolve_pm_local_currency()` (`app/program_pricing.py`, `app/program_billing/pm_pricing.py`) resolve local currency from `ref_country_currency` / `user_enrollment` only (falling back to neutral `local currency units` when no country/currency is selected).
+  - **PM Public Pricing Page (`app/program_billing/routes.py`, `templates/program_billing/price.html`):** Removed `get_quote_for_subject_country()` / `subject_country_price` dependency; displays exact 1:1 local currency amounts dynamically from Admin tariffs upon country selection.
+  - **Registration Page (`app/auth/routes.py`, `templates/auth/register.html`):** Displays tokens and 1:1 local currency equivalents for the selected country (or neutral local units).
+  - **PM Dashboard (`app/program_billing/property_management.py`, `templates/program_billing/pm_hub.html`):** Displays monthly tariff and client portfolio breakdown in tokens and 1:1 local currency equivalents.
+  - **Global Token Wallet PM display (`app/payments/routes.py`, `templates/wallet_topup.html`):** Resolves PM display currency independently of `subject_country_price` (adding `INR` `₹` support and neutral fallback when unresolved) while keeping Paystack ZAR settlement logic untouched.
+  - **Admin Token Tariffs (`templates/admin/tariffs.html`):** Explicitly documents the independent 1 token = 1 local currency unit rule (`R50`/`£50`/`₹50`, `R75`/`£75`/`₹75`, `R25`/`£25`/`₹25`, `R37.50`/`£37.50`/`₹37.50`).
+
+Verification: Python AST + Jinja2 parse + `git diff --check` + `test_pm_pricing_redesign_part2`, `test_pm_pricing_redesign_part3`, and `test_pm_pricing_redesign_part4` (**10/10 passed** in `2.67s` on guarded local TEMP PostgreSQL `ait_local_db`).
+**Preserved on HOLD:** ProTrade, RCM, Folder Management, and wider country-based architecture.

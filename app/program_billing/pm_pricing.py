@@ -322,3 +322,67 @@ def utilities_activation_impact(manager_id: int, property_id: int, session=None)
         "after_classification": after["classification_label"],
         "is_additional_commercial_client": bool(after_client and not after_client["is_first_client"]),
     }
+
+
+def wallet_supports_fractional_tokens(session=None) -> bool:
+    """Return True only if ait_token_wallet.balance and ait_token_transaction.amount are numeric/decimal."""
+    if session is None:
+        from app.extensions import db
+        session = db.session
+    try:
+        rows = session.execute(
+            text("""
+                SELECT table_name, column_name, data_type
+                FROM information_schema.columns
+                WHERE (table_name = 'ait_token_wallet' AND column_name = 'balance')
+                   OR (table_name = 'ait_token_transaction' AND column_name = 'amount')
+            """)
+        ).mappings().all()
+        if len(rows) < 2:
+            return False
+        return all(str(r["data_type"]).lower() in ("numeric", "decimal") for r in rows)
+    except Exception:
+        return False
+
+
+def evaluate_monthly_billing_safeguards(manager_id: int, billing_month: str, session=None) -> dict:
+    """Dry-run safeguard evaluation for the monthly charging engine (never deducts or rounds).
+
+    Explicitly blocks live monthly deduction activation until:
+    1. ``ait_token_wallet.balance`` and ``ait_token_transaction.amount`` support exact fractional
+       tokens (e.g. NUMERIC(12, 2) for 37.50 / 87.50) via an approved database migration;
+    2. An idempotent monthly billing ledger table (UNIQUE manager_id, billing_month) exists; and
+    3. Policy rules (billing date anchor, insufficient balance handling, mid-month changes,
+       discontinued client portfolios, first-client lock) are explicitly approved.
+    """
+    if session is None:
+        from app.extensions import db
+        session = db.session
+    summary = classify_manager_portfolio(manager_id, session=session)
+    fractional_ready = wallet_supports_fractional_tokens(session)
+    monthly_ledger_ready = _table_exists("pm_monthly_billing_charge", session)
+    has_fractional_charge = summary["monthly_tariff"] != summary["monthly_tariff"].to_integral_value()
+
+    blockers = []
+    if not fractional_ready:
+        blockers.append(
+            "Wallet schema migration required: ait_token_wallet.balance and ait_token_transaction.amount "
+            "are currently INTEGER and cannot store fractional tariffs (e.g. 37.50 / 87.50) without rounding."
+        )
+    if not monthly_ledger_ready:
+        blockers.append(
+            "Monthly billing ledger migration required: dedicated idempotent pm_monthly_billing_charge "
+            "(UNIQUE manager_id, billing_month) and client billing anchor table not yet created."
+        )
+
+    return {
+        "manager_id": int(manager_id),
+        "billing_month": str(billing_month),
+        "summary": summary,
+        "monthly_tariff": summary["monthly_tariff"],
+        "has_fractional_charge": has_fractional_charge,
+        "wallet_supports_fractional_tokens": fractional_ready,
+        "monthly_ledger_ready": monthly_ledger_ready,
+        "live_deduction_enabled": False,
+        "blockers": blockers,
+    }

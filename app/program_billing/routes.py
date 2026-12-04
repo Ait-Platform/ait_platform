@@ -3071,45 +3071,9 @@ def email_consumption(property_id, month):
 @billing_bp.route("/billing/checkout/<month>/unlock", methods=["POST"])
 @login_required
 def billing_unlock(month):
-    from app.models.billing import BilStatementPayment, BilProperty
-    
-    # Check if already paid
-    payment = BilStatementPayment.query.filter_by(manager_id=current_user.id, month=month).first()
-    if payment and payment.amount_paid_cents > 0:
-        flash("You have already unlocked statements for this month.", "info")
-        return redirect(url_for('billing_bp.utilities_hub'))
-        
-    cost_cents = session.get("metro_billing_amount_cents", 0)
-    meters_billed = session.get("metro_billing_meters", 0)
-    
-    token_cost = cost_cents // 100
-    
-    from app.models.auth import AitTokenWallet, AitTokenTransaction
-    wallet = AitTokenWallet.query.filter_by(user_id=current_user.id).first()
-    
-    if not wallet or wallet.balance < token_cost:
-        flash(f"Insufficient tokens to unlock. You need {token_cost} tokens.", "danger")
-        return redirect(url_for('billing_bp.billing_checkout', month=month))
-        
-    # Deduct
-    wallet.balance -= token_cost
-    txn = AitTokenTransaction(
-        wallet_id=wallet.id,
-        amount=-token_cost,
-        description=f"[usage] Unlocked statements for {month} ({meters_billed} meters)"
-    )
-    db.session.add(txn)
-    
-    new_payment = BilStatementPayment(
-        manager_id=current_user.id,
-        month=month,
-        meters_billed=meters_billed,
-        amount_paid_cents=cost_cents
-    )
-    db.session.add(new_payment)
-    db.session.commit()
-    
-    flash(f"Successfully unlocked statements for {month}!", "success")
+    # Separate per-statement / per-meter token deductions are discontinued under PM monthly pricing.
+    # Historical AitTokenTransaction and BilStatementPayment rows remain untouched for audit purposes.
+    flash("Statements are included under Property Management monthly pricing with no separate unlock charge.", "info")
     return redirect(url_for('billing_bp.utilities_hub'))
 
 

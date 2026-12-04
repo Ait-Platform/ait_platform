@@ -3744,3 +3744,22 @@ Implemented on `c685a7e7` (**zero database migrations; ProTrade, BOQ, Franchise,
 
 Verification: Python AST + Jinja2 parse + `git diff --check` + `tests/test_pm_pricing_redesign_part2.py` (**3/3 passed** on guarded local TEMP PostgreSQL `ait_local_db`).
 **Preserved on HOLD:** ProTrade, RCM, Folder Management, and wider country-based architecture.
+
+
+## Property Management Pricing Redesign — Part 3: Zero Transaction Charges, Commercial Weighting & Safeguards - 4 December 2026
+
+Implemented on `8d7ffc45` (**zero database migrations executed; live monthly wallet deduction engine intentionally held inactive pending approved schema migration and policy decisions**):
+- **3A — Discontinued all transaction-based PM token deductions (`app/program_billing/utilities_tokens.py`, `app/program_billing/routes.py`):**
+  - Removed separate token deductions for meter registration, municipal reconciliation, lease finalisation (new & renewal), lease addenda, SOA finalisation, and legacy statement unlock (`billing_unlock`), while preserving manager-ownership `403` isolation and leaving all historical `ait_token_transaction`, `bil_utilities_capture_audit`, and `bil_statement_payment` rows untouched for audit purposes.
+- **3B & 3C — Commercial Weighting & Client Portfolio Identification (`app/program_billing/pm_pricing.py`):**
+  - Groups active manager properties by canonical legal ownership set (`bil_property_ownership` + `bil_owner_identity`), accommodating single-owner multi-property portfolios, joint ownership, and multiple tenants without ever using Collective Owner display names for billing identity.
+  - Exact `Decimal` weighting: first independent client at 100% (`50.00` Basic / `75.00` Comprehensive), every additional independent client at 50% (`25.00` Basic / `37.50` Comprehensive). Verified against Dale (`50.00`), Almond (`75.00`), Commercial Dale+Almond (`87.50`, retained `37.50`), and the 5-client Commercial example (`175.00`).
+- **3D — Monthly Charging Safeguards Gate (`evaluate_monthly_billing_safeguards`):**
+  - Audited existing wallet schema: `ait_token_wallet.balance` and `ait_token_transaction.amount` are currently `INTEGER` columns and cannot store exact fractional tariffs (`37.50`, `87.50`) without rounding.
+  - **Required migrations & policy approvals before activating live monthly auto-deductions:**
+    1. Widening migration: `ait_token_wallet.balance` and `ait_token_transaction.amount` from `INTEGER` to `NUMERIC(12, 2)` (lossless cast preserving all existing integer balances and audit history).
+    2. New idempotent monthly billing ledger table `pm_monthly_billing_charge` with `UNIQUE (manager_id, billing_month)` and advisory/row-level locks for duplicate and concurrency protection, plus stable first-client anchor recording.
+    3. Explicit policy sign-off on: monthly billing anchor date, insufficient-balance handling (soft grace/warning without ever deleting or compromising user records), mid-month Basic→Comprehensive upgrade timing, inactive/archived client portfolio treatment, and initial registration reconciliation.
+
+Verification: Python AST + `git diff --check` + `tests/test_pm_pricing_redesign_part3.py` (**4/4 passed** in `1.69s` on guarded local TEMP PostgreSQL `ait_local_db`).
+**Preserved on HOLD:** ProTrade, RCM, Folder Management, and wider country-based architecture.

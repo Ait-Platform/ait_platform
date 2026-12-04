@@ -28,7 +28,7 @@ from app.program_pricing import (
 PM_PROGRAM_SLUG = "billing"
 
 
-def pm_pricing_config(session=None, *, seed: bool = True) -> TierTariffConfig:
+def pm_pricing_config(session=None, *, seed: bool = False) -> TierTariffConfig:
     return load_programme_tier_config(PM_PROGRAM_SLUG, session=session, seed=seed)
 
 
@@ -38,18 +38,20 @@ def ensure_pm_pricing_tariffs(session=None) -> bool:
 
 def _table_exists(name: str, session) -> bool:
     try:
-        return session.execute(text("SELECT to_regclass(:name)"), {"name": name}).scalar() is not None
+        with session.begin_nested():
+            return session.execute(text("SELECT to_regclass(:name)"), {"name": name}).scalar() is not None
     except Exception:
         return False
 
 
 def _table_columns(name: str, session) -> set:
     try:
-        rows = session.execute(
-            text("SELECT column_name FROM information_schema.columns WHERE table_name = :t"),
-            {"t": name},
-        ).scalars().all()
-        return set(rows)
+        with session.begin_nested():
+            rows = session.execute(
+                text("SELECT column_name FROM information_schema.columns WHERE table_name = :t"),
+                {"t": name},
+            ).scalars().all()
+            return set(rows)
     except Exception:
         return set()
 

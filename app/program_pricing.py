@@ -147,7 +147,8 @@ register_programme_pricing(
 
 def _table_exists(name: str, session) -> bool:
     try:
-        return session.execute(text("SELECT to_regclass(:name)"), {"name": name}).scalar() is not None
+        with session.begin_nested():
+            return session.execute(text("SELECT to_regclass(:name)"), {"name": name}).scalar() is not None
     except Exception:
         return False
 
@@ -187,8 +188,8 @@ def ensure_programme_tier_tariffs(program_slug: str, session=None) -> bool:
     return True
 
 
-def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = True) -> TierTariffConfig:
-    """Read live central three-tier pricing configuration from universal_token_tariff."""
+def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = False) -> TierTariffConfig:
+    """Read live central three-tier pricing configuration from universal_token_tariff (read-only by default)."""
     defn = get_programme_pricing_definition(program_slug)
     if defn is None:
         raise ValueError(f"Unsupported programme pricing slug: {program_slug}")
@@ -202,20 +203,25 @@ def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = 
     if session is not None and _table_exists("universal_token_tariff", session):
         if seed:
             try:
-                ensure_programme_tier_tariffs(defn.program_slug, session=session)
+                with session.begin_nested():
+                    ensure_programme_tier_tariffs(defn.program_slug, session=session)
             except Exception:
                 pass
-        rows = session.execute(
-            text("""
-                SELECT action_name, base_token_cost
-                FROM universal_token_tariff
-                WHERE program_slug = :slug AND action_name = ANY(:actions)
-            """),
-            {"slug": defn.program_slug, "actions": [a for a, _, _ in defn.defaults]},
-        ).mappings().all()
-        for row in rows:
-            if row["base_token_cost"] is not None:
-                values[row["action_name"]] = max(0, int(row["base_token_cost"]))
+        try:
+            with session.begin_nested():
+                rows = session.execute(
+                    text("""
+                        SELECT action_name, base_token_cost
+                        FROM universal_token_tariff
+                        WHERE program_slug = :slug AND action_name = ANY(:actions)
+                    """),
+                    {"slug": defn.program_slug, "actions": [a for a, _, _ in defn.defaults]},
+                ).mappings().all()
+            for row in rows:
+                if row["base_token_cost"] is not None:
+                    values[row["action_name"]] = max(0, int(row["base_token_cost"]))
+        except Exception:
+            pass
 
     # Clamp percentage to [0, 100] and minimum top-up to at least 1.
     rate_pct = min(100, max(0, int(values["pm_commercial_additional_rate_pct"])))

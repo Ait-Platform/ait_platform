@@ -3778,4 +3778,5 @@ Implemented on `d5c7836b` (**zero database migrations; ProTrade, BOQ, Franchise,
   - Explicitly notes counts are for administrative monitoring only (no separate charges) and excludes lease generation counts, addendum generation counts, and total token consumption statistics.
 
 Verification: Python AST + Jinja2 parse + `git diff --check` + `tests/test_pm_pricing_redesign_part4.py` (**2/2 passed** in `1.62s` on guarded local TEMP PostgreSQL `ait_local_db`).
+Post-Part-4 regression hardening: made read-only pricing lookups (`load_programme_tier_config`, `pm_pricing_config`) non-mutating (`seed=False` by default) and savepoint-isolated (`begin_nested()`) so optional pricing lookups on PM Dashboard or partial schemas can never abort a PostgreSQL transaction (`25P02`). Comprehensive regression run across Parts 1–4 + Core Lease Master + PM Dashboard/Lease Hub + Terminology & Owner Sync passed (**23/23** in `9.59s`).
 **Preserved on HOLD:** ProTrade, RCM, Folder Management, and wider country-based architecture.

@@ -61,7 +61,8 @@ def pm_hub_page():
     pm_pricing_summary = None
     try:
         from app.program_billing.pm_pricing import classify_manager_portfolio
-        pm_pricing_summary = classify_manager_portfolio(current_user.id, session=db.session)
+        with db.session.begin_nested():
+            pm_pricing_summary = classify_manager_portfolio(current_user.id, session=db.session)
     except Exception:
         pm_pricing_summary = None
     return render_pm_template(

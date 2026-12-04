@@ -3763,3 +3763,19 @@ Implemented on `8d7ffc45` (**zero database migrations executed; live monthly wal
 
 Verification: Python AST + `git diff --check` + `tests/test_pm_pricing_redesign_part3.py` (**4/4 passed** in `1.69s` on guarded local TEMP PostgreSQL `ait_local_db`).
 **Preserved on HOLD:** ProTrade, RCM, Folder Management, and wider country-based architecture.
+
+
+## Property Management Pricing Redesign — Part 4: Unified Pricing Display & Admin Activity Register - 4 December 2026
+
+Implemented on `d5c7836b` (**zero database migrations; ProTrade, BOQ, Franchise, RCM, Folder Management, and Happiness's setup untouched**):
+- **4A — Unified Pricing Display Synchronised with Central Pricing Configuration:**
+  - **Public Pricing Page (`app/program_billing/routes.py`, `templates/program_billing/price.html`):** Displays the three-tier model (**Basic** without Utilities Management, **Comprehensive** including Utilities Management, **Commercial** weighted pricing for multiple independent client portfolios), 1 token = 1 local currency unit, minimum 50-token top-up, and automatic usage-based classification while preserving the working country selector and local registration quote. Removed obsolete pay-as-you-go, 200 BIL token, and per-statement copy.
+  - **Registration Page (`app/auth/routes.py`, `templates/auth/register.html`):** Displays synchronised Property Management pricing and once-off complimentary token summary without requiring tier selection.
+  - **Global Token Wallet (`app/payments/routes.py`, `templates/wallet_topup.html`):** Removed obsolete transaction-based copy for `billing`; displays user's current classification, independent client count, calculated monthly tariff, client-by-client calculation basis (including Commercial retained portion), and minimum 50-token top-up selector.
+  - **PM Dashboard (`app/program_billing/property_management.py`, `templates/program_billing/pm_hub.html`):** Added compact **Pricing Classification** summary panel with expandable calculation basis and link to Wallet & Tokens.
+- **4B — Read-Only Admin Activity Register (`app/program_billing/pm_pricing.py`, `app/admin/general/routes.py`, `templates/admin/pm_activity_register.html`, `templates/admin/index.html`):**
+  - Added platform-admin-only `GET /admin/pm-activity-register` (linked from consolidated Admin Hub, Back returning to `admin_bp.index`) displaying: Registered User, Current Pricing Classification, Independent Client Count, Property Count, Active Tenancy Count, Registered Meter Count, Municipal Bills Processed (reporting month), and Calculated Monthly Tariff.
+  - Explicitly notes counts are for administrative monitoring only (no separate charges) and excludes lease generation counts, addendum generation counts, and total token consumption statistics.
+
+Verification: Python AST + Jinja2 parse + `git diff --check` + `tests/test_pm_pricing_redesign_part4.py` (**2/2 passed** in `1.62s` on guarded local TEMP PostgreSQL `ait_local_db`).
+**Preserved on HOLD:** ProTrade, RCM, Folder Management, and wider country-based architecture.

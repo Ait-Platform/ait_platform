@@ -386,3 +386,125 @@ def evaluate_monthly_billing_safeguards(manager_id: int, billing_month: str, ses
         "live_deduction_enabled": False,
         "blockers": blockers,
     }
+
+
+def pm_admin_activity_register(reporting_month: Optional[str] = None, session=None) -> dict:
+    """Read-only administrative monitoring register for Property Management users.
+
+    Reports strictly:
+      - Registered user (name, email)
+      - Current pricing classification (Basic / Comprehensive / Commercial)
+      - Independent client count
+      - Property count (active)
+      - Active tenancy count
+      - Registered meter count
+      - Municipal bills processed during the reporting month
+      - Calculated monthly tariff
+
+    Explicitly excludes lease generation counts, addendum generation counts, and
+    total token consumption statistics. Monitoring counts never trigger separate charges.
+    """
+    from datetime import datetime, timezone
+    import re
+
+    if session is None:
+        from app.extensions import db
+        session = db.session
+
+    month = str(reporting_month or "").strip()
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        month = datetime.now(timezone.utc).strftime("%Y-%m")
+
+    cfg = pm_pricing_config(session=session)
+    if not _table_exists("user", session):
+        return {"reporting_month": month, "rows": [], "config": cfg.to_dict()}
+
+    has_enrollment = _table_exists("user_enrollment", session) and _table_exists("auth_subject", session)
+    has_props = _table_exists("bil_property", session)
+
+    user_ids = set()
+    if has_enrollment:
+        for uid in session.execute(
+            text("""
+                SELECT DISTINCT ue.user_id
+                FROM user_enrollment ue
+                JOIN auth_subject s ON s.id = ue.subject_id
+                WHERE lower(s.slug) = 'billing'
+                  AND COALESCE(lower(ue.status), '') NOT IN ('archived', 'deleted', 'canceled')
+            """)
+        ).scalars().all():
+            if uid is not None:
+                user_ids.add(int(uid))
+    if has_props:
+        for uid in session.execute(
+            text("SELECT DISTINCT manager_id FROM bil_property WHERE manager_id IS NOT NULL")
+        ).scalars().all():
+            if uid is not None:
+                user_ids.add(int(uid))
+
+    if not user_ids:
+        return {"reporting_month": month, "rows": [], "config": cfg.to_dict()}
+
+    users = session.execute(
+        text('SELECT id, name, email FROM "user" WHERE id = ANY(:ids) ORDER BY lower(COALESCE(name, email)), id'),
+        {"ids": sorted(user_ids)},
+    ).mappings().all()
+
+    has_tenants = _table_exists("bil_tenant", session)
+    tenant_cols = _table_columns("bil_tenant", session) if has_tenants else set()
+    has_muni_stmts = _table_exists("bil_municipal_statement", session) and _table_exists("bil_muni_account", session)
+
+    rows = []
+    for u in users:
+        uid = int(u["id"])
+        summary = classify_manager_portfolio(uid, session=session, config=cfg)
+        active_pids = [pid for client in summary["clients"] for pid in client["property_ids"]]
+        meter_count = sum(int(client["meter_count"]) for client in summary["clients"])
+
+        active_tenancies = 0
+        if has_tenants and active_pids:
+            active_clause = "AND COALESCE(is_active, true) = true" if "is_active" in tenant_cols else ""
+            active_tenancies = int(
+                session.execute(
+                    text(f"SELECT COUNT(*)::int FROM bil_tenant WHERE property_id = ANY(:pids) {active_clause}"),
+                    {"pids": active_pids},
+                ).scalar()
+                or 0
+            )
+
+        muni_bills_month = 0
+        if has_muni_stmts and active_pids:
+            muni_bills_month = int(
+                session.execute(
+                    text("""
+                        SELECT COUNT(*)::int
+                        FROM bil_municipal_statement s
+                        JOIN bil_muni_account a ON a.id = s.account_id
+                        WHERE a.property_id = ANY(:pids)
+                          AND s.period = :period
+                    """),
+                    {"pids": active_pids, "period": month},
+                ).scalar()
+                or 0
+            )
+
+        rows.append({
+            "user_id": uid,
+            "user_name": (u["name"] or "").strip() or (u["email"] or f"User #{uid}"),
+            "user_email": u["email"] or "",
+            "classification": summary["classification"],
+            "classification_label": summary["classification_label"],
+            "independent_client_count": summary["independent_client_count"],
+            "property_count": summary["property_count"],
+            "active_tenancy_count": active_tenancies,
+            "registered_meter_count": meter_count,
+            "municipal_bills_month": muni_bills_month,
+            "monthly_tariff": summary["monthly_tariff"],
+            "monthly_tariff_display": summary["monthly_tariff_display"],
+        })
+
+    return {
+        "reporting_month": month,
+        "rows": rows,
+        "config": cfg.to_dict(),
+    }

@@ -1,0 +1,72 @@
+{% extends "admin/admin_layout.html" %}
+
+{% block admin_page_title %}PM Activity Register{% endblock %}
+{% block admin_title %}Property Management Activity Register{% endblock %}
+{% block admin_color %}bg-slate-800{% endblock %}
+{% block admin_back_url %}{{ url_for('admin_bp.index') }}{% endblock %}
+{% block admin_back_text %}Back{% endblock %}
+
+{% block admin_content %}
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+    <p class="text-sm text-slate-700 max-w-3xl">
+      Read-only administrative monitoring register for Property Management users.
+      Property, tenancy, meter, and municipal bill counts are for <strong>administrative monitoring only</strong> and do not trigger separate charges.
+    </p>
+    <form method="get" action="{{ url_for('admin_bp.pm_activity_register') }}" class="flex items-center gap-2 shrink-0">
+      <label for="reporting-month" class="text-sm font-semibold text-slate-700 whitespace-nowrap">Reporting Month</label>
+      <input id="reporting-month" type="month" name="month" value="{{ reporting_month }}" class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm" style="width: auto;">
+      <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition-colors">
+        View
+      </button>
+    </form>
+  </div>
+
+  <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+    <table class="min-w-full divide-y divide-slate-200 text-sm">
+      <thead class="bg-slate-100 text-xs font-bold uppercase tracking-wider text-slate-600">
+        <tr>
+          <th scope="col" class="px-4 py-3 text-left">Registered User</th>
+          <th scope="col" class="px-4 py-3 text-left">Current Pricing Classification</th>
+          <th scope="col" class="px-4 py-3 text-right">Independent Clients</th>
+          <th scope="col" class="px-4 py-3 text-right">Properties</th>
+          <th scope="col" class="px-4 py-3 text-right">Active Tenancies</th>
+          <th scope="col" class="px-4 py-3 text-right">Registered Meters</th>
+          <th scope="col" class="px-4 py-3 text-right">Municipal Bills ({{ reporting_month }})</th>
+          <th scope="col" class="px-4 py-3 text-right">Calculated Monthly Tariff</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for row in rows %}
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-3">
+            <div class="font-semibold text-slate-900">{{ row.user_name }}</div>
+            {% if row.user_email %}<div class="text-xs text-slate-500">{{ row.user_email }}</div>{% endif %}
+          </td>
+          <td class="px-4 py-3">
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold
+              {% if row.classification == 'commercial' %}bg-indigo-100 text-indigo-900
+              {% elif row.classification == 'comprehensive' %}bg-orange-100 text-orange-900
+              {% else %}bg-slate-200 text-slate-800{% endif %}">
+              {{ row.classification_label }}
+            </span>
+          </td>
+          <td class="px-4 py-3 text-right font-medium text-slate-800">{{ row.independent_client_count }}</td>
+          <td class="px-4 py-3 text-right text-slate-700">{{ row.property_count }}</td>
+          <td class="px-4 py-3 text-right text-slate-700">{{ row.active_tenancy_count }}</td>
+          <td class="px-4 py-3 text-right text-slate-700">{{ row.registered_meter_count }}</td>
+          <td class="px-4 py-3 text-right text-slate-700">{{ row.municipal_bills_month }}</td>
+          <td class="px-4 py-3 text-right font-bold text-slate-900">{{ row.monthly_tariff_display }} tokens</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="8" class="px-4 py-8 text-center text-slate-500">
+            No registered Property Management users found for this reporting period.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

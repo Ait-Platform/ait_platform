@@ -241,6 +241,14 @@ def register():
                 return resolve_response(next_url, subject) or redirect(url_for("auth_bp.bridge_dashboard"))
             return redirect(url_for("auth_bp.dashboard_info", subject=subject))
 
+        pm_pricing = None
+        if subject == "billing":
+            try:
+                from app.program_billing.pm_pricing import pm_pricing_config
+                pm_pricing = pm_pricing_config(session=db.session).to_dict()
+            except Exception:
+                pm_pricing = None
+
         return render_template(
             "auth/register.html",
             role=role,
@@ -248,6 +256,7 @@ def register():
             next_url=next_url,
             price_id=request.args.get("price_id") or session.get("price_id"),
             values={},
+            pm_pricing=pm_pricing,
         )
 
     # ---------- POST ----------

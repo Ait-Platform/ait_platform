@@ -127,6 +127,21 @@ def global_tariffs():
     return render_template('admin/tariffs.html', tariffs=tariffs, pm_tier_tariffs=pm_tier_tariffs, bonuses=bonuses)
 
 
+@admin_bp.get('/pm-activity-register', endpoint='pm_activity_register')
+def pm_activity_register():
+    from app.program_billing.lease_core_master import require_admin
+    from app.program_billing.pm_pricing import pm_admin_activity_register
+    require_admin()
+    reporting_month = (request.args.get('month') or '').strip() or None
+    register = pm_admin_activity_register(reporting_month=reporting_month, session=db.session)
+    return render_template(
+        'admin/pm_activity_register.html',
+        reporting_month=register['reporting_month'],
+        rows=register['rows'],
+        pricing_config=register['config'],
+    )
+
+
 @admin_bp.route('/uip-provisioning', methods=['GET', 'POST'])
 def uip_provisioning():
     from app.models.core import CoreOrganization

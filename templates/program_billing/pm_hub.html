@@ -96,6 +96,40 @@
           </a>
         </nav>
       {% endif %}
+
+      {% if pm_pricing_summary %}
+      <section id="pm-pricing-summary" class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-semibold text-slate-900">Pricing Classification:</span>
+            <span class="inline-flex items-center rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-bold text-orange-900">{{ pm_pricing_summary.classification_label }}</span>
+            <span class="text-slate-600">&middot; {{ pm_pricing_summary.independent_client_count }} independent {{ 'client' if pm_pricing_summary.independent_client_count == 1 else 'clients' }}</span>
+            <span class="text-slate-600">&middot; Monthly tariff: <strong class="text-slate-900">{{ pm_pricing_summary.monthly_tariff_display }} tokens</strong></span>
+          </div>
+          <a href="{{ url_for('payment_bp.wallet_topup', subject_slug='billing', property_id=selected_property.id) if selected_property else url_for('payment_bp.wallet_topup', subject_slug='billing') }}" class="text-xs font-semibold text-orange-700 hover:underline">
+            View Wallet &amp; Pricing Breakdown &rarr;
+          </a>
+        </div>
+        {% if pm_pricing_summary.clients %}
+        <details class="mt-2">
+          <summary class="cursor-pointer text-xs font-medium text-slate-600 hover:text-slate-900">How this monthly tariff is calculated</summary>
+          <ul class="mt-2 space-y-1 text-xs text-slate-700">
+            {% for c in pm_pricing_summary.clients %}
+            <li class="flex items-center justify-between gap-2 rounded bg-white px-3 py-1.5 border border-slate-200">
+              <span><strong>{{ c.label }}</strong> ({{ c.tier_label }} &mdash; {% if c.is_first_client %}first client, 100%{% else %}additional client, {{ c.weight_pct }}%{% endif %})</span>
+              <span class="font-semibold text-slate-900">{{ c.ait_charge_display }} tokens</span>
+            </li>
+            {% endfor %}
+          </ul>
+          <p class="mt-2 text-xs text-slate-500">
+            <strong>Basic:</strong> Property Management without Utilities Management ({{ pm_pricing_summary.config.basic_monthly_display }} tokens/month).
+            <strong>Comprehensive:</strong> Property Management including Utilities Management ({{ pm_pricing_summary.config.comprehensive_monthly_display }} tokens/month).
+            <strong>Commercial:</strong> Weighted pricing for multiple independent client portfolios.
+          </p>
+        </details>
+        {% endif %}
+      </section>
+      {% endif %}
     </div>
   </div>
 </div>

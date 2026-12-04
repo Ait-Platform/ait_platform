@@ -147,8 +147,15 @@ def wallet_topup(subject_slug):
                 pm_property_id = int(saved_pm["property_id"])
 
     price_display = f"{price_cents / 100:.2f}"
-            
-    return render_template("wallet_topup.html", wallet=wallet, currency=currency, currency_symbol=currency_symbol, price_display=price_display, price_cents=price_cents, zar_price_cents=zar_price_cents, subject_slug=subject_slug, tokens=bundle_tokens, min_tokens=min_tokens, pm_property_id=pm_property_id)
+    pm_summary = None
+    if subject_slug == "billing":
+        try:
+            from app.program_billing.pm_pricing import classify_manager_portfolio
+            pm_summary = classify_manager_portfolio(current_user.id, session=db.session)
+        except Exception:
+            pm_summary = None
+
+    return render_template("wallet_topup.html", wallet=wallet, currency=currency, currency_symbol=currency_symbol, price_display=price_display, price_cents=price_cents, zar_price_cents=zar_price_cents, subject_slug=subject_slug, tokens=bundle_tokens, min_tokens=min_tokens, pm_property_id=pm_property_id, pm_summary=pm_summary)
 
 @payment_bp.route("/wallet/checkout", methods=["POST"])
 def wallet_checkout():

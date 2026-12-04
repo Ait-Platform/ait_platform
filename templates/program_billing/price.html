@@ -3,17 +3,29 @@
 {% block flashes %}{% endblock %}
 
 {% block content %}
-<div class="max-w-4xl mx-auto px-4 py-8">
+{% set p = pm_pricing or {
+  'basic_registration_display': '50',
+  'comprehensive_registration_display': '75',
+  'basic_complimentary_tokens': 50,
+  'comprehensive_complimentary_tokens': 75,
+  'basic_monthly_display': '50',
+  'comprehensive_monthly_display': '75',
+  'additional_basic_display': '25',
+  'additional_comprehensive_display': '37.50',
+  'commercial_additional_rate_pct': 50,
+  'minimum_topup_tokens': 50
+} %}
+<div class="max-w-5xl mx-auto px-4 py-8">
 
   <!-- Single Main Tile -->
-  <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+  <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
     <!-- Color strip on top -->
     <div class="h-2 bg-orange-600"></div>
 
     <div class="p-6 md:p-8 space-y-6">
       <!-- First Row: Title & Back Button -->
       <div class="flex items-center justify-between border-b border-slate-100 pb-4">
-        <h1 class="text-2xl md:text-3xl font-bold text-slate-900">Pricing & Wallet</h1>
+        <h1 class="text-2xl md:text-3xl font-bold text-slate-900">Pricing &amp; Wallet</h1>
         <a href="{{ url_for('billing_bp.billing_about') }}"
            class="inline-flex items-center gap-2 rounded border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">
           <span>&larr;</span><span>Back to Info</span>
@@ -21,80 +33,112 @@
       </div>
 
       <!-- Content Body -->
-      <div>
-        <p class="text-slate-600 leading-relaxed mb-6">
-          Property Management operates on a transparent, <strong>pay-as-you-go</strong> model. No expensive monthly subscriptions. You can capture properties and enter all meter readings completely for free. You only pay when you are ready to generate and unlock the monthly PDF statements.
+      <div class="space-y-6">
+        <p class="text-slate-600 leading-relaxed">
+          Property Management uses a simple, transparent three-tier monthly token tariff. You do not need to select a pricing tier when registering &mdash; AIT determines your classification automatically based on your actual usage.
+          <strong>1 token equals 1 local currency unit</strong>, with a minimum wallet top-up of <strong>{{ p.minimum_topup_tokens }} tokens</strong>.
+          There are no separate per-property, per-tenant, per-lease, per-addendum, per-meter, per-bill, or per-statement token charges.
         </p>
 
         <!-- Country Selector -->
-        <div class="mb-8 flex flex-col md:flex-row items-start md:items-center gap-4 bg-slate-50 p-4 rounded-xl border border-slate-100">
+        <div class="flex flex-col md:flex-row items-start md:items-center gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
           <label class="text-sm font-semibold text-slate-700 whitespace-nowrap">Select your country for local pricing:</label>
           {% from 'shared/country_selector.html' import render_country_selector %}
           {{ render_country_selector(countries, subject_slug='billing') }}
         </div>
 
-        <!-- Pricing Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-10">
-          
-          <!-- Registration -->
-          <div class="bg-slate-50 rounded-2xl p-6 border border-slate-100 flex flex-col justify-between h-full">
-            <div>
-              <div class="w-12 h-12 bg-white rounded-xl shadow-sm flex items-center justify-center text-orange-600 mb-4">
-                <i class="fas fa-building text-xl"></i>
-              </div>
-              <h3 class="text-lg font-bold text-slate-900 mb-2">Once-Off Registration</h3>
-              <p class="text-slate-600 text-sm leading-relaxed">
-                Unlock full access to the Property Management platform with a single registration fee. This gets your property management set up and ready immediately.
-              </p>
-            </div>
-              <div class="mt-6">
-                <span id="registration_price" class="text-2xl font-bold text-orange-600">
-                  {% if price.has_quote %}
-                    {% if price.local_currency == 'ZAR' %}R {% else %}{{ price.local_currency }} {% endif %}{{ "%.2f"|format(price.local_amount / 100) }}
-                  {% else %}
-                    <i class="fas fa-spinner fa-spin text-lg"></i>
-                  {% endif %}
-                </span>
-              <span id="once_off_label" class="text-slate-500 text-sm ml-1">once-off</span>
-            </div>
+        <!-- Local Registration Quote Strip -->
+        <div class="rounded-xl border border-orange-200 bg-orange-50 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Once-Off Registration &amp; Complimentary Tokens</h2>
+            <p class="mt-1 text-sm text-slate-700">
+              New accounts start at the Basic registration baseline and receive <strong>{{ p.basic_complimentary_tokens }} complimentary tokens</strong> once upon eligible registration.
+            </p>
           </div>
+          <div class="shrink-0 text-left sm:text-right">
+            <span id="registration_price" class="text-2xl font-bold text-orange-700">
+              {% if price.has_quote %}
+                {% if price.local_currency == 'ZAR' %}R {% else %}{{ price.local_currency }} {% endif %}{{ "%.2f"|format(price.local_amount / 100) }}
+              {% else %}
+                {{ p.basic_registration_display }} local
+              {% endif %}
+            </span>
+            <span id="once_off_label" class="text-slate-600 text-sm ml-1">once-off</span>
+          </div>
+        </div>
 
-          <!-- Micro-transactions -->
-          <div class="bg-slate-50 rounded-2xl p-6 border border-slate-100 flex flex-col justify-between h-full">
+        <!-- Three-Tier Structure -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <!-- Basic -->
+          <div class="bg-slate-50 rounded-2xl p-6 border border-slate-200 flex flex-col justify-between">
             <div>
-              <div class="w-12 h-12 bg-white rounded-xl shadow-sm flex items-center justify-center text-orange-600 mb-4">
-                <i class="fas fa-file-invoice text-xl"></i>
-              </div>
-              <h3 class="text-lg font-bold text-slate-900 mb-2">Prepaid Wallet Usage</h3>
-              <p class="text-slate-600 text-sm leading-relaxed">
-                Top up your internal wallet. We only deduct tokens when you actively generate statements for your tenants.
+              <span class="inline-flex rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-800">Single Client</span>
+              <h3 class="mt-2 text-lg font-bold text-slate-900">Basic</h3>
+              <p class="mt-2 text-sm text-slate-600">
+                Property Management without Utilities Management.
               </p>
-              
-              <div class="mt-4 p-3 bg-amber-50 rounded-lg border border-amber-200 text-amber-900 text-xs">
-                <div class="font-bold mb-1"><i class="fas fa-info-circle mr-1"></i>Token-Based Billing</div>
-                We operate entirely on a Token System. 1 Token = 1 Local Parity Unit (e.g. 1 Rand, 1 Dollar, 1 Pound, etc.). You top up your internal wallet and we only deduct tokens when you generate value. We operate on a 200% parity model, which automatically credits your digital wallet with an initial bundle of <strong>200 BIL Tokens</strong> upon registration!
-              </div>
-
-              <ul class="list-disc pl-5 mt-4 space-y-2 text-sm text-slate-600">
-                <li><strong>Statement Generation:</strong> <span class="inline-flex items-center rounded-md bg-orange-50 px-2 py-0.5 text-xs font-bold text-orange-700 ring-1 ring-inset ring-orange-700/10 shadow-sm mx-1">{{ (settings.extra_meter_price_cents / 100)|int }} Tokens</span> / statement</li>
+              <ul class="mt-4 space-y-1.5 text-sm text-slate-700">
+                <li><strong>Once-off registration:</strong> {{ p.basic_registration_display }} local</li>
+                <li><strong>Complimentary tokens:</strong> {{ p.basic_complimentary_tokens }}</li>
+                <li><strong>Utilities Management:</strong> No</li>
               </ul>
             </div>
-            <div class="mt-6">
-              <span class="text-2xl font-bold text-orange-600">Pay-As-You-Go</span>
+            <div class="mt-6 pt-4 border-t border-slate-200">
+              <span class="text-2xl font-bold text-orange-700">{{ p.basic_monthly_display }} tokens</span>
+              <span class="text-sm text-slate-500">/ month</span>
             </div>
           </div>
 
+          <!-- Comprehensive -->
+          <div class="bg-slate-50 rounded-2xl p-6 border border-orange-200 flex flex-col justify-between">
+            <div>
+              <span class="inline-flex rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-orange-900">Single Client + Utilities</span>
+              <h3 class="mt-2 text-lg font-bold text-slate-900">Comprehensive</h3>
+              <p class="mt-2 text-sm text-slate-600">
+                Property Management including Utilities Management.
+              </p>
+              <ul class="mt-4 space-y-1.5 text-sm text-slate-700">
+                <li><strong>Once-off registration:</strong> {{ p.comprehensive_registration_display }} local</li>
+                <li><strong>Complimentary tokens:</strong> {{ p.comprehensive_complimentary_tokens }}</li>
+                <li><strong>Utilities Management:</strong> Yes (activated upon registering a meter or municipal account)</li>
+              </ul>
+            </div>
+            <div class="mt-6 pt-4 border-t border-orange-200">
+              <span class="text-2xl font-bold text-orange-700">{{ p.comprehensive_monthly_display }} tokens</span>
+              <span class="text-sm text-slate-500">/ month</span>
+            </div>
+          </div>
+
+          <!-- Commercial -->
+          <div class="bg-slate-50 rounded-2xl p-6 border border-slate-200 flex flex-col justify-between">
+            <div>
+              <span class="inline-flex rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-semibold text-indigo-900">Multiple Clients</span>
+              <h3 class="mt-2 text-lg font-bold text-slate-900">Commercial</h3>
+              <p class="mt-2 text-sm text-slate-600">
+                Weighted pricing for multiple independent client portfolios.
+              </p>
+              <ul class="mt-4 space-y-1.5 text-sm text-slate-700">
+                <li><strong>First client:</strong> 100% of applicable tariff ({{ p.basic_monthly_display }} Basic / {{ p.comprehensive_monthly_display }} Comprehensive)</li>
+                <li><strong>Each additional client:</strong> {{ p.commercial_additional_rate_pct }}% ({{ p.additional_basic_display }} Basic / {{ p.additional_comprehensive_display }} Comprehensive)</li>
+                <li><strong>Utilities Management:</strong> Client dependent</li>
+              </ul>
+            </div>
+            <div class="mt-6 pt-4 border-t border-slate-200">
+              <span class="text-2xl font-bold text-orange-700">Weighted</span>
+              <span class="text-sm text-slate-500">monthly tariff</span>
+            </div>
+          </div>
         </div>
 
         <!-- CTA -->
         <div class="border-t border-slate-100 pt-8 text-center">
-          <h4 class="text-lg font-bold text-slate-900 mb-4">Ready to automate your billing?</h4>
-          
+          <h4 class="text-lg font-bold text-slate-900 mb-4">Ready to get started?</h4>
+
           <a id="register_btn" href="{{ url_for('auth_bp.register', subject='billing', next=url_for('billing_bp.learner_dashboard')) }}"
-             class="inline-block bg-orange-600 text-white py-3 px-8 rounded-xl font-bold text-lg hover:bg-orange-700 transition shadow-sm">Register & Get Started</a>
-          
+             class="inline-block bg-orange-600 text-white py-3 px-8 rounded-xl font-bold text-lg hover:bg-orange-700 transition shadow-sm">Register &amp; Get Started</a>
+
           <p class="text-sm text-slate-500 mt-4">
-            Once registered, simply 
+            Once registered, simply
             <a href="{{ url_for('auth_bp.login', next=url_for('billing_bp.learner_dashboard')) }}" class="text-orange-600 font-semibold hover:underline">log in to your dashboard</a>.
           </p>
         </div>
@@ -114,7 +158,7 @@
       const onceOffLabel = document.getElementById('once_off_label');
       const baseUrl = "{{ url_for('auth_bp.register') }}";
       const nextUrl = "{{ url_for('billing_bp.learner_dashboard') }}";
-      
+
       document.addEventListener('countryPriceLoading', function(e) {
         const country = e.detail.country;
         registerBtn.href = `${baseUrl}?subject=billing&next=${encodeURIComponent(nextUrl)}&country_code=${country}`;
@@ -124,7 +168,7 @@
 
       document.addEventListener('countryPriceSuccess', function(e) {
         const data = e.detail.data;
-        if(data.error) {
+        if (data.error) {
           priceDisplay.innerHTML = '<span class="text-lg font-medium">Charged once-off if you continue with program</span>';
           if (onceOffLabel) onceOffLabel.style.display = 'none';
         } else {
@@ -132,8 +176,8 @@
           if (onceOffLabel) onceOffLabel.style.display = 'inline';
         }
       });
-      
-      document.addEventListener('countryPriceError', function(e) {
+
+      document.addEventListener('countryPriceError', function() {
         priceDisplay.innerHTML = '<span class="text-sm text-red-500">Error loading price</span>';
       });
 

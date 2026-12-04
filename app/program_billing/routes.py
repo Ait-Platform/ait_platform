@@ -168,8 +168,10 @@ def billing_price():
 
     from app.utils.country import get_active_countries
     countries = get_active_countries()
+    from app.program_billing.pm_pricing import pm_pricing_config
+    pm_pricing = pm_pricing_config(session=db.session).to_dict()
 
-    return render_template("program_billing/price.html", settings=settings, price=price_ctx, subject=subject, countries=countries)
+    return render_template("program_billing/price.html", settings=settings, price=price_ctx, subject=subject, countries=countries, pm_pricing=pm_pricing)
 
 @billing_bp.get("/billing/portfolio")
 @login_required

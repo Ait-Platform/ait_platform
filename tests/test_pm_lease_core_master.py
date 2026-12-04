@@ -216,6 +216,15 @@ class CoreMasterTests(unittest.TestCase):
         sec_routes_src = (ROOT / 'app/admin/security/routes.py').read_text(encoding='utf-8')
         self.assertIn('back_url=url_for("admin_bp.index")', sec_routes_src)
 
+        # Admin Dashboard (/bridge) is distinct from Admin Hub, provides a single entry to Admin Hub,
+        # and eliminates duplicate Security Administration navigation across bridge_dashboard & admin_general
+        bridge_src = (ROOT / 'templates/auth/bridge_dashboard.html').read_text(encoding='utf-8')
+        self.assertIn('>Admin Dashboard</h1>', bridge_src)
+        self.assertIn("url_for('admin_bp.index')", bridge_src)
+        self.assertNotIn("url_for('admin_bp.security_dashboard')", bridge_src)
+        admin_general_src = (ROOT / 'templates/admin_general/index.html').read_text(encoding='utf-8')
+        self.assertNotIn("url_for('admin_bp.security_dashboard')", admin_general_src)
+
     def test_admin_hub_tile_and_platform_admin_only_access(self):
         before = copy.deepcopy(dict(self.stored()))
         page = self.client.get(self.url)

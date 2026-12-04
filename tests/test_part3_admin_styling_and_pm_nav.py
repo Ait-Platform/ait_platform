@@ -190,7 +190,8 @@ class Part3AdminAndPMNavTests(unittest.TestCase):
             # No duplicate submit button at the bottom
             self.assertEqual(len(tree.xpath('//button[@type="submit"]')), 1, tpl)
 
-        # 2) Admin Hub on /bridge loads ait_admin.css, sets data-ait-admin="true", and keeps 2x2 General/Programs/Security/API
+        # 2) Admin Dashboard on /bridge loads ait_admin.css, sets data-ait-admin="true",
+        #    and provides a single entry into the consolidated Admin Hub without duplicate Security nav
         with self.app.test_request_context('/bridge'):
             rendered = render_template(
                 'auth/bridge_dashboard.html',
@@ -203,13 +204,12 @@ class Part3AdminAndPMNavTests(unittest.TestCase):
         tree = html.fromstring(rendered)
         self.assertEqual(tree.xpath('//main[@id="app-main"]/@data-ait-admin'), ['true'])
         self.assertTrue(tree.xpath('//div[contains(@class,"bg-teal-600")]'))
+        self.assertEqual([h.text_content().strip() for h in tree.xpath('//h1')], ['Admin Dashboard'])
         nav_links = tree.xpath('//nav[@aria-label="AIT administration"]/a')
-        self.assertEqual(len(nav_links), 4)
-        self.assertEqual(
-            [a.xpath('.//div[1]/text()')[0].strip() for a in nav_links],
-            ['General', 'Programs', 'Security', 'API'],
-        )
-        self.assertIn('md:grid-cols-2', tree.xpath('//nav[@aria-label="AIT administration"]/@class')[0])
+        self.assertEqual(len(nav_links), 1)
+        self.assertEqual(nav_links[0].get('href'), '/admin/')
+        self.assertIn('Admin Hub', nav_links[0].text_content())
+        self.assertNotIn('/admin/security', rendered)
 
     def test_pm_property_first_navigation_flow_retention_change_and_isolation(self):
         # Step 1: Bridge -> Property Management lands on Select Property before showing management hubs

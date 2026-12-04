@@ -3710,3 +3710,18 @@ Minor navigation correction on `3911dc67` (**no Core Lease modifications, no dat
 
 Verification: Flask/Jinja2 render check confirmed top-right **Back** link (`/bridge`) aligned in the header row with `<h1>Admin Hub</h1>` and all 17 tiles in the 3-column grid; `test_pm_lease_core_master.CoreMasterTests.test_consolidated_admin_hub_and_back_links` passed (**1/1** in `0.54s`).
 **Preserved on HOLD:** Country-based architecture, RCM, Folder Management, and all recorded pre-existing technical debt.
+
+
+## Property Management Pricing Redesign — Part 1: Admin Navigation - 4 December 2026
+
+Focused navigation cleanup on `fa9b96a5` (**no database migrations, all existing administrative routes and permissions preserved**):
+- **Distinguished Admin Dashboard from consolidated Admin Hub (`templates/auth/bridge_dashboard.html`):**
+  - Renamed the administrator landing page (`/bridge`, `platform_admin_bridge=True`) heading from **Admin Hub** to **Admin Dashboard**.
+  - Replaced the legacy 2×2 `General` / `Programs` / `Security` / `API` landing tiles with a single entry card into the consolidated **Admin Hub** (`url_for('admin_bp.index')`), preserving `data-ait-admin="true"`, `ait_admin.css`, `rcm_entry_available`, and banner notices.
+- **Eliminated duplicate Security Administration navigation (`templates/auth/bridge_dashboard.html`, `templates/admin_general/index.html`):**
+  - Removed the duplicate `Security` navigation tile from `/bridge` and updated General Admin's `Manage Programs & Visibility` tile (`templates/admin_general/index.html`) from `admin_bp.security_dashboard` to `admin_bp.bridge_modules_control`.
+- **Consistent Back routing:**
+  - **Admin Dashboard** (`/bridge`) → **Admin Hub** (`/admin/`) → individual facilities; Back from every facility returns to **Admin Hub** (`admin_bp.index`), and Back from **Admin Hub** returns to **Admin Dashboard** (`auth_bp.bridge_dashboard`).
+
+Verification: Jinja2 template parse + `git diff --check` + focused tests `test_part3_admin_styling_and_pm_nav.Part3AdminAndPMNavTests.test_admin_platform_modules_control_save_button_top_right_and_admin_hub_styling` and `test_pm_lease_core_master.CoreMasterTests.test_consolidated_admin_hub_and_back_links` passed (**2/2**).
+**Preserved on HOLD:** ProTrade, RCM, Folder Management, and wider country-based architecture.

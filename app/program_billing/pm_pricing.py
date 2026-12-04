@@ -69,34 +69,38 @@ def resolve_pm_local_currency(
     user_id: Optional[int] = None,
     country_code: Optional[str] = None,
     explicit_currency: Optional[str] = None,
+    prefer_enrollment: bool = False,
     session=None,
 ) -> dict:
     """Resolve the user's local currency for PM display without consulting subject_country_price.
 
     Never hardcodes ZAR when no country or currency is known.
+    When ``prefer_enrollment=True`` and ``user_id`` is provided, the user's persisted
+    ``user_enrollment`` (country_code / local_currency) takes precedence over ambient
+    session country_code values so subsequent sessions always honor enrollment state.
     """
     if session is None:
         from app.extensions import db
         session = db.session
 
-    cc = (country_code or "").strip().upper() or None
-    cur = (explicit_currency or "").strip().upper() or None
-    if cur and (len(cur) != 3 or not cur.isalpha()):
-        cur = None
-
-    if not cur and cc and _table_exists("ref_country_currency", session):
+    def _lookup_currency_for_country(code: Optional[str]) -> Optional[str]:
+        if not code or not _table_exists("ref_country_currency", session):
+            return None
         try:
             with session.begin_nested():
                 found = session.execute(
                     text("SELECT upper(currency) FROM ref_country_currency WHERE upper(alpha2) = :cc LIMIT 1"),
-                    {"cc": cc},
+                    {"cc": code},
                 ).scalar()
             if found and len(str(found).strip()) == 3:
-                cur = str(found).strip().upper()
+                return str(found).strip().upper()
         except Exception:
-            pass
+            return None
+        return None
 
-    if not cur and user_id is not None and _table_exists("user_enrollment", session) and _table_exists("auth_subject", session):
+    def _load_enrollment_country_currency(uid: Optional[int]) -> Tuple[Optional[str], Optional[str]]:
+        if uid is None or not (_table_exists("user_enrollment", session) and _table_exists("auth_subject", session)):
+            return None, None
         try:
             with session.begin_nested():
                 enr = session.execute(
@@ -108,23 +112,45 @@ def resolve_pm_local_currency(
                         ORDER BY ue.id DESC
                         LIMIT 1
                     """),
-                    {"uid": int(user_id)},
+                    {"uid": int(uid)},
                 ).mappings().first()
-            if enr:
-                if not cc and enr.get("country_code"):
-                    cc = str(enr["country_code"]).strip().upper() or None
-                if enr.get("local_currency") and len(str(enr["local_currency"]).strip()) == 3:
-                    cur = str(enr["local_currency"]).strip().upper()
-                elif cc and _table_exists("ref_country_currency", session):
-                    with session.begin_nested():
-                        found = session.execute(
-                            text("SELECT upper(currency) FROM ref_country_currency WHERE upper(alpha2) = :cc LIMIT 1"),
-                            {"cc": cc},
-                        ).scalar()
-                    if found and len(str(found).strip()) == 3:
-                        cur = str(found).strip().upper()
+            if not enr:
+                return None, None
+            enr_cc = str(enr["country_code"]).strip().upper() if enr.get("country_code") else None
+            if enr_cc and (len(enr_cc) != 2 or not enr_cc.isalpha()):
+                enr_cc = None
+            enr_cur = str(enr["local_currency"]).strip().upper() if enr.get("local_currency") else None
+            if enr_cur and (len(enr_cur) != 3 or not enr_cur.isalpha()):
+                enr_cur = None
+            if not enr_cur and enr_cc:
+                enr_cur = _lookup_currency_for_country(enr_cc)
+            return enr_cc, enr_cur
         except Exception:
-            pass
+            return None, None
+
+    cc = (country_code or "").strip().upper() or None
+    if cc and (len(cc) != 2 or not cc.isalpha()):
+        cc = None
+    cur = (explicit_currency or "").strip().upper() or None
+    if cur and (len(cur) != 3 or not cur.isalpha()):
+        cur = None
+
+    if prefer_enrollment and user_id is not None:
+        enr_cc, enr_cur = _load_enrollment_country_currency(user_id)
+        if enr_cc or enr_cur:
+            cc = enr_cc or cc
+            cur = enr_cur or cur
+        if not cur and cc:
+            cur = _lookup_currency_for_country(cc)
+    else:
+        if not cur and cc:
+            cur = _lookup_currency_for_country(cc)
+        if not cur and user_id is not None:
+            enr_cc, enr_cur = _load_enrollment_country_currency(user_id)
+            if not cc and enr_cc:
+                cc = enr_cc
+            if enr_cur:
+                cur = enr_cur
 
     return {
         "country_code": cc,

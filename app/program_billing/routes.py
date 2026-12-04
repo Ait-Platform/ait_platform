@@ -111,7 +111,7 @@ def billing_price():
         flash("Subject not found.", "warning")
         return redirect(url_for('public_bp.welcome'))
 
-    country_code = (request.args.get("country") or "").strip().upper()
+    country_code = (request.args.get("country") or request.args.get("country_code") or "").strip().upper()
     if not country_code and current_user.is_authenticated:
         from sqlalchemy import text
         ent = db.session.execute(text("""

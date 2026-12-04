@@ -133,8 +133,10 @@ def wallet_topup(subject_slug):
         from app.program_billing.pm_pricing import resolve_pm_local_currency
         pm_cur = resolve_pm_local_currency(
             user_id=current_user.id,
-            country_code=(country or session.get("country_code") or "").strip().upper() or None,
+            country_code=(enrollment.country_code if enrollment and enrollment.country_code else None)
+            or (session.get("country_code") or "").strip().upper() or None,
             explicit_currency=(enrollment.local_currency if enrollment and enrollment.local_currency else None),
+            prefer_enrollment=True,
             session=db.session,
         )
         pm_display_currency = pm_cur["currency_code"]

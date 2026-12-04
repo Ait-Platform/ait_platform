@@ -81,6 +81,7 @@
         <input type="hidden" name="role" value="{{ role or '' }}">
         <input type="hidden" name="next" value="{{ next_url or '/' }}">
         <input type="hidden" name="price_id" value="{{ price_id or '' }}">
+        <input type="hidden" name="country_code" value="{{ country_code or request.form.get('country_code', '') or request.args.get('country_code', '') }}">
 
         <div>
           <label for="full_name" class="block text-sm font-medium text-slate-700">Full name</label>

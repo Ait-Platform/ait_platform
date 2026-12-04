@@ -7,6 +7,47 @@ from app.extensions import db
 from app.models.auth import AuthSubject
 
 
+def activate_pm_enrollment(
+    enrollment_id: int,
+    country_code: str | None = None,
+    local_currency: str | None = None,
+) -> None:
+    """Activate a Property Management enrollment while preserving selected country and currency.
+
+    Resolves currency strictly from ref_country_currency when country_code is supplied.
+    Never silently defaults country_code to 'ZA' or local_currency to 'ZAR'.
+    """
+    cc = (country_code or "").strip().upper() or None
+    if cc and (len(cc) != 2 or not cc.isalpha()):
+        cc = None
+
+    cur = (local_currency or "").strip().upper() or None
+    if cur and (len(cur) != 3 or not cur.isalpha()):
+        cur = None
+
+    if cc and not cur:
+        from app.program_billing.pm_pricing import resolve_pm_local_currency
+        cur = resolve_pm_local_currency(country_code=cc, session=db.session)["currency_code"]
+
+    db.session.execute(
+        text(
+            """
+            UPDATE user_enrollment
+               SET country_code        = COALESCE(:cc, country_code),
+                   local_currency      = COALESCE(:cur, local_currency),
+                   local_amount_cents  = COALESCE(local_amount_cents, 0),
+                   zar_amount_cents    = COALESCE(zar_amount_cents, 0),
+                   price_version       = COALESCE(price_version, 'pm-tariff'),
+                   price_locked_at     = COALESCE(price_locked_at, CURRENT_TIMESTAMP),
+                   status              = 'active'
+             WHERE id = :eid
+            """
+        ),
+        {"eid": enrollment_id, "cc": cc, "cur": cur},
+    )
+    db.session.commit()
+
+
 def mark_loss_enrollment_free(enrollment_id: int) -> None:
     """
     Mark a LOSS enrollment as free (ad campaign).

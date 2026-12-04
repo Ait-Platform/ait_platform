@@ -3798,3 +3798,22 @@ Focused local currency display correction on `2b98966e` (**no changes to `subjec
 
 Verification: Python AST + Jinja2 parse + `git diff --check` + `test_pm_pricing_redesign_part2`, `test_pm_pricing_redesign_part3`, and `test_pm_pricing_redesign_part4` (**10/10 passed** in `2.67s` on guarded local TEMP PostgreSQL `ait_local_db`).
 **Preserved on HOLD:** ProTrade, RCM, Folder Management, and wider country-based architecture.
+
+
+## PM Registration Country Persistence Correction - 4 December 2026
+
+Investigated and corrected the Property Management registration country persistence defect (evidenced by User 656 selecting United Kingdom `GB` yet persisting `country_code = 'ZA'`, `local_currency = 'ZAR'` in `user_enrollment`, causing Global Token Wallet to display `R50` instead of `£50`):
+- **Root causes identified:**
+  1. `register_decision()` (`app/auth/routes.py`) activated new `billing`/`metro_billing` enrollments via `mark_loss_enrollment_free()` (`app/auth/pricing_helpers.py`), which hardcoded `COALESCE(country_code, 'ZA')` and `COALESCE(local_currency, 'ZAR')` onto newly inserted `user_enrollment` rows whose `country_code` and `local_currency` were `NULL`.
+  2. `templates/auth/register.html` lacked a hidden `country_code` form input, and `POST /register` (`app/auth/routes.py`) fell into the generic `subject_country_price` quote path with a silent `"ZA"` / `"ZAR"` fallback instead of resolving PM currency from `ref_country_currency` without defaults. Validation re-renders also dropped `country_code`.
+  3. `pm_hub_page()` and `wallet_topup()` passed `session["country_code"]` into `resolve_pm_local_currency()`, which previously checked `country_code` before persisted `user_enrollment`, allowing stale session values to override a user's persisted enrollment country/currency in subsequent sessions.
+- **Focused fix implemented (zero database migrations; free registration + 50 complimentary tokens, PM tariffs, `subject_country_price`, Paystack settlement, monthly deductions, and existing production users including User 656 untouched):**
+  - Added `activate_pm_enrollment(enrollment_id, country_code, local_currency)` in `app/auth/pricing_helpers.py`, resolving currency strictly from `ref_country_currency` and never silently defaulting `country_code` to `'ZA'` or `local_currency` to `'ZAR'` (leaving `mark_loss_enrollment_free()` intact for non-PM subjects).
+  - Updated `app/auth/routes.py` (`start_registration`, `register` GET/POST, `register_decision`), `templates/auth/register.html`, `app/program_billing/routes.py`, and `templates/program_billing/price.html` to carry `country_code` deterministically from Public Pricing through Registration (hidden input + validation retry + session/query baton) into `activate_pm_enrollment()`, completely independent of `subject_country_price`.
+  - Added `prefer_enrollment=True` to `resolve_pm_local_currency()` (`app/program_billing/pm_pricing.py`) and enabled it on PM Dashboard (`app/program_billing/property_management.py`) and Global Token Wallet (`app/payments/routes.py`) so subsequent sessions always honor the user's persisted `user_enrollment` country and currency.
+- **Focused verification (`tests/test_pm_registration_country_persistence.py` + `part2`/`part3`/`part4`, 14/14 passed in `6.83s` on guarded local TEMP PostgreSQL `ait_local_db` with empty `subject_country_price`):**
+  - South Africa (`ZA`): `user_enrollment` persisted `country_code='ZA'`, `local_currency='ZAR'`, `status='active'`, 50 complimentary tokens; fresh subsequent session displayed `R50` on PM Dashboard and Global Token Wallet.
+  - United Kingdom (`GB`): `user_enrollment` persisted `country_code='GB'`, `local_currency='GBP'`, `status='active'`, 50 complimentary tokens; fresh subsequent session (and stale-session test) displayed `£50` (`£50 GBP`) and NOT `R50`.
+  - India (`IN`): `user_enrollment` persisted `country_code='IN'`, `local_currency='INR'`, `status='active'`, 50 complimentary tokens; fresh subsequent session (and stale-session test) displayed `₹50` (`₹50 INR`) and NOT `R50`.
+  - No-country registration: persisted `country_code = NULL`, `local_currency = NULL` (no silent `ZA`/`ZAR` default) and displayed `local currency units`.
+**Preserved on HOLD:** ProTrade, RCM, Folder Management, and wider country-based architecture. Existing production user records (including User 656) were NOT modified.

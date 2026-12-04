@@ -65,6 +65,7 @@ def pm_hub_page():
             pm_cur = resolve_pm_local_currency(
                 user_id=current_user.id,
                 country_code=(session.get("country_code") or "").strip().upper() or None,
+                prefer_enrollment=True,
                 session=db.session,
             )
             pm_pricing_summary = classify_manager_portfolio(

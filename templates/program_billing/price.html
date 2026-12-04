@@ -220,9 +220,22 @@
             selector.classList.remove('border-slate-300');
             selector.classList.add('border-red-500', 'border-2');
             alert("Please select your country from the dropdown before registering.");
+          } else if (selector && selector.value) {
+            applyCountryCurrency(selector.value, '');
           }
         });
       }
+
+      const initialSelector = document.getElementById('uniform_country_selector');
+      if (initialSelector && initialSelector.value) {
+        applyCountryCurrency(initialSelector.value, '');
+      }
+      window.addEventListener('pageshow', function() {
+        const sel = document.getElementById('uniform_country_selector');
+        if (sel && sel.value) {
+          applyCountryCurrency(sel.value, '');
+        }
+      });
     });
   </script>
 {% endblock %}

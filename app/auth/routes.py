@@ -60,6 +60,7 @@ from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash
 import os
 from app.auth.pricing_helpers import (
+    activate_pm_enrollment,
     mark_loss_enrollment_free,
     get_sms_base_price_cents,
 )
@@ -143,12 +144,25 @@ def start_registration():
     if getattr(current_user, "is_authenticated", False):
         return redirect(url_for("auth_bp.dashboard_info", subject=subject_slug))
         
-    return redirect(
-        url_for("auth_bp.register",
-                role=role,
-                subject=subject_slug,
-                next=next_url)
-    )
+    country_code = (
+        request.args.get("country_code")
+        or request.args.get("country")
+        or ""
+    ).strip().upper() or None
+    if country_code:
+        ctx["country_code"] = country_code
+        session["country_code"] = country_code
+        session.modified = True
+
+    reg_params = {
+        "role": role,
+        "subject": subject_slug,
+        "next": next_url,
+    }
+    if country_code:
+        reg_params["country_code"] = country_code
+
+    return redirect(url_for("auth_bp.register", **reg_params))
 
 @auth_bp.route("/register", methods=["GET", "POST"])
 def register():
@@ -204,6 +218,16 @@ def register():
             return "tpx"
         return subj or "loss"
 
+    def _pm_pricing_for_template(subj: str, cc: str | None):
+        if subj not in ("billing", "metro_billing"):
+            return None
+        try:
+            from app.program_billing.pm_pricing import pm_pricing_config, resolve_pm_local_currency
+            pm_currency = resolve_pm_local_currency(country_code=cc, session=db.session)
+            return pm_pricing_config(session=db.session).to_dict(currency_code=pm_currency["currency_code"])
+        except Exception:
+            return None
+
     # ---------- GET ----------
     if request.method == "GET":
         from flask_login import current_user
@@ -215,11 +239,19 @@ def register():
         subject = _infer_subject_from_next(subject, next_url)
         subject = (subject or "loss").strip().lower()
 
-        country_code = request.args.get("country_code")
+        country_code = (
+            request.args.get("country_code")
+            or request.args.get("country")
+            or session.get("country_code")
+            or ""
+        ).strip().upper() or None
+        if country_code:
+            session["country_code"] = country_code
+            session.modified = True
         _save_reg_ctx(role, subject, "", "", next_url, country_code=country_code)
         
-        # Pull quote baton from session if it matches this subject
-        if session.get("subject_slug") == subject and session.get("zar_amount_cents"):
+        # Pull quote baton from session if it matches this subject (PM pricing is independent of subject_country_price)
+        if subject not in ("billing", "metro_billing") and session.get("subject_slug") == subject and session.get("zar_amount_cents"):
             ctx = session.get("reg_ctx", {})
             ctx["quote"] = {
                 "country_code": session.get("country_code"),
@@ -241,15 +273,7 @@ def register():
                 return resolve_response(next_url, subject) or redirect(url_for("auth_bp.bridge_dashboard"))
             return redirect(url_for("auth_bp.dashboard_info", subject=subject))
 
-        pm_pricing = None
-        if subject == "billing":
-            try:
-                from app.program_billing.pm_pricing import pm_pricing_config, resolve_pm_local_currency
-                eff_country = (country_code or session.get("country_code") or "").strip().upper() or None
-                pm_currency = resolve_pm_local_currency(country_code=eff_country, session=db.session)
-                pm_pricing = pm_pricing_config(session=db.session).to_dict(currency_code=pm_currency["currency_code"])
-            except Exception:
-                pm_pricing = None
+        pm_pricing = _pm_pricing_for_template(subject, country_code)
 
         return render_template(
             "auth/register.html",
@@ -257,6 +281,7 @@ def register():
             subject=subject,
             next_url=next_url,
             price_id=request.args.get("price_id") or session.get("price_id"),
+            country_code=country_code,
             values={},
             pm_pricing=pm_pricing,
         )
@@ -276,6 +301,17 @@ def register():
     email_in   = (request.form.get("email") or "").strip()
     full_name  = (request.form.get("full_name") or "").strip()
     password   = (request.form.get("password") or "").strip()
+    posted_cc  = (
+        request.form.get("country_code")
+        or request.form.get("country")
+        or (session.get("reg_ctx") or {}).get("country_code")
+        or session.get("country_code")
+        or request.args.get("country_code")
+        or ""
+    ).strip().upper() or None
+    if posted_cc:
+        session["country_code"] = posted_cc
+        session.modified = True
 
     values = {"email": email_in, "full_name": full_name}
 
@@ -283,7 +319,7 @@ def register():
     if subject == "sace_endorsement" and not full_name:
         flash("Please provide your full name.", "danger")
         return render_template("auth/register.html", role=role, subject=subject,
-                               next_url=next_url, values=values), 400
+                               next_url=next_url, country_code=posted_cc, values=values), 400
     if not email_in or not password:
         flash("Please provide an email and password.", "danger")
         return render_template(
@@ -291,6 +327,8 @@ def register():
             role=role,
             subject=subject,
             next_url=next_url,
+            country_code=posted_cc,
+            pm_pricing=_pm_pricing_for_template(subject, posted_cc),
             values=values,
         ), 400
 
@@ -304,6 +342,8 @@ def register():
             role=role,
             subject=subject,
             next_url=next_url,
+            country_code=posted_cc,
+            pm_pricing=_pm_pricing_for_template(subject, posted_cc),
             values=values,
         ), 400
 
@@ -314,6 +354,8 @@ def register():
             role=role,
             subject=subject,
             next_url=next_url,
+            country_code=posted_cc,
+            pm_pricing=_pm_pricing_for_template(subject, posted_cc),
             values=values,
         )
 
@@ -349,6 +391,8 @@ def register():
             role=role,
             subject=subject,
             next_url=next_url,
+            country_code=posted_cc,
+            pm_pricing=_pm_pricing_for_template(subject, posted_cc),
             values=values,
         )
 
@@ -362,8 +406,17 @@ def register():
         cc, cur = "ZA", "ZAR"
         local_cents = est_zar_cents = 0
         price_id = None
+    elif subject in ("billing", "metro_billing"):
+        # Property Management pricing is independent of subject_country_price:
+        # preserve selected country and resolve currency strictly from ref_country_currency,
+        # without silently defaulting to ZA or ZAR.
+        from app.program_billing.pm_pricing import resolve_pm_local_currency
+        cc = posted_cc
+        cur = resolve_pm_local_currency(country_code=cc, session=db.session)["currency_code"]
+        local_cents = est_zar_cents = 0
+        price_id = None
     else:
-        cc = (request.form.get("country") or reg_ctx.get("country_code") or session.get("country_code") or request.args.get("country_code") or "ZA").strip().upper()
+        cc = (request.form.get("country") or request.form.get("country_code") or reg_ctx.get("country_code") or session.get("country_code") or request.args.get("country_code") or "ZA").strip().upper()
         subj_id = subject_id_for(subject)
     
         local_cents    = session.get("local_amount_cents") or 0
@@ -460,6 +513,8 @@ def register():
                 role=role,
                 subject=subject,
                 next_url=next_url,
+                country_code=posted_cc,
+                pm_pricing=_pm_pricing_for_template(subject, posted_cc),
                 values=values,
             )
 
@@ -471,9 +526,10 @@ def register():
     session.pop("just_paid_subject_id", None)
 
     # go to decision screen
-    return redirect(
-        url_for("auth_bp.register_decision", email=email_in, subject=subject)
-    )
+    decision_params = {"email": email_in, "subject": subject}
+    if subject in ("billing", "metro_billing") and cc:
+        decision_params["country_code"] = cc
+    return redirect(url_for("auth_bp.register_decision", **decision_params))
 
 
 @auth_bp.route("/register/decision", methods=["GET", "POST"])
@@ -621,7 +677,18 @@ def register_decision():
                     flash("Voucher applied successfully! Registration bypassed.", "success")
                 
                 # Activate enrollment and bypass payment
-                mark_loss_enrollment_free(enrollment_id)
+                if subject in ("billing", "metro_billing"):
+                    pm_cc = (
+                        (request.values.get("country_code") or "").strip().upper()
+                        or (ctx.get("country_code") or "").strip().upper()
+                        or ((ctx.get("quote") or {}).get("country_code") or "").strip().upper()
+                        or (session.get("country_code") or "").strip().upper()
+                        or None
+                    )
+                    pm_cur = ((ctx.get("quote") or {}).get("currency") or "").strip().upper() or None
+                    activate_pm_enrollment(enrollment_id, country_code=pm_cc, local_currency=pm_cur)
+                else:
+                    mark_loss_enrollment_free(enrollment_id)
                 session.pop("reg_ctx", None)
                 session.pop("just_paid_subject_id", None)
                 
@@ -637,7 +704,17 @@ def register_decision():
                 # Don't bypass payment! Just let it fall through to the Paystack redirect below.
 
         if subject in ("billing", "metro_billing"):
-            mark_loss_enrollment_free(enrollment_id) # Acts as a generic free marker
+            pm_cc = (
+                (request.values.get("country_code") or "").strip().upper()
+                or (ctx.get("country_code") or "").strip().upper()
+                or ((ctx.get("quote") or {}).get("country_code") or "").strip().upper()
+                or (session.get("country_code") or "").strip().upper()
+                or None
+            )
+            pm_cur = ((ctx.get("quote") or {}).get("currency") or "").strip().upper() or None
+            activate_pm_enrollment(enrollment_id, country_code=pm_cc, local_currency=pm_cur)
+            if pm_cc:
+                session["country_code"] = pm_cc
             session.pop("reg_ctx", None)
             session.pop("just_paid_subject_id", None)
             return redirect(url_for("auth_bp.bridge_dashboard"))

@@ -9,10 +9,60 @@
 
 {% block admin_content %}
   <div>
+    {% if pm_tier_tariffs %}
+    <div class="mb-6 bg-orange-50 border-l-4 border-orange-500 p-4 rounded-r">
+      <h2 class="text-lg font-bold text-orange-900 mb-1">Property Management — Central Three-Tier Pricing</h2>
+      <p class="text-sm text-orange-800">
+        <strong>Basic:</strong> Property Management without Utilities Management.
+        <strong>Comprehensive:</strong> Property Management including Utilities Management.
+        <strong>Commercial:</strong> Weighted pricing for multiple independent client portfolios (first client 100%, each additional client at the configured percentage).
+        1 token equals 1 local currency unit.
+      </p>
+    </div>
+
+    <div class="mb-10 overflow-x-auto bg-white border rounded-lg shadow-sm">
+      <table class="min-w-full divide-y divide-slate-200">
+        <thead class="bg-slate-100">
+          <tr>
+            <th class="px-6 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Setting</th>
+            <th class="px-6 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Key</th>
+            <th class="px-6 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Current Value</th>
+            <th class="px-6 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Update</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200">
+          {% for item in pm_tier_tariffs %}
+          {% set tariff = item.tariff %}
+          <tr class="hover:bg-slate-50">
+            <td class="px-6 py-4 font-medium text-slate-900 text-sm">{{ item.label }}</td>
+            <td class="px-6 py-4">
+              <span class="font-mono text-xs text-slate-600 bg-slate-100 px-2 py-1 rounded border border-slate-200">{{ tariff.action_name }}</span>
+            </td>
+            <td class="px-6 py-4">
+              <span class="font-bold text-orange-700 text-lg">{{ tariff.base_token_cost }}</span>
+              <span class="text-xs text-slate-500 uppercase">{% if tariff.action_name.endswith('_pct') %}%{% elif tariff.action_name.endswith('_fee') %}Local{% else %}Tokens{% endif %}</span>
+            </td>
+            <td class="px-6 py-4">
+              <form method="POST" action="{{ url_for('admin_bp.global_tariffs') }}" class="flex items-center gap-2">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="tariff_id" value="{{ tariff.id }}">
+                <input type="number" name="base_token_cost" value="{{ tariff.base_token_cost }}" min="{{ 1 if tariff.action_name == 'pm_minimum_topup_tokens' else 0 }}" {% if tariff.action_name.endswith('_pct') %}max="100"{% endif %} required class="border-slate-300 rounded shadow-sm focus:ring-orange-500 focus:border-orange-500 px-2 py-1 border" style="min-width: 120px; max-width: 180px;">
+                <button type="submit" class="bg-orange-600 text-white px-3 py-1.5 rounded hover:bg-orange-700 font-medium text-sm transition">
+                  Save
+                </button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
     <div class="mb-6 bg-indigo-50 border-l-4 border-indigo-500 p-4 rounded-r">
       <p class="text-sm text-indigo-700">
-        <strong>Note:</strong> These token tariffs determine the token cost deducted from user wallets across different modules. 
-        Updating a cost here will instantly affect all future transactions platform-wide.
+        <strong>Other Platform Modules:</strong> These token tariffs determine token costs for other platform programmes.
+        Updating a cost here will instantly affect all future transactions for those programmes.
       </p>
     </div>
 

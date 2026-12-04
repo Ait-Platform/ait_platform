@@ -3725,3 +3725,22 @@ Focused navigation cleanup on `fa9b96a5` (**no database migrations, all existing
 
 Verification: Jinja2 template parse + `git diff --check` + focused tests `test_part3_admin_styling_and_pm_nav.Part3AdminAndPMNavTests.test_admin_platform_modules_control_save_button_top_right_and_admin_hub_styling` and `test_pm_lease_core_master.CoreMasterTests.test_consolidated_admin_hub_and_back_links` passed (**2/2**).
 **Preserved on HOLD:** ProTrade, RCM, Folder Management, and wider country-based architecture.
+
+
+## Property Management Pricing Redesign — Part 2: Central Pricing & Registration - 4 December 2026
+
+Implemented on `c685a7e7` (**zero database migrations; ProTrade, BOQ, Franchise, RCM, Folder Management, and existing wallet balances preserved untouched**):
+- **Reusable Central Three-Tier Pricing Architecture (`app/program_pricing.py`, `app/program_billing/pm_pricing.py`):**
+  - Added an extensible `ProgrammePricingDefinition` registry activated exclusively for Property Management (`billing`), using exact `Decimal` arithmetic (never rounding fractional tariffs such as `37.50`).
+  - Central tariffs stored in existing `universal_token_tariff` (`pm_basic_registration_fee=50`, `pm_comprehensive_registration_fee=75`, `pm_basic_complimentary_tokens=50`, `pm_comprehensive_complimentary_tokens=75`, `pm_basic_monthly_tokens=50`, `pm_comprehensive_monthly_tokens=75`, `pm_commercial_additional_rate_pct=50`, `pm_minimum_topup_tokens=50`) and centrally editable in Admin Hub → **Token Tariffs** (`/admin/tariffs`, `app/admin/general/routes.py`, `templates/admin/tariffs.html`), synchronised with `universal_signup_bonus` for `billing`.
+- **Complimentary Token Discrepancy Identified & Fixed (`app/services/users.py`, `app/payments/paystack.py`):**
+  - Root cause: `templates/program_billing/price.html` advertised `200 BIL Tokens`, `app/services/users.py` hardcoded `100` (`Registration Trial Bonus`) for non-Budget subjects while ignoring `SignupBonus('billing')`, and existing AIT users enrolling in PM later received `0`.
+  - Fix: `grant_once_registration_complimentary_tokens()` grants the centrally configured Basic complimentary tokens (`50` by default) **at most once per eligible registration**, using row/advisory locks and never resetting or reducing existing wallet balances.
+  - **Initial Registration Reconciliation Note (no unapproved surcharge added):** Because users do not select a tier at signup (every new account starts with 0 properties/meters → Basic), initial registration remains at the Basic baseline (`50` local / `50` complimentary tokens) with no automatic 25-local surcharge or supplementary 25-token top-up upon Utilities activation until explicitly approved.
+- **Minimum Wallet Top-Up (`app/payments/routes.py`):**
+  - Updated `wallet_topup` and `wallet_checkout` for `billing` to enforce `minimum_topup_tokens` (default `50` tokens, 1 token = 1 local currency unit, server-verified FX/quote scaling).
+- **Pre-Commit Utilities Pricing Notice (`app/program_billing/municipal_accounts.py`, `templates/program_billing/municipal_accounts.html`):**
+  - Opening Utilities Hub does not trigger reclassification; registering a municipal account or meter triggers Comprehensive classification. Before committing the first municipal account/meter on a Basic client portfolio, the form displays the exact monthly tariff change and requires explicit acknowledgement (`confirm_utilities_pricing=yes`).
+
+Verification: Python AST + Jinja2 parse + `git diff --check` + `tests/test_pm_pricing_redesign_part2.py` (**3/3 passed** on guarded local TEMP PostgreSQL `ait_local_db`).
+**Preserved on HOLD:** ProTrade, RCM, Folder Management, and wider country-based architecture.

@@ -43,8 +43,27 @@ def wallet_topup(subject_slug):
         flash(f"Invalid module: {subject_slug}", "error")
         return redirect("/")
         
-    bundle_tokens = 50 if subject_slug == "budget" else 100
-    base_unit_cents = 5000 if subject_slug == "budget" else 10000
+    min_tokens = 50 if subject_slug == "budget" else 100
+    if subject_slug == "billing":
+        from app.program_billing.pm_pricing import pm_pricing_config
+        pm_cfg = pm_pricing_config(session=db.session)
+        min_tokens = int(pm_cfg.minimum_topup_tokens)
+        raw_req_tokens = request.args.get("tokens")
+        if raw_req_tokens is not None and str(raw_req_tokens).strip():
+            try:
+                requested_tokens = int(str(raw_req_tokens).strip())
+            except ValueError:
+                requested_tokens = min_tokens
+            if requested_tokens < min_tokens:
+                flash(f"Minimum wallet top-up is {min_tokens} tokens.", "warning")
+                bundle_tokens = min_tokens
+            else:
+                bundle_tokens = requested_tokens
+        else:
+            bundle_tokens = min_tokens
+    else:
+        bundle_tokens = min_tokens
+    base_unit_cents = bundle_tokens * 100
 
     currency = "ZAR"
     currency_symbol = "R"
@@ -85,8 +104,16 @@ def wallet_topup(subject_slug):
     central = enabled_product_quote(subject_slug, 'wallet_topup', country)
     if central:
         currency = central['local_currency']
-        price_cents = central['local_amount_cents']
-        zar_price_cents = central['zar_amount_cents']
+        if subject_slug == 'billing' and central['local_amount_cents'] > 0:
+            # Preserve 1 token = 1 local currency unit with minimum 50 tokens, scaling ZAR settlement proportionally.
+            price_cents = bundle_tokens * 100
+            zar_price_cents = max(
+                2000,
+                int(round(price_cents * (central['zar_amount_cents'] / central['local_amount_cents']))),
+            )
+        else:
+            price_cents = central['local_amount_cents']
+            zar_price_cents = central['zar_amount_cents']
 
     if currency == "USD": currency_symbol = "$"
     elif currency == "GBP": currency_symbol = "£"
@@ -98,7 +125,8 @@ def wallet_topup(subject_slug):
     elif currency != "ZAR": currency_symbol = ""
     
     wallet_quotes = dict(session.get('wallet_quotes', {}))
-    wallet_quotes[subject_slug] = dict(user_id=current_user.id, tokens=bundle_tokens,
+    wallet_quotes[subject_slug] = dict(user_id=current_user.id, tokens=bundle_tokens, min_tokens=min_tokens,
+        local_amount_cents=price_cents,
         amount_cents=zar_price_cents, currency='ZAR', country=country,
         price_id=central['id'] if central else None, price_version=central['price_version'] if central else None)
     session['wallet_quotes'] = wallet_quotes
@@ -120,7 +148,7 @@ def wallet_topup(subject_slug):
 
     price_display = f"{price_cents / 100:.2f}"
             
-    return render_template("wallet_topup.html", wallet=wallet, currency=currency, currency_symbol=currency_symbol, price_display=price_display, price_cents=price_cents, zar_price_cents=zar_price_cents, subject_slug=subject_slug, tokens=bundle_tokens, pm_property_id=pm_property_id)
+    return render_template("wallet_topup.html", wallet=wallet, currency=currency, currency_symbol=currency_symbol, price_display=price_display, price_cents=price_cents, zar_price_cents=zar_price_cents, subject_slug=subject_slug, tokens=bundle_tokens, min_tokens=min_tokens, pm_property_id=pm_property_id)
 
 @payment_bp.route("/wallet/checkout", methods=["POST"])
 def wallet_checkout():
@@ -133,14 +161,35 @@ def wallet_checkout():
     quote = session.get('wallet_quotes', {}).get(subject_slug)
     if not quote or quote.get('user_id') != current_user.id:
         return redirect(url_for('payment_bp.wallet_topup', subject_slug=subject_slug))
+    tokens = int(quote['tokens'])
+    zar_price_cents = int(quote['amount_cents'])
+    if subject_slug == 'billing':
+        from app.program_billing.pm_pricing import pm_pricing_config
+        min_tokens = int(pm_pricing_config(session=db.session).minimum_topup_tokens)
+        raw_posted = request.form.get('tokens')
+        if raw_posted is not None and str(raw_posted).strip():
+            try:
+                requested_tokens = int(str(raw_posted).strip())
+            except ValueError:
+                flash(f"Enter a whole number of tokens (minimum {min_tokens} tokens).", "warning")
+                return redirect(url_for('payment_bp.wallet_topup', subject_slug=subject_slug))
+            if requested_tokens < min_tokens:
+                flash(f"Minimum wallet top-up is {min_tokens} tokens.", "warning")
+                return redirect(url_for('payment_bp.wallet_topup', subject_slug=subject_slug))
+            if requested_tokens != tokens and tokens > 0:
+                zar_price_cents = max(2000, int(round(zar_price_cents * (requested_tokens / tokens))))
+                tokens = requested_tokens
     if quote.get('price_id'):
         from app.payments.country_prices import programme_product_quote
         latest = programme_product_quote(subject_slug, 'wallet_topup', quote.get('country'))
-        if (latest['id'],latest['price_version'],latest['zar_amount_cents']) != (quote['price_id'],quote['price_version'],quote['amount_cents']):
+        if subject_slug == 'billing':
+            if (latest['id'], latest['price_version']) != (quote['price_id'], quote['price_version']):
+                flash('Country pricing changed. Review the current amount before paying.', 'warning')
+                return redirect(url_for('payment_bp.wallet_topup', subject_slug=subject_slug))
+            zar_price_cents = max(2000, int(round((tokens * 100) * (latest['zar_amount_cents'] / latest['local_amount_cents']))))
+        elif (latest['id'],latest['price_version'],latest['zar_amount_cents']) != (quote['price_id'],quote['price_version'],quote['amount_cents']):
             flash('Country pricing changed. Review the current amount before paying.', 'warning')
             return redirect(url_for('payment_bp.wallet_topup',subject_slug=subject_slug))
-    tokens = quote['tokens']
-    zar_price_cents = quote['amount_cents']
     session['topup_user_id'] = current_user.id
 
     # For Paystack, we MUST use ZAR if the local currency isn't supported by their active channels.

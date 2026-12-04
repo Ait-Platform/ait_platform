@@ -47,47 +47,54 @@ def _ensure_or_create_user_from_session(ctx: dict, *, award_signup_tokens: bool 
     ).scalar())
 
     # Create AitTokenWallet with welcome tokens for new users:
-    # 50 tokens for BudgetCash (Welcome Bonus), 100 tokens for other subjects (Registration Trial Bonus).
-    # Exclude SACE Endorsement and UIP users from receiving tokens/wallets
+    # - Property Management ('billing'): centrally configured Basic complimentary tokens (default 50), granted once.
+    # - BudgetCash ('budget'): centrally configured SignupBonus (default 50).
+    # - Other non-SACE/UIP subjects: legacy 100-token trial bonus.
+    # Exclude SACE Endorsement and UIP users from receiving tokens/wallets.
     subject = (ctx.get("subject") or "").strip().lower()
     if award_signup_tokens and not subject.startswith("sace") and subject != "uip":
-        if subject == "budget":
-            tokens = 50
-            try:
-                import app.models.billing as billing_mod
-                sb_cls = getattr(billing_mod, 'SignupBonus', None)
-                if sb_cls:
-                    sb = sb_cls.query.filter_by(program_slug='budget').first()
-                    if sb and sb.bonus_tokens is not None:
-                        tokens = sb.bonus_tokens
-            except Exception:
-                pass
-            desc = "BudgetCash Welcome Bonus"
+        if subject in ("billing", "metro_billing"):
+            from app.program_pricing import grant_once_registration_complimentary_tokens
+            grant_once_registration_complimentary_tokens(new_id, "billing", session=db.session)
+            db.session.flush()
         else:
-            tokens = 100
-            desc = "Registration Trial Bonus"
-        db.session.execute(
-            sa_text("""
-                INSERT INTO ait_token_wallet (user_id, balance, created_at)
-                VALUES (:user_id, :tokens, CURRENT_TIMESTAMP)
-            """),
-            {"user_id": new_id, "tokens": tokens}
-        )
-        db.session.flush()
+            if subject == "budget":
+                tokens = 50
+                try:
+                    import app.models.billing as billing_mod
+                    sb_cls = getattr(billing_mod, 'SignupBonus', None)
+                    if sb_cls:
+                        sb = sb_cls.query.filter_by(program_slug='budget').first()
+                        if sb and sb.bonus_tokens is not None:
+                            tokens = sb.bonus_tokens
+                except Exception:
+                    pass
+                desc = "BudgetCash Welcome Bonus"
+            else:
+                tokens = 100
+                desc = "Registration Trial Bonus"
+            db.session.execute(
+                sa_text("""
+                    INSERT INTO ait_token_wallet (user_id, balance, created_at)
+                    VALUES (:user_id, :tokens, CURRENT_TIMESTAMP)
+                """),
+                {"user_id": new_id, "tokens": tokens}
+            )
+            db.session.flush()
 
-        wallet_id = int(db.session.execute(
-            sa_text('SELECT id FROM ait_token_wallet WHERE user_id = :u'),
-            {"u": new_id}
-        ).scalar())
+            wallet_id = int(db.session.execute(
+                sa_text('SELECT id FROM ait_token_wallet WHERE user_id = :u'),
+                {"u": new_id}
+            ).scalar())
 
-        db.session.execute(
-            sa_text("""
-                INSERT INTO ait_token_transaction (wallet_id, amount, description, created_at)
-                VALUES (:wallet_id, :tokens, :desc, CURRENT_TIMESTAMP)
-            """),
-            {"wallet_id": wallet_id, "tokens": tokens, "desc": desc}
-        )
-        db.session.flush()
+            db.session.execute(
+                sa_text("""
+                    INSERT INTO ait_token_transaction (wallet_id, amount, description, created_at)
+                    VALUES (:wallet_id, :tokens, :desc, CURRENT_TIMESTAMP)
+                """),
+                {"wallet_id": wallet_id, "tokens": tokens, "desc": desc}
+            )
+            db.session.flush()
 
     db.session.commit()
 

@@ -543,7 +543,10 @@ def fulfill_order(email, subject, transaction=None):
             }
         )
             
-        if subject.lower() in ("cultural_fire", "culturalfire"):
+        if subject.lower() in ("billing", "metro_billing"):
+            from app.program_pricing import grant_once_registration_complimentary_tokens
+            grant_once_registration_complimentary_tokens(u.id, "billing", session=db.session)
+        elif subject.lower() in ("cultural_fire", "culturalfire"):
             from app.models.auth import AitTokenWallet, AitTokenTransaction
             wallet = AitTokenWallet.query.filter_by(user_id=u.id).populate_existing().with_for_update().first()
             if not wallet:

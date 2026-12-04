@@ -209,6 +209,9 @@ def save(property_id,form):
     if corrections:
         from .utilities_capture import available,audit
         if not available('bil_utilities_capture_audit',['property_id','kind','record_id','actor_id','before_data','after_data']):abort(503,description='Meter corrections are temporarily unavailable because the existing audit infrastructure is unavailable. No changes were saved.')
+    if not account or new_meters:
+        if form.get('pricing_notice_shown') == 'yes' and form.get('confirm_utilities_pricing') != 'yes':
+            abort(400, description='Please acknowledge the Utilities Management pricing impact before registering this municipal account or meter.')
     if new_meters:
         for c in inspect(db.session.connection()).get_columns('bil_meter'):
             if c['name']=='sectional_unit_id' and not c['nullable']:
@@ -313,4 +316,6 @@ def page(property_id):
         established={kind:bool(opening(meters[kind])) for kind in ('water','electricity')}
         current_readings={kind:reading_detail(latest(meters[kind])) for kind in ('water','electricity')}
         if issues:error=' '.join(issues)
-    return render_template('program_billing/municipal_accounts.html',property=prop,accounts=display,owners=registered_owners(property_id),values=values,version=version,account_id=account_id,error=error,utility_month=month,current_readings=current_readings,established=established,today=datetime.now(ZoneInfo('Africa/Johannesburg')).date().isoformat(),show_form=request.method=='POST' or bool(account_id) or request.args.get('view')!='list'),status
+    from .pm_pricing import utilities_activation_impact
+    pricing_impact = utilities_activation_impact(current_user.id, property_id, session=db.session)
+    return render_template('program_billing/municipal_accounts.html',property=prop,accounts=display,owners=registered_owners(property_id),values=values,version=version,account_id=account_id,error=error,utility_month=month,current_readings=current_readings,established=established,pricing_impact=pricing_impact,today=datetime.now(ZoneInfo('Africa/Johannesburg')).date().isoformat(),show_form=request.method=='POST' or bool(account_id) or request.args.get('view')!='list'),status

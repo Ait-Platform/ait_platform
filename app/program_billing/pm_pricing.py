@@ -1,0 +1,324 @@
+"""Property Management automatic classification, portfolio identification & pricing engine.
+
+Implements AIT's three-tier Property Management pricing model:
+- Basic: one independent client portfolio without Utilities Management (50 tokens/month).
+- Comprehensive: one independent client portfolio using Utilities Management (75 tokens/month).
+- Commercial: weighted pricing for multiple independent client portfolios
+  (first client 100%, every additional independent client 50%).
+
+All monetary/token arithmetic uses exact ``Decimal`` — fractional tariffs (e.g. 37.50)
+are never rounded. Collective Owner display names never determine billing identity.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Dict, FrozenSet, List, Optional, Tuple
+
+from sqlalchemy import text
+
+from app.program_pricing import (
+    TierTariffConfig,
+    ensure_programme_tier_tariffs,
+    format_tokens,
+    load_programme_tier_config,
+    q2,
+)
+
+PM_PROGRAM_SLUG = "billing"
+
+
+def pm_pricing_config(session=None, *, seed: bool = True) -> TierTariffConfig:
+    return load_programme_tier_config(PM_PROGRAM_SLUG, session=session, seed=seed)
+
+
+def ensure_pm_pricing_tariffs(session=None) -> bool:
+    return ensure_programme_tier_tariffs(PM_PROGRAM_SLUG, session=session)
+
+
+def _table_exists(name: str, session) -> bool:
+    try:
+        return session.execute(text("SELECT to_regclass(:name)"), {"name": name}).scalar() is not None
+    except Exception:
+        return False
+
+
+def _table_columns(name: str, session) -> set:
+    try:
+        rows = session.execute(
+            text("SELECT column_name FROM information_schema.columns WHERE table_name = :t"),
+            {"t": name},
+        ).scalars().all()
+        return set(rows)
+    except Exception:
+        return set()
+
+
+def _owner_identity_key(row: dict) -> str:
+    """Stable legal identity key for a registered owner (never uses Collective Owner display name)."""
+    id_num = "".join(str(row.get("identity_number") or "").split()).lower()
+    id_type = str(row.get("identity_type") or "").strip().lower()
+    if id_num:
+        return f"id:{id_type}:{id_num}"
+    return f"owner:{int(row['owner_id'])}"
+
+
+def _active_property_rows(manager_id: int, session) -> List[dict]:
+    if not _table_exists("bil_property", session):
+        return []
+    cols = _table_columns("bil_property", session)
+    archived_filter = "AND COALESCE(is_archived, false) = false" if "is_archived" in cols else ""
+    rows = session.execute(
+        text(f"""
+            SELECT id, name
+            FROM bil_property
+            WHERE manager_id = :u {archived_filter}
+            ORDER BY id ASC
+        """),
+        {"u": int(manager_id)},
+    ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def _owners_by_property(property_ids: List[int], session) -> Dict[int, List[dict]]:
+    if not property_ids:
+        return {}
+    if not (_table_exists("bil_property_ownership", session) and _table_exists("bil_owner_identity", session)):
+        return {}
+    a_cols = _table_columns("bil_property_ownership", session)
+    o_cols = _table_columns("bil_owner_identity", session)
+    if not ({"id", "property_id", "owner_id"} <= a_cols and {"id", "display_name"} <= o_cols):
+        return {}
+
+    filters = ["a.property_id = ANY(:pids)"]
+    if "supersedes_id" in a_cols:
+        filters.append("NOT EXISTS (SELECT 1 FROM bil_property_ownership newer WHERE newer.supersedes_id = a.id)")
+    if "effective_to" in a_cols:
+        filters.append("(a.effective_to IS NULL OR a.effective_to >= CURRENT_DATE)")
+    id_type_sql = "o.identity_type" if "identity_type" in o_cols else "'' AS identity_type"
+    id_num_sql = "o.identity_number" if "identity_number" in o_cols else "'' AS identity_number"
+
+    rows = session.execute(
+        text(f"""
+            SELECT a.property_id, a.owner_id, o.display_name, {id_type_sql}, {id_num_sql}
+            FROM bil_property_ownership a
+            JOIN bil_owner_identity o ON o.id = a.owner_id
+            WHERE {' AND '.join(filters)}
+            ORDER BY a.property_id ASC, a.owner_id ASC
+        """),
+        {"pids": [int(p) for p in property_ids]},
+    ).mappings().all()
+    grouped: Dict[int, List[dict]] = {}
+    for row in rows:
+        grouped.setdefault(int(row["property_id"]), []).append(dict(row))
+    return grouped
+
+
+def _utilities_counts_by_property(property_ids: List[int], session) -> Tuple[Dict[int, int], Dict[int, int]]:
+    meter_counts: Dict[int, int] = {}
+    account_counts: Dict[int, int] = {}
+    if not property_ids:
+        return meter_counts, account_counts
+    pids = [int(p) for p in property_ids]
+    if _table_exists("bil_meter", session):
+        m_cols = _table_columns("bil_meter", session)
+        status_sql = "AND COALESCE(lower(status), 'active') <> 'deleted'" if "status" in m_cols else ""
+        for r in session.execute(
+            text(f"""
+                SELECT property_id, COUNT(*)::int AS cnt
+                FROM bil_meter
+                WHERE property_id = ANY(:pids) {status_sql}
+                GROUP BY property_id
+            """),
+            {"pids": pids},
+        ).mappings().all():
+            meter_counts[int(r["property_id"])] = int(r["cnt"])
+    if _table_exists("bil_muni_account", session):
+        for r in session.execute(
+            text("""
+                SELECT property_id, COUNT(*)::int AS cnt
+                FROM bil_muni_account
+                WHERE property_id = ANY(:pids)
+                GROUP BY property_id
+            """),
+            {"pids": pids},
+        ).mappings().all():
+            account_counts[int(r["property_id"])] = int(r["cnt"])
+    return meter_counts, account_counts
+
+
+def classify_manager_portfolio(
+    manager_id: int,
+    session=None,
+    *,
+    config: Optional[TierTariffConfig] = None,
+    assume_utilities_property_id: Optional[int] = None,
+) -> dict:
+    """Compute live client portfolios, automatic tier classification, and exact monthly tariff.
+
+    - Preserves manager-level isolation.
+    - Groups properties owned by the same registered owner (or same joint-ownership set)
+      into one independent client portfolio.
+    - Ignores Collective Owner display names and tenant counts for client identification.
+    - Utilities Management is active for a client portfolio iff any property in that portfolio
+      has at least one registered meter or municipal account (never triggered by opening Utilities Hub).
+    """
+    if session is None:
+        from app.extensions import db
+        session = db.session
+    cfg = config or pm_pricing_config(session=session)
+    props = _active_property_rows(manager_id, session)
+    pids = [int(p["id"]) for p in props]
+    owners_map = _owners_by_property(pids, session)
+    meter_counts, account_counts = _utilities_counts_by_property(pids, session)
+
+    # Group properties by canonical legal ownership set.
+    buckets: Dict[Tuple[str, ...], dict] = {}
+    for prop in props:
+        pid = int(prop["id"])
+        prop_owners = owners_map.get(pid) or []
+        if prop_owners:
+            owner_keys = tuple(sorted({_owner_identity_key(o) for o in prop_owners}))
+            owner_names = []
+            seen_names = set()
+            for o in prop_owners:
+                nm = str(o.get("display_name") or "").strip()
+                if nm and nm not in seen_names:
+                    seen_names.add(nm)
+                    owner_names.append(nm)
+            portfolio_label = " & ".join(owner_names) if owner_names else prop["name"]
+        else:
+            owner_keys = (f"unassigned_property:{pid}",)
+            portfolio_label = prop["name"]
+
+        bucket = buckets.get(owner_keys)
+        if bucket is None:
+            bucket = {
+                "client_key": "|".join(owner_keys),
+                "label": portfolio_label,
+                "first_property_id": pid,
+                "properties": [],
+                "meter_count": 0,
+                "account_count": 0,
+                "has_utilities": False,
+            }
+            buckets[owner_keys] = bucket
+
+        m_cnt = meter_counts.get(pid, 0)
+        a_cnt = account_counts.get(pid, 0)
+        prop_uses_utilities = (m_cnt > 0 or a_cnt > 0 or (assume_utilities_property_id is not None and pid == int(assume_utilities_property_id)))
+        bucket["properties"].append({"id": pid, "name": prop["name"], "meter_count": m_cnt, "account_count": a_cnt})
+        bucket["meter_count"] += m_cnt
+        bucket["account_count"] += a_cnt
+        if prop_uses_utilities:
+            bucket["has_utilities"] = True
+
+    # Stable deterministic order: earliest active property id identifies the first chargeable client.
+    ordered_clients = sorted(buckets.values(), key=lambda b: (b["first_property_id"], b["client_key"]))
+
+    client_breakdown: List[dict] = []
+    total_ait_charge = Decimal("0.00")
+    total_standard = Decimal("0.00")
+    total_retained = Decimal("0.00")
+
+    for idx, client in enumerate(ordered_clients):
+        is_first = idx == 0
+        uses_utilities = bool(client["has_utilities"])
+        client_tier = "comprehensive" if uses_utilities else "basic"
+        client_tier_label = "Comprehensive" if uses_utilities else "Basic"
+        standard_tariff, ait_charge, retained = cfg.weighted_monthly_for(uses_utilities, is_first_client=is_first)
+        total_standard = q2(total_standard + standard_tariff)
+        total_ait_charge = q2(total_ait_charge + ait_charge)
+        total_retained = q2(total_retained + retained)
+        client_breakdown.append({
+            "index": idx + 1,
+            "is_first_client": is_first,
+            "client_key": client["client_key"],
+            "label": client["label"],
+            "property_ids": [p["id"] for p in client["properties"]],
+            "property_names": [p["name"] for p in client["properties"]],
+            "property_count": len(client["properties"]),
+            "meter_count": client["meter_count"],
+            "account_count": client["account_count"],
+            "uses_utilities": uses_utilities,
+            "tier": client_tier,
+            "tier_label": client_tier_label,
+            "weight_pct": 100 if is_first else cfg.commercial_additional_rate_pct,
+            "standard_tariff": standard_tariff,
+            "standard_tariff_display": format_tokens(standard_tariff),
+            "ait_charge": ait_charge,
+            "ait_charge_display": format_tokens(ait_charge),
+            "retained_portion": retained,
+            "retained_portion_display": format_tokens(retained),
+        })
+
+    client_count = len(client_breakdown)
+    if client_count >= 2:
+        classification = "commercial"
+        classification_label = "Commercial"
+    elif client_count == 1 and client_breakdown[0]["uses_utilities"]:
+        classification = "comprehensive"
+        classification_label = "Comprehensive"
+    else:
+        classification = "basic"
+        classification_label = "Basic"
+
+    # A newly registered manager with 0 properties yet classifies as Basic (50 tokens/month baseline).
+    if client_count == 0:
+        total_ait_charge = q2(cfg.basic_monthly_tokens)
+        total_standard = q2(cfg.basic_monthly_tokens)
+        total_retained = Decimal("0.00")
+
+    return {
+        "manager_id": int(manager_id),
+        "classification": classification,
+        "classification_label": classification_label,
+        "independent_client_count": client_count,
+        "property_count": len(props),
+        "uses_utilities": any(c["uses_utilities"] for c in client_breakdown),
+        "monthly_tariff": total_ait_charge,
+        "monthly_tariff_display": format_tokens(total_ait_charge),
+        "standard_total": total_standard,
+        "standard_total_display": format_tokens(total_standard),
+        "retained_total": total_retained,
+        "retained_total_display": format_tokens(total_retained),
+        "clients": client_breakdown,
+        "config": cfg.to_dict(),
+    }
+
+
+def utilities_activation_impact(manager_id: int, property_id: int, session=None) -> dict:
+    """Return pricing-implication details before committing a first meter or municipal account on a property."""
+    if session is None:
+        from app.extensions import db
+        session = db.session
+    cfg = pm_pricing_config(session=session)
+    before = classify_manager_portfolio(manager_id, session=session, config=cfg)
+    pid = int(property_id)
+    current_client = next((c for c in before["clients"] if pid in c["property_ids"]), None)
+    if current_client is not None and current_client["uses_utilities"]:
+        return {
+            "will_reclassify": False,
+            "property_id": pid,
+            "before": before,
+            "after": before,
+            "client_before": current_client,
+            "client_after": current_client,
+        }
+    after = classify_manager_portfolio(manager_id, session=session, config=cfg, assume_utilities_property_id=pid)
+    after_client = next((c for c in after["clients"] if pid in c["property_ids"]), None)
+    return {
+        "will_reclassify": True,
+        "property_id": pid,
+        "before": before,
+        "after": after,
+        "client_before": current_client,
+        "client_after": after_client,
+        "before_client_charge": current_client["ait_charge_display"] if current_client else format_tokens(cfg.basic_monthly_tokens),
+        "after_client_charge": after_client["ait_charge_display"] if after_client else format_tokens(cfg.comprehensive_monthly_tokens),
+        "before_total": before["monthly_tariff_display"],
+        "after_total": after["monthly_tariff_display"],
+        "before_classification": before["classification_label"],
+        "after_classification": after["classification_label"],
+        "is_additional_commercial_client": bool(after_client and not after_client["is_first_client"]),
+    }

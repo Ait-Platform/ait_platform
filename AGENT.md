@@ -3906,3 +3906,22 @@ Implemented as one focused update starting from `1c97f7ef` (**zero new database 
   - Added **Manual Utility Charge** (`Date | Utility Description | Amount | Post to Ledger`) on Utilities Hub for unsupported municipalities and countries, delegating directly to existing `lease_soa_posting.post()` (`bil_tenant_ledger` — zero parallel ledger, full duplicate/authorisation/finalisation safety, never creates meters/accounts or triggers Comprehensive classification).
 - **Focused Verification:** Python AST + Jinja2 parse + `git diff --check` + `tests/test_pm_international_and_refinements.py`, `tests/test_geo_reference_architecture.py`, and `tests/test_pm_dynamic_pricing_and_navigation.py` (**7/7 passed** in `10.08s` on guarded local TEMP PostgreSQL `ait_local_db`).
 **Preserved on HOLD:** ProTrade, BOQ, Franchise, RCM, and Folder Management.
+
+
+## Property-Level Country Persistence — Alembic Migration `geo_ref_002` - 5 December 2026
+
+Implemented as one focused update starting from `229bb3d4` (**migration `geo_ref_002` created and verified locally for upgrade, backfill, downgrade and re-upgrade; NOT executed against production; completed production migration `geo_ref_001`, pricing config, wallet balances, and Paystack untouched**):
+- **Alembic Migration (`migrations/versions/geo_ref_002.py`):**
+  - `revision = "geo_ref_002"`, `down_revision = "geo_ref_001"`, existing branch `geo_reference` (no new tables).
+  - Extends `bil_property` with nullable `country_code VARCHAR(2)`, FK `fk_bil_property_country_code` → `ref_country_currency.alpha2` (`ON DELETE RESTRICT`), and index `ix_bil_property_country_code`.
+  - **Existing property backfill:** Populates `bil_property.country_code = upper(p.country_code)` strictly via `bil_property.municipality_id → ref_municipality → ref_province.country_code` (assigning `'ZA'` to production properties 26 & 27). Leaves properties without a confirmed municipality `NULL` (never inferred from manager enrolment or session).
+  - **Reversible downgrade:** `alembic -c migrations/alembic.ini downgrade geo_ref_001` cleanly removes index, FK, and `country_code` while preserving `geo_ref_001`, `municipality_id`, and all property/financial records.
+  - **Zero-downtime pre-migration compatibility:** `bil_property.country_code` continues to be accessed via schema-checked SQL (`app/geo_service.py:property_country_column_exists()`) so deploying before running `geo_ref_002` in production cannot fail `INSERT INTO bil_property`.
+- **Application Consistency Hardening (`app/program_billing/property_management.py`):**
+  - Explicitly rejects inconsistent `country_code` + `province_id` / `municipality_id` combinations (HTTP `400`) when a selected country has no populated province/municipality reference data (e.g., submitting `country_code='BW'` with SA province/municipality on Create or Edit Property), while continuing to default Create Property to the user's enrolled country, allow multi-country portfolios under one manager, retain SA `Country → Province → Municipality`, preserve country assignments across sessions, and retain eThekwini automated utilities and manual utility charges for unsupported municipalities/countries.
+- **Local Migration & Focused Verification:**
+  - Local `ait_local_db` cycle (`upgrade geo_ref_002` → `downgrade geo_ref_001` → re-`upgrade geo_ref_002`): `Almond` (22) → `ETH` / `ZA`, `Dale` (32) → `ETH` / `ZA`, `Almdal` (33) → `NULL` / `NULL`.
+  - Automated tests (`tests/test_geo_ref_002.py`, `tests/test_pm_international_and_refinements.py`, `tests/test_geo_reference_architecture.py`): **6/6 passed** (`OK` in `10.69s`) on guarded local TEMP PostgreSQL, including simulated production properties 26 & 27 backfill (`ZA`), unassigned property (`NULL`), FK restriction, downgrade/re-upgrade, SA/Botswana CRUD & editing, inconsistent-combination rejection, fresh-session persistence, manager isolation, eThekwini automated utilities, and Botswana manual utility charge posting.
+- **Exact production migration command (after deployment & DB backup):**
+  - `alembic -c migrations/alembic.ini upgrade geo_ref_002` (rollback: `alembic -c migrations/alembic.ini downgrade geo_ref_001`)
+**Preserved on HOLD:** About page pastel backgrounds, Token Wallet redesign, Admin Platform Token Tariffs redesign, Monthly token billing activation, ProTrade, BOQ, Franchise, RCM, and Folder Management.

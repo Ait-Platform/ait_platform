@@ -170,8 +170,9 @@ class GeoReferenceArchitectureTests(unittest.TestCase):
             if tbl == "universal_signup_bonus":
                 db.session.execute(text('ALTER TABLE pg_temp."universal_signup_bonus" ADD UNIQUE (program_slug)'))
 
-        # Drop municipality_id if cloned from already-migrated local public.bil_property
+        # Drop geo columns if cloned from already-migrated local public.bil_property
         # so geo_ref_001 upgrade exercises the exact pre-migration -> migrated transition!
+        db.session.execute(text('ALTER TABLE pg_temp."bil_property" DROP COLUMN IF EXISTS country_code'))
         db.session.execute(text('ALTER TABLE pg_temp."bil_property" DROP COLUMN IF EXISTS municipality_id'))
         db.session.execute(text('ALTER TABLE pg_temp."ref_country_currency" ADD PRIMARY KEY (alpha2)'))
         db.session.execute(text("SET search_path TO pg_temp;"))

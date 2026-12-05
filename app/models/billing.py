@@ -69,7 +69,8 @@ class BilProperty(db.Model):
     # Archiving
     is_archived = db.Column(db.Boolean, default=False)
 
-    # Geographical reference (deferred for zero-downtime compatibility prior to geo_ref_001 migration)
+    # Geographical reference (`municipality_id` live via geo_ref_001; `country_code` added in geo_ref_002
+    # and accessed via schema-checked SQL in app/geo_service.py so INSERT stays zero-downtime pre-migration safe)
     municipality_id = db.deferred(
         db.Column(db.Integer, db.ForeignKey('ref_municipality.id', ondelete='RESTRICT'), nullable=True)
     )

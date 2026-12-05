@@ -220,18 +220,9 @@ class PMInternationalAndRefinementsTests(unittest.TestCase):
         db.session.execute(text("CREATE UNIQUE INDEX uq_pm_ledger_opening ON pg_temp.bil_tenant_ledger (tenant_id) WHERE kind = 'opening_balance'"))
         db.session.execute(text("CREATE UNIQUE INDEX uq_pm_ledger_dc_ref ON pg_temp.bil_tenant_ledger (ref) WHERE ref IS NOT NULL"))
 
-        # Ensure pg_temp.bil_property starts cleanly without municipality_id before applying geo_ref_001
-        has_muni_col = db.session.execute(
-            text("""
-                SELECT EXISTS(
-                    SELECT 1 FROM pg_attribute
-                     WHERE attrelid = 'pg_temp.bil_property'::regclass
-                       AND attname = 'municipality_id' AND NOT attisdropped
-                )
-            """)
-        ).scalar()
-        if has_muni_col:
-            db.session.execute(text("ALTER TABLE pg_temp.bil_property DROP COLUMN municipality_id"))
+        # Ensure pg_temp.bil_property starts cleanly without geo columns before applying geo_ref_001
+        db.session.execute(text("ALTER TABLE pg_temp.bil_property DROP COLUMN IF EXISTS country_code"))
+        db.session.execute(text("ALTER TABLE pg_temp.bil_property DROP COLUMN IF EXISTS municipality_id"))
 
         db.session.execute(text("SET search_path TO pg_temp;"))
         db.session.execute(text("""

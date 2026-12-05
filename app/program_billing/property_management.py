@@ -177,9 +177,12 @@ def property_owner_page():
                     )
                 else:
                     # Country has no populated province/municipality reference data yet:
-                    # allow property creation without requiring SA province/municipality.
-                    selected_province_id = ""
-                    selected_municipality_id = ""
+                    # allow property creation without requiring SA province/municipality,
+                    # but reject any inconsistent province/municipality submission.
+                    if selected_province_id or selected_municipality_id:
+                        raise ValueError(
+                            "Province and municipality cannot be assigned for a country without matching reference data."
+                        )
                     validated_muni = None
             except ValueError as exc:
                 error = str(exc)
@@ -328,8 +331,10 @@ def property_edit(property_id):
                         db_session=db.session,
                     )
                 else:
-                    selected_province_id = ""
-                    selected_municipality_id = ""
+                    if selected_province_id or selected_municipality_id:
+                        raise ValueError(
+                            "Province and municipality cannot be assigned for a country without matching reference data."
+                        )
                     validated_muni = None
             except ValueError as exc:
                 error = str(exc)

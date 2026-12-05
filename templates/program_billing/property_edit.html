@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block title %}Edit Property | Property & Owner{% endblock %}
+{% block title %}Edit Property | Property &amp; Owner{% endblock %}
 {% block flashes %}{% endblock %}
 {% block content %}
 <div class="mx-auto max-w-5xl px-4 py-10">
@@ -7,11 +7,44 @@
     <div class="h-2 bg-orange-500"></div>
     <div class="p-6">
       {% include "partials/flash_messages.html" %}
-      <div class="flex items-center justify-between gap-4"><h1 class="text-2xl font-semibold text-slate-900">Edit Property: {{ property.name }}</h1><a href="{{ url_for('billing_bp.property_owner') }}" class="rounded-lg bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700">Back</a></div>
-      {% if error %}<p role="alert" class="mb-4 text-sm text-red-700">{{ error }}</p>{% endif %}
-      <form method="POST" action="{{ url_for('billing_bp.property_edit', property_id=property.id) }}">
+      <div class="flex items-center justify-between gap-4">
+        <h1 class="text-2xl font-semibold text-slate-900">Edit Property: {{ property.name }}</h1>
+        <a href="{{ url_for('billing_bp.property_owner') }}" class="rounded-lg bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition">Back</a>
+      </div>
+      {% if error %}<p role="alert" class="mt-4 text-sm text-red-700">{{ error }}</p>{% endif %}
+      <form method="POST" action="{{ url_for('billing_bp.property_edit', property_id=property.id) }}" class="mt-4">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div class="mb-6 flex justify-end"><button type="submit" class="rounded-lg bg-orange-600 px-4 py-2 font-semibold text-white hover:bg-orange-700">Save Changes</button></div>
+        <div class="mb-6 flex justify-end"><button type="submit" class="rounded-lg bg-orange-600 px-4 py-2 font-semibold text-white hover:bg-orange-700 transition">Save Changes</button></div>
+
+        {% if geo_ready %}
+        <div class="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <h2 class="mb-3 text-base font-semibold text-slate-900">Property Location</h2>
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div>
+              <span class="mb-1.5 block text-sm font-semibold text-slate-700">Country</span>
+              <div id="edit-country-fixed" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800">
+                {{ country_name or 'South Africa' }}
+              </div>
+            </div>
+            <div>
+              <label for="edit-province" class="mb-1.5 block text-sm font-semibold text-slate-700">Select Province</label>
+              <select id="edit-province" name="province_id" required class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
+                <option value="">Select Province...</option>
+                {% for prov in provinces %}
+                  <option value="{{ prov.id }}" {% if selected_province_id|string == prov.id|string %}selected{% endif %}>{{ prov.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label for="edit-municipality" class="mb-1.5 block text-sm font-semibold text-slate-700">Select Municipality</label>
+              <select id="edit-municipality" name="municipality_id" required data-selected-municipality="{{ selected_municipality_id or '' }}" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
+                <option value="">Select a province first...</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        {% endif %}
+
         <h2 class="mb-4 text-lg font-semibold">Property Details</h2>
         <label class="mb-4 flex items-center gap-2"><input type="checkbox" name="active" {% if not property.is_archived %}checked{% endif %}>Active</label>
         <label for="edit-name" class="mb-2 block text-sm font-semibold">Property name</label>
@@ -20,4 +53,58 @@
     </div>
   </div>
 </div>
+{% if geo_ready %}
+<script id="pm-edit-geo-municipalities-data" type="application/json">{{ (municipalities_by_province or {})|tojson }}</script>
+<script>
+(function () {
+  const provinceSelect = document.getElementById('edit-province');
+  const muniSelect = document.getElementById('edit-municipality');
+  const dataEl = document.getElementById('pm-edit-geo-municipalities-data');
+  if (!provinceSelect || !muniSelect || !dataEl) return;
+
+  const muniMap = JSON.parse(dataEl.textContent || '{}');
+  function populateMunicipalities(provinceId, selectedId) {
+    muniSelect.innerHTML = '';
+    const list = muniMap[String(provinceId || '')] || [];
+    if (!provinceId || list.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'Select a province first...';
+      muniSelect.appendChild(opt);
+      return;
+    }
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Select Municipality...';
+    muniSelect.appendChild(placeholder);
+
+    const metros = list.filter(m => m.municipality_type === 'metropolitan');
+    const locals = list.filter(m => m.municipality_type === 'local');
+
+    function appendGroup(label, items) {
+      if (!items.length) return;
+      const grp = document.createElement('optgroup');
+      grp.label = label;
+      for (const m of items) {
+        const opt = document.createElement('option');
+        opt.value = String(m.id);
+        opt.textContent = m.display_label || m.name;
+        if (selectedId && String(selectedId) === String(m.id)) {
+          opt.selected = true;
+        }
+        grp.appendChild(opt);
+      }
+      muniSelect.appendChild(grp);
+    }
+    appendGroup('Metropolitan Municipalities', metros);
+    appendGroup('Local Municipalities', locals);
+  }
+
+  provinceSelect.addEventListener('change', function () {
+    populateMunicipalities(provinceSelect.value, '');
+  });
+  populateMunicipalities(provinceSelect.value, muniSelect.dataset.selectedMunicipality || '');
+})();
+</script>
+{% endif %}
 {% endblock %}

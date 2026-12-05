@@ -4,8 +4,6 @@
 
 {% block content %}
 {% set p = pm_pricing %}
-{% set selected_municipality = selected_municipality or '' %}
-{% set municipality_options = municipality_options or [('ethekwini', 'eThekwini Municipality'), ('other', 'Other Municipality')] %}
 <div class="max-w-5xl mx-auto px-4 py-8">
 
   <!-- Single Main Tile -->
@@ -25,8 +23,8 @@
         </a>
       </div>
 
-      <!-- Fixed Country/Currency & Municipality Selection -->
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 bg-slate-50 p-5 rounded-xl border border-slate-200 items-end">
+      <!-- Fixed Country & Currency -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-5 rounded-xl border border-slate-200">
         <div>
           <span class="block text-xs font-semibold uppercase tracking-wide text-slate-500">Country</span>
           <div id="pm-fixed-country" class="mt-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-800">
@@ -39,24 +37,7 @@
             ZAR
           </div>
         </div>
-        <div>
-          <label for="pm_municipality_selector" class="block text-xs font-semibold uppercase tracking-wide text-slate-700">
-            Select Municipality
-          </label>
-          <select id="pm_municipality_selector" name="municipality"
-                  class="mt-1.5 w-full rounded-lg border-2 border-sky-400 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 shadow-sm focus:border-orange-500 focus:ring-orange-500 transition-colors">
-            <option value="" {% if not selected_municipality %}selected{% endif %} disabled>Select Municipality...</option>
-            {% for code, label in municipality_options %}
-              <option value="{{ code }}" {% if selected_municipality == code %}selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-          </select>
-        </div>
       </div>
-
-      <p id="pm-other-municipality-note"
-         class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 {% if selected_municipality != 'other' %}hidden{% endif %}">
-        Automated municipal tariff calculations, reconciliation and METSOA are currently configured for eThekwini Municipality. In other municipalities, you can use Property Management and capture independently calculated utility charges directly in your tenants' ledgers.
-      </p>
 
       <!-- Registration Offer (Prominent, Once Only) -->
       <div id="pm-registration-offer" class="rounded-xl border border-orange-200 bg-orange-50 px-6 py-4 text-center">
@@ -112,7 +93,7 @@
       <!-- CTA -->
       <div class="border-t border-slate-100 pt-6 text-center">
         <a id="register_btn"
-           href="{{ url_for('auth_bp.register', subject='billing', next=url_for('billing_bp.learner_dashboard'), country_code='ZA', municipality=selected_municipality) if selected_municipality else url_for('auth_bp.register', subject='billing', next=url_for('billing_bp.learner_dashboard'), country_code='ZA') }}"
+           href="{{ url_for('auth_bp.register', subject='billing', next=url_for('billing_bp.learner_dashboard'), country_code='ZA') }}"
            class="inline-block bg-orange-600 text-white py-3 px-8 rounded-xl font-bold text-lg hover:bg-orange-700 transition shadow-sm">
           Register &amp; Get Started
         </a>
@@ -127,55 +108,4 @@
   </div>
 
 </div>
-{% endblock %}
-
-{% block scripts %}
-  <script>
-    document.addEventListener('DOMContentLoaded', function() {
-      const selector = document.getElementById('pm_municipality_selector');
-      const registerBtn = document.getElementById('register_btn');
-      const otherNote = document.getElementById('pm-other-municipality-note');
-      const baseUrl = "{{ url_for('auth_bp.register') }}";
-      const nextUrl = "{{ url_for('billing_bp.learner_dashboard') }}";
-
-      function syncMunicipalityState() {
-        const muni = selector ? String(selector.value || '').trim().toLowerCase() : '';
-        if (otherNote) {
-          otherNote.classList.toggle('hidden', muni !== 'other');
-        }
-        if (registerBtn) {
-          let href = `${baseUrl}?subject=billing&next=${encodeURIComponent(nextUrl)}&country_code=ZA`;
-          if (muni) {
-            href += `&municipality=${encodeURIComponent(muni)}`;
-          }
-          registerBtn.href = href;
-        }
-      }
-
-      if (selector) {
-        selector.addEventListener('change', function() {
-          selector.classList.remove('border-red-500');
-          selector.classList.add('border-sky-400');
-          syncMunicipalityState();
-        });
-      }
-
-      if (registerBtn) {
-        registerBtn.addEventListener('click', function(e) {
-          if (selector && !selector.value) {
-            e.preventDefault();
-            selector.classList.remove('border-sky-400');
-            selector.classList.add('border-red-500');
-            selector.focus();
-            alert("Please select your municipality before registering.");
-          } else {
-            syncMunicipalityState();
-          }
-        });
-      }
-
-      syncMunicipalityState();
-      window.addEventListener('pageshow', syncMunicipalityState);
-    });
-  </script>
 {% endblock %}

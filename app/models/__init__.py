@@ -77,3 +77,6 @@ from .password_reset_email import PasswordResetRequest, PasswordResetSend
 
 from .retire_payments import RetirementRegistrationOrder, RetirementHomeWallet, RetirementHomeCredit
 __all__.extend(['RetirementRegistrationOrder','RetirementHomeWallet','RetirementHomeCredit'])
+
+from .geo import RefProvince, RefMunicipality, RefMunicipalityBillingConfig
+__all__.extend(['RefProvince', 'RefMunicipality', 'RefMunicipalityBillingConfig'])

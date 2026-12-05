@@ -103,8 +103,7 @@ def billing_about():
 @billing_bp.route('/billing/price')
 def billing_price():
     from app.models.auth import AuthSubject
-    from flask import request, session
-    from flask_login import current_user
+    from flask import session
 
     subject = AuthSubject.query.filter(db.func.lower(AuthSubject.slug) == 'billing').first()
     if not subject:
@@ -112,11 +111,8 @@ def billing_price():
         return redirect(url_for('public_bp.welcome'))
 
     from app.program_billing.pm_municipality import (
-        MUNICIPALITY_OPTIONS,
         PM_LAUNCH_COUNTRY_CODE,
         PM_LAUNCH_CURRENCY_CODE,
-        get_user_registration_municipality,
-        normalize_municipality,
     )
     from app.program_billing.pm_pricing import (
         pm_pricing_config,
@@ -127,18 +123,6 @@ def billing_price():
     # the underlying international country/currency resolver for future expansion.
     country_code = PM_LAUNCH_COUNTRY_CODE
     session["country_code"] = country_code
-
-    selected_municipality = normalize_municipality(
-        request.args.get("municipality") or session.get("pm_municipality")
-    )
-    if not selected_municipality and current_user.is_authenticated:
-        selected_municipality = get_user_registration_municipality(
-            current_user.id,
-            session_dict=session,
-            db_session=db.session,
-        )
-    if selected_municipality:
-        session["pm_municipality"] = selected_municipality
 
     pm_currency = resolve_pm_local_currency(
         country_code=country_code,
@@ -154,9 +138,32 @@ def billing_price():
         subject=subject,
         pm_pricing=pm_pricing,
         pm_currency=pm_currency,
-        selected_municipality=selected_municipality,
-        municipality_options=MUNICIPALITY_OPTIONS,
     )
+
+
+@billing_bp.get('/billing/api/geo/municipalities')
+@login_required
+def pm_geo_municipalities():
+    """Read-only authenticated endpoint returning property-selectable municipalities grouped by province."""
+    from app.geo_service import (
+        DEFAULT_COUNTRY_CODE,
+        list_provinces,
+        list_selectable_municipalities_by_province,
+    )
+    province_id = request.args.get("province_id", type=int)
+    provinces = list_provinces(DEFAULT_COUNTRY_CODE, db_session=db.session)
+    grouped = list_selectable_municipalities_by_province(DEFAULT_COUNTRY_CODE, db_session=db.session)
+    if province_id is not None:
+        return jsonify({
+            "country_code": DEFAULT_COUNTRY_CODE,
+            "province_id": province_id,
+            "municipalities": grouped.get(province_id, []),
+        })
+    return jsonify({
+        "country_code": DEFAULT_COUNTRY_CODE,
+        "provinces": provinces,
+        "municipalities_by_province": {str(k): v for k, v in grouped.items()},
+    })
 
 @billing_bp.get("/billing/portfolio")
 @login_required
@@ -2940,12 +2947,8 @@ def utilities_hub():
     import re
     from .metsoa_setup_safety import property_scope
     from .pm_municipality import (
-        MUNICIPALITY_OPTIONS,
         UNSUPPORTED_MUNICIPALITY_MESSAGE,
-        municipality_label,
-        municipality_supports_automated_utilities,
-        resolve_property_municipality,
-        set_property_municipality_override,
+        get_property_municipality_context,
     )
     values=request.form if request.method=='POST' else request.args
     if len(values.getlist('property_id'))>1:abort(400)
@@ -2959,26 +2962,20 @@ def utilities_hub():
     properties=BilProperty.query.filter_by(manager_id=current_user.id).all() if not selected_property else []
     month=values.get('billing_month') or datetime.now().strftime('%Y-%m')
     if not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',month):month=datetime.now().strftime('%Y-%m')
-    property_municipality = None
+    muni_ctx = None
     automated_utilities_supported = True
     if selected_property:
-        property_municipality = resolve_property_municipality(selected_property.id, user_id=current_user.id)
-        automated_utilities_supported = municipality_supports_automated_utilities(property_municipality)
+        muni_ctx = get_property_municipality_context(selected_property.id, db_session=db.session)
+        automated_utilities_supported = bool(muni_ctx["automated_billing_supported"])
     if request.method=='POST':
         action=values.get('action')
         if not selected_property:
             flash('Select a property before opening Utilities.','warning')
             return redirect(url_for('billing_bp.utilities_hub',billing_month=month))
-        if action=='set_municipality':
-            updated_muni = set_property_municipality_override(selected_property.id, values.get('municipality'))
-            if not updated_muni:
-                abort(400, description='Select a valid municipality.')
-            flash(f'Property municipality set to {municipality_label(updated_muni)}.', 'info')
-            return redirect(url_for('billing_bp.utilities_hub', property_id=selected_property.id, billing_month=month))
         targets={'readings':'property_hub','consumption':'consumption_review','metsoa':'metsoa','exceptions':'exception_metsoa','setup':'setup_wizard','accounts':'municipal_accounts','arrangements':'municipal_payment_arrangements'}
         if action not in targets:abort(400)
         if not automated_utilities_supported:
-            flash(UNSUPPORTED_MUNICIPALITY_MESSAGE, 'warning')
+            flash((muni_ctx or {}).get('message') or UNSUPPORTED_MUNICIPALITY_MESSAGE, 'warning')
             return redirect(url_for('billing_bp.utilities_hub', property_id=selected_property.id, billing_month=month))
         if action=='arrangements':
             from .municipal_arrangements import scope
@@ -2992,11 +2989,10 @@ def utilities_hub():
         properties=properties,
         selected_property=selected_property,
         current_month=month,
-        property_municipality=property_municipality,
-        property_municipality_label=municipality_label(property_municipality) if property_municipality else None,
+        property_municipality_label=(muni_ctx or {}).get('display_label'),
+        property_municipality_assigned=(muni_ctx or {}).get('assigned', True),
         automated_utilities_supported=automated_utilities_supported,
-        municipality_options=MUNICIPALITY_OPTIONS,
-        unsupported_municipality_message=UNSUPPORTED_MUNICIPALITY_MESSAGE,
+        unsupported_municipality_message=(muni_ctx or {}).get('message') or UNSUPPORTED_MUNICIPALITY_MESSAGE,
     )
 
 @billing_bp.route("/billing/utilities/<int:property_id>/consumption/<month>")

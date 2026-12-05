@@ -11,14 +11,13 @@ def activate_pm_enrollment(
     enrollment_id: int,
     country_code: str | None = None,
     local_currency: str | None = None,
-    municipality: str | None = None,
 ) -> None:
-    """Activate a Property Management enrollment while preserving selected country, currency and municipality.
+    """Activate a Property Management enrollment while preserving selected country and currency.
 
     Resolves currency strictly from ref_country_currency when country_code is supplied.
     Never silently defaults country_code to 'ZA' or local_currency to 'ZAR'.
-    Persists registration municipality in `price_version` (`pm-tariff:<municipality>`)
-    without requiring a schema migration.
+    Preserves legitimate pricing-version information without storing municipality data
+    on user_enrollment.
     """
     cc = (country_code or "").strip().upper() or None
     if cc and (len(cc) != 2 or not cc.isalpha()):
@@ -32,13 +31,6 @@ def activate_pm_enrollment(
         from app.program_billing.pm_pricing import resolve_pm_local_currency
         cur = resolve_pm_local_currency(country_code=cc, session=db.session)["currency_code"]
 
-    from app.program_billing.pm_municipality import (
-        encode_enrollment_municipality,
-        normalize_municipality,
-    )
-    muni = normalize_municipality(municipality)
-    price_ver = encode_enrollment_municipality(muni) if muni else None
-
     db.session.execute(
         text(
             """
@@ -47,13 +39,13 @@ def activate_pm_enrollment(
                    local_currency      = COALESCE(:cur, local_currency),
                    local_amount_cents  = COALESCE(local_amount_cents, 0),
                    zar_amount_cents    = COALESCE(zar_amount_cents, 0),
-                   price_version       = COALESCE(:pv, price_version, 'pm-tariff'),
+                   price_version       = COALESCE(price_version, 'pm-tariff'),
                    price_locked_at     = COALESCE(price_locked_at, CURRENT_TIMESTAMP),
                    status              = 'active'
              WHERE id = :eid
             """
         ),
-        {"eid": enrollment_id, "cc": cc, "cur": cur, "pv": price_ver},
+        {"eid": enrollment_id, "cc": cc, "cur": cur},
     )
     db.session.commit()
 

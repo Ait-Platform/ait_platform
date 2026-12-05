@@ -154,15 +154,6 @@ def start_registration():
         session["country_code"] = country_code
         session.modified = True
 
-    municipality = (request.args.get("municipality") or "").strip().lower() or None
-    if municipality and subject_slug in ("billing", "metro_billing"):
-        from app.program_billing.pm_municipality import normalize_municipality
-        municipality = normalize_municipality(municipality)
-        if municipality:
-            ctx["municipality"] = municipality
-            session["pm_municipality"] = municipality
-            session.modified = True
-
     reg_params = {
         "role": role,
         "subject": subject_slug,
@@ -170,8 +161,6 @@ def start_registration():
     }
     if country_code:
         reg_params["country_code"] = country_code
-    if municipality and subject_slug in ("billing", "metro_billing"):
-        reg_params["municipality"] = municipality
 
     return redirect(url_for("auth_bp.register", **reg_params))
 
@@ -246,28 +235,13 @@ def register():
             or session.get("country_code")
             or ""
         ).strip().upper() or None
-        municipality = None
-        if subject in ("billing", "metro_billing"):
-            from app.program_billing.pm_municipality import (
-                PM_LAUNCH_COUNTRY_CODE,
-                normalize_municipality,
-            )
-            if not country_code:
-                country_code = PM_LAUNCH_COUNTRY_CODE
-            municipality = normalize_municipality(
-                request.args.get("municipality")
-                or (session.get("reg_ctx") or {}).get("municipality")
-                or session.get("pm_municipality")
-            )
-            if municipality:
-                session["pm_municipality"] = municipality
+        if subject in ("billing", "metro_billing") and not country_code:
+            from app.program_billing.pm_municipality import PM_LAUNCH_COUNTRY_CODE
+            country_code = PM_LAUNCH_COUNTRY_CODE
         if country_code:
             session["country_code"] = country_code
             session.modified = True
         _save_reg_ctx(role, subject, "", "", next_url, country_code=country_code)
-        if municipality:
-            session["reg_ctx"]["municipality"] = municipality
-            session.modified = True
         
         # Pull quote baton from session if it matches this subject (PM pricing is independent of subject_country_price)
         if subject not in ("billing", "metro_billing") and session.get("subject_slug") == subject and session.get("zar_amount_cents"):
@@ -299,7 +273,6 @@ def register():
             next_url=next_url,
             price_id=request.args.get("price_id") or session.get("price_id"),
             country_code=country_code,
-            municipality=municipality,
             values={},
         )
 
@@ -326,22 +299,9 @@ def register():
         or request.args.get("country_code")
         or ""
     ).strip().upper() or None
-    posted_municipality = None
-    if subject in ("billing", "metro_billing"):
-        from app.program_billing.pm_municipality import (
-            PM_LAUNCH_COUNTRY_CODE,
-            normalize_municipality,
-        )
-        if not posted_cc:
-            posted_cc = PM_LAUNCH_COUNTRY_CODE
-        posted_municipality = normalize_municipality(
-            request.form.get("municipality")
-            or (session.get("reg_ctx") or {}).get("municipality")
-            or session.get("pm_municipality")
-            or request.args.get("municipality")
-        )
-        if posted_municipality:
-            session["pm_municipality"] = posted_municipality
+    if subject in ("billing", "metro_billing") and not posted_cc:
+        from app.program_billing.pm_municipality import PM_LAUNCH_COUNTRY_CODE
+        posted_cc = PM_LAUNCH_COUNTRY_CODE
     if posted_cc:
         session["country_code"] = posted_cc
         session.modified = True
@@ -361,7 +321,6 @@ def register():
             subject=subject,
             next_url=next_url,
             country_code=posted_cc,
-            municipality=posted_municipality,
             values=values,
         ), 400
 
@@ -376,7 +335,6 @@ def register():
             subject=subject,
             next_url=next_url,
             country_code=posted_cc,
-            municipality=posted_municipality,
             values=values,
         ), 400
 
@@ -388,7 +346,6 @@ def register():
             subject=subject,
             next_url=next_url,
             country_code=posted_cc,
-            municipality=posted_municipality,
             values=values,
         )
 
@@ -425,7 +382,6 @@ def register():
             subject=subject,
             next_url=next_url,
             country_code=posted_cc,
-            municipality=posted_municipality,
             values=values,
         )
 
@@ -481,8 +437,6 @@ def register():
         next_url=next_url,
         country_code=cc,
     )
-    if posted_municipality:
-        session["reg_ctx"]["municipality"] = posted_municipality
     
     voucher = (request.form.get("voucher") or "").strip()
     session["reg_ctx"]["voucher"] = voucher
@@ -549,7 +503,6 @@ def register():
                 subject=subject,
                 next_url=next_url,
                 country_code=posted_cc,
-                municipality=posted_municipality,
                 values=values,
             )
 
@@ -562,11 +515,8 @@ def register():
 
     # go to decision screen
     decision_params = {"email": email_in, "subject": subject}
-    if subject in ("billing", "metro_billing"):
-        if cc:
-            decision_params["country_code"] = cc
-        if posted_municipality:
-            decision_params["municipality"] = posted_municipality
+    if subject in ("billing", "metro_billing") and cc:
+        decision_params["country_code"] = cc
     return redirect(url_for("auth_bp.register_decision", **decision_params))
 
 
@@ -716,10 +666,7 @@ def register_decision():
                 
                 # Activate enrollment and bypass payment
                 if subject in ("billing", "metro_billing"):
-                    from app.program_billing.pm_municipality import (
-                        PM_LAUNCH_COUNTRY_CODE,
-                        normalize_municipality,
-                    )
+                    from app.program_billing.pm_municipality import PM_LAUNCH_COUNTRY_CODE
                     pm_cc = (
                         (request.values.get("country_code") or "").strip().upper()
                         or (ctx.get("country_code") or "").strip().upper()
@@ -728,19 +675,11 @@ def register_decision():
                         or PM_LAUNCH_COUNTRY_CODE
                     )
                     pm_cur = ((ctx.get("quote") or {}).get("currency") or "").strip().upper() or None
-                    pm_muni = normalize_municipality(
-                        request.values.get("municipality")
-                        or ctx.get("municipality")
-                        or session.get("pm_municipality")
-                    )
                     activate_pm_enrollment(
                         enrollment_id,
                         country_code=pm_cc,
                         local_currency=pm_cur,
-                        municipality=pm_muni,
                     )
-                    if pm_muni:
-                        session["pm_municipality"] = pm_muni
                 else:
                     mark_loss_enrollment_free(enrollment_id)
                 session.pop("reg_ctx", None)
@@ -758,10 +697,7 @@ def register_decision():
                 # Don't bypass payment! Just let it fall through to the Paystack redirect below.
 
         if subject in ("billing", "metro_billing"):
-            from app.program_billing.pm_municipality import (
-                PM_LAUNCH_COUNTRY_CODE,
-                normalize_municipality,
-            )
+            from app.program_billing.pm_municipality import PM_LAUNCH_COUNTRY_CODE
             pm_cc = (
                 (request.values.get("country_code") or "").strip().upper()
                 or (ctx.get("country_code") or "").strip().upper()
@@ -770,21 +706,13 @@ def register_decision():
                 or PM_LAUNCH_COUNTRY_CODE
             )
             pm_cur = ((ctx.get("quote") or {}).get("currency") or "").strip().upper() or None
-            pm_muni = normalize_municipality(
-                request.values.get("municipality")
-                or ctx.get("municipality")
-                or session.get("pm_municipality")
-            )
             activate_pm_enrollment(
                 enrollment_id,
                 country_code=pm_cc,
                 local_currency=pm_cur,
-                municipality=pm_muni,
             )
             if pm_cc:
                 session["country_code"] = pm_cc
-            if pm_muni:
-                session["pm_municipality"] = pm_muni
             session.pop("reg_ctx", None)
             session.pop("just_paid_subject_id", None)
             return redirect(url_for("auth_bp.bridge_dashboard"))

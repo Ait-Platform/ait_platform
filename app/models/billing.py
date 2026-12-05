@@ -68,6 +68,11 @@ class BilProperty(db.Model):
     
     # Archiving
     is_archived = db.Column(db.Boolean, default=False)
+
+    # Geographical reference (deferred for zero-downtime compatibility prior to geo_ref_001 migration)
+    municipality_id = db.deferred(
+        db.Column(db.Integer, db.ForeignKey('ref_municipality.id', ondelete='RESTRICT'), nullable=True)
+    )
     
     meters = db.relationship('BilMeter', back_populates='property', cascade='all, delete-orphan')
     tenants = db.relationship('BilTenant', back_populates='property', cascade='all, delete-orphan')

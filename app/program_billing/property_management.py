@@ -67,16 +67,69 @@ def pm_hub_page():
     )
 
 
+def _geo_form_context():
+    from app.geo_service import (
+        DEFAULT_COUNTRY_CODE,
+        DEFAULT_COUNTRY_NAME,
+        full_geo_ready,
+        list_provinces,
+        list_selectable_municipalities_by_province,
+    )
+    ready = full_geo_ready(db.session)
+    if not ready:
+        return {
+            "geo_ready": False,
+            "country_code": DEFAULT_COUNTRY_CODE,
+            "country_name": DEFAULT_COUNTRY_NAME,
+            "provinces": [],
+            "municipalities_by_province": {},
+        }
+    provinces = list_provinces(DEFAULT_COUNTRY_CODE, db_session=db.session)
+    grouped = list_selectable_municipalities_by_province(DEFAULT_COUNTRY_CODE, db_session=db.session)
+    return {
+        "geo_ready": True,
+        "country_code": DEFAULT_COUNTRY_CODE,
+        "country_name": DEFAULT_COUNTRY_NAME,
+        "provinces": provinces,
+        "municipalities_by_province": {str(k): v for k, v in grouped.items()},
+    }
+
+
 def property_owner_page():
+    from app.geo_service import (
+        DEFAULT_COUNTRY_CODE,
+        full_geo_ready,
+        get_municipalities_for_properties,
+        validate_property_municipality_id,
+    )
+
     error = None
     status = 200
     name = ""
+    selected_province_id = ""
+    selected_municipality_id = ""
+    geo_ready = full_geo_ready(db.session)
+
     if request.method == "POST":
         name = request.form.get("property_name", "").strip()
-        if not name or len(name) > 100:
+        selected_province_id = (request.form.get("province_id") or "").strip()
+        selected_municipality_id = (request.form.get("municipality_id") or "").strip()
+        validated_muni = None
+        if geo_ready:
+            try:
+                validated_muni = validate_property_municipality_id(
+                    selected_municipality_id,
+                    raw_province_id=selected_province_id or None,
+                    country_code=DEFAULT_COUNTRY_CODE,
+                    db_session=db.session,
+                )
+            except ValueError as exc:
+                error = str(exc)
+                status = 400
+        if not error and (not name or len(name) > 100):
             error = "Enter a property name of 1 to 100 characters."
             status = 400
-        else:
+        if not error:
             try:
                 # Serialize same-manager/name submissions, including concurrent retries.
                 db.session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:scope), hashtext(lower(:name)))"),
@@ -87,6 +140,12 @@ def property_owner_page():
                     prop = BilProperty(name=name, manager_id=current_user.id, address="",
                         is_archived=False, onboarding_status="completed")
                     db.session.add(prop)
+                    db.session.flush()
+                    if geo_ready and validated_muni is not None:
+                        db.session.execute(
+                            text("UPDATE bil_property SET municipality_id = :mid WHERE id = :pid"),
+                            {"mid": int(validated_muni["id"]), "pid": int(prop.id)},
+                        )
                     db.session.commit()
                     remember_selected_property(prop.id, user_id=current_user.id)
                     flash("Property saved. You can now assign its address.", "success")
@@ -104,12 +163,28 @@ def property_owner_page():
     properties = _manager_properties()
     selected_property = resolve_selected_property(properties, active_only=False, allow_session=True)
     from app.program_billing.owner_management import owners_enabled, owner_rows
-    enabled=owners_enabled()
-    owners_by_property={p['id']:owner_rows(p['id']) for p in properties} if enabled else {}
-    return render_pm_template("program_billing/property_owner.html", properties=properties,
+    enabled = owners_enabled()
+    owners_by_property = {p['id']: owner_rows(p['id']) for p in properties} if enabled else {}
+    geo_ctx = _geo_form_context()
+    municipalities_by_property = (
+        get_municipalities_for_properties([p["id"] for p in properties], db_session=db.session)
+        if geo_ctx["geo_ready"]
+        else {}
+    )
+    return render_pm_template(
+        "program_billing/property_owner.html",
+        properties=properties,
         selected_property=selected_property,
-        owners_enabled=enabled, owners_by_property=owners_by_property,
-        error=error, property_name=name, ledger_workflow=request.args.get('workflow')=='ledger'), status
+        owners_enabled=enabled,
+        owners_by_property=owners_by_property,
+        municipalities_by_property=municipalities_by_property,
+        selected_province_id=selected_province_id,
+        selected_municipality_id=selected_municipality_id,
+        error=error,
+        property_name=name,
+        ledger_workflow=request.args.get('workflow') == 'ledger',
+        **geo_ctx,
+    ), status
 
 
 @billing_bp.post("/billing/property-owner/<int:property_id>/address", endpoint="property_address")
@@ -137,6 +212,13 @@ def property_address(property_id):
 @billing_bp.route("/billing/property-owner/<int:property_id>/edit", methods=["GET", "POST"], endpoint="property_edit")
 @login_required
 def property_edit(property_id):
+    from app.geo_service import (
+        DEFAULT_COUNTRY_CODE,
+        full_geo_ready,
+        get_property_municipality,
+        validate_property_municipality_id,
+    )
+
     statement = select(BilProperty.id, BilProperty.name, BilProperty.address, BilProperty.is_archived).where(
         BilProperty.id == property_id, BilProperty.manager_id == current_user.id)
     try:
@@ -146,15 +228,33 @@ def property_edit(property_id):
     if property_record is None:
         abort(404)
     values = dict(property_record)
+    geo_ctx = _geo_form_context()
+    current_geo = get_property_municipality(property_id, db_session=db.session) if geo_ctx["geo_ready"] else None
+    selected_province_id = str(current_geo["province_id"]) if current_geo else ""
+    selected_municipality_id = str(current_geo["id"]) if current_geo else ""
     error = None
     status = 200
     if request.method == "POST":
         name = request.form.get("property_name", "").strip()
         values.update(name=name, is_archived=request.form.get("active") != "on")
-        if not name or len(name) > 100:
+        validated_muni = None
+        if geo_ctx["geo_ready"]:
+            selected_province_id = (request.form.get("province_id") or "").strip()
+            selected_municipality_id = (request.form.get("municipality_id") or "").strip()
+            try:
+                validated_muni = validate_property_municipality_id(
+                    selected_municipality_id,
+                    raw_province_id=selected_province_id or None,
+                    country_code=DEFAULT_COUNTRY_CODE,
+                    db_session=db.session,
+                )
+            except ValueError as exc:
+                error = str(exc)
+                status = 400
+        if not error and (not name or len(name) > 100):
             error = "Enter a property name of 1 to 100 characters."
             status = 400
-        else:
+        if not error:
             try:
                 db.session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:scope), hashtext(lower(:name)))"),
                     {"scope": "pm_property_create:" + str(current_user.id), "name": name})
@@ -165,8 +265,22 @@ def property_edit(property_id):
                     error = "Another property in your register already has this name."
                     status = 409
                 else:
-                    updated = db.session.execute(text("UPDATE bil_property SET name=:name,is_archived=:archived WHERE id=:property AND manager_id=:manager RETURNING id"),
-                        {"name": name, "archived": values["is_archived"], "property": property_id, "manager": current_user.id}).scalar_one_or_none()
+                    if geo_ctx["geo_ready"] and validated_muni is not None:
+                        updated = db.session.execute(
+                            text("UPDATE bil_property SET name=:name, is_archived=:archived, municipality_id=:mid WHERE id=:property AND manager_id=:manager RETURNING id"),
+                            {
+                                "name": name,
+                                "archived": values["is_archived"],
+                                "mid": int(validated_muni["id"]),
+                                "property": property_id,
+                                "manager": current_user.id,
+                            },
+                        ).scalar_one_or_none()
+                    else:
+                        updated = db.session.execute(
+                            text("UPDATE bil_property SET name=:name, is_archived=:archived WHERE id=:property AND manager_id=:manager RETURNING id"),
+                            {"name": name, "archived": values["is_archived"], "property": property_id, "manager": current_user.id},
+                        ).scalar_one_or_none()
                     if updated is None:
                         db.session.rollback()
                         abort(404)
@@ -178,7 +292,15 @@ def property_edit(property_id):
                 current_app.logger.error("PM property edit failed error=%s", type(exc).__name__)
                 error = "Property changes could not be saved. Please try again or contact support."
                 status = 503
-    return render_pm_template("program_billing/property_edit.html", property=values, error=error), status
+    return render_pm_template(
+        "program_billing/property_edit.html",
+        property=values,
+        current_geo=current_geo,
+        selected_province_id=selected_province_id,
+        selected_municipality_id=selected_municipality_id,
+        error=error,
+        **geo_ctx,
+    ), status
 
 
 def portfolio_context():

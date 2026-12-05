@@ -111,48 +111,51 @@ def billing_price():
         flash("Subject not found.", "warning")
         return redirect(url_for('public_bp.welcome'))
 
-    country_code = (request.args.get("country") or request.args.get("country_code") or "").strip().upper()
-    if not country_code and current_user.is_authenticated:
-        from sqlalchemy import text
-        ent = db.session.execute(text("""
-            SELECT ue.country_code 
-              FROM user_enrollment ue
-              JOIN auth_subject s ON s.id = ue.subject_id
-             WHERE ue.user_id = :uid AND s.slug = 'billing'
-        """), {"uid": current_user.id}).mappings().first()
-        if ent and ent["country_code"]:
-            country_code = ent["country_code"]
-
-    if not country_code:
-        country_code = session.get("country_code", "")
-
-    if country_code:
-        session["country_code"] = country_code
-
-    from app.utils.country import get_active_countries
-    from app.program_pricing import CURRENCY_SYMBOLS
+    from app.program_billing.pm_municipality import (
+        MUNICIPALITY_OPTIONS,
+        PM_LAUNCH_COUNTRY_CODE,
+        PM_LAUNCH_CURRENCY_CODE,
+        get_user_registration_municipality,
+        normalize_municipality,
+    )
     from app.program_billing.pm_pricing import (
-        country_currency_map,
         pm_pricing_config,
         resolve_pm_local_currency,
     )
-    countries = get_active_countries()
+
+    # South Africa (ZA) / ZAR is fixed for Property Management launch while retaining
+    # the underlying international country/currency resolver for future expansion.
+    country_code = PM_LAUNCH_COUNTRY_CODE
+    session["country_code"] = country_code
+
+    selected_municipality = normalize_municipality(
+        request.args.get("municipality") or session.get("pm_municipality")
+    )
+    if not selected_municipality and current_user.is_authenticated:
+        selected_municipality = get_user_registration_municipality(
+            current_user.id,
+            session_dict=session,
+            db_session=db.session,
+        )
+    if selected_municipality:
+        session["pm_municipality"] = selected_municipality
+
     pm_currency = resolve_pm_local_currency(
-        user_id=current_user.id if current_user.is_authenticated else None,
-        country_code=country_code or None,
+        country_code=country_code,
+        explicit_currency=PM_LAUNCH_CURRENCY_CODE,
         session=db.session,
     )
-    pm_pricing = pm_pricing_config(session=db.session).to_dict(currency_code=pm_currency["currency_code"])
-    country_currencies = country_currency_map(session=db.session)
+    pm_pricing = pm_pricing_config(session=db.session).to_dict(
+        currency_code=pm_currency["currency_code"] or PM_LAUNCH_CURRENCY_CODE
+    )
 
     return render_template(
         "program_billing/price.html",
         subject=subject,
-        countries=countries,
         pm_pricing=pm_pricing,
         pm_currency=pm_currency,
-        country_currencies=country_currencies,
-        currency_symbols=CURRENCY_SYMBOLS,
+        selected_municipality=selected_municipality,
+        municipality_options=MUNICIPALITY_OPTIONS,
     )
 
 @billing_bp.get("/billing/portfolio")
@@ -1824,7 +1827,9 @@ def email_exception_metsoa(property_id, month):
 @login_required
 def metsoa(property_id, month):
     from .metsoa_setup_safety import property_scope
+    from .pm_municipality import require_supported_municipality
     property_scope(property_id)
+    require_supported_municipality(property_id, user_id=current_user.id)
     from app.models.billing import BilProperty
     prop = BilProperty.query.get_or_404(property_id)
     if prop.manager_id != current_user.id:
@@ -2332,7 +2337,9 @@ def email_metsoa(property_id, month):
 @login_required
 def metsoa_pdf(property_id, month):
     from .metsoa_setup_safety import property_scope
+    from .pm_municipality import require_supported_municipality
     property_scope(property_id)
+    require_supported_municipality(property_id, user_id=current_user.id)
     from app.models.billing import BilProperty
     import tempfile
     
@@ -2932,6 +2939,14 @@ def utilities_hub():
     from datetime import datetime
     import re
     from .metsoa_setup_safety import property_scope
+    from .pm_municipality import (
+        MUNICIPALITY_OPTIONS,
+        UNSUPPORTED_MUNICIPALITY_MESSAGE,
+        municipality_label,
+        municipality_supports_automated_utilities,
+        resolve_property_municipality,
+        set_property_municipality_override,
+    )
     values=request.form if request.method=='POST' else request.args
     if len(values.getlist('property_id'))>1:abort(400)
     property_id=values.get('property_id')
@@ -2944,13 +2959,27 @@ def utilities_hub():
     properties=BilProperty.query.filter_by(manager_id=current_user.id).all() if not selected_property else []
     month=values.get('billing_month') or datetime.now().strftime('%Y-%m')
     if not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',month):month=datetime.now().strftime('%Y-%m')
+    property_municipality = None
+    automated_utilities_supported = True
+    if selected_property:
+        property_municipality = resolve_property_municipality(selected_property.id, user_id=current_user.id)
+        automated_utilities_supported = municipality_supports_automated_utilities(property_municipality)
     if request.method=='POST':
         action=values.get('action')
         if not selected_property:
             flash('Select a property before opening Utilities.','warning')
             return redirect(url_for('billing_bp.utilities_hub',billing_month=month))
+        if action=='set_municipality':
+            updated_muni = set_property_municipality_override(selected_property.id, values.get('municipality'))
+            if not updated_muni:
+                abort(400, description='Select a valid municipality.')
+            flash(f'Property municipality set to {municipality_label(updated_muni)}.', 'info')
+            return redirect(url_for('billing_bp.utilities_hub', property_id=selected_property.id, billing_month=month))
         targets={'readings':'property_hub','consumption':'consumption_review','metsoa':'metsoa','exceptions':'exception_metsoa','setup':'setup_wizard','accounts':'municipal_accounts','arrangements':'municipal_payment_arrangements'}
         if action not in targets:abort(400)
+        if not automated_utilities_supported:
+            flash(UNSUPPORTED_MUNICIPALITY_MESSAGE, 'warning')
+            return redirect(url_for('billing_bp.utilities_hub', property_id=selected_property.id, billing_month=month))
         if action=='arrangements':
             from .municipal_arrangements import scope
             scope(property_id)
@@ -2958,7 +2987,17 @@ def utilities_hub():
         if action in ('readings','setup','accounts','arrangements'):kwargs['billing_month']=month
         else:kwargs['month']=month
         return redirect(url_for('billing_bp.'+targets[action],**kwargs))
-    return render_template('program_billing/utilities_hub.html',properties=properties,selected_property=selected_property,current_month=month)
+    return render_template(
+        'program_billing/utilities_hub.html',
+        properties=properties,
+        selected_property=selected_property,
+        current_month=month,
+        property_municipality=property_municipality,
+        property_municipality_label=municipality_label(property_municipality) if property_municipality else None,
+        automated_utilities_supported=automated_utilities_supported,
+        municipality_options=MUNICIPALITY_OPTIONS,
+        unsupported_municipality_message=UNSUPPORTED_MUNICIPALITY_MESSAGE,
+    )
 
 @billing_bp.route("/billing/utilities/<int:property_id>/consumption/<month>")
 @login_required
@@ -2966,7 +3005,9 @@ def consumption_review(property_id, month):
     from app.models.billing import BilProperty, BilMuniAccount, BilMeter, BilConsumption
     prop = BilProperty.query.get_or_404(property_id)
     from .metsoa_setup_safety import property_scope
+    from .pm_municipality import require_supported_municipality
     property_scope(property_id)
+    require_supported_municipality(property_id, user_id=current_user.id)
         
     all_meters = get_all_property_meters(property_id)
 

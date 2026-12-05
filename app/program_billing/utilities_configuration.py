@@ -16,6 +16,8 @@ def revision(property_id):
 
 def save(property_id,data):
     property_id=property_scope(property_id,lock=True)
+    from .pm_municipality import require_supported_municipality
+    require_supported_municipality(property_id)
     if not isinstance(data,dict) or data.get('configuration_revision')!=revision(property_id):
         abort(409,description='Configuration changed or the editor is outdated. Reopen Setup before saving; no records were changed.')
     accounts=data.get('accounts');groups=('bulkWater','bulkElec','subWater','subElec')

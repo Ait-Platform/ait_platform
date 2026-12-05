@@ -6,6 +6,8 @@ from .metsoa_setup_safety import property_scope
 
 def reconcile(property_id,month):
     property_scope(property_id)
+    from .pm_municipality import require_supported_municipality
+    require_supported_municipality(property_id)
     meters=[dict(r) for r in db.session.execute(text('SELECT id,meter_number,utility_type,parent_meter_id FROM bil_meter WHERE property_id=:p ORDER BY id'),dict(p=property_id)).mappings()]
     readings={}
     for row in db.session.execute(text('SELECT c.* FROM bil_consumption c JOIN bil_meter m ON m.id=c.meter_id WHERE m.property_id=:p AND c.month=:month ORDER BY c.id'),dict(p=property_id,month=month)).mappings():

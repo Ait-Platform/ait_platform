@@ -2,105 +2,89 @@
 {% block title %}About Property Management{% endblock %}
 
 {% block content %}
-<div class="min-h-screen bg-gray-50 flex flex-col items-center py-10 px-4">
-  
+<div class="min-h-screen bg-slate-50 flex flex-col items-center py-10 px-4">
+
   <!-- Unified Tile with Color Strip -->
-  <div class="w-full max-w-4xl bg-white rounded-xl shadow-lg overflow-hidden flex flex-col">
-    
+  <div class="w-full max-w-4xl bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+
     <!-- Top Color Strip -->
-    <div class="h-3 bg-orange-500"></div>
-    
-    <div class="p-8">
-      
+    <div class="h-2 bg-orange-600"></div>
+
+    <div class="p-6 md:p-8 space-y-6">
+
       <!-- Row 1: Title & Back Button -->
-      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 pb-4 border-b border-gray-100 gap-4">
-        <h1 class="text-2xl md:text-3xl font-bold text-gray-800 flex items-center">
-          <span class="mr-2"></span> Property Management
-        </h1>
-        <a href="{{ url_for('public_bp.welcome') }}" class="inline-flex items-center text-sm font-medium text-slate-700 hover:text-slate-900 transition bg-slate-100 hover:bg-slate-200 px-4 py-2 rounded-lg border border-slate-300 shadow-sm">
-<svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
-Back
-</a>
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 border-b border-slate-100 gap-4">
+        <h1 class="text-2xl md:text-3xl font-bold text-slate-900">Property Management</h1>
+        <a href="{{ url_for('public_bp.welcome') }}"
+           class="inline-flex items-center text-sm font-medium text-slate-700 hover:text-slate-900 transition bg-slate-100 hover:bg-slate-200 px-4 py-2 rounded-lg border border-slate-300 shadow-sm">
+          <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
+          </svg>
+          Back
+        </a>
       </div>
-      
-      <!-- Content -->
-      <div class="prose max-w-none text-gray-700 space-y-6">
-        <h2 class="text-xl font-semibold text-gray-800 border-b pb-2">Why Choose Property Management?</h2>
-        
-        <p class="leading-relaxed mb-4">
-          Designed specifically for the <b>South African billing system</b>, our platform automates utility management for property owners and agents. Simply upload your municipal bill, and our AI instantly extracts your account details, meter numbers, and starting baselines—though complex bulk meters may require brief manual verification. You can configure complex property layouts, from independent units to bulk supplies with multiple sub-meters. Each month, tenants or caretakers can securely submit their readings via a simple email link—eliminating manual data entry.
+
+      <!-- Introductory Content -->
+      <div class="space-y-4 text-slate-700 leading-relaxed">
+        <h2 class="text-xl font-semibold text-slate-900 border-b border-slate-100 pb-2">Why Choose Property Management?</h2>
+
+        <p>
+          AIT Property Management provides an integrated solution for property owners, landlords, rental agents and property managers throughout South Africa.
         </p>
 
+        <p>
+          Manage your properties, owners, tenants, lease agreements, rental accounts, payments and statements from one central platform.
+        </p>
 
+        <p>
+          Automated municipal tariff calculations, reconciliation and METSOA are currently configured for eThekwini Municipality. Users in other municipalities can calculate utility charges independently and capture these amounts directly in their tenants' accounts.
+        </p>
 
-        <h3 class="text-xl font-bold text-gray-800 mb-4">Instant, Professional Statements</h3>
-        <p class="leading-relaxed mb-4">With a single click, the system automatically generates three distinct, professional PDF statements:</p>
-        <ul class="space-y-4 mb-8">
-          <li class="flex items-start">
-            <svg class="w-6 h-6 text-green-500 mr-3 mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-            <span class="text-gray-700"><strong>The Tenant MetSoa:</strong> A clear, itemized Statement of Account for individual tenants showing their exact utility usage, arrears, and current amount due.</span>
-          </li>
-          <li class="flex items-start">
-            <svg class="w-6 h-6 text-green-500 mr-3 mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-            <span class="text-gray-700"><strong>The Landlord Ledger:</strong> A comprehensive financial overview for property owners, detailing total collected utilities against municipal charges.</span>
-          </li>
-          <li class="flex items-start">
-            <svg class="w-6 h-6 text-green-500 mr-3 mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-            <span class="text-gray-700"><strong>The Metro Reconciliation Report:</strong> A diagnostic master statement that compares bulk meter consumption against the sum of all sub-meters, highlighting unbilled usage or leaks.</span>
-          </li>
-        </ul>
+        <p>
+          We welcome enquiries from other municipalities and countries. By providing sample municipal accounts and applicable tariff schedules, users can assist us in expanding our automated municipal billing coverage.
+        </p>
+      </div>
 
-        <div class="grid md:grid-cols-2 gap-6 mt-6">
-          
-          <div class="bg-gray-50 p-5 rounded-lg border border-gray-100 shadow-sm">
-            <h3 class="font-bold text-orange-600 mb-2 flex items-center">
-              <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-              Regulatory Protection
-            </h3>
-            <p class="text-sm">
-              Following recent Apex Court rulings, it is explicitly clear that property owners are ultimately responsible for the payment of municipal bills, not the tenants. Our system provides compliance and legally sound billing records to protect landlords from these massive financial risks.
-            </p>
-          </div>
+      <!-- Core Programme Capabilities -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
 
-          <div class="bg-gray-50 p-5 rounded-lg border border-gray-100 shadow-sm">
-            <h3 class="font-bold text-orange-600 mb-2 flex items-center">
-              <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
-              The Prepaid Meter Trap
-            </h3>
-            <p class="text-sm">
-              Prepaid meters are easily tampered with, causing massive, undetected losses for landlords. Furthermore, tenants are often saddled with hidden surcharges by prepaid vendors. Our post-paid readings eliminate these risks entirely.
-            </p>
-          </div>
-
-          <div class="bg-gray-50 p-5 rounded-lg border border-gray-100 shadow-sm">
-            <h3 class="font-bold text-orange-600 mb-2 flex items-center">
-              <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path></svg>
-              On-Time, Accurate Billing
-            </h3>
-            <p class="text-sm">
-              Municipalities frequently estimate bills or delay readings. Our system guarantees utilities are based on actual meter readings taken on-time, each and every month.
-            </p>
-          </div>
-
-          <div class="bg-gray-50 p-5 rounded-lg border border-gray-100 shadow-sm">
-            <h3 class="font-bold text-orange-600 mb-2 flex items-center">
-              <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2"></path></svg>
-              Dual Statements & Simple Costing
-            </h3>
-            <p class="text-sm">
-              We provide two distinct statements: a utility statement (METSOA) and a comprehensive tenant ledger (SOA). Costing is based on a simple, transparent method rather than confusing municipal tariff tiers.
-            </p>
-          </div>
-
+        <div class="bg-slate-50 p-5 rounded-xl border border-slate-200">
+          <h3 class="font-semibold text-slate-900 mb-2">Properties, Owners &amp; Leases</h3>
+          <p class="text-sm text-slate-600 leading-relaxed">
+            Maintain structured property, owner and tenant records alongside lease agreements and annexures in one central workspace.
+          </p>
         </div>
+
+        <div class="bg-slate-50 p-5 rounded-xl border border-slate-200">
+          <h3 class="font-semibold text-slate-900 mb-2">Tenant Accounts &amp; Statements (SOA)</h3>
+          <p class="text-sm text-slate-600 leading-relaxed">
+            Record rent, payments, adjustments and independently calculated utility charges, and produce clear tenant Statements of Account.
+          </p>
+        </div>
+
+        <div class="bg-slate-50 p-5 rounded-xl border border-slate-200">
+          <h3 class="font-semibold text-slate-900 mb-2">Automated Utilities (eThekwini Municipality)</h3>
+          <p class="text-sm text-slate-600 leading-relaxed">
+            Configure municipal accounts and meters, capture readings, run municipal reconciliation and prepare METSOA statements using eThekwini tariff schedules.
+          </p>
+        </div>
+
+        <div class="bg-slate-50 p-5 rounded-xl border border-slate-200">
+          <h3 class="font-semibold text-slate-900 mb-2">Other Municipalities &amp; Expansion</h3>
+          <p class="text-sm text-slate-600 leading-relaxed">
+            Use full property, lease and ledger management in any municipality while capturing manual utility charges directly in tenant accounts.
+          </p>
+        </div>
+
       </div>
 
     </div>
-    
-    <!-- Footer Section inside tile (Right aligned enroll button) -->
-    <div class="bg-gray-50 p-6 border-t border-gray-100 flex justify-end">
-      <a href="{{ url_for('billing_bp.billing_price') }}" class="rounded bg-orange-500 px-6 py-2 text-sm font-semibold text-white hover:bg-orange-600 shadow-sm transition-colors">
-        See Pricing & Enroll
+
+    <!-- Footer Section inside tile (Right aligned CTA) -->
+    <div class="bg-slate-50 px-6 md:px-8 py-5 border-t border-slate-100 flex justify-end">
+      <a href="{{ url_for('billing_bp.billing_price') }}"
+         class="rounded-xl bg-orange-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 shadow-sm transition-colors">
+        See Pricing &amp; Enroll
       </a>
     </div>
 

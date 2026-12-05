@@ -127,6 +127,8 @@ def applicable_tariff_records(utility,records):
 
 def build(p,month,recipient_id=None,use_current_tariffs=False,test_mode=False):
     property_scope(p);month,start,end=month_context(month)
+    from .pm_municipality import require_supported_municipality
+    require_supported_municipality(p)
     prop=db.session.execute(text('SELECT id,name,address,manager_id FROM bil_property WHERE id=:p'),dict(p=p)).mappings().one()
     accounts=[dict(r) for r in db.session.execute(text('SELECT id,account_number,water_meter_id,elec_meter_id,is_bulk_account FROM bil_muni_account WHERE property_id=:p'),dict(p=p)).mappings()]
     meters=[dict(m) for m in db.session.execute(text('SELECT * FROM bil_meter WHERE property_id=:p ORDER BY meter_number,id'),dict(p=p)).mappings()]

@@ -67,31 +67,67 @@ def pm_hub_page():
     )
 
 
+def _user_enrolled_country_code(user_id: int) -> str:
+    """Return the user's enrolled PM country_code as the Create Property form default (fallback 'ZA').
+
+    Used ONLY to pre-select the default Country when creating a new property.
+    NEVER used to infer the country of an already-created property.
+    """
+    from app.geo_service import DEFAULT_COUNTRY_CODE
+    from app.program_billing.pm_pricing import resolve_pm_local_currency
+    try:
+        resolved = resolve_pm_local_currency(
+            user_id=int(user_id),
+            prefer_enrollment=True,
+            session=db.session,
+        )
+        cc = (resolved.get("country_code") or "").strip().upper()
+        if len(cc) == 2 and cc.isalpha():
+            return cc
+    except Exception:
+        pass
+    return DEFAULT_COUNTRY_CODE
+
+
 def _geo_form_context():
     from app.geo_service import (
         DEFAULT_COUNTRY_CODE,
         DEFAULT_COUNTRY_NAME,
         full_geo_ready,
-        list_provinces,
+        list_active_countries,
+        list_provinces_by_country,
         list_selectable_municipalities_by_province,
+        property_country_column_exists,
     )
     ready = full_geo_ready(db.session)
+    country_col_ready = property_country_column_exists(db.session)
     if not ready:
         return {
             "geo_ready": False,
+            "property_country_column_ready": country_col_ready,
             "country_code": DEFAULT_COUNTRY_CODE,
             "country_name": DEFAULT_COUNTRY_NAME,
+            "countries": [],
             "provinces": [],
+            "provinces_by_country": {},
             "municipalities_by_province": {},
         }
-    provinces = list_provinces(DEFAULT_COUNTRY_CODE, db_session=db.session)
-    grouped = list_selectable_municipalities_by_province(DEFAULT_COUNTRY_CODE, db_session=db.session)
+    countries = list_active_countries(db_session=db.session)
+    provinces_by_country = list_provinces_by_country(db_session=db.session)
+    municipalities_by_province = {}
+    for cc in provinces_by_country:
+        grouped = list_selectable_municipalities_by_province(cc, db_session=db.session)
+        for pid, items in grouped.items():
+            municipalities_by_province[str(pid)] = items
     return {
         "geo_ready": True,
+        "property_country_column_ready": country_col_ready,
         "country_code": DEFAULT_COUNTRY_CODE,
         "country_name": DEFAULT_COUNTRY_NAME,
-        "provinces": provinces,
-        "municipalities_by_province": {str(k): v for k, v in grouped.items()},
+        "countries": countries,
+        "provinces": provinces_by_country.get(DEFAULT_COUNTRY_CODE, []),
+        "provinces_by_country": provinces_by_country,
+        "municipalities_by_province": municipalities_by_province,
     }
 
 
@@ -100,29 +136,51 @@ def property_owner_page():
         DEFAULT_COUNTRY_CODE,
         full_geo_ready,
         get_municipalities_for_properties,
+        list_provinces,
+        property_country_column_exists,
+        validate_property_country_code,
         validate_property_municipality_id,
     )
 
     error = None
     status = 200
     name = ""
+    selected_country_code = _user_enrolled_country_code(current_user.id)
     selected_province_id = ""
     selected_municipality_id = ""
     geo_ready = full_geo_ready(db.session)
+    country_col_ready = property_country_column_exists(db.session)
 
     if request.method == "POST":
         name = request.form.get("property_name", "").strip()
+        raw_country = (request.form.get("country_code") or "").strip().upper()
         selected_province_id = (request.form.get("province_id") or "").strip()
         selected_municipality_id = (request.form.get("municipality_id") or "").strip()
         validated_muni = None
+        validated_country = None
+
         if geo_ready:
+            if not raw_country and (selected_province_id or selected_municipality_id):
+                raw_country = DEFAULT_COUNTRY_CODE
+            elif not raw_country:
+                raw_country = DEFAULT_COUNTRY_CODE
+            selected_country_code = raw_country
             try:
-                validated_muni = validate_property_municipality_id(
-                    selected_municipality_id,
-                    raw_province_id=selected_province_id or None,
-                    country_code=DEFAULT_COUNTRY_CODE,
-                    db_session=db.session,
-                )
+                validated_country = validate_property_country_code(raw_country, db_session=db.session)
+                country_provinces = list_provinces(validated_country["alpha2"], db_session=db.session)
+                if country_provinces:
+                    validated_muni = validate_property_municipality_id(
+                        selected_municipality_id,
+                        raw_province_id=selected_province_id or None,
+                        country_code=validated_country["alpha2"],
+                        db_session=db.session,
+                    )
+                else:
+                    # Country has no populated province/municipality reference data yet:
+                    # allow property creation without requiring SA province/municipality.
+                    selected_province_id = ""
+                    selected_municipality_id = ""
+                    validated_muni = None
             except ValueError as exc:
                 error = str(exc)
                 status = 400
@@ -141,11 +199,18 @@ def property_owner_page():
                         is_archived=False, onboarding_status="completed")
                     db.session.add(prop)
                     db.session.flush()
-                    if geo_ready and validated_muni is not None:
-                        db.session.execute(
-                            text("UPDATE bil_property SET municipality_id = :mid WHERE id = :pid"),
-                            {"mid": int(validated_muni["id"]), "pid": int(prop.id)},
-                        )
+                    if geo_ready:
+                        mid = int(validated_muni["id"]) if validated_muni is not None else None
+                        if country_col_ready and validated_country is not None:
+                            db.session.execute(
+                                text("UPDATE bil_property SET municipality_id = :mid, country_code = :cc WHERE id = :pid"),
+                                {"mid": mid, "cc": validated_country["alpha2"], "pid": int(prop.id)},
+                            )
+                        elif mid is not None:
+                            db.session.execute(
+                                text("UPDATE bil_property SET municipality_id = :mid WHERE id = :pid"),
+                                {"mid": mid, "pid": int(prop.id)},
+                            )
                     db.session.commit()
                     remember_selected_property(prop.id, user_id=current_user.id)
                     flash("Property saved. You can now assign its address.", "success")
@@ -178,6 +243,7 @@ def property_owner_page():
         owners_enabled=enabled,
         owners_by_property=owners_by_property,
         municipalities_by_property=municipalities_by_property,
+        selected_country_code=selected_country_code,
         selected_province_id=selected_province_id,
         selected_municipality_id=selected_municipality_id,
         error=error,
@@ -214,8 +280,10 @@ def property_address(property_id):
 def property_edit(property_id):
     from app.geo_service import (
         DEFAULT_COUNTRY_CODE,
-        full_geo_ready,
-        get_property_municipality,
+        get_property_geography,
+        list_provinces,
+        property_country_column_exists,
+        validate_property_country_code,
         validate_property_municipality_id,
     )
 
@@ -229,25 +297,40 @@ def property_edit(property_id):
         abort(404)
     values = dict(property_record)
     geo_ctx = _geo_form_context()
-    current_geo = get_property_municipality(property_id, db_session=db.session) if geo_ctx["geo_ready"] else None
-    selected_province_id = str(current_geo["province_id"]) if current_geo else ""
-    selected_municipality_id = str(current_geo["id"]) if current_geo else ""
+    country_col_ready = property_country_column_exists(db.session)
+    # Read strictly from the property's saved DB record (NEVER infer from session or enrollment).
+    current_geo = get_property_geography(property_id, db_session=db.session) if geo_ctx["geo_ready"] else None
+    selected_country_code = (current_geo.get("country_code") or "") if current_geo else ""
+    selected_province_id = str(current_geo["province_id"]) if (current_geo and current_geo.get("province_id")) else ""
+    selected_municipality_id = str(current_geo["municipality_id"]) if (current_geo and current_geo.get("municipality_id")) else ""
     error = None
     status = 200
     if request.method == "POST":
         name = request.form.get("property_name", "").strip()
         values.update(name=name, is_archived=request.form.get("active") != "on")
         validated_muni = None
+        validated_country = None
         if geo_ctx["geo_ready"]:
+            raw_country = (request.form.get("country_code") or "").strip().upper()
             selected_province_id = (request.form.get("province_id") or "").strip()
             selected_municipality_id = (request.form.get("municipality_id") or "").strip()
+            if not raw_country and (selected_province_id or selected_municipality_id):
+                raw_country = DEFAULT_COUNTRY_CODE
+            selected_country_code = raw_country
             try:
-                validated_muni = validate_property_municipality_id(
-                    selected_municipality_id,
-                    raw_province_id=selected_province_id or None,
-                    country_code=DEFAULT_COUNTRY_CODE,
-                    db_session=db.session,
-                )
+                validated_country = validate_property_country_code(raw_country, db_session=db.session)
+                country_provinces = list_provinces(validated_country["alpha2"], db_session=db.session)
+                if country_provinces:
+                    validated_muni = validate_property_municipality_id(
+                        selected_municipality_id,
+                        raw_province_id=selected_province_id or None,
+                        country_code=validated_country["alpha2"],
+                        db_session=db.session,
+                    )
+                else:
+                    selected_province_id = ""
+                    selected_municipality_id = ""
+                    validated_muni = None
             except ValueError as exc:
                 error = str(exc)
                 status = 400
@@ -265,17 +348,31 @@ def property_edit(property_id):
                     error = "Another property in your register already has this name."
                     status = 409
                 else:
-                    if geo_ctx["geo_ready"] and validated_muni is not None:
-                        updated = db.session.execute(
-                            text("UPDATE bil_property SET name=:name, is_archived=:archived, municipality_id=:mid WHERE id=:property AND manager_id=:manager RETURNING id"),
-                            {
-                                "name": name,
-                                "archived": values["is_archived"],
-                                "mid": int(validated_muni["id"]),
-                                "property": property_id,
-                                "manager": current_user.id,
-                            },
-                        ).scalar_one_or_none()
+                    if geo_ctx["geo_ready"] and validated_country is not None:
+                        mid = int(validated_muni["id"]) if validated_muni is not None else None
+                        if country_col_ready:
+                            updated = db.session.execute(
+                                text("UPDATE bil_property SET name=:name, is_archived=:archived, municipality_id=:mid, country_code=:cc WHERE id=:property AND manager_id=:manager RETURNING id"),
+                                {
+                                    "name": name,
+                                    "archived": values["is_archived"],
+                                    "mid": mid,
+                                    "cc": validated_country["alpha2"],
+                                    "property": property_id,
+                                    "manager": current_user.id,
+                                },
+                            ).scalar_one_or_none()
+                        else:
+                            updated = db.session.execute(
+                                text("UPDATE bil_property SET name=:name, is_archived=:archived, municipality_id=:mid WHERE id=:property AND manager_id=:manager RETURNING id"),
+                                {
+                                    "name": name,
+                                    "archived": values["is_archived"],
+                                    "mid": mid,
+                                    "property": property_id,
+                                    "manager": current_user.id,
+                                },
+                            ).scalar_one_or_none()
                     else:
                         updated = db.session.execute(
                             text("UPDATE bil_property SET name=:name, is_archived=:archived WHERE id=:property AND manager_id=:manager RETURNING id"),
@@ -296,6 +393,7 @@ def property_edit(property_id):
         "program_billing/property_edit.html",
         property=values,
         current_geo=current_geo,
+        selected_country_code=selected_country_code,
         selected_province_id=selected_province_id,
         selected_municipality_id=selected_municipality_id,
         error=error,

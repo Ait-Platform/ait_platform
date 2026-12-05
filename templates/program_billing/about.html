@@ -12,36 +12,43 @@
 
     <div class="p-6 md:p-8 space-y-6">
 
-      <!-- Row 1: Title & Back Button -->
-      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 border-b border-slate-100 gap-4">
+      <!-- Row 1: Title & Stacked Top-Right Actions (Back + See Pricing & Enrol) -->
+      <div class="flex flex-col sm:flex-row justify-between items-start pb-4 border-b border-slate-100 gap-4">
         <h1 class="text-2xl md:text-3xl font-bold text-slate-900">Property Management</h1>
-        <a href="{{ url_for('public_bp.welcome') }}"
-           class="inline-flex items-center text-sm font-medium text-slate-700 hover:text-slate-900 transition bg-slate-100 hover:bg-slate-200 px-4 py-2 rounded-lg border border-slate-300 shadow-sm">
-          <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
-          </svg>
-          Back
-        </a>
+        <div class="flex flex-col items-end gap-2 self-end sm:self-auto">
+          <a href="{{ url_for('public_bp.welcome') }}"
+             class="inline-flex items-center text-sm font-medium text-slate-800 hover:text-slate-950 transition bg-slate-100 hover:bg-slate-200 px-4 py-2 rounded-lg border border-slate-300 shadow-sm">
+            <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
+            </svg>
+            Back
+          </a>
+          <a id="about-pricing-cta"
+             href="{{ url_for('billing_bp.billing_price') }}"
+             class="rounded-xl bg-orange-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 shadow-sm transition-colors">
+            See Pricing &amp; Enrol
+          </a>
+        </div>
       </div>
 
       <!-- Introductory Content -->
-      <div class="space-y-4 text-slate-700 leading-relaxed">
+      <div class="space-y-4 text-slate-800 leading-relaxed">
         <h2 class="text-xl font-semibold text-slate-900 border-b border-slate-100 pb-2">Why Choose Property Management?</h2>
 
         <p>
-          AIT Property Management provides an integrated solution for property owners, landlords, rental agents and property managers throughout South Africa.
+          AIT Property Management provides an integrated platform for property owners, landlords, rental agents and property managers internationally.
         </p>
 
         <p>
-          Manage your properties, owners, tenants, lease agreements, rental accounts, payments and statements from one central platform.
+          Manage your properties, owners, tenants, lease agreements, rental ledgers, payments, statements and outputs from one central workspace. All core property, lease, ledger, statement and output functionality is available independently of automated municipal billing.
         </p>
 
         <p>
-          Automated municipal tariff calculations, reconciliation and METSOA are currently configured for eThekwini Municipality. Users in other municipalities can calculate utility charges independently and capture these amounts directly in their tenants' accounts.
+          Automated municipal billing is being progressively introduced by country, province and municipality. Within South Africa, automated municipal tariff calculations, reconciliation and METSOA are currently available for eThekwini Municipality.
         </p>
 
         <p>
-          We welcome enquiries from other municipalities and countries. By providing sample municipal accounts and applicable tariff schedules, users can assist us in expanding our automated municipal billing coverage.
+          Users in other municipalities and countries can calculate utility charges independently and post them directly to the tenant ledger. AIT welcomes sample municipal accounts and applicable tariff schedules to assist in expanding automated municipal billing coverage.
         </p>
       </div>
 
@@ -50,42 +57,34 @@
 
         <div class="bg-slate-50 p-5 rounded-xl border border-slate-200">
           <h3 class="font-semibold text-slate-900 mb-2">Properties, Owners &amp; Leases</h3>
-          <p class="text-sm text-slate-600 leading-relaxed">
-            Maintain structured property, owner and tenant records alongside lease agreements and annexures in one central workspace.
+          <p class="text-sm text-slate-800 leading-relaxed">
+            Maintain structured property, owner and tenant records alongside lease agreements and annexures internationally from one central workspace.
           </p>
         </div>
 
         <div class="bg-slate-50 p-5 rounded-xl border border-slate-200">
-          <h3 class="font-semibold text-slate-900 mb-2">Tenant Accounts &amp; Statements (SOA)</h3>
-          <p class="text-sm text-slate-600 leading-relaxed">
-            Record rent, payments, adjustments and independently calculated utility charges, and produce clear tenant Statements of Account.
+          <h3 class="font-semibold text-slate-900 mb-2">Tenant Ledger, Statements &amp; Outputs</h3>
+          <p class="text-sm text-slate-800 leading-relaxed">
+            Record rent, payments, adjustments and independently calculated utility charges, and produce clear tenant Statements of Account and outputs.
           </p>
         </div>
 
         <div class="bg-slate-50 p-5 rounded-xl border border-slate-200">
-          <h3 class="font-semibold text-slate-900 mb-2">Automated Utilities (eThekwini Municipality)</h3>
-          <p class="text-sm text-slate-600 leading-relaxed">
-            Configure municipal accounts and meters, capture readings, run municipal reconciliation and prepare METSOA statements using eThekwini tariff schedules.
+          <h3 class="font-semibold text-slate-900 mb-2">Automated Utilities (Supported Municipalities)</h3>
+          <p class="text-sm text-slate-800 leading-relaxed">
+            Within South Africa, automated municipal billing is currently available for eThekwini Municipality &mdash; covering municipal accounts, meters, readings, reconciliation and METSOA.
           </p>
         </div>
 
         <div class="bg-slate-50 p-5 rounded-xl border border-slate-200">
-          <h3 class="font-semibold text-slate-900 mb-2">Other Municipalities &amp; Expansion</h3>
-          <p class="text-sm text-slate-600 leading-relaxed">
-            Use full property, lease and ledger management in any municipality while capturing manual utility charges directly in tenant accounts.
+          <h3 class="font-semibold text-slate-900 mb-2">Other Municipalities &amp; Countries</h3>
+          <p class="text-sm text-slate-800 leading-relaxed">
+            Use full property, lease, ledger and statement management in any country or municipality, post manual utility charges directly to the tenant ledger, and share sample municipal accounts and tariff schedules to help expand automated coverage.
           </p>
         </div>
 
       </div>
 
-    </div>
-
-    <!-- Footer Section inside tile (Right aligned CTA) -->
-    <div class="bg-slate-50 px-6 md:px-8 py-5 border-t border-slate-100 flex justify-end">
-      <a href="{{ url_for('billing_bp.billing_price') }}"
-         class="rounded-xl bg-orange-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 shadow-sm transition-colors">
-        See Pricing &amp; Enroll
-      </a>
     </div>
 
   </div>

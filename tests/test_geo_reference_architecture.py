@@ -181,6 +181,9 @@ class GeoReferenceArchitectureTests(unittest.TestCase):
 
             INSERT INTO pg_temp.ref_country_currency
             SELECT * FROM public.ref_country_currency WHERE upper(alpha2) IN ('ZA');
+
+            INSERT INTO pg_temp.universal_signup_bonus (program_slug, bonus_tokens)
+            VALUES ('billing', 50);
         """))
         from app.program_pricing import ensure_programme_tier_tariffs
         ensure_programme_tier_tariffs("billing", session=db.session)
@@ -372,8 +375,8 @@ class GeoReferenceArchitectureTests(unittest.TestCase):
         self.assertEqual(price_res.status_code, 200)
         price_doc = lxml_html.fromstring(price_res.get_data(as_text=True))
         price_text = " ".join(price_doc.text_content().split())
-        self.assertEqual(price_doc.xpath("string(//*[@id='pm-fixed-country'])").strip(), "South Africa")
-        self.assertEqual(price_doc.xpath("string(//*[@id='pm-fixed-currency'])").strip(), "ZAR")
+        self.assertEqual(price_doc.xpath("//select[@id='pm-country-select']/option[@selected]/@value"), ["ZA"])
+        self.assertEqual(price_doc.xpath("string(//*[@id='pm-currency-display'])").strip(), "ZAR")
         self.assertEqual(len(price_doc.xpath("//*[@id='pm_municipality_selector']")), 0)
         self.assertIn("FREE REGISTRATION — 50 complimentary tokens", price_text)
         self.assertIn("R50/month", price_text)
@@ -434,11 +437,11 @@ class GeoReferenceArchitectureTests(unittest.TestCase):
         self.assertFalse(any(m["municipality_type"] == "district" for m in kzn_munis))
         self.assertFalse(any(m["official_code"] == "CPT" for m in kzn_munis))
 
-        # 4) Create Property form shows Country (fixed South Africa), Select Province, Select Municipality BEFORE Property Name
+        # 4) Create Property form shows Country (default South Africa), Select Province, Select Municipality BEFORE Property Name
         po_get = client.get("/billing/property-owner")
         self.assertEqual(po_get.status_code, 200)
         po_html = po_get.get_data(as_text=True)
-        self.assertIn("property-country-fixed", po_html)
+        self.assertIn('id="property-country"', po_html)
         self.assertIn("South Africa", po_html)
         self.assertLess(po_html.index('id="property-province"'), po_html.index('id="property-name"'))
         self.assertLess(po_html.index('id="property-municipality"'), po_html.index('id="property-name"'))

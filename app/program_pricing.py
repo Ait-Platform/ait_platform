@@ -77,14 +77,17 @@ def format_local_amount(value, currency_code: Optional[str]) -> str:
 class TierTariffConfig:
     program_slug: str
     program_label: str
-    basic_registration_fee: Decimal
-    comprehensive_registration_fee: Decimal
-    basic_complimentary_tokens: int
-    comprehensive_complimentary_tokens: int
+    complimentary_tokens: int
+    complimentary_tokens_configured: bool
     basic_monthly_tokens: Decimal
     comprehensive_monthly_tokens: Decimal
     commercial_additional_rate_pct: int
     minimum_topup_tokens: int
+
+    @property
+    def basic_complimentary_tokens(self) -> int:
+        """Read-only alias to the single global complimentary registration allocation."""
+        return self.complimentary_tokens
 
     @property
     def additional_multiplier(self) -> Decimal:
@@ -111,10 +114,9 @@ class TierTariffConfig:
             "program_label": self.program_label,
             "currency_code": code,
             "currency_symbol": currency_symbol_for(code),
-            "basic_registration_fee": self.basic_registration_fee,
-            "comprehensive_registration_fee": self.comprehensive_registration_fee,
-            "basic_complimentary_tokens": self.basic_complimentary_tokens,
-            "comprehensive_complimentary_tokens": self.comprehensive_complimentary_tokens,
+            "complimentary_tokens": self.complimentary_tokens,
+            "complimentary_tokens_configured": self.complimentary_tokens_configured,
+            "basic_complimentary_tokens": self.complimentary_tokens,
             "basic_monthly_tokens": self.basic_monthly_tokens,
             "comprehensive_monthly_tokens": self.comprehensive_monthly_tokens,
             "commercial_additional_rate_pct": self.commercial_additional_rate_pct,
@@ -127,15 +129,12 @@ class TierTariffConfig:
             "comprehensive_monthly_display": format_tokens(self.comprehensive_monthly_tokens),
             "additional_basic_display": format_tokens(add_basic),
             "additional_comprehensive_display": format_tokens(add_comp),
-            "basic_registration_display": format_tokens(self.basic_registration_fee),
-            "comprehensive_registration_display": format_tokens(self.comprehensive_registration_fee),
             "basic_monthly_local": format_local_amount(self.basic_monthly_tokens, code),
             "comprehensive_monthly_local": format_local_amount(self.comprehensive_monthly_tokens, code),
             "additional_basic_local": format_local_amount(add_basic, code),
             "additional_comprehensive_local": format_local_amount(add_comp, code),
-            "basic_registration_local": format_local_amount(self.basic_registration_fee, code),
-            "comprehensive_registration_local": format_local_amount(self.comprehensive_registration_fee, code),
             "minimum_topup_local": format_local_amount(self.minimum_topup_tokens, code),
+            "one_token_local": format_local_amount(1, code),
         }
 
 
@@ -152,14 +151,22 @@ class ProgrammePricingDefinition:
     active: bool = True
 
 
+# Active Property Management tariff settings managed in Admin -> Platform Token Tariffs.
+# Retired legacy keys (pm_basic_registration_fee, pm_comprehensive_registration_fee,
+# pm_basic_complimentary_tokens, pm_comprehensive_complimentary_tokens) are ignored by
+# active PM pricing logic; complimentary registration tokens use universal_signup_bonus
+# as the single source of truth.
+PM_RETIRED_TARIFF_ACTIONS = frozenset({
+    "pm_basic_registration_fee",
+    "pm_comprehensive_registration_fee",
+    "pm_basic_complimentary_tokens",
+    "pm_comprehensive_complimentary_tokens",
+})
+
 PM_CENTRAL_TIER_TARIFFS: Tuple[Tuple[str, int, str], ...] = (
-    ("pm_basic_registration_fee", 50, "Basic once-off registration (local units)"),
-    ("pm_comprehensive_registration_fee", 75, "Comprehensive once-off registration (local units)"),
-    ("pm_basic_complimentary_tokens", 50, "Basic complimentary registration tokens"),
-    ("pm_comprehensive_complimentary_tokens", 75, "Comprehensive complimentary registration tokens"),
     ("pm_basic_monthly_tokens", 50, "Basic monthly tariff (tokens)"),
     ("pm_comprehensive_monthly_tokens", 75, "Comprehensive monthly tariff (tokens)"),
-    ("pm_commercial_additional_rate_pct", 50, "Commercial additional-client rate (% of standard tariff)"),
+    ("pm_commercial_additional_rate_pct", 50, "Commercial additional client rate (%)"),
     ("pm_minimum_topup_tokens", 50, "Minimum wallet top-up (tokens)"),
 )
 
@@ -204,8 +211,39 @@ def _table_exists(name: str, session) -> bool:
         return False
 
 
+def get_global_complimentary_tokens(program_slug: str, session=None) -> Optional[int]:
+    """Read complimentary registration token allocation from the single global source of truth.
+
+    Source of truth: ``universal_signup_bonus.bonus_tokens`` for ``program_slug``.
+    Never reads retired PM-specific tariff keys and never silently falls back to 100 or 50.
+    Returns ``None`` when no row is configured.
+    """
+    slug = (program_slug or "").strip().lower()
+    if not slug:
+        return None
+    if session is None:
+        try:
+            from app.extensions import db
+            session = db.session
+        except Exception:
+            return None
+    if session is None or not _table_exists("universal_signup_bonus", session):
+        return None
+    try:
+        with session.begin_nested():
+            bonus_val = session.execute(
+                text("SELECT bonus_tokens FROM universal_signup_bonus WHERE program_slug = :slug LIMIT 1"),
+                {"slug": slug},
+            ).scalar()
+        if bonus_val is not None:
+            return max(0, int(bonus_val))
+    except Exception:
+        return None
+    return None
+
+
 def ensure_programme_tier_tariffs(program_slug: str, session=None) -> bool:
-    """Seed missing central three-tier tariff rows in universal_token_tariff & universal_signup_bonus."""
+    """Seed missing active central three-tier tariff rows in universal_token_tariff."""
     defn = get_programme_pricing_definition(program_slug)
     if defn is None or not defn.active:
         return False
@@ -223,24 +261,16 @@ def ensure_programme_tier_tariffs(program_slug: str, session=None) -> bool:
             """),
             {"slug": defn.program_slug, "action": action_name, "cost": int(default_val)},
         )
-    if _table_exists("universal_signup_bonus", session):
-        default_bonus = next(
-            (val for act, val, _ in defn.defaults if act.endswith("_basic_complimentary_tokens")),
-            50,
-        )
-        session.execute(
-            text("""
-                INSERT INTO universal_signup_bonus (program_slug, bonus_tokens)
-                VALUES (:slug, :bonus)
-                ON CONFLICT (program_slug) DO NOTHING
-            """),
-            {"slug": defn.program_slug, "bonus": int(default_bonus)},
-        )
     return True
 
 
 def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = False) -> TierTariffConfig:
-    """Read live central three-tier pricing configuration from universal_token_tariff (read-only by default)."""
+    """Read live central three-tier pricing configuration (read-only by default).
+
+    Monthly tariffs, commercial additional-client %, and minimum top-up come from
+    ``universal_token_tariff``. Complimentary registration tokens come exclusively
+    from the global ``universal_signup_bonus`` configuration.
+    """
     defn = get_programme_pricing_definition(program_slug)
     if defn is None:
         raise ValueError(f"Unsupported programme pricing slug: {program_slug}")
@@ -251,7 +281,6 @@ def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = 
             session = db.session
         except Exception:
             session = None
-    found_actions = set()
     if session is not None and _table_exists("universal_token_tariff", session):
         if seed:
             try:
@@ -272,25 +301,12 @@ def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = 
             for row in rows:
                 if row["base_token_cost"] is not None:
                     values[row["action_name"]] = max(0, int(row["base_token_cost"]))
-                    found_actions.add(row["action_name"])
         except Exception:
             pass
 
-    if (
-        session is not None
-        and "pm_basic_complimentary_tokens" not in found_actions
-        and _table_exists("universal_signup_bonus", session)
-    ):
-        try:
-            with session.begin_nested():
-                bonus_val = session.execute(
-                    text("SELECT bonus_tokens FROM universal_signup_bonus WHERE program_slug = :slug LIMIT 1"),
-                    {"slug": defn.program_slug},
-                ).scalar()
-            if bonus_val is not None:
-                values["pm_basic_complimentary_tokens"] = max(0, int(bonus_val))
-        except Exception:
-            pass
+    global_bonus = get_global_complimentary_tokens(defn.program_slug, session=session)
+    complimentary_configured = global_bonus is not None
+    complimentary_tokens = int(global_bonus) if global_bonus is not None else 0
 
     # Clamp percentage to [0, 100] and minimum top-up to at least 1.
     rate_pct = min(100, max(0, int(values["pm_commercial_additional_rate_pct"])))
@@ -298,10 +314,8 @@ def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = 
     return TierTariffConfig(
         program_slug=defn.program_slug,
         program_label=defn.program_label,
-        basic_registration_fee=q2(values["pm_basic_registration_fee"]),
-        comprehensive_registration_fee=q2(values["pm_comprehensive_registration_fee"]),
-        basic_complimentary_tokens=int(values["pm_basic_complimentary_tokens"]),
-        comprehensive_complimentary_tokens=int(values["pm_comprehensive_complimentary_tokens"]),
+        complimentary_tokens=complimentary_tokens,
+        complimentary_tokens_configured=complimentary_configured,
         basic_monthly_tokens=q2(values["pm_basic_monthly_tokens"]),
         comprehensive_monthly_tokens=q2(values["pm_comprehensive_monthly_tokens"]),
         commercial_additional_rate_pct=rate_pct,
@@ -319,7 +333,9 @@ def grant_once_registration_complimentary_tokens(
     """Grant registration complimentary tokens at most once per eligible user/programme.
 
     Safeguards:
-    - Locks the user's global wallet row (or advisory-locks per user+programme) to prevent races.
+    - Reads the single global complimentary allocation from ``universal_signup_bonus``
+      (never hardcoded 50, never silent fallback to 100, never retired PM-specific keys).
+    - Locks the user's global wallet row (and advisory-locks per user+programme) to prevent races.
     - Never resets or reduces an existing wallet balance.
     - Checks for any prior complimentary/trial/registration token grant for this programme
       so complimentary tokens are granted strictly once per eligible registration.
@@ -335,11 +351,9 @@ def grant_once_registration_complimentary_tokens(
     defn = get_programme_pricing_definition(slug)
     if tokens_override is not None:
         tokens = max(0, int(tokens_override))
-    elif defn is not None and defn.active:
-        cfg = load_programme_tier_config(slug, session=session, seed=False)
-        tokens = max(0, int(cfg.basic_complimentary_tokens))
     else:
-        tokens = 50
+        configured = get_global_complimentary_tokens(slug, session=session)
+        tokens = max(0, int(configured)) if configured is not None else 0
     if tokens <= 0:
         return False, 0
 

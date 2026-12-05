@@ -110,34 +110,55 @@ def billing_price():
         flash("Subject not found.", "warning")
         return redirect(url_for('public_bp.welcome'))
 
-    from app.program_billing.pm_municipality import (
-        PM_LAUNCH_COUNTRY_CODE,
-        PM_LAUNCH_CURRENCY_CODE,
-    )
+    from app.geo_service import DEFAULT_COUNTRY_CODE, list_active_countries
+    from app.program_pricing import CURRENCY_SYMBOLS
     from app.program_billing.pm_pricing import (
         pm_pricing_config,
         resolve_pm_local_currency,
     )
 
-    # South Africa (ZA) / ZAR is fixed for Property Management launch while retaining
-    # the underlying international country/currency resolver for future expansion.
-    country_code = PM_LAUNCH_COUNTRY_CODE
-    session["country_code"] = country_code
+    countries = list_active_countries(db_session=db.session)
+    valid_codes = {c["alpha2"]: c for c in countries}
+
+    requested_cc = (
+        request.args.get("country_code")
+        or request.args.get("country")
+        or ""
+    ).strip().upper()
+    session_cc = (session.get("country_code") or "").strip().upper()
+
+    if requested_cc and (not valid_codes or requested_cc in valid_codes):
+        selected_country_code = requested_cc
+    elif session_cc and (not valid_codes or session_cc in valid_codes):
+        selected_country_code = session_cc
+    else:
+        selected_country_code = DEFAULT_COUNTRY_CODE
+
+    session["country_code"] = selected_country_code
 
     pm_currency = resolve_pm_local_currency(
-        country_code=country_code,
-        explicit_currency=PM_LAUNCH_CURRENCY_CODE,
+        country_code=selected_country_code,
         session=db.session,
     )
     pm_pricing = pm_pricing_config(session=db.session).to_dict(
-        currency_code=pm_currency["currency_code"] or PM_LAUNCH_CURRENCY_CODE
+        currency_code=pm_currency["currency_code"]
     )
+
+    if not countries:
+        countries = [{
+            "alpha2": selected_country_code,
+            "name": "South Africa" if selected_country_code == "ZA" else selected_country_code,
+            "currency": pm_currency["currency_code"] or "ZAR",
+        }]
 
     return render_template(
         "program_billing/price.html",
         subject=subject,
+        countries=countries,
+        selected_country_code=selected_country_code,
         pm_pricing=pm_pricing,
         pm_currency=pm_currency,
+        currency_symbols_map=CURRENCY_SYMBOLS,
     )
 
 
@@ -150,17 +171,18 @@ def pm_geo_municipalities():
         list_provinces,
         list_selectable_municipalities_by_province,
     )
+    country_code = (request.args.get("country_code") or DEFAULT_COUNTRY_CODE).strip().upper()
     province_id = request.args.get("province_id", type=int)
-    provinces = list_provinces(DEFAULT_COUNTRY_CODE, db_session=db.session)
-    grouped = list_selectable_municipalities_by_province(DEFAULT_COUNTRY_CODE, db_session=db.session)
+    provinces = list_provinces(country_code, db_session=db.session)
+    grouped = list_selectable_municipalities_by_province(country_code, db_session=db.session)
     if province_id is not None:
         return jsonify({
-            "country_code": DEFAULT_COUNTRY_CODE,
+            "country_code": country_code,
             "province_id": province_id,
             "municipalities": grouped.get(province_id, []),
         })
     return jsonify({
-        "country_code": DEFAULT_COUNTRY_CODE,
+        "country_code": country_code,
         "provinces": provinces,
         "municipalities_by_province": {str(k): v for k, v in grouped.items()},
     })
@@ -2945,10 +2967,19 @@ def utilities_hub():
     from app.models.billing import BilProperty
     from datetime import datetime
     import re
+    from werkzeug.exceptions import HTTPException
+    from sqlalchemy.exc import SQLAlchemyError
     from .metsoa_setup_safety import property_scope
     from .pm_municipality import (
         UNSUPPORTED_MUNICIPALITY_MESSAGE,
         get_property_municipality_context,
+    )
+    MANUAL_UTILITY_DESCRIPTIONS = (
+        "Water Charges",
+        "Electricity Charges",
+        "Sewerage Charges",
+        "Refuse Removal",
+        "Other Utility Charges",
     )
     values=request.form if request.method=='POST' else request.args
     if len(values.getlist('property_id'))>1:abort(400)
@@ -2967,23 +2998,102 @@ def utilities_hub():
     if selected_property:
         muni_ctx = get_property_municipality_context(selected_property.id, db_session=db.session)
         automated_utilities_supported = bool(muni_ctx["automated_billing_supported"])
+
+    manual_error = None
+    manual_status = 200
+    manual_values = {}
+    active_tenants = []
+    manual_posting_keys = {}
+    if selected_property and not automated_utilities_supported:
+        from .lease_soa_dates import today as pm_today
+        from .lease_soa_posting import token as ledger_post_token
+        manual_values = {"txn_date": pm_today().isoformat(), "description": "", "amount": "", "tenant_id": ""}
+        try:
+            from .lease_soa import tenants_for
+            active_tenants = [t for t in tenants_for(selected_property.id) if not t.get("archived")]
+        except Exception:
+            active_tenants = []
+        for t in active_tenants:
+            manual_posting_keys[t["id"]] = ledger_post_token(selected_property.id, t["id"], "charge")
+
     if request.method=='POST':
         action=values.get('action')
         if not selected_property:
             flash('Select a property before opening Utilities.','warning')
             return redirect(url_for('billing_bp.utilities_hub',billing_month=month))
-        targets={'readings':'property_hub','consumption':'consumption_review','metsoa':'metsoa','exceptions':'exception_metsoa','setup':'setup_wizard','accounts':'municipal_accounts','arrangements':'municipal_payment_arrangements'}
-        if action not in targets:abort(400)
-        if not automated_utilities_supported:
-            flash((muni_ctx or {}).get('message') or UNSUPPORTED_MUNICIPALITY_MESSAGE, 'warning')
-            return redirect(url_for('billing_bp.utilities_hub', property_id=selected_property.id, billing_month=month))
-        if action=='arrangements':
-            from .municipal_arrangements import scope
-            scope(property_id)
-        kwargs=dict(property_id=property_id)
-        if action in ('readings','setup','accounts','arrangements'):kwargs['billing_month']=month
-        else:kwargs['month']=month
-        return redirect(url_for('billing_bp.'+targets[action],**kwargs))
+
+        if action == 'post_manual_utility':
+            if automated_utilities_supported:
+                abort(400, description="Use automated Utilities tools for supported municipalities or post charges in the Ledger Hub.")
+            from .lease_soa_posting import post as post_ledger_charge
+            raw_tid = (values.get("tenant_id") or "").strip()
+            raw_date = (values.get("txn_date") or "").strip()
+            raw_desc = (values.get("description") or "").strip()
+            raw_amt = (values.get("amount") or "").strip()
+            manual_values = {
+                "tenant_id": raw_tid,
+                "txn_date": raw_date,
+                "description": raw_desc,
+                "amount": raw_amt,
+            }
+            tenant_ids = {int(t["id"]) for t in active_tenants}
+            try:
+                tid = int(raw_tid) if raw_tid else (next(iter(tenant_ids)) if len(tenant_ids) == 1 else 0)
+            except (TypeError, ValueError):
+                tid = 0
+            if tid not in tenant_ids:
+                manual_error = "Select an active tenant for this property."
+                manual_status = 400
+            elif raw_desc not in MANUAL_UTILITY_DESCRIPTIONS:
+                manual_error = "Select a valid utility description."
+                manual_status = 400
+            else:
+                posting_key = (values.get(f"posting_key_{tid}") or values.get("posting_key") or "").strip()
+                payload = {
+                    "kind": "charge",
+                    "posting_key": posting_key,
+                    "txn_date": raw_date,
+                    "description": raw_desc,
+                    "amount": raw_amt,
+                    "notes": "",
+                }
+                try:
+                    created = post_ledger_charge(selected_property.id, tid, payload)
+                except ValueError as exc:
+                    db.session.rollback()
+                    manual_error = str(exc)
+                    manual_status = 400
+                except HTTPException as exc:
+                    db.session.rollback()
+                    if exc.code not in (409, 503):
+                        raise
+                    manual_error = exc.description
+                    manual_status = exc.code
+                except SQLAlchemyError:
+                    db.session.rollback()
+                    current_app.logger.exception("PM manual utility charge posting failed")
+                    manual_error = "The utility charge could not be posted to the ledger. Please retry or open the Ledger Hub."
+                    manual_status = 503
+                else:
+                    flash(
+                        "Utility charge posted to the tenant ledger." if created else "This utility charge was already posted; no duplicate was saved.",
+                        "success",
+                    )
+                    return redirect(url_for("billing_bp.utilities_hub", property_id=selected_property.id, billing_month=month))
+        else:
+            targets={'readings':'property_hub','consumption':'consumption_review','metsoa':'metsoa','exceptions':'exception_metsoa','setup':'setup_wizard','accounts':'municipal_accounts','arrangements':'municipal_payment_arrangements'}
+            if action not in targets:abort(400)
+            if not automated_utilities_supported:
+                flash((muni_ctx or {}).get('message') or UNSUPPORTED_MUNICIPALITY_MESSAGE, 'warning')
+                return redirect(url_for('billing_bp.utilities_hub', property_id=selected_property.id, billing_month=month))
+            if action=='arrangements':
+                from .municipal_arrangements import scope
+                scope(property_id)
+            kwargs=dict(property_id=property_id)
+            if action in ('readings','setup','accounts','arrangements'):kwargs['billing_month']=month
+            else:kwargs['month']=month
+            return redirect(url_for('billing_bp.'+targets[action],**kwargs))
+
     return render_template(
         'program_billing/utilities_hub.html',
         properties=properties,
@@ -2993,7 +3103,12 @@ def utilities_hub():
         property_municipality_assigned=(muni_ctx or {}).get('assigned', True),
         automated_utilities_supported=automated_utilities_supported,
         unsupported_municipality_message=(muni_ctx or {}).get('message') or UNSUPPORTED_MUNICIPALITY_MESSAGE,
-    )
+        manual_utility_descriptions=MANUAL_UTILITY_DESCRIPTIONS,
+        manual_active_tenants=active_tenants,
+        manual_posting_keys=manual_posting_keys,
+        manual_values=manual_values,
+        manual_error=manual_error,
+    ), manual_status
 
 @billing_bp.route("/billing/utilities/<int:property_id>/consumption/<month>")
 @login_required

@@ -14,27 +14,43 @@
     <div class="p-6 md:p-8 space-y-6">
       {% include "partials/flash_messages.html" %}
 
-      <!-- Row 1: Title & Back Button -->
-      <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+      <!-- Row 1: Title & Stacked Top-Right Actions (Back to Info + Register & Get Started) -->
+      <div class="flex flex-col sm:flex-row items-start justify-between border-b border-slate-100 pb-4 gap-4">
         <h1 class="text-2xl md:text-3xl font-bold text-slate-900">Pricing &amp; Wallet</h1>
-        <a href="{{ url_for('billing_bp.billing_about') }}"
-           class="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-slate-100 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200 hover:text-slate-900 transition">
-          <span>&larr;</span><span>Back to Info</span>
-        </a>
+        <div class="flex flex-col items-end gap-2 self-end sm:self-auto">
+          <a href="{{ url_for('billing_bp.billing_about') }}"
+             class="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-slate-100 px-3.5 py-2 text-sm font-medium text-slate-800 hover:bg-slate-200 hover:text-slate-950 transition">
+            <span>&larr;</span><span>Back to Info</span>
+          </a>
+          <a id="register_btn"
+             href="{{ url_for('auth_bp.register', subject='billing', next=url_for('billing_bp.learner_dashboard'), country_code=selected_country_code) }}"
+             data-base-register-url="{{ url_for('auth_bp.register', subject='billing', next=url_for('billing_bp.learner_dashboard')) }}"
+             class="rounded-xl bg-orange-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 shadow-sm transition-colors">
+            Register &amp; Get Started
+          </a>
+        </div>
       </div>
 
-      <!-- Fixed Country & Currency -->
+      <!-- Country & Currency Selection -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-5 rounded-xl border border-slate-200">
         <div>
-          <span class="block text-xs font-semibold uppercase tracking-wide text-slate-500">Country</span>
-          <div id="pm-fixed-country" class="mt-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-800">
-            South Africa
-          </div>
+          <label for="pm-country-select" class="block text-xs font-semibold uppercase tracking-wide text-slate-700">Country</label>
+          <select id="pm-country-select"
+                  name="country_code"
+                  class="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-orange-500 focus:ring-2 focus:ring-orange-200">
+            {% for c in countries %}
+              <option value="{{ c.alpha2 }}"
+                      data-currency="{{ c.currency }}"
+                      {% if c.alpha2 == selected_country_code %}selected{% endif %}>
+                {{ c.name }}
+              </option>
+            {% endfor %}
+          </select>
         </div>
         <div>
-          <span class="block text-xs font-semibold uppercase tracking-wide text-slate-500">Currency</span>
-          <div id="pm-fixed-currency" class="mt-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-800">
-            ZAR
+          <span class="block text-xs font-semibold uppercase tracking-wide text-slate-700">Currency</span>
+          <div id="pm-currency-display" class="mt-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900">
+            {{ pm_currency.currency_code or 'Local Currency' }}
           </div>
         </div>
       </div>
@@ -42,7 +58,11 @@
       <!-- Registration Offer (Prominent, Once Only) -->
       <div id="pm-registration-offer" class="rounded-xl border border-orange-200 bg-orange-50 px-6 py-4 text-center">
         <p class="text-lg md:text-xl font-bold tracking-tight text-orange-900">
-          FREE REGISTRATION &mdash; {{ p.basic_complimentary_tokens }} complimentary tokens
+          {% if p.complimentary_tokens > 0 %}
+            FREE REGISTRATION &mdash; {{ p.complimentary_tokens }} complimentary tokens
+          {% else %}
+            FREE REGISTRATION
+          {% endif %}
         </p>
       </div>
 
@@ -52,10 +72,10 @@
         <div class="bg-slate-50 rounded-2xl p-6 border border-slate-200 flex flex-col justify-between text-center">
           <div>
             <h2 class="text-lg font-bold text-slate-900">Tier 1 &mdash; Basic</h2>
-            <p class="mt-2 text-sm text-slate-600">Without Utilities Management</p>
+            <p class="mt-2 text-sm text-slate-800">Without Utilities Management</p>
           </div>
           <div class="mt-6 pt-4 border-t border-slate-200">
-            <div class="text-2xl font-bold text-orange-700">{{ p.basic_monthly_local }}/month</div>
+            <div id="pm-basic-price" class="text-2xl font-bold text-orange-700">{{ p.basic_monthly_local }}/month</div>
           </div>
         </div>
 
@@ -63,10 +83,11 @@
         <div class="bg-slate-50 rounded-2xl p-6 border border-orange-200 flex flex-col justify-between text-center">
           <div>
             <h2 class="text-lg font-bold text-slate-900">Tier 2 &mdash; Comprehensive</h2>
-            <p class="mt-2 text-sm text-slate-600">With Utilities Management</p>
+            <p class="mt-2 text-sm text-slate-800">With Utilities Management</p>
+            <p class="mt-1 text-xs text-slate-700">Automated utilities currently available for properties within supported municipalities.</p>
           </div>
           <div class="mt-6 pt-4 border-t border-orange-200">
-            <div class="text-2xl font-bold text-orange-700">{{ p.comprehensive_monthly_local }}/month</div>
+            <div id="pm-comprehensive-price" class="text-2xl font-bold text-orange-700">{{ p.comprehensive_monthly_local }}/month</div>
           </div>
         </div>
 
@@ -74,7 +95,7 @@
         <div class="bg-slate-50 rounded-2xl p-6 border border-slate-200 flex flex-col justify-between text-center">
           <div>
             <h2 class="text-lg font-bold text-slate-900">Tier 3 &mdash; Commercial</h2>
-            <p class="mt-2 text-sm text-slate-600">Multiple independent clients</p>
+            <p class="mt-2 text-sm text-slate-800">Multiple independent clients</p>
           </div>
           <div class="mt-6 pt-4 border-t border-slate-200">
             <div class="text-xl font-bold text-orange-700">Weighted monthly tariff</div>
@@ -82,25 +103,19 @@
         </div>
       </div>
 
-      <!-- Unified Tier Note & Token Rate -->
+      <!-- Unified Tier Note, Supported Municipality Note & Token Rate -->
       <div class="text-center space-y-2 pt-2">
-        <p class="text-sm md:text-base text-slate-700">
-          All three tiers enjoy the same benefits provided by the Property Management programme. AIT automatically determines the applicable pricing tier based on usage.
+        <p class="text-sm md:text-base text-slate-800">
+          All three tiers enjoy the same core Property Management benefits. AIT automatically determines the applicable pricing tier based on usage. Comprehensive automated utilities functionality is currently available only for properties within supported municipalities.
         </p>
-        <p class="text-base font-bold text-slate-900">1 token = R1</p>
+        <p id="pm-one-token-rate" class="text-base font-bold text-slate-900">1 token = {{ p.one_token_local }}</p>
       </div>
 
-      <!-- CTA -->
-      <div class="border-t border-slate-100 pt-6 text-center">
-        <a id="register_btn"
-           href="{{ url_for('auth_bp.register', subject='billing', next=url_for('billing_bp.learner_dashboard'), country_code='ZA') }}"
-           class="inline-block bg-orange-600 text-white py-3 px-8 rounded-xl font-bold text-lg hover:bg-orange-700 transition shadow-sm">
-          Register &amp; Get Started
-        </a>
-
-        <p class="text-sm text-slate-500 mt-4">
+      <!-- Existing Login Guidance -->
+      <div class="border-t border-slate-100 pt-4 text-center">
+        <p class="text-sm text-slate-700">
           Once registered, simply
-          <a href="{{ url_for('auth_bp.login', next=url_for('billing_bp.learner_dashboard')) }}" class="text-orange-600 font-semibold hover:underline">log in to your dashboard</a>.
+          <a href="{{ url_for('auth_bp.login', next=url_for('billing_bp.learner_dashboard')) }}" class="text-orange-700 font-semibold hover:underline">log in to your dashboard</a>.
         </p>
       </div>
 
@@ -108,4 +123,75 @@
   </div>
 
 </div>
+
+<script id="pm-pricing-client-config" type="application/json">{{ {
+  "basicMonthlyDisplay": p.basic_monthly_display,
+  "comprehensiveMonthlyDisplay": p.comprehensive_monthly_display,
+  "currencySymbols": currency_symbols_map
+}|tojson }}</script>
+<script>
+(function () {
+  const selectEl = document.getElementById('pm-country-select');
+  const currencyEl = document.getElementById('pm-currency-display');
+  const basicEl = document.getElementById('pm-basic-price');
+  const compEl = document.getElementById('pm-comprehensive-price');
+  const rateEl = document.getElementById('pm-one-token-rate');
+  const registerBtn = document.getElementById('register_btn');
+  const cfgEl = document.getElementById('pm-pricing-client-config');
+  if (!selectEl || !cfgEl) return;
+
+  const cfg = JSON.parse(cfgEl.textContent || '{}');
+  const symbols = cfg.currencySymbols || {};
+
+  function symbolFor(code) {
+    const clean = String(code || '').trim().toUpperCase();
+    if (!clean) return '';
+    return Object.prototype.hasOwnProperty.call(symbols, clean) ? symbols[clean] : (clean + ' ');
+  }
+
+  function formatLocal(numStr, code) {
+    const clean = String(code || '').trim().toUpperCase();
+    if (!clean) return numStr + ' local currency units';
+    return symbolFor(clean) + numStr;
+  }
+
+  function updateDisplay() {
+    const opt = selectEl.options[selectEl.selectedIndex];
+    if (!opt) return;
+    const countryCode = String(opt.value || '').trim().toUpperCase();
+    const currencyCode = String(opt.dataset.currency || '').trim().toUpperCase();
+
+    if (currencyEl) {
+      currencyEl.textContent = currencyCode || 'Local Currency';
+    }
+    if (basicEl) {
+      basicEl.textContent = formatLocal(cfg.basicMonthlyDisplay, currencyCode) + '/month';
+    }
+    if (compEl) {
+      compEl.textContent = formatLocal(cfg.comprehensiveMonthlyDisplay, currencyCode) + '/month';
+    }
+    if (rateEl) {
+      rateEl.textContent = '1 token = ' + formatLocal('1', currencyCode);
+    }
+    if (registerBtn) {
+      const baseHref = registerBtn.dataset.baseRegisterUrl || registerBtn.getAttribute('href') || '';
+      try {
+        const u = new URL(baseHref, window.location.origin);
+        if (countryCode) {
+          u.searchParams.set('country_code', countryCode);
+        } else {
+          u.searchParams.delete('country_code');
+        }
+        registerBtn.setAttribute('href', u.pathname + u.search);
+      } catch (_err) {
+        const sep = baseHref.indexOf('?') >= 0 ? '&' : '?';
+        registerBtn.setAttribute('href', countryCode ? (baseHref + sep + 'country_code=' + encodeURIComponent(countryCode)) : baseHref);
+      }
+    }
+  }
+
+  selectEl.addEventListener('change', updateDisplay);
+  updateDisplay();
+})();
+</script>
 {% endblock %}

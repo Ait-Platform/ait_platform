@@ -17,31 +17,38 @@
         <div class="mb-6 flex justify-end"><button type="submit" class="rounded-lg bg-orange-600 px-4 py-2 font-semibold text-white hover:bg-orange-700 transition">Save Changes</button></div>
 
         {% if geo_ready %}
-        <div class="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <h2 class="mb-3 text-base font-semibold text-slate-900">Property Location</h2>
+        {% set has_provinces_initial = (provinces_by_country or {}).get(selected_country_code) if selected_country_code else [] %}
+        <div class="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+          <h2 class="text-base font-semibold text-slate-900">Property Location</h2>
           <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div>
-              <span class="mb-1.5 block text-sm font-semibold text-slate-700">Country</span>
-              <div id="edit-country-fixed" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800">
-                {{ country_name or 'South Africa' }}
-              </div>
+              <label for="edit-country" class="mb-1.5 block text-sm font-semibold text-slate-700">Country</label>
+              <select id="edit-country" name="country_code" required class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
+                <option value="">Select Country...</option>
+                {% for c in countries %}
+                  <option value="{{ c.alpha2 }}" {% if selected_country_code == c.alpha2 %}selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+              </select>
             </div>
-            <div>
+            <div id="edit-province-wrap" {% if not has_provinces_initial %}hidden{% endif %}>
               <label for="edit-province" class="mb-1.5 block text-sm font-semibold text-slate-700">Select Province</label>
-              <select id="edit-province" name="province_id" required class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
+              <select id="edit-province" name="province_id" {% if has_provinces_initial %}required{% endif %} data-selected-province="{{ selected_province_id or '' }}" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
                 <option value="">Select Province...</option>
-                {% for prov in provinces %}
+                {% for prov in (has_provinces_initial or []) %}
                   <option value="{{ prov.id }}" {% if selected_province_id|string == prov.id|string %}selected{% endif %}>{{ prov.name }}</option>
                 {% endfor %}
               </select>
             </div>
-            <div>
+            <div id="edit-municipality-wrap" {% if not has_provinces_initial %}hidden{% endif %}>
               <label for="edit-municipality" class="mb-1.5 block text-sm font-semibold text-slate-700">Select Municipality</label>
-              <select id="edit-municipality" name="municipality_id" required data-selected-municipality="{{ selected_municipality_id or '' }}" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
+              <select id="edit-municipality" name="municipality_id" {% if has_provinces_initial %}required{% endif %} data-selected-municipality="{{ selected_municipality_id or '' }}" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
                 <option value="">Select a province first...</option>
               </select>
             </div>
           </div>
+          <p id="edit-geo-unavailable-note" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700" {% if (not selected_country_code) or has_provinces_initial %}hidden{% endif %}>
+            Province and municipality reference data are not yet populated for this country. Geographical fields without reference data will remain unassigned.
+          </p>
         </div>
         {% endif %}
 
@@ -54,15 +61,23 @@
   </div>
 </div>
 {% if geo_ready %}
+<script id="pm-edit-geo-provinces-data" type="application/json">{{ (provinces_by_country or {})|tojson }}</script>
 <script id="pm-edit-geo-municipalities-data" type="application/json">{{ (municipalities_by_province or {})|tojson }}</script>
 <script>
 (function () {
+  const countrySelect = document.getElementById('edit-country');
+  const provinceWrap = document.getElementById('edit-province-wrap');
+  const muniWrap = document.getElementById('edit-municipality-wrap');
+  const unavailableNote = document.getElementById('edit-geo-unavailable-note');
   const provinceSelect = document.getElementById('edit-province');
   const muniSelect = document.getElementById('edit-municipality');
+  const provDataEl = document.getElementById('pm-edit-geo-provinces-data');
   const dataEl = document.getElementById('pm-edit-geo-municipalities-data');
-  if (!provinceSelect || !muniSelect || !dataEl) return;
+  if (!countrySelect || !provinceSelect || !muniSelect || !provDataEl || !dataEl) return;
 
+  const provMap = JSON.parse(provDataEl.textContent || '{}');
   const muniMap = JSON.parse(dataEl.textContent || '{}');
+
   function populateMunicipalities(provinceId, selectedId) {
     muniSelect.innerHTML = '';
     const list = muniMap[String(provinceId || '')] || [];
@@ -100,10 +115,45 @@
     appendGroup('Local Municipalities', locals);
   }
 
+  function syncCountry(selectedProvId, selectedMuniId) {
+    const cc = String(countrySelect.value || '').trim().toUpperCase();
+    const provs = cc ? (provMap[cc] || []) : [];
+    const hasProvs = provs.length > 0;
+    if (provinceWrap) provinceWrap.hidden = !hasProvs;
+    if (muniWrap) muniWrap.hidden = !hasProvs;
+    if (unavailableNote) unavailableNote.hidden = (!cc || hasProvs);
+    provinceSelect.required = hasProvs;
+    muniSelect.required = hasProvs;
+
+    provinceSelect.innerHTML = '';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Select Province...';
+    provinceSelect.appendChild(placeholder);
+
+    if (hasProvs) {
+      for (const p of provs) {
+        const opt = document.createElement('option');
+        opt.value = String(p.id);
+        opt.textContent = p.name;
+        if (selectedProvId && String(selectedProvId) === String(p.id)) {
+          opt.selected = true;
+        }
+        provinceSelect.appendChild(opt);
+      }
+      populateMunicipalities(provinceSelect.value, selectedMuniId || '');
+    } else {
+      populateMunicipalities('', '');
+    }
+  }
+
+  countrySelect.addEventListener('change', function () {
+    syncCountry('', '');
+  });
   provinceSelect.addEventListener('change', function () {
     populateMunicipalities(provinceSelect.value, '');
   });
-  populateMunicipalities(provinceSelect.value, muniSelect.dataset.selectedMunicipality || '');
+  syncCountry(provinceSelect.dataset.selectedProvince || provinceSelect.value, muniSelect.dataset.selectedMunicipality || '');
 })();
 </script>
 {% endif %}

@@ -11,17 +11,18 @@
   <div>
     {% if pm_tier_tariffs %}
     <div class="mb-6 bg-orange-50 border-l-4 border-orange-500 p-4 rounded-r space-y-1.5">
-      <h2 class="text-lg font-bold text-orange-900">Property Management — Central Three-Tier Pricing</h2>
+      <h2 class="text-lg font-bold text-orange-900">Property Management — Monthly Tariffs</h2>
+      <p class="text-sm text-orange-900">
+        Registration is free and every new Property Management registration receives the global complimentary token allocation configured under <strong>Signup Bonuses (Free Starting Tokens)</strong> below (<code>billing</code>), granted once only.
+      </p>
       <p class="text-sm text-orange-800">
         <strong>Basic:</strong> Property Management without Utilities Management.
-        <strong>Comprehensive:</strong> Property Management including Utilities Management.
+        <strong>Comprehensive:</strong> Property Management including automated Utilities Management (available for supported municipalities).
         <strong>Commercial:</strong> Weighted pricing for multiple independent client portfolios (first client 100%, each additional client at the configured percentage).
       </p>
       <p class="text-xs text-orange-900">
-        <strong>Local Currency Rule (independent of subject-country fixed pricing):</strong>
-        <strong>1 token = 1 local currency unit.</strong> Each numerical tariff configured below automatically represents the identical numerical amount in the user's local currency without exchange-rate conversions or country multipliers
-        (e.g., 50 = R50 / &pound;50 / &#8377;50; 75 = R75 / &pound;75 / &#8377;75; 25 = R25 / &pound;25 / &#8377;25; 37.50 = R37.50 / &pound;37.50 / &#8377;37.50).
-        Payment settlement currency conversion is handled separately.
+        <strong>Local Currency Rule:</strong>
+        <strong>1 token = 1 local currency unit</strong>, independent of <code>subject_country_price</code> and without FX or PPP conversion (e.g., R50, P50, &pound;50, &#8377;50).
       </p>
     </div>
 

@@ -134,6 +134,8 @@ def bridge_dashboard():
             if subj.slug == 'billing':
                 if getattr(enrollment, "status", None) not in ("active", "completed", "paid") and subj.commercial_mode == "free":
                     ensure_free_enrollment(session["user_id"], subj.slug)
+                if getattr(enrollment, "country_code", None):
+                    session["country_code"] = str(enrollment.country_code).strip().upper()
                 tiles.append({
                     "subject": subj,
                     "slug": subj.slug,

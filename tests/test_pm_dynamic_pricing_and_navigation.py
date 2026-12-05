@@ -167,6 +167,9 @@ class PMDynamicPricingAndNavigationTests(unittest.TestCase):
             SELECT p.* FROM public.subject_country_price p
             JOIN public.auth_subject s ON s.id = p.subject_id
             WHERE lower(s.slug) = 'budget' AND upper(p.country_code) = 'ZA';
+
+            INSERT INTO pg_temp.universal_signup_bonus (program_slug, bonus_tokens)
+            VALUES ('billing', 50), ('budget', 50);
         """))
         from app.program_pricing import ensure_programme_tier_tariffs
         ensure_programme_tier_tariffs("billing", session=db.session)

@@ -26,6 +26,7 @@ from app.geo_service import (
     DEFAULT_COUNTRY_NAME,
     VERIFIED_BILLING_ENGINES,
     full_geo_ready,
+    get_property_geography,
     get_property_municipality,
 )
 
@@ -38,11 +39,15 @@ UNSUPPORTED_MUNICIPALITY_MESSAGE = (
     "Utility charges calculated independently may be captured in the Ledger Hub."
 )
 
+UNSUPPORTED_COUNTRY_MESSAGE = (
+    "Automated municipal billing is not yet available for this country or municipality. "
+    "Utility charges calculated independently may be posted directly to the tenant ledger."
+)
+
 UNASSIGNED_MUNICIPALITY_MESSAGE = (
     "This property does not yet have a confirmed municipality. "
-    "Confirm the province and municipality under Property & Owner to determine "
-    "automated billing eligibility. Utility charges calculated independently may be "
-    "captured in the Ledger Hub."
+    "Confirm its location under Property & Owner to determine automated billing eligibility, "
+    "or capture utility charges calculated independently in the Ledger Hub."
 )
 
 
@@ -58,31 +63,50 @@ def get_property_municipality_context(property_id: int, *, db_session=None) -> d
             "geo_ready": False,
             "assigned": True,
             "municipality": None,
+            "country_code": DEFAULT_COUNTRY_CODE,
+            "country_name": DEFAULT_COUNTRY_NAME,
             "automated_billing_supported": True,
             "display_label": "eThekwini Municipality",
             "message": None,
         }
 
-    muni = get_property_municipality(int(property_id), db_session=db_session)
-    if not muni:
+    geo = get_property_geography(int(property_id), db_session=db_session)
+    muni = geo.get("municipality")
+    if muni:
+        supported = bool(muni.get("verified_automated_billing"))
+        label = f"{muni['name']}, {muni['province_name']}"
         return {
             "geo_ready": True,
-            "assigned": False,
-            "municipality": None,
-            "automated_billing_supported": False,
-            "display_label": "Unassigned",
-            "message": UNASSIGNED_MUNICIPALITY_MESSAGE,
+            "assigned": True,
+            "municipality": muni,
+            "country_code": geo.get("country_code"),
+            "country_name": geo.get("country_name"),
+            "automated_billing_supported": supported,
+            "display_label": label,
+            "message": None if supported else UNSUPPORTED_MUNICIPALITY_MESSAGE,
         }
 
-    supported = bool(muni.get("verified_automated_billing"))
-    label = f"{muni['name']}, {muni['province_name']}"
+    if geo.get("has_country"):
+        return {
+            "geo_ready": True,
+            "assigned": True,
+            "municipality": None,
+            "country_code": geo.get("country_code"),
+            "country_name": geo.get("country_name"),
+            "automated_billing_supported": False,
+            "display_label": geo.get("country_name") or geo.get("country_code"),
+            "message": UNSUPPORTED_COUNTRY_MESSAGE,
+        }
+
     return {
         "geo_ready": True,
-        "assigned": True,
-        "municipality": muni,
-        "automated_billing_supported": supported,
-        "display_label": label,
-        "message": None if supported else UNSUPPORTED_MUNICIPALITY_MESSAGE,
+        "assigned": False,
+        "municipality": None,
+        "country_code": None,
+        "country_name": None,
+        "automated_billing_supported": False,
+        "display_label": "Unassigned",
+        "message": UNASSIGNED_MUNICIPALITY_MESSAGE,
     }
 
 

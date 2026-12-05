@@ -70,9 +70,111 @@ def property_municipality_column_exists(db_session=None) -> bool:
     return _column_exists("bil_property", "municipality_id", _session(db_session))
 
 
+def property_country_column_exists(db_session=None) -> bool:
+    """Return True when bil_property.country_code exists in the active schema."""
+    return _column_exists("bil_property", "country_code", _session(db_session))
+
+
 def full_geo_ready(db_session=None) -> bool:
     sess = _session(db_session)
     return geo_schema_ready(sess) and property_municipality_column_exists(sess)
+
+
+def list_active_countries(db_session=None) -> List[dict]:
+    """Return active countries and currencies from ref_country_currency ordered by name."""
+    sess = _session(db_session)
+    if not _table_exists("ref_country_currency", sess):
+        return []
+    try:
+        with sess.begin_nested():
+            rows = sess.execute(
+                text("""
+                    SELECT upper(alpha2) AS alpha2,
+                           COALESCE(NULLIF(btrim(name), ''), upper(alpha2)) AS name,
+                           upper(currency) AS currency
+                      FROM ref_country_currency
+                     WHERE COALESCE(is_active, true) = true
+                       AND alpha2 IS NOT NULL
+                       AND btrim(alpha2) <> ''
+                     ORDER BY name ASC, alpha2 ASC
+                """)
+            ).mappings().all()
+        return [
+            {
+                "alpha2": str(r["alpha2"]).strip().upper(),
+                "name": str(r["name"]).strip(),
+                "currency": str(r["currency"]).strip().upper() if r["currency"] else "",
+            }
+            for r in rows
+        ]
+    except Exception:
+        return []
+
+
+def get_country_info(country_code: Optional[str], db_session=None) -> Optional[dict]:
+    """Look up a single country row from ref_country_currency."""
+    cc = (country_code or "").strip().upper()
+    if len(cc) != 2 or not cc.isalpha():
+        return None
+    sess = _session(db_session)
+    if not _table_exists("ref_country_currency", sess):
+        return None
+    try:
+        with sess.begin_nested():
+            row = sess.execute(
+                text("""
+                    SELECT upper(alpha2) AS alpha2,
+                           COALESCE(NULLIF(btrim(name), ''), upper(alpha2)) AS name,
+                           upper(currency) AS currency,
+                           COALESCE(is_active, true) AS is_active
+                      FROM ref_country_currency
+                     WHERE upper(alpha2) = :cc
+                     LIMIT 1
+                """),
+                {"cc": cc},
+            ).mappings().first()
+        if not row:
+            return None
+        return {
+            "alpha2": str(row["alpha2"]).strip().upper(),
+            "name": str(row["name"]).strip(),
+            "currency": str(row["currency"]).strip().upper() if row["currency"] else "",
+            "is_active": bool(row["is_active"]),
+        }
+    except Exception:
+        return None
+
+
+def validate_property_country_code(raw_country_code, *, db_session=None) -> dict:
+    """Validate a submitted ISO alpha-2 country code against ref_country_currency."""
+    cc = (str(raw_country_code or "")).strip().upper()
+    if len(cc) != 2 or not cc.isalpha():
+        raise ValueError("Select a valid country.")
+    info = get_country_info(cc, db_session=db_session)
+    if not info or not info.get("is_active"):
+        raise ValueError("Selected country is not available.")
+    return info
+
+
+def list_provinces_by_country(db_session=None) -> Dict[str, List[dict]]:
+    """Return active provinces grouped by uppercase country_code."""
+    sess = _session(db_session)
+    if not geo_schema_ready(sess):
+        return {}
+    with sess.begin_nested():
+        rows = sess.execute(
+            text("""
+                SELECT id, upper(country_code) AS country_code, code, short_code, name
+                  FROM ref_province
+                 WHERE is_active = true
+                 ORDER BY country_code ASC, name ASC
+            """)
+        ).mappings().all()
+    grouped: Dict[str, List[dict]] = {}
+    for r in rows:
+        item = dict(r)
+        grouped.setdefault(str(item["country_code"]).upper(), []).append(item)
+    return grouped
 
 
 def list_provinces(country_code: str = DEFAULT_COUNTRY_CODE, db_session=None) -> List[dict]:
@@ -232,13 +334,89 @@ def get_property_municipality(property_id: int, db_session=None) -> Optional[dic
     return get_municipality_details(int(mid), db_session=sess)
 
 
+def get_property_geography(property_id: int, db_session=None) -> dict:
+    """Resolve saved geographical hierarchy strictly from the property's own DB record.
+
+    NEVER infers a property's country from the manager's current session or enrollment.
+    - When `bil_property.municipality_id` is set, derives Country -> Province -> Municipality -> Billing Config.
+    - Otherwise, when `bil_property.country_code` exists and is populated, returns that saved country
+      with province/municipality unassigned.
+    - Otherwise returns an unassigned geographical record.
+    """
+    sess = _session(db_session)
+    muni = get_property_municipality(int(property_id), db_session=sess)
+    if muni:
+        return {
+            "has_country": True,
+            "assigned_municipality": True,
+            "country_code": str(muni["country_code"]).upper(),
+            "country_name": muni.get("country_name") or str(muni["country_code"]).upper(),
+            "currency_code": muni.get("currency_code") or "",
+            "province_id": int(muni["province_id"]),
+            "province_name": muni["province_name"],
+            "municipality_id": int(muni["id"]),
+            "municipality_name": muni["name"],
+            "official_code": muni["official_code"],
+            "municipality": muni,
+            "verified_automated_billing": bool(muni.get("verified_automated_billing")),
+        }
+
+    saved_cc = None
+    if property_country_column_exists(sess):
+        with sess.begin_nested():
+            raw_cc = sess.execute(
+                text("SELECT country_code FROM bil_property WHERE id = :pid"),
+                {"pid": int(property_id)},
+            ).scalar()
+        if raw_cc and str(raw_cc).strip():
+            saved_cc = str(raw_cc).strip().upper()
+
+    if saved_cc:
+        cinfo = get_country_info(saved_cc, db_session=sess)
+        return {
+            "has_country": True,
+            "assigned_municipality": False,
+            "country_code": saved_cc,
+            "country_name": (cinfo or {}).get("name") or saved_cc,
+            "currency_code": (cinfo or {}).get("currency") or "",
+            "province_id": None,
+            "province_name": None,
+            "municipality_id": None,
+            "municipality_name": None,
+            "official_code": None,
+            "municipality": None,
+            "verified_automated_billing": False,
+        }
+
+    return {
+        "has_country": False,
+        "assigned_municipality": False,
+        "country_code": None,
+        "country_name": None,
+        "currency_code": "",
+        "province_id": None,
+        "province_name": None,
+        "municipality_id": None,
+        "municipality_name": None,
+        "official_code": None,
+        "municipality": None,
+        "verified_automated_billing": False,
+    }
+
+
 def get_municipalities_for_properties(property_ids: List[int], db_session=None) -> Dict[int, dict]:
-    """Batch-fetch geographical details for a manager's property list."""
+    """Batch-fetch saved geographical details for a manager's property list.
+
+    Includes both municipality-assigned properties (derived Country -> Province -> Municipality)
+    and country-only international properties when `bil_property.country_code` exists.
+    Never infers country from manager session or enrollment.
+    """
     if not property_ids:
         return {}
     sess = _session(db_session)
     if not full_geo_ready(sess):
         return {}
+    pids = [int(p) for p in property_ids]
     with sess.begin_nested():
         rows = sess.execute(
             text("""
@@ -251,24 +429,63 @@ def get_municipalities_for_properties(property_ids: List[int], db_session=None) 
                        p.id AS province_id,
                        p.name AS province_name,
                        p.short_code AS province_short_code,
-                       p.country_code,
+                       upper(p.country_code) AS country_code,
+                       COALESCE(c.name, upper(p.country_code)) AS country_name,
                        d.name AS district_name,
                        COALESCE(cfg.automated_billing_supported, false) AS automated_billing_supported,
                        cfg.billing_engine_key
                   FROM bil_property bp
                   JOIN ref_municipality m ON m.id = bp.municipality_id
                   JOIN ref_province p ON p.id = m.province_id
+                  LEFT JOIN ref_country_currency c ON upper(c.alpha2) = upper(p.country_code)
                   LEFT JOIN ref_municipality d ON d.id = m.parent_municipality_id
                   LEFT JOIN ref_municipality_billing_config cfg ON cfg.municipality_id = m.id
                  WHERE bp.id = ANY(:pids)
             """),
-            {"pids": [int(p) for p in property_ids]},
+            {"pids": pids},
         ).mappings().all()
     result: Dict[int, dict] = {}
     for r in rows:
         item = dict(r)
+        item["assigned_municipality"] = True
         item["verified_automated_billing"] = municipality_record_supports_automated_billing(item)
         result[int(item["property_id"])] = item
+
+    remaining = [pid for pid in pids if pid not in result]
+    if remaining and property_country_column_exists(sess):
+        with sess.begin_nested():
+            crows = sess.execute(
+                text("""
+                    SELECT bp.id AS property_id,
+                           upper(bp.country_code) AS country_code,
+                           COALESCE(c.name, upper(bp.country_code)) AS country_name
+                      FROM bil_property bp
+                      LEFT JOIN ref_country_currency c ON upper(c.alpha2) = upper(bp.country_code)
+                     WHERE bp.id = ANY(:pids)
+                       AND bp.country_code IS NOT NULL
+                       AND btrim(bp.country_code) <> ''
+                """),
+                {"pids": remaining},
+            ).mappings().all()
+        for r in crows:
+            result[int(r["property_id"])] = {
+                "property_id": int(r["property_id"]),
+                "municipality_id": None,
+                "official_code": None,
+                "municipality_name": None,
+                "municipality_type": None,
+                "category_code": None,
+                "province_id": None,
+                "province_name": None,
+                "province_short_code": None,
+                "country_code": str(r["country_code"]).upper(),
+                "country_name": str(r["country_name"]),
+                "district_name": None,
+                "automated_billing_supported": False,
+                "billing_engine_key": None,
+                "assigned_municipality": False,
+                "verified_automated_billing": False,
+            }
     return result
 
 
@@ -291,8 +508,9 @@ def validate_property_municipality_id(
     details = get_municipality_details(mid, db_session=sess)
     if not details or not details.get("is_active"):
         raise ValueError("Selected municipality is not available.")
-    if (details.get("country_code") or "").upper() != (country_code or DEFAULT_COUNTRY_CODE).strip().upper():
-        raise ValueError("Selected municipality does not belong to South Africa.")
+    expected_cc = (country_code or DEFAULT_COUNTRY_CODE).strip().upper()
+    if (details.get("country_code") or "").upper() != expected_cc:
+        raise ValueError(f"Selected municipality does not belong to the selected country ({expected_cc}).")
     if not details.get("is_selectable_for_property") or details.get("municipality_type") not in ("metropolitan", "local"):
         raise ValueError("Select a metropolitan or local municipality for this property (district municipalities cannot be assigned directly).")
 

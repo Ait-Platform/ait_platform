@@ -47,6 +47,7 @@ def view_messages():
 def global_tariffs():
     from app.models.billing import TokenTariff, SignupBonus
     from app.program_pricing import (
+        PM_RETIRED_TARIFF_ACTIONS,
         PM_TARIFF_ACTION_LABELS,
         PM_TARIFF_ACTION_ORDER,
         ensure_programme_tier_tariffs,
@@ -60,6 +61,9 @@ def global_tariffs():
             if tariff and tariff.program_slug == 'protrade':
                 flash('Use audited ProTrade pricing approval to change these tariffs.', 'info')
                 return redirect(url_for('mechanic_bp.protrade_pricing'))
+            if tariff and tariff.program_slug == 'billing' and tariff.action_name in PM_RETIRED_TARIFF_ACTIONS:
+                flash('This legacy Property Management tariff key has been retired. Manage complimentary registration tokens under Signup Bonuses.', 'info')
+                return redirect(url_for('admin_bp.global_tariffs'))
             if tariff and new_cost is not None and new_cost >= 0:
                 if tariff.program_slug == 'billing' and tariff.action_name == 'pm_commercial_additional_rate_pct' and new_cost > 100:
                     flash('Commercial additional-client rate must be between 0% and 100%.', 'danger')
@@ -68,31 +72,17 @@ def global_tariffs():
                     flash('Minimum wallet top-up must be at least 1 token.', 'danger')
                     return redirect(url_for('admin_bp.global_tariffs'))
                 tariff.base_token_cost = new_cost
-                # Keep SignupBonus('billing') synchronised with pm_basic_complimentary_tokens
-                if tariff.program_slug == 'billing' and tariff.action_name == 'pm_basic_complimentary_tokens':
-                    sb = SignupBonus.query.filter_by(program_slug='billing').first()
-                    if sb:
-                        sb.bonus_tokens = new_cost
-                    else:
-                        db.session.add(SignupBonus(program_slug='billing', bonus_tokens=new_cost))
                 db.session.commit()
                 label = PM_TARIFF_ACTION_LABELS.get(tariff.action_name, tariff.action_name)
                 flash(f'Updated tariff for {label} to {new_cost}.', 'success')
 
-        # Handle Signup Bonus Update
+        # Handle Signup Bonus Update (single source of truth for complimentary registration tokens)
         bonus_id = request.form.get('bonus_id')
         if bonus_id:
             new_bonus = request.form.get('bonus_tokens', type=int)
             bonus = SignupBonus.query.get(bonus_id)
             if bonus and new_bonus is not None and new_bonus >= 0:
                 bonus.bonus_tokens = new_bonus
-                if bonus.program_slug == 'billing':
-                    pm_bonus_tariff = TokenTariff.query.filter_by(
-                        program_slug='billing',
-                        action_name='pm_basic_complimentary_tokens',
-                    ).first()
-                    if pm_bonus_tariff:
-                        pm_bonus_tariff.base_token_cost = new_bonus
                 db.session.commit()
                 flash(f'Updated signup bonus for {bonus.program_slug} to {new_bonus}.', 'success')
 

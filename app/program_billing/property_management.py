@@ -58,30 +58,12 @@ def pm_hub_page():
     properties = _manager_properties()
     active_properties = [p for p in properties if not p["is_archived"]]
     selected_property = resolve_selected_property(active_properties, active_only=True, allow_session=True)
-    pm_pricing_summary = None
-    try:
-        from app.program_billing.pm_pricing import classify_manager_portfolio, resolve_pm_local_currency
-        with db.session.begin_nested():
-            pm_cur = resolve_pm_local_currency(
-                user_id=current_user.id,
-                country_code=(session.get("country_code") or "").strip().upper() or None,
-                prefer_enrollment=True,
-                session=db.session,
-            )
-            pm_pricing_summary = classify_manager_portfolio(
-                current_user.id,
-                session=db.session,
-                currency_code=pm_cur["currency_code"],
-            )
-    except Exception:
-        pm_pricing_summary = None
     return render_pm_template(
         "program_billing/pm_hub.html",
         properties=active_properties,
         all_properties_count=len(properties),
         selected_property=selected_property,
         ledger_workflow=request.args.get("workflow") == "ledger",
-        pm_pricing_summary=pm_pricing_summary,
     )
 
 

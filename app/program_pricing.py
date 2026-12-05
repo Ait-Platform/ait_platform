@@ -251,6 +251,7 @@ def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = 
             session = db.session
         except Exception:
             session = None
+    found_actions = set()
     if session is not None and _table_exists("universal_token_tariff", session):
         if seed:
             try:
@@ -271,6 +272,23 @@ def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = 
             for row in rows:
                 if row["base_token_cost"] is not None:
                     values[row["action_name"]] = max(0, int(row["base_token_cost"]))
+                    found_actions.add(row["action_name"])
+        except Exception:
+            pass
+
+    if (
+        session is not None
+        and "pm_basic_complimentary_tokens" not in found_actions
+        and _table_exists("universal_signup_bonus", session)
+    ):
+        try:
+            with session.begin_nested():
+                bonus_val = session.execute(
+                    text("SELECT bonus_tokens FROM universal_signup_bonus WHERE program_slug = :slug LIMIT 1"),
+                    {"slug": defn.program_slug},
+                ).scalar()
+            if bonus_val is not None:
+                values["pm_basic_complimentary_tokens"] = max(0, int(bonus_val))
         except Exception:
             pass
 

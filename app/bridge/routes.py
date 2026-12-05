@@ -131,6 +131,20 @@ def bridge_dashboard():
                     b_balance = getattr(getattr(user, 'wallet', None), 'balance', 0)
                 budget_status_message = f"BudgetCash — Active | Wallet: {b_balance} tokens"
 
+            if subj.slug == 'billing':
+                if getattr(enrollment, "status", None) not in ("active", "completed", "paid") and subj.commercial_mode == "free":
+                    ensure_free_enrollment(session["user_id"], subj.slug)
+                tiles.append({
+                    "subject": subj,
+                    "slug": subj.slug,
+                    "name": subj.name,
+                    "access_level": "enrolled",
+                    "enrollment_id": enrollment.id,
+                    "message": "Manage your properties, statements and leases.",
+                    "href": url_for("billing_bp.learner_dashboard"),
+                })
+                continue
+
             # Branch by program_type + commercial_mode
 
             match (subj.program_type, subj.commercial_mode):

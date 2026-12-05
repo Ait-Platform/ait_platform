@@ -50,6 +50,14 @@ def modes_checkpoint_route():
     ).first()
     print(f"[DEBUG] modes_checkpoint_route enrollment={enrollment}")
 
+    if subj.slug == "billing":
+        if enrollment and getattr(enrollment, "status", None) in ("active", "completed", "paid"):
+            return redirect(url_for("billing_bp.learner_dashboard"))
+        if subj.commercial_mode == "free":
+            ensure_free_enrollment(uid, subj.slug)
+            return redirect(url_for("billing_bp.learner_dashboard"))
+        return redirect(url_for("billing_bp.billing_price"))
+
 
     match (subj.program_type, subj.commercial_mode):
 

@@ -3,11 +3,7 @@
 {% block flashes %}{% endblock %}
 
 {% block content %}
-{% set p = pm_pricing or {
-  'basic_monthly_local': 'R50',
-  'comprehensive_monthly_local': 'R75',
-  'basic_complimentary_tokens': 50
-} %}
+{% set p = pm_pricing %}
 {% set selected_municipality = selected_municipality or '' %}
 {% set municipality_options = municipality_options or [('ethekwini', 'eThekwini Municipality'), ('other', 'Other Municipality')] %}
 <div class="max-w-5xl mx-auto px-4 py-8">

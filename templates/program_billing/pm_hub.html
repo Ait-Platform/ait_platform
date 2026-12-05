@@ -14,40 +14,7 @@
         <a href="{{ url_for('bridge_bp.bridge') }}" class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200 transition">Back</a>
       </div>
 
-      {% if not selected_property %}
-        <section id="pm-property-select" class="mt-6 rounded-xl border border-slate-300 bg-slate-50 p-6">
-          <h2 class="text-lg font-semibold text-slate-900">Select Property</h2>
-          <p class="mt-1 text-sm text-slate-600">
-            {% if ledger_workflow %}
-              Select a property to open its Ledger Hub.
-            {% else %}
-              Select a property before accessing its management functions.
-            {% endif %}
-          </p>
-
-          {% if properties %}
-            <form method="GET" action="{{ url_for('billing_bp.learner_dashboard') }}" class="mt-4 flex flex-wrap items-end gap-3">
-              <div class="min-w-0 flex-1">
-                <label for="pm-select-property" class="mb-2 block text-sm font-semibold text-slate-800">Property</label>
-                <select id="pm-select-property" name="property_id" required autofocus onchange="if (this.value) this.form.submit()" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900">
-                  <option value="">Select a property</option>
-                  {% for prop in properties %}
-                    <option value="{{ prop.id }}">{{ prop.name }}</option>
-                  {% endfor %}
-                </select>
-              </div>
-              <button type="submit" class="rounded-lg bg-orange-600 px-5 py-2 font-semibold text-white hover:bg-orange-700 transition">Open Property</button>
-            </form>
-          {% else %}
-            <p class="mt-4 text-sm text-slate-700">No active properties are registered to your account yet.</p>
-          {% endif %}
-
-          <div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 text-sm">
-            <span class="text-slate-600">Need to register a new property or manage archived records?</span>
-            <a href="{{ url_for('billing_bp.property_owner') }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold text-slate-800 hover:bg-slate-100 transition">Register / Manage Properties</a>
-          </div>
-        </section>
-      {% else %}
+      {% if selected_property %}
         <div id="pm-selected-property-banner" class="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-orange-200 bg-orange-50 p-4">
           <div class="min-w-0">
             <div class="text-xs font-semibold uppercase tracking-wide text-orange-800">Selected Property</div>
@@ -56,81 +23,116 @@
           </div>
           <a id="pm-change-property" href="{{ url_for('billing_bp.learner_dashboard', change_property='1') }}" class="shrink-0 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Change Property</a>
         </div>
-
-        <nav id="pm-hub-tiles" aria-label="Property Management hubs" class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
-          <a href="{{ url_for('billing_bp.property_owner', property_id=selected_property.id) }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-blue-200 bg-blue-50 p-5 hover:border-blue-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
-            <div>
-              <div class="text-lg font-semibold text-slate-900">Property &amp; Owner</div>
-              <p class="mt-1 text-sm text-slate-700">Property details, address, registered owners, and portfolio records.</p>
+      {% elif properties %}
+        <section id="pm-property-select" class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <form method="GET" action="{{ url_for('billing_bp.learner_dashboard') }}" class="flex flex-wrap items-end gap-3">
+            <div class="min-w-0 flex-1">
+              <label for="pm-select-property" class="mb-1.5 block text-sm font-semibold text-slate-800">Select Property</label>
+              <select id="pm-select-property" name="property_id" required autofocus onchange="if (this.value) this.form.submit()" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
+                <option value="">Select a property to manage...</option>
+                {% for prop in properties %}
+                  <option value="{{ prop.id }}">{{ prop.name }}</option>
+                {% endfor %}
+              </select>
             </div>
-          </a>
+            <button type="submit" class="rounded-lg bg-orange-600 px-5 py-2 text-sm font-semibold text-white hover:bg-orange-700 transition">Open Property</button>
+          </form>
+        </section>
+      {% else %}
+        <div id="pm-new-user-guidance" class="mt-6 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          No properties are registered to your account yet. Open <strong>Property &amp; Owner</strong> below to create your first property.
+        </div>
+      {% endif %}
+
+      <nav id="pm-hub-tiles" aria-label="Property Management hubs" class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
+        <!-- 1. Property & Owner (always accessible) -->
+        <a href="{{ url_for('billing_bp.property_owner', property_id=selected_property.id) if selected_property else url_for('billing_bp.property_owner') }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-blue-200 bg-blue-50 p-5 hover:border-blue-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
+          <div>
+            <div class="text-lg font-semibold text-slate-900">Property &amp; Owner</div>
+            <p class="mt-1 text-sm text-slate-700">Property details, address, registered owners, and portfolio records.</p>
+          </div>
+        </a>
+
+        <!-- 2. Lease Hub -->
+        {% if selected_property %}
           <a href="{{ url_for('billing_bp.pm_lease_management', property_id=selected_property.id) }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-5 hover:border-emerald-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
             <div>
               <div class="text-lg font-semibold text-slate-900">Lease Hub</div>
               <p class="mt-1 text-sm text-slate-700">Lease agreements, capture, annexures, and document history.</p>
             </div>
           </a>
+        {% else %}
+          <div aria-disabled="true" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-emerald-200/70 bg-emerald-50/50 p-5 opacity-75">
+            <div>
+              <div class="text-lg font-semibold text-slate-800">Lease Hub</div>
+              <p class="mt-1 text-sm text-slate-600">Lease agreements, capture, annexures, and document history.</p>
+            </div>
+            <div class="mt-3 text-xs font-medium text-slate-500">{{ 'Select a property above to open.' if properties else 'Register a property first.' }}</div>
+          </div>
+        {% endif %}
+
+        <!-- 3. Utilities Hub -->
+        {% if selected_property %}
           <a href="{{ url_for('billing_bp.utilities_hub', property_id=selected_property.id) }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-teal-200 bg-teal-50 p-5 hover:border-teal-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
             <div>
               <div class="text-lg font-semibold text-slate-900">Utilities Hub</div>
               <p class="mt-1 text-sm text-slate-700">Municipal accounts, meter readings, reconciliation, and METSOA.</p>
             </div>
           </a>
+        {% else %}
+          <div aria-disabled="true" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-teal-200/70 bg-teal-50/50 p-5 opacity-75">
+            <div>
+              <div class="text-lg font-semibold text-slate-800">Utilities Hub</div>
+              <p class="mt-1 text-sm text-slate-600">Municipal accounts, meter readings, reconciliation, and METSOA.</p>
+            </div>
+            <div class="mt-3 text-xs font-medium text-slate-500">{{ 'Select a property above to open.' if properties else 'Register a property first.' }}</div>
+          </div>
+        {% endif %}
+
+        <!-- 4. Ledger Hub -->
+        {% if selected_property %}
           <a href="{{ url_for('billing_bp.tenant_accounts', property_id=selected_property.id, workflow='ledger') }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-indigo-200 bg-indigo-50 p-5 hover:border-indigo-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
             <div>
               <div class="text-lg font-semibold text-slate-900">Ledger Hub</div>
               <p class="mt-1 text-sm text-slate-700">Debtors, charges, payments, fixed charges, letterhead, and SOA.</p>
             </div>
           </a>
+        {% else %}
+          <div aria-disabled="true" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-indigo-200/70 bg-indigo-50/50 p-5 opacity-75">
+            <div>
+              <div class="text-lg font-semibold text-slate-800">Ledger Hub</div>
+              <p class="mt-1 text-sm text-slate-600">Debtors, charges, payments, fixed charges, letterhead, and SOA.</p>
+            </div>
+            <div class="mt-3 text-xs font-medium text-slate-500">{{ 'Select a property above to open.' if properties else 'Register a property first.' }}</div>
+          </div>
+        {% endif %}
+
+        <!-- 5. Output -->
+        {% if selected_property %}
           <a href="{{ url_for('billing_bp.utilities_output', property_id=selected_property.id, origin='hub') }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-amber-200 bg-amber-50 p-5 hover:border-amber-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
             <div>
               <div class="text-lg font-semibold text-slate-900">Output</div>
               <p class="mt-1 text-sm text-slate-700">Preview, print, download PDF, and email property reports.</p>
             </div>
           </a>
-          <a href="{{ url_for('payment_bp.wallet_topup', subject_slug='billing', property_id=selected_property.id) }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-purple-200 bg-purple-50 p-5 hover:border-purple-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
+        {% else %}
+          <div aria-disabled="true" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-amber-200/70 bg-amber-50/50 p-5 opacity-75">
             <div>
-              <div class="text-lg font-semibold text-slate-900">Wallet &amp; Tokens</div>
-              <p class="mt-1 text-sm text-slate-700">View manager token balance, top up tokens, and review transactions.</p>
+              <div class="text-lg font-semibold text-slate-800">Output</div>
+              <p class="mt-1 text-sm text-slate-600">Preview, print, download PDF, and email property reports.</p>
             </div>
-          </a>
-        </nav>
-      {% endif %}
-
-      {% if pm_pricing_summary %}
-      <section id="pm-pricing-summary" class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="font-semibold text-slate-900">Pricing Classification:</span>
-            <span class="inline-flex items-center rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-bold text-orange-900">{{ pm_pricing_summary.classification_label }}</span>
-            <span class="text-slate-600">&middot; {{ pm_pricing_summary.independent_client_count }} independent {{ 'client' if pm_pricing_summary.independent_client_count == 1 else 'clients' }}</span>
-            <span class="text-slate-600">&middot; Monthly tariff: <strong class="text-slate-900">{{ pm_pricing_summary.monthly_tariff_display }} tokens ({{ pm_pricing_summary.monthly_tariff_local }})</strong></span>
+            <div class="mt-3 text-xs font-medium text-slate-500">{{ 'Select a property above to open.' if properties else 'Register a property first.' }}</div>
           </div>
-          <a href="{{ url_for('payment_bp.wallet_topup', subject_slug='billing', property_id=selected_property.id) if selected_property else url_for('payment_bp.wallet_topup', subject_slug='billing') }}" class="text-xs font-semibold text-orange-700 hover:underline">
-            View Wallet &amp; Pricing Breakdown &rarr;
-          </a>
-        </div>
-        {% if pm_pricing_summary.clients %}
-        <details class="mt-2">
-          <summary class="cursor-pointer text-xs font-medium text-slate-600 hover:text-slate-900">How this monthly tariff is calculated</summary>
-          <ul class="mt-2 space-y-1 text-xs text-slate-700">
-            {% for c in pm_pricing_summary.clients %}
-            <li class="flex items-center justify-between gap-2 rounded bg-white px-3 py-1.5 border border-slate-200">
-              <span><strong>{{ c.label }}</strong> ({{ c.tier_label }} &mdash; {% if c.is_first_client %}first client, 100%{% else %}additional client, {{ c.weight_pct }}%{% endif %})</span>
-              <span class="font-semibold text-slate-900">{{ c.ait_charge_display }} tokens ({{ c.ait_charge_local }})</span>
-            </li>
-            {% endfor %}
-          </ul>
-          <p class="mt-2 text-xs text-slate-500">
-            <strong>1 token = 1 local currency unit.</strong>
-            <strong>Basic:</strong> Property Management without Utilities Management ({{ pm_pricing_summary.config.basic_monthly_display }} tokens / {{ pm_pricing_summary.config.basic_monthly_local }} per month).
-            <strong>Comprehensive:</strong> Property Management including Utilities Management ({{ pm_pricing_summary.config.comprehensive_monthly_display }} tokens / {{ pm_pricing_summary.config.comprehensive_monthly_local }} per month).
-            <strong>Commercial:</strong> Weighted pricing for multiple independent client portfolios.
-          </p>
-        </details>
         {% endif %}
-      </section>
-      {% endif %}
+
+        <!-- 6. Wallet & Tokens (always accessible) -->
+        <a href="{{ url_for('payment_bp.wallet_topup', subject_slug='billing', property_id=selected_property.id) if selected_property else url_for('payment_bp.wallet_topup', subject_slug='billing') }}" class="flex h-full min-h-[132px] flex-col justify-between rounded-xl border border-purple-200 bg-purple-50 p-5 hover:border-purple-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-orange-500 transition">
+          <div>
+            <div class="text-lg font-semibold text-slate-900">Wallet &amp; Tokens</div>
+            <p class="mt-1 text-sm text-slate-700">View manager token balance, top up tokens, and review transactions.</p>
+          </div>
+        </a>
+      </nav>
     </div>
   </div>
 </div>

@@ -302,7 +302,7 @@ class InterfaceRefinementsTests(unittest.TestCase):
         # Historical +100 complimentary transaction preserved untouched in Transaction Ledger
         ledger_txt = " ".join(doc.xpath("string(//table[@id='wallet-transaction-ledger'])").split())
         self.assertIn("Property Management Complimentary Registration Tokens (100 Tokens)", ledger_txt)
-        self.assertIn("+100 TKN", ledger_txt)
+        self.assertIn("100.00", ledger_txt)
 
         # Existing checkout mechanism + minimum top-up validation preserved
         bad_checkout = client.post(

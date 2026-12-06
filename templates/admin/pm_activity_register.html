@@ -33,7 +33,13 @@
           <th scope="col" class="px-4 py-3 text-right">Active Tenancies</th>
           <th scope="col" class="px-4 py-3 text-right">Registered Meters</th>
           <th scope="col" class="px-4 py-3 text-right">Municipal Bills ({{ reporting_month }})</th>
-          <th scope="col" class="px-4 py-3 text-right">Calculated Monthly Tariff</th>
+          <th scope="col" class="px-4 py-3 text-right">Applicable Monthly Tariff</th>
+          <th scope="col" class="px-4 py-3 text-right">Available Token Balance</th>
+          <th scope="col" class="px-4 py-3 text-left">Commencement Date</th>
+          <th scope="col" class="px-4 py-3 text-left">Last Successful Deduction</th>
+          <th scope="col" class="px-4 py-3 text-left">Next Renewal Date</th>
+          <th scope="col" class="px-4 py-3 text-left">Subscription Status</th>
+          <th scope="col" class="px-4 py-3 text-right">Outstanding Shortfall</th>
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-200">
@@ -57,10 +63,26 @@
           <td class="px-4 py-3 text-right text-slate-700">{{ row.registered_meter_count }}</td>
           <td class="px-4 py-3 text-right text-slate-700">{{ row.municipal_bills_month }}</td>
           <td class="px-4 py-3 text-right font-bold text-slate-900">{{ row.monthly_tariff_display }} tokens</td>
+          <td class="px-4 py-3 text-right font-semibold text-slate-800">{{ row.available_balance_display }} tokens</td>
+          <td class="px-4 py-3 whitespace-nowrap text-slate-700">{{ row.commencement_date.strftime('%d %b %Y') if row.commencement_date else '—' }}</td>
+          <td class="px-4 py-3 whitespace-nowrap text-slate-700">{{ row.last_deduction_at.strftime('%d %b %Y') if row.last_deduction_at else '—' }}</td>
+          <td class="px-4 py-3 whitespace-nowrap text-slate-700">{{ row.next_renewal_date.strftime('%d %b %Y') if row.next_renewal_date else '—' }}</td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold
+              {% if row.subscription_status == 'active' %}bg-emerald-100 text-emerald-900
+              {% elif row.subscription_status == 'grace_period' %}bg-amber-100 text-amber-900
+              {% elif row.subscription_status == 'suspended' %}bg-rose-100 text-rose-900
+              {% else %}bg-slate-100 text-slate-700{% endif %}">
+              {{ row.subscription_status_label }}
+            </span>
+          </td>
+          <td class="px-4 py-3 text-right whitespace-nowrap {% if row.shortfall > 0 %}font-bold text-rose-700{% else %}text-slate-400{% endif %}">
+            {% if row.shortfall > 0 %}{{ row.shortfall_display }} tokens{% else %}&mdash;{% endif %}
+          </td>
         </tr>
         {% else %}
         <tr>
-          <td colspan="8" class="px-4 py-8 text-center text-slate-500">
+          <td colspan="14" class="px-4 py-8 text-center text-slate-500">
             No registered Property Management users found for this reporting period.
           </td>
         </tr>

@@ -216,7 +216,40 @@ def property_owner_page():
                             )
                     db.session.commit()
                     remember_selected_property(prop.id, user_id=current_user.id)
-                    flash("Property saved. You can now assign its address.", "success")
+
+                    # Commence PM monthly subscription on first property (when global billing is ON)
+                    # or refresh billing anchor & inform user of any upcoming tariff revision.
+                    sub_flash_msg = None
+                    sub_flash_cat = "success"
+                    try:
+                        from app.program_subscriptions import commence_pm_subscription_on_first_property
+                        sub_res = commence_pm_subscription_on_first_property(int(current_user.id), session=db.session)
+                        outcome = sub_res.get("outcome")
+                        if outcome == "paid":
+                            end_str = sub_res["period_end"].strftime("%d %b %Y")
+                            sub_flash_msg = (
+                                f"Property saved. Your {sub_res['classification_label']} monthly subscription "
+                                f"({sub_res['tariff_tokens']:.2f} tokens) has commenced through {end_str}."
+                            )
+                        elif outcome == "grace_period":
+                            sub_flash_cat = "warning"
+                            sub_flash_msg = (
+                                f"Property saved. Monthly subscription due — Required: {sub_res['required_tokens']:.2f} tokens, "
+                                f"Available: {sub_res['available_tokens']:.2f} tokens, "
+                                f"Shortfall: {sub_res['shortfall_tokens']:.2f} tokens. "
+                                f"You have a 7-day grace period until {sub_res['grace_until'].strftime('%d %b %Y')}."
+                            )
+                        elif outcome == "already_commenced" and sub_res.get("tariff_changed"):
+                            ren = sub_res.get("next_renewal_date")
+                            ren_str = ren.strftime("%d %b %Y") if ren else "your next renewal"
+                            sub_flash_msg = (
+                                f"Property saved. Your revised monthly tariff ({sub_res['upcoming_classification_label']}: "
+                                f"{sub_res['upcoming_tariff']:.2f} tokens) will apply at {ren_str}."
+                            )
+                    except Exception:
+                        current_app.logger.exception("PM subscription commencement check failed for user_id=%s", current_user.id)
+
+                    flash(sub_flash_msg or "Property saved. You can now assign its address.", sub_flash_cat)
                     return redirect(url_for("billing_bp.property_owner", property_id=prop.id))
                 else:
                     db.session.rollback()

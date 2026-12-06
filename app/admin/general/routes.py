@@ -269,3 +269,53 @@ def api_user_activity_mark_read():
     resp = jsonify({'ok': True, **result})
     resp.headers['Cache-Control'] = 'no-store'
     return resp
+
+
+@admin_bp.route('/pm-subscriptions', methods=['GET', 'POST'], endpoint='pm_subscription_control')
+def pm_subscription_control():
+    from flask_login import current_user
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
+    from app.program_subscriptions import (
+        preview_pm_subscription_activation,
+        run_pm_monthly_subscription_sweep,
+        set_pm_monthly_billing_enabled,
+    )
+
+    if not is_authorised_platform_admin():
+        return redirect(url_for('public_bp.welcome'))
+
+    if request.method == 'POST':
+        action = (request.form.get('action') or '').strip().lower()
+        actor = getattr(current_user, 'email', None) or ''
+        if action == 'enable':
+            try:
+                res = set_pm_monthly_billing_enabled(True, actor_email=actor, session=db.session)
+                flash(
+                    f"Property Management monthly subscriptions activated prospectively from "
+                    f"{res.get('activated_date')}. Existing wallet balances preserved "
+                    f"({res.get('prospective_initialized', 0)} existing portfolio(s) scheduled prospectively).",
+                    'success',
+                )
+            except RuntimeError as exc:
+                flash(str(exc), 'danger')
+        elif action == 'disable':
+            set_pm_monthly_billing_enabled(False, actor_email=actor, session=db.session)
+            flash(
+                'Property Management monthly subscriptions deactivated. No live deductions or read-only restrictions will apply while OFF.',
+                'info',
+            )
+        elif action == 'run_sweep':
+            summary = run_pm_monthly_subscription_sweep(session=db.session)
+            if not summary.get('enabled'):
+                flash('Monthly billing is currently OFF. Activate it before running renewals.', 'warning')
+            else:
+                flash(
+                    f"Renewal sweep complete ({summary['as_of_date']}): "
+                    f"{summary['paid']} paid, {summary['grace_period']} grace period, "
+                    f"{summary['suspended']} suspended, {summary['skipped']} skipped.",
+                    'success',
+                )
+        return redirect(url_for('admin_bp.pm_subscription_control'))
+
+    preview = preview_pm_subscription_activation(session=db.session)
+    return render_template('admin/pm_subscription_control.html', preview=preview)

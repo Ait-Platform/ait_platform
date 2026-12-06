@@ -14,6 +14,14 @@ def send_visitors_report_cmd():
 def run_debtors_billing_cmd():
     run_debtors_billing_job()
 
+@click.command("run-pm-subscriptions")
+@with_appcontext
+def run_pm_subscriptions_cmd():
+    from app.program_subscriptions import run_pm_monthly_subscription_sweep
+    summary = run_pm_monthly_subscription_sweep()
+    click.echo(f"OK: run-pm-subscriptions {summary}")
+
 def register_cli(app):
     app.cli.add_command(send_visitors_report_cmd)
     app.cli.add_command(run_debtors_billing_cmd)
+    app.cli.add_command(run_pm_subscriptions_cmd)

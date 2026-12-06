@@ -772,6 +772,13 @@ def create_app(test_config=None, *, operator_mode=False):
         """Run automated monthly billing for all active debtors."""
         run_debtors_billing_job()
         click.echo("OK: debtors billing sweep complete")
+
+    @app.cli.command("run-pm-subscriptions")
+    def pm_subscriptions_sweep():
+        """Run idempotent daily Property Management monthly subscription renewal sweep."""
+        from app.program_subscriptions import run_pm_monthly_subscription_sweep
+        summary = run_pm_monthly_subscription_sweep()
+        click.echo(f"OK: pm-subscriptions sweep {summary}")
                         
     return app
 

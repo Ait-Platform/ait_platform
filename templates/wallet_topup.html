@@ -44,7 +44,7 @@
                     <div>
                         <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-900">Available Balance</h2>
                         <div id="wallet-available-balance" class="mt-3 text-4xl font-black text-slate-900 flex flex-wrap items-baseline gap-2">
-                            <span>{{ wallet.balance if wallet else 0 }}</span>
+                            <span>{{ wallet_balance_display if wallet_balance_display is defined else (wallet.balance if wallet else 0) }}</span>
                             <span class="text-lg font-semibold text-slate-700">Tokens</span>
                         </div>
                     </div>
@@ -54,16 +54,59 @@
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <span class="text-slate-800 font-medium">Current Classification</span>
                             <span id="pm-wallet-classification-label" class="inline-flex items-center rounded-full bg-white border border-emerald-300 px-3 py-0.5 text-xs font-bold text-slate-900">
-                                {{ pm_summary.classification_label if pm_summary else 'Basic' }}
+                                {{ pm_subscription.classification_label if pm_subscription else (pm_summary.classification_label if pm_summary else 'Basic') }}
                             </span>
                         </div>
-                        {% if pm_summary %}
+                        {% if pm_subscription or pm_summary %}
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <span class="text-slate-800 font-medium">Applicable Monthly Tariff</span>
                             <span id="pm-wallet-monthly-tariff" class="font-bold text-slate-900">
-                                {{ pm_summary.monthly_tariff_display }} tokens
+                                {{ pm_subscription.upcoming_tariff_display if pm_subscription else pm_summary.monthly_tariff_display }} tokens
                             </span>
                         </div>
+                        {% endif %}
+                        {% if pm_subscription and pm_subscription.tariff_differs %}
+                        <div id="pm-wallet-tariff-revision" class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-950">
+                            Current paid period: <strong>{{ pm_subscription.last_paid_tariff_display }} tokens</strong> &middot;
+                            Next renewal tariff: <strong>{{ pm_subscription.upcoming_tariff_display }} tokens</strong>.
+                        </div>
+                        {% endif %}
+                        {% if pm_subscription %}
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-slate-800 font-medium">Next Subscription Date</span>
+                            <span id="pm-wallet-next-date" class="font-semibold text-slate-900">
+                                {% if pm_subscription.next_renewal_date %}
+                                    {{ pm_subscription.next_renewal_date.strftime('%d %B %Y') }}
+                                {% elif pm_subscription.billing_enabled %}
+                                    On first property
+                                {% else %}
+                                    Not yet active
+                                {% endif %}
+                            </span>
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-slate-800 font-medium">Subscription Status</span>
+                            <span id="pm-wallet-subscription-status" class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold border
+                                {% if pm_subscription.status == 'active' %}bg-emerald-100 text-emerald-900 border-emerald-300
+                                {% elif pm_subscription.status == 'grace_period' %}bg-amber-100 text-amber-900 border-amber-300
+                                {% elif pm_subscription.status == 'suspended' %}bg-rose-100 text-rose-900 border-rose-300
+                                {% else %}bg-white text-slate-800 border-slate-300{% endif %}">
+                                {{ pm_subscription.status_label }}
+                            </span>
+                        </div>
+                        {% if pm_subscription.billing_enabled and pm_subscription.status in ('grace_period', 'suspended') and pm_subscription.shortfall > 0 %}
+                        <div id="pm-wallet-shortfall-box" class="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
+                            <div class="font-bold text-slate-900">Monthly subscription due</div>
+                            <div>Required: <strong>{{ pm_subscription.required_tariff_display }} tokens</strong></div>
+                            <div>Available: <strong>{{ pm_subscription.available_balance_display }} tokens</strong></div>
+                            <div>Shortfall: <strong>{{ pm_subscription.shortfall_display }} tokens</strong></div>
+                            {% if pm_subscription.status == 'grace_period' and pm_subscription.grace_until %}
+                            <div class="pt-0.5 text-amber-900">Grace period ends {{ pm_subscription.grace_until.strftime('%d %B %Y') }}.</div>
+                            {% elif pm_subscription.status == 'suspended' %}
+                            <div class="pt-0.5 text-rose-900">Read-only access active. Purchase tokens to restore full access automatically.</div>
+                            {% endif %}
+                        </div>
+                        {% endif %}
                         {% endif %}
                     </div>
                     {% else %}
@@ -159,33 +202,81 @@
 
             <!-- Transaction Ledger -->
             <div class="mt-10 border-t border-slate-200 pt-8">
-                <h2 class="text-xl font-bold text-slate-900 mb-5 flex items-center">
-                    <i class="fas fa-history text-slate-500 mr-3"></i> Transaction Ledger
-                </h2>
+                <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+                    <h2 class="text-xl font-bold text-slate-900 flex items-center">
+                        <i class="fas fa-history text-slate-500 mr-3"></i> Transaction Ledger
+                    </h2>
 
-                {% if wallet and wallet.transactions %}
+                    <!-- Reusable Output Toolbar (Date Range + Preview / Print / PDF Download) -->
+                    <form method="GET" action="{{ url_for('payment_bp.wallet_topup', subject_slug=subject_slug) }}" class="flex flex-wrap items-end gap-2 text-xs">
+                        {% if pm_property_id %}<input type="hidden" name="property_id" value="{{ pm_property_id }}">{% endif %}
+                        <div>
+                            <label for="ledger-date-from" class="block font-semibold text-slate-700 mb-0.5">From</label>
+                            <input id="ledger-date-from" type="date" name="date_from" value="{{ wallet_ledger.date_from.isoformat() if wallet_ledger and wallet_ledger.date_from else '' }}" class="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900">
+                        </div>
+                        <div>
+                            <label for="ledger-date-to" class="block font-semibold text-slate-700 mb-0.5">To</label>
+                            <input id="ledger-date-to" type="date" name="date_to" value="{{ wallet_ledger.date_to.isoformat() if wallet_ledger and wallet_ledger.date_to else '' }}" class="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900">
+                        </div>
+                        <button type="submit" class="rounded-md border border-slate-300 bg-slate-100 px-3 py-1.5 font-semibold text-slate-800 hover:bg-slate-200 transition">Apply</button>
+                        <a id="wallet-ledger-preview-btn"
+                           href="{{ url_for('payment_bp.wallet_ledger_preview', subject_slug=subject_slug, date_from=(wallet_ledger.date_from.isoformat() if wallet_ledger and wallet_ledger.date_from else None), date_to=(wallet_ledger.date_to.isoformat() if wallet_ledger and wallet_ledger.date_to else None)) }}"
+                           class="rounded-md bg-slate-800 px-3 py-1.5 font-semibold text-white hover:bg-slate-900 transition">
+                            Preview
+                        </a>
+                        <button type="button" onclick="window.print()" class="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-800 hover:bg-slate-50 transition">
+                            Print
+                        </button>
+                        <a id="wallet-ledger-pdf-btn"
+                           href="{{ url_for('payment_bp.wallet_ledger_pdf', subject_slug=subject_slug, date_from=(wallet_ledger.date_from.isoformat() if wallet_ledger and wallet_ledger.date_from else None), date_to=(wallet_ledger.date_to.isoformat() if wallet_ledger and wallet_ledger.date_to else None)) }}"
+                           class="rounded-md border border-purple-300 bg-purple-50 px-3 py-1.5 font-semibold text-purple-900 hover:bg-purple-100 transition">
+                            Download PDF
+                        </a>
+                    </form>
+                </div>
+
+                {% if wallet_ledger %}
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4 text-xs">
+                    <div class="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                        <div class="text-slate-600 font-medium">Opening Balance</div>
+                        <div id="ledger-opening-balance" class="mt-0.5 text-sm font-bold text-slate-900">{{ wallet_ledger.opening_balance_display }}</div>
+                    </div>
+                    <div class="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5">
+                        <div class="text-emerald-800 font-medium">Total Credits</div>
+                        <div id="ledger-total-credits" class="mt-0.5 text-sm font-bold text-emerald-900">{{ wallet_ledger.total_credits_display }}</div>
+                    </div>
+                    <div class="rounded-lg border border-rose-200 bg-rose-50/60 px-3.5 py-2.5">
+                        <div class="text-rose-800 font-medium">Total Deductions</div>
+                        <div id="ledger-total-deductions" class="mt-0.5 text-sm font-bold text-rose-900">{{ wallet_ledger.total_deductions_display }}</div>
+                    </div>
+                    <div class="rounded-lg border border-slate-300 bg-white px-3.5 py-2.5">
+                        <div class="text-slate-700 font-medium">Closing Balance</div>
+                        <div id="ledger-closing-balance" class="mt-0.5 text-sm font-bold text-slate-900">{{ wallet_ledger.closing_balance_display }}</div>
+                    </div>
+                </div>
+                {% endif %}
+
+                {% if wallet_ledger and wallet_ledger.rows %}
                 <div class="overflow-hidden bg-white rounded-xl border border-slate-200 shadow-sm">
                     <div class="overflow-x-auto">
                         <table id="wallet-transaction-ledger" class="min-w-full divide-y divide-slate-200 text-sm">
                             <thead class="bg-slate-50">
                                 <tr>
-                                    <th class="px-6 py-3.5 text-left font-bold text-slate-800 uppercase tracking-wider text-xs">Date &amp; Time</th>
-                                    <th class="px-6 py-3.5 text-left font-bold text-slate-800 uppercase tracking-wider text-xs">Description</th>
-                                    <th class="px-6 py-3.5 text-right font-bold text-slate-800 uppercase tracking-wider text-xs">Amount</th>
+                                    <th class="px-5 py-3 text-left font-bold text-slate-800 uppercase tracking-wider text-xs">Date</th>
+                                    <th class="px-5 py-3 text-left font-bold text-slate-800 uppercase tracking-wider text-xs">Description</th>
+                                    <th class="px-5 py-3 text-right font-bold text-slate-800 uppercase tracking-wider text-xs">Credit</th>
+                                    <th class="px-5 py-3 text-right font-bold text-slate-800 uppercase tracking-wider text-xs">Debit</th>
+                                    <th class="px-5 py-3 text-right font-bold text-slate-800 uppercase tracking-wider text-xs">Balance</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
-                                {% for txn in wallet.transactions|sort(attribute='created_at', reverse=true) %}
+                                {% for row in wallet_ledger.rows %}
                                 <tr class="hover:bg-slate-50/70 transition-colors">
-                                    <td class="px-6 py-3.5 whitespace-nowrap text-slate-700">
-                                        {{ txn.created_at.strftime('%d %b %Y, %H:%M') if txn.created_at else 'N/A' }}
-                                    </td>
-                                    <td class="px-6 py-3.5 text-slate-900 font-medium">
-                                        {{ txn.description or 'Wallet Update' }}
-                                    </td>
-                                    <td class="px-6 py-3.5 whitespace-nowrap text-right font-black {% if txn.amount > 0 %}text-emerald-700{% else %}text-rose-700{% endif %}">
-                                        {% if txn.amount > 0 %}+{% endif %}{{ txn.amount }} <span class="text-xs font-semibold opacity-80">TKN</span>
-                                    </td>
+                                    <td class="px-5 py-3 whitespace-nowrap text-slate-700">{{ row.date_label }}</td>
+                                    <td class="px-5 py-3 text-slate-900 font-medium">{{ row.description }}</td>
+                                    <td class="px-5 py-3 whitespace-nowrap text-right font-semibold {% if row.credit > 0 %}text-emerald-700{% else %}text-slate-400{% endif %}">{{ row.credit_display }}</td>
+                                    <td class="px-5 py-3 whitespace-nowrap text-right font-semibold {% if row.debit > 0 %}text-rose-700{% else %}text-slate-400{% endif %}">{{ row.debit_display }}</td>
+                                    <td class="px-5 py-3 whitespace-nowrap text-right font-bold text-slate-900">{{ row.balance_display }}</td>
                                 </tr>
                                 {% endfor %}
                             </tbody>
@@ -195,7 +286,7 @@
                 {% else %}
                 <div class="text-center py-10 text-slate-700 bg-slate-50 rounded-xl border border-slate-200 border-dashed">
                     <div class="text-3xl text-slate-400 mb-2"><i class="fas fa-receipt"></i></div>
-                    <p class="font-medium text-slate-800">No token transactions yet.</p>
+                    <p class="font-medium text-slate-800">No token transactions in this period.</p>
                     <p class="text-sm text-slate-700 mt-1">When you top up or consume tokens, they will appear here.</p>
                 </div>
                 {% endif %}

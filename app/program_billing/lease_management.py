@@ -65,6 +65,16 @@ def authorised_review_property():
 def render_pm_template(name, **context):
     # Local factory points at app/templates; PM templates also live at repo/templates.
     # Keep this fallback scoped to PM instead of changing the platform loader.
+    if "pm_subscription" not in context and current_user and getattr(current_user, "is_authenticated", False):
+        try:
+            from app.program_subscriptions import get_pm_subscription_state
+            context["pm_subscription"] = get_pm_subscription_state(
+                int(current_user.id),
+                evaluate_due=False,
+                session=db.session,
+            )
+        except Exception:
+            context["pm_subscription"] = None
     environment = current_app.jinja_env.overlay(loader=ChoiceLoader([
         current_app.jinja_env.loader,
         FileSystemLoader(str(Path(current_app.root_path).parent / "templates")),

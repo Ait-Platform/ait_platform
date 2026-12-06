@@ -313,7 +313,7 @@ def charge_tokens(user_id, amount, description):
     from app.models.auth import AitTokenWallet, AitTokenTransaction
     from app.models.culturalfire import CfiAward
     from app.extensions import db
-    wallet = AitTokenWallet.query.filter_by(user_id=user_id).first()
+    wallet = AitTokenWallet.query.filter_by(user_id=user_id).populate_existing().with_for_update().first()
     if not wallet or wallet.balance < amount:
         return False
     wallet.balance -= amount

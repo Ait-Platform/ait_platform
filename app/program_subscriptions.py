@@ -1,0 +1,1812 @@
+"""Reusable AIT Monthly Token Subscription engine (activated for Property Management).
+
+Architecture principles:
+- Extensible per-(user_id, program_slug) design; currently activated exclusively
+  for Property Management (``program_slug = 'billing'``).
+- Exact ``Decimal`` arithmetic throughout (``NUMERIC(12,2)``) — zero float math.
+- Documented billing timezone: ``Africa/Johannesburg`` (SAST, UTC+02:00, no DST).
+- Calendar-month anniversary cycle with 29/30/31 and leap-year clamping that
+  preserves the original ``anniversary_day`` anchor.
+- Zero negative wallet balances; zero partial subscription deductions.
+- Seven-calendar-day grace period (full access with reminder), followed by
+  server-enforced read-only suspension (existing data, statements, Preview,
+  Print, Download, Wallet, and Purchase Tokens remain accessible).
+- Approved two-tier restoration policy:
+    * Within 7-day grace period: deducts due cycle and preserves original
+      ``anniversary_day`` anchor.
+    * After suspension: deducts ONE current monthly cycle only (no arrears
+      accumulation), starts a fresh prospective calendar month from the
+      restoration date, and re-anchors ``anniversary_day`` to the restoration day.
+- Global activation control in ``system_settings`` defaults to OFF; activating
+  or re-enabling assigns prospective commencement/renewal dates to existing
+  property owners with zero retrospective deductions.
+- Atomic row-level locking (``FOR UPDATE``) + DB-level unique constraints
+  prevent lost wallet balances and duplicate subscription deductions under
+  concurrent requests, callbacks, refreshes, or retries.
+- ``ait_token_transaction`` remains the sole user-facing financial ledger.
+"""
+from __future__ import annotations
+
+import calendar
+import io
+import json
+import logging
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Any, Dict, List, Optional, Tuple
+
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from app.extensions import db
+from app.program_billing.pm_pricing import (
+    PM_PROGRAM_SLUG,
+    classify_manager_portfolio,
+    pm_pricing_config,
+    wallet_supports_fractional_tokens,
+)
+from app.program_pricing import format_tokens, q2
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # pragma: no cover
+    ZoneInfo = None  # type: ignore
+
+logger = logging.getLogger(__name__)
+
+BILLING_TIMEZONE_NAME = "Africa/Johannesburg"
+SAST_FALLBACK_TZ = timezone(timedelta(hours=2))
+
+GRACE_PERIOD_DAYS = 7
+REMINDER_LEAD_DAYS = 7
+
+CONTROL_SETTINGS_KEY = "pm_monthly_subscription_control"
+
+ACTIVE_SUBSCRIPTION_PROGRAMMES = frozenset({PM_PROGRAM_SLUG})
+
+STATUS_LABELS = {
+    "not_commenced": "Not Commenced",
+    "active": "Active",
+    "grace_period": "Grace Period",
+    "suspended": "Suspended (Read-Only)",
+}
+
+
+def billing_tz():
+    if ZoneInfo is not None:
+        try:
+            return ZoneInfo(BILLING_TIMEZONE_NAME)
+        except Exception:
+            pass
+    return SAST_FALLBACK_TZ
+
+
+def billing_now(now_utc: Optional[datetime] = None) -> datetime:
+    base = now_utc or datetime.now(timezone.utc)
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=timezone.utc)
+    return base.astimezone(billing_tz())
+
+
+def billing_today(now_utc: Optional[datetime] = None) -> date:
+    return billing_now(now_utc).date()
+
+
+def add_calendar_month(base_date: date, anniversary_day: int, months: int = 1) -> date:
+    """Advance ``base_date`` by ``months`` calendar months while honouring ``anniversary_day``.
+
+    When a target month has fewer days than ``anniversary_day`` (e.g. 29/30/31 in Feb
+    or 31 in Apr), clamps to the final calendar day of that month without mutating
+    the original ``anniversary_day`` anchor.
+    """
+    anchor = max(1, min(int(anniversary_day), 31))
+    total_months = (base_date.year * 12 + (base_date.month - 1)) + int(months)
+    target_year, target_month_zero = divmod(total_months, 12)
+    target_month = target_month_zero + 1
+    last_day = calendar.monthrange(target_year, target_month)[1]
+    return date(target_year, target_month, min(anchor, last_day))
+
+
+def format_decimal_2dp(value: Any) -> str:
+    return f"{q2(value or Decimal('0.00')):.2f}"
+
+
+def _table_exists(name: str, session) -> bool:
+    try:
+        with session.begin_nested():
+            return session.execute(text("SELECT to_regclass(:n)"), {"n": name}).scalar() is not None
+    except Exception:
+        return False
+
+
+def subscription_schema_ready(session=None) -> bool:
+    sess = session or db.session
+    return (
+        wallet_supports_fractional_tokens(sess)
+        and _table_exists("ait_program_subscription", sess)
+        and _table_exists("ait_program_subscription_period", sess)
+    )
+
+
+# ---------------------------------------------------------------------------
+# Global PM Monthly Subscription Control (default: OFF)
+# ---------------------------------------------------------------------------
+
+
+def get_pm_subscription_control(session=None) -> Dict[str, Any]:
+    """Read global PM monthly subscription activation state from system_settings (default OFF)."""
+    sess = session or db.session
+    default_state = {
+        "enabled": False,
+        "activated_date": None,
+        "updated_at": None,
+        "updated_by": None,
+        "schema_ready": subscription_schema_ready(sess),
+        "billing_timezone": BILLING_TIMEZONE_NAME,
+    }
+    if not _table_exists("system_settings", sess):
+        return default_state
+    try:
+        with sess.begin_nested():
+            raw = sess.execute(
+                text("SELECT value FROM system_settings WHERE key = :k LIMIT 1"),
+                {"k": CONTROL_SETTINGS_KEY},
+            ).scalar()
+        if raw:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                default_state["enabled"] = bool(parsed.get("enabled", False))
+                default_state["activated_date"] = parsed.get("activated_date")
+                default_state["updated_at"] = parsed.get("updated_at")
+                default_state["updated_by"] = parsed.get("updated_by")
+    except Exception:
+        logger.exception("Failed reading pm_monthly_subscription_control")
+    return default_state
+
+
+def is_pm_monthly_billing_enabled(session=None) -> bool:
+    sess = session or db.session
+    ctrl = get_pm_subscription_control(session=sess)
+    return bool(ctrl["enabled"] and ctrl["schema_ready"])
+
+
+def _save_system_setting_json(key: str, payload: dict, session) -> None:
+    encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True)
+    if len(encoded) > 255:
+        raise ValueError(f"Settings payload for {key} exceeds 255 characters")
+    updated = session.execute(
+        text(
+            "UPDATE system_settings "
+            "SET value = :val, updated_at = CURRENT_TIMESTAMP "
+            "WHERE key = :k"
+        ),
+        {"k": key, "val": encoded},
+    ).rowcount
+    if not updated:
+        session.execute(
+            text(
+                "INSERT INTO system_settings (key, value, updated_at) "
+                "VALUES (:k, :val, CURRENT_TIMESTAMP)"
+            ),
+            {"k": key, "val": encoded},
+        )
+
+
+def _active_property_manager_ids(session) -> List[int]:
+    if not _table_exists("bil_property", session):
+        return []
+    cols = set(
+        session.execute(
+            text("SELECT column_name FROM information_schema.columns WHERE table_name = 'bil_property'")
+        ).scalars().all()
+    )
+    archived_sql = "AND COALESCE(is_archived, false) = false" if "is_archived" in cols else ""
+    rows = session.execute(
+        text(f"SELECT DISTINCT manager_id FROM bil_property WHERE manager_id IS NOT NULL {archived_sql} ORDER BY manager_id")
+    ).scalars().all()
+    return [int(r) for r in rows if r is not None]
+
+
+def set_pm_monthly_billing_enabled(
+    enabled: bool,
+    *,
+    actor_email: Optional[str] = None,
+    as_of_date: Optional[date] = None,
+    session=None,
+) -> Dict[str, Any]:
+    """Toggle global Property Management monthly billing ON or OFF.
+
+    Safeguards:
+    - Refuses activation if migrations ait_sub_001 & ait_sub_002 are not applied.
+    - When activating (or re-enabling after a pause), existing users with active
+      properties receive a prospective commencement / renewal date equal to
+      ``today`` (never backdated to historical property creation dates and never
+      accumulating charges for disabled periods).
+    - Preserves all existing wallet balances without deducting during the toggle.
+    """
+    sess = session or db.session
+    if enabled and not subscription_schema_ready(sess):
+        raise RuntimeError(
+            "Cannot activate PM monthly billing until migrations ait_sub_001 and ait_sub_002 are applied."
+        )
+
+    today = as_of_date or billing_today()
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    payload = {
+        "enabled": bool(enabled),
+        "activated_date": today.isoformat() if enabled else None,
+        "updated_at": now_iso,
+        "updated_by": (actor_email or "")[:80] or None,
+    }
+    _save_system_setting_json(CONTROL_SETTINGS_KEY, payload, sess)
+
+    prospective_initialized = 0
+    rebased_after_disable = 0
+
+    if enabled and _table_exists("ait_program_subscription", sess):
+        # 1. Existing managers with active properties get prospective commencement date = today
+        #    (NEVER historical bil_property.created_at; zero retrospective billing).
+        manager_ids = _active_property_manager_ids(sess)
+        for uid in manager_ids:
+            sub = sess.execute(
+                text("""
+                    SELECT id, status, commencement_date, next_renewal_date, current_period_end
+                      FROM ait_program_subscription
+                     WHERE user_id = :uid AND program_slug = :slug
+                     FOR UPDATE
+                """),
+                {"uid": uid, "slug": PM_PROGRAM_SLUG},
+            ).mappings().first()
+
+            summary = classify_manager_portfolio(uid, session=sess)
+            anchor_key = summary.get("anchor_client_key")
+            anchor_hist = json.dumps([anchor_key] if anchor_key else [])
+
+            if sub is None:
+                sess.execute(
+                    text("""
+                        INSERT INTO ait_program_subscription (
+                            user_id, program_slug, status,
+                            commencement_date, anniversary_day, next_renewal_date,
+                            anchor_client_key, anchor_history_json,
+                            created_at, updated_at
+                        )
+                        VALUES (
+                            :uid, :slug, 'not_commenced',
+                            :today, :aday, :today,
+                            :anchor, :ahist,
+                            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                        )
+                    """),
+                    {
+                        "uid": uid,
+                        "slug": PM_PROGRAM_SLUG,
+                        "today": today,
+                        "aday": today.day,
+                        "anchor": anchor_key,
+                        "ahist": anchor_hist,
+                    },
+                )
+                prospective_initialized += 1
+            else:
+                # If billing was previously disabled and re-enabled later, rebase any stale
+                # past-due renewal dates prospectively to `today` so zero retrospective cycles accrue.
+                next_ren = sub["next_renewal_date"]
+                if next_ren is not None and next_ren < today:
+                    new_status = "not_commenced" if sub["status"] == "not_commenced" else "active"
+                    sess.execute(
+                        text("""
+                            UPDATE ait_program_subscription
+                               SET status = :st,
+                                   anniversary_day = :aday,
+                                   next_renewal_date = :today,
+                                   grace_until = NULL,
+                                   suspended_at = NULL,
+                                   outstanding_tariff = NULL,
+                                   outstanding_period_key = NULL,
+                                   updated_at = CURRENT_TIMESTAMP
+                             WHERE id = :sid
+                        """),
+                        {"st": new_status, "aday": today.day, "today": today, "sid": int(sub["id"])},
+                    )
+                    rebased_after_disable += 1
+
+    sess.commit()
+    result = get_pm_subscription_control(session=sess)
+    result["prospective_initialized"] = prospective_initialized
+    result["rebased_after_disable"] = rebased_after_disable
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Portfolio Anchor History & Snapshot Builders
+# ---------------------------------------------------------------------------
+
+
+def _parse_anchor_history(raw_json: Optional[str]) -> List[str]:
+    if not raw_json:
+        return []
+    try:
+        parsed = json.loads(raw_json)
+        if isinstance(parsed, list):
+            return [str(x) for x in parsed if x]
+    except Exception:
+        pass
+    return []
+
+
+def _updated_anchor_history(existing_keys: List[str], current_anchor: Optional[str]) -> List[str]:
+    keys = list(existing_keys)
+    if current_anchor and current_anchor not in keys:
+        keys.append(current_anchor)
+    return keys
+
+
+def _serialize_config_snapshot(summary: dict) -> str:
+    cfg = summary.get("config") or {}
+    snap = {
+        "program_slug": PM_PROGRAM_SLUG,
+        "basic_monthly_tokens": str(q2(cfg.get("basic_monthly_tokens", 50))),
+        "comprehensive_monthly_tokens": str(q2(cfg.get("comprehensive_monthly_tokens", 75))),
+        "commercial_additional_rate_pct": int(cfg.get("commercial_additional_rate_pct", 50)),
+        "minimum_topup_tokens": int(cfg.get("minimum_topup_tokens", 50)),
+    }
+    return json.dumps(snap, separators=(",", ":"), sort_keys=True)
+
+
+def _serialize_portfolio_snapshot(summary: dict) -> str:
+    """Serialize immutable per-client portfolio breakdown (Franchisee SOA ready)."""
+    clients_out = []
+    for c in summary.get("clients") or []:
+        clients_out.append({
+            "index": int(c["index"]),
+            "is_first_client": bool(c["is_first_client"]),
+            "client_key": c["client_key"],
+            "label": c["label"],
+            "property_ids": [int(pid) for pid in (c.get("property_ids") or [])],
+            "property_names": list(c.get("property_names") or []),
+            "property_count": int(c.get("property_count", 0)),
+            "uses_utilities": bool(c.get("uses_utilities", False)),
+            "tier": c["tier"],
+            "tier_label": c["tier_label"],
+            "weight_pct": int(c["weight_pct"]),
+            "full_client_tariff": str(q2(c["standard_tariff"])),
+            "ait_deduction": str(q2(c["ait_charge"])),
+            "franchisee_margin": str(q2(c["retained_portion"])),
+        })
+    payload = {
+        "classification": summary["classification"],
+        "classification_label": summary["classification_label"],
+        "anchor_client_key": summary.get("anchor_client_key"),
+        "independent_client_count": int(summary["independent_client_count"]),
+        "property_count": int(summary["property_count"]),
+        "total_full_client_tariff": str(q2(summary["standard_total"])),
+        "total_ait_deduction": str(q2(summary["monthly_tariff"])),
+        "total_franchisee_margin": str(q2(summary["retained_total"])),
+        "clients": clients_out,
+    }
+    return json.dumps(payload, separators=(",", ":"), sort_keys=True)
+
+
+def _subscription_tx_description(classification_label: str) -> str:
+    return f"{classification_label} monthly subscription"
+
+
+def _ensure_and_lock_wallet(user_id: int, session) -> Tuple[int, Decimal]:
+    """Ensure wallet row exists and acquire a FOR UPDATE lock, returning (wallet_id, balance)."""
+    row = session.execute(
+        text("SELECT id, balance FROM ait_token_wallet WHERE user_id = :uid FOR UPDATE"),
+        {"uid": int(user_id)},
+    ).mappings().first()
+    if row is None:
+        session.execute(
+            text("""
+                INSERT INTO ait_token_wallet (user_id, balance, created_at)
+                VALUES (:uid, 0.00, CURRENT_TIMESTAMP)
+                ON CONFLICT (user_id) DO NOTHING
+            """),
+            {"uid": int(user_id)},
+        )
+        row = session.execute(
+            text("SELECT id, balance FROM ait_token_wallet WHERE user_id = :uid FOR UPDATE"),
+            {"uid": int(user_id)},
+        ).mappings().first()
+    return int(row["id"]), q2(row["balance"])
+
+
+def _get_or_create_locked_subscription(user_id: int, program_slug: str, session) -> dict:
+    """Ensure subscription control row exists and acquire a FOR UPDATE row lock."""
+    row = session.execute(
+        text("""
+            SELECT * FROM ait_program_subscription
+             WHERE user_id = :uid AND program_slug = :slug
+             FOR UPDATE
+        """),
+        {"uid": int(user_id), "slug": program_slug},
+    ).mappings().first()
+    if row is None:
+        session.execute(
+            text("""
+                INSERT INTO ait_program_subscription (
+                    user_id, program_slug, status, created_at, updated_at
+                )
+                VALUES (:uid, :slug, 'not_commenced', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                ON CONFLICT (user_id, program_slug) DO NOTHING
+            """),
+            {"uid": int(user_id), "slug": program_slug},
+        )
+        row = session.execute(
+            text("""
+                SELECT * FROM ait_program_subscription
+                 WHERE user_id = :uid AND program_slug = :slug
+                 FOR UPDATE
+            """),
+            {"uid": int(user_id), "slug": program_slug},
+        ).mappings().first()
+    return dict(row)
+
+
+def _atomic_charge_or_mark_unpaid(
+    *,
+    sub: dict,
+    user_id: int,
+    program_slug: str,
+    period_start: date,
+    period_end: date,
+    anniversary_day: int,
+    billing_trigger: str,
+    today: date,
+    now_utc: datetime,
+    commencement_date: date,
+    commenced_at: datetime,
+    grace_until_target: date,
+    session,
+) -> Dict[str, Any]:
+    """Execute one idempotent atomic billing attempt under active FOR UPDATE locks.
+
+    Guarantees:
+    - Checks ``ait_program_subscription_period`` for ``(subscription_id, period_key)`` first.
+    - Locks ``ait_token_wallet`` (``FOR UPDATE``) so concurrent Paystack purchases or other
+      programme debits can never cause lost updates or double deductions.
+    - Never creates a negative balance or partial deduction.
+    - Clearly distinguishes paid vs unpaid period records via ``is_paid``, ``status``,
+      ``wallet_transaction_id``, and ``deducted_at``.
+    """
+    sub_id = int(sub["id"])
+    period_key = period_start.isoformat()
+    period_ref = f"SUB-{program_slug.upper()}-{int(user_id)}-{period_key}"
+
+    existing_period = session.execute(
+        text("""
+            SELECT * FROM ait_program_subscription_period
+             WHERE subscription_id = :sid AND period_key = :pkey
+             FOR UPDATE
+        """),
+        {"sid": sub_id, "pkey": period_key},
+    ).mappings().first()
+
+    if existing_period and bool(existing_period["is_paid"]):
+        return {
+            "outcome": "already_paid",
+            "subscription_id": sub_id,
+            "period_key": period_key,
+            "period_reference": existing_period["period_reference"],
+            "tariff_tokens": q2(existing_period["tariff_tokens"]),
+            "wallet_transaction_id": int(existing_period["wallet_transaction_id"]),
+        }
+
+    # Compute live portfolio & anchor state
+    prior_anchors = _parse_anchor_history(sub.get("anchor_history_json"))
+    summary = classify_manager_portfolio(
+        user_id,
+        session=session,
+        anchor_client_key=sub.get("anchor_client_key"),
+        prior_anchor_keys=prior_anchors,
+    )
+    anchor_key = summary.get("anchor_client_key")
+    updated_history = _updated_anchor_history(prior_anchors, anchor_key)
+    history_json = json.dumps(updated_history)
+
+    required_tokens = q2(summary["monthly_tariff"])
+    standard_total = q2(summary["standard_total"])
+    retained_margin = q2(summary["retained_total"])
+    classification = str(summary["classification"])
+    classification_label = str(summary["classification_label"])
+    client_count = int(summary["independent_client_count"])
+    cfg_snap = _serialize_config_snapshot(summary)
+    port_snap = _serialize_portfolio_snapshot(summary)
+
+    wallet_id, available = _ensure_and_lock_wallet(user_id, session)
+
+    if available >= required_tokens:
+        # Atomic deduction: relative guarded SQL update under FOR UPDATE lock prevents
+        # lost updates from concurrent wallet purchases or other programme deductions.
+        updated_bal = session.execute(
+            text("""
+                UPDATE ait_token_wallet
+                   SET balance = balance - :amt
+                 WHERE id = :wid
+                   AND balance >= :amt
+             RETURNING balance
+            """),
+            {"amt": required_tokens, "wid": wallet_id},
+        ).scalar()
+        if updated_bal is None:
+            # Concurrent debit reduced balance below required; treat cleanly as insufficient
+            available = q2(
+                session.execute(
+                    text("SELECT balance FROM ait_token_wallet WHERE id = :wid"),
+                    {"wid": wallet_id},
+                ).scalar()
+                or Decimal("0.00")
+            )
+        else:
+            new_balance = q2(updated_bal)
+            tx_desc = _subscription_tx_description(classification_label)
+            tx_id = int(
+                session.execute(
+                    text("""
+                        INSERT INTO ait_token_transaction (wallet_id, amount, description, created_at)
+                        VALUES (:wid, :amt, :desc, :created_at)
+                        RETURNING id
+                    """),
+                    {
+                        "wid": wallet_id,
+                        "amt": q2(-required_tokens),
+                        "desc": tx_desc,
+                        "created_at": now_utc.replace(tzinfo=None),
+                    },
+                ).scalar_one()
+            )
+
+            if existing_period:
+                # Transition existing unpaid grace/suspended period into paid
+                session.execute(
+                    text("""
+                        UPDATE ait_program_subscription_period
+                           SET period_start = :pstart,
+                               period_end = :pend,
+                               billing_trigger = :trig,
+                               is_paid = TRUE,
+                               status = 'paid',
+                               classification = :cls,
+                               independent_client_count = :ccnt,
+                               tariff_tokens = :tariff,
+                               standard_total_tokens = :std_tot,
+                               retained_margin_tokens = :ret_tot,
+                               config_snapshot_json = :cfg_snap,
+                               portfolio_snapshot_json = :port_snap,
+                               wallet_transaction_id = :txid,
+                               deducted_at = :ded_at,
+                               grace_until = NULL,
+                               updated_at = CURRENT_TIMESTAMP
+                         WHERE id = :pid
+                    """),
+                    {
+                        "pstart": period_start,
+                        "pend": period_end,
+                        "trig": billing_trigger,
+                        "cls": classification,
+                        "ccnt": client_count,
+                        "tariff": required_tokens,
+                        "std_tot": standard_total,
+                        "ret_tot": retained_margin,
+                        "cfg_snap": cfg_snap,
+                        "port_snap": port_snap,
+                        "txid": tx_id,
+                        "ded_at": now_utc,
+                        "pid": int(existing_period["id"]),
+                    },
+                )
+            else:
+                session.execute(
+                    text("""
+                        INSERT INTO ait_program_subscription_period (
+                            subscription_id, user_id, program_slug,
+                            period_key, period_reference, period_start, period_end,
+                            billing_trigger, is_paid, status,
+                            classification, independent_client_count,
+                            tariff_tokens, standard_total_tokens, retained_margin_tokens,
+                            config_snapshot_json, portfolio_snapshot_json,
+                            wallet_transaction_id, deducted_at, grace_until,
+                            created_at, updated_at
+                        )
+                        VALUES (
+                            :sid, :uid, :slug,
+                            :pkey, :pref, :pstart, :pend,
+                            :trig, TRUE, 'paid',
+                            :cls, :ccnt,
+                            :tariff, :std_tot, :ret_tot,
+                            :cfg_snap, :port_snap,
+                            :txid, :ded_at, NULL,
+                            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                        )
+                    """),
+                    {
+                        "sid": sub_id,
+                        "uid": int(user_id),
+                        "slug": program_slug,
+                        "pkey": period_key,
+                        "pref": period_ref,
+                        "pstart": period_start,
+                        "pend": period_end,
+                        "trig": billing_trigger,
+                        "cls": classification,
+                        "ccnt": client_count,
+                        "tariff": required_tokens,
+                        "std_tot": standard_total,
+                        "ret_tot": retained_margin,
+                        "cfg_snap": cfg_snap,
+                        "port_snap": port_snap,
+                        "txid": tx_id,
+                        "ded_at": now_utc,
+                    },
+                )
+
+            session.execute(
+                text("""
+                    UPDATE ait_program_subscription
+                       SET status = 'active',
+                           commenced_at = COALESCE(commenced_at, :comm_at),
+                           commencement_date = COALESCE(commencement_date, :comm_date),
+                           anniversary_day = :aday,
+                           current_period_start = :pstart,
+                           current_period_end = :pend,
+                           next_renewal_date = :pend,
+                           grace_until = NULL,
+                           suspended_at = NULL,
+                           anchor_client_key = :anchor,
+                           anchor_history_json = :ahist,
+                           last_paid_classification = :cls,
+                           last_paid_tariff = :tariff,
+                           last_deduction_at = :ded_at,
+                           last_wallet_transaction_id = :txid,
+                           outstanding_tariff = NULL,
+                           outstanding_period_key = NULL,
+                           updated_at = CURRENT_TIMESTAMP
+                     WHERE id = :sid
+                """),
+                {
+                    "comm_at": commenced_at,
+                    "comm_date": commencement_date,
+                    "aday": int(anniversary_day),
+                    "pstart": period_start,
+                    "pend": period_end,
+                    "anchor": anchor_key,
+                    "ahist": history_json,
+                    "cls": classification,
+                    "tariff": required_tokens,
+                    "ded_at": now_utc,
+                    "txid": tx_id,
+                    "sid": sub_id,
+                },
+            )
+            return {
+                "outcome": "paid",
+                "subscription_id": sub_id,
+                "period_key": period_key,
+                "period_reference": period_ref,
+                "classification": classification,
+                "classification_label": classification_label,
+                "tariff_tokens": required_tokens,
+                "new_balance": new_balance,
+                "wallet_transaction_id": tx_id,
+                "period_start": period_start,
+                "period_end": period_end,
+                "anniversary_day": int(anniversary_day),
+            }
+
+    # Insufficient tokens: NEVER allow negative balance or partial deduction
+    unpaid_status = "suspended" if today > grace_until_target else "grace_period"
+    shortfall = q2(required_tokens - available)
+    suspended_at_val = now_utc if unpaid_status == "suspended" else None
+
+    if existing_period:
+        session.execute(
+            text("""
+                UPDATE ait_program_subscription_period
+                   SET is_paid = FALSE,
+                       status = :st,
+                       classification = :cls,
+                       independent_client_count = :ccnt,
+                       tariff_tokens = :tariff,
+                       standard_total_tokens = :std_tot,
+                       retained_margin_tokens = :ret_tot,
+                       config_snapshot_json = :cfg_snap,
+                       portfolio_snapshot_json = :port_snap,
+                       grace_until = :guntil,
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = :pid
+            """),
+            {
+                "st": unpaid_status,
+                "cls": classification,
+                "ccnt": client_count,
+                "tariff": required_tokens,
+                "std_tot": standard_total,
+                "ret_tot": retained_margin,
+                "cfg_snap": cfg_snap,
+                "port_snap": port_snap,
+                "guntil": grace_until_target,
+                "pid": int(existing_period["id"]),
+            },
+        )
+    else:
+        session.execute(
+            text("""
+                INSERT INTO ait_program_subscription_period (
+                    subscription_id, user_id, program_slug,
+                    period_key, period_reference, period_start, period_end,
+                    billing_trigger, is_paid, status,
+                    classification, independent_client_count,
+                    tariff_tokens, standard_total_tokens, retained_margin_tokens,
+                    config_snapshot_json, portfolio_snapshot_json,
+                    wallet_transaction_id, deducted_at, grace_until,
+                    created_at, updated_at
+                )
+                VALUES (
+                    :sid, :uid, :slug,
+                    :pkey, :pref, :pstart, :pend,
+                    :trig, FALSE, :st,
+                    :cls, :ccnt,
+                    :tariff, :std_tot, :ret_tot,
+                    :cfg_snap, :port_snap,
+                    NULL, NULL, :guntil,
+                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                )
+            """),
+            {
+                "sid": sub_id,
+                "uid": int(user_id),
+                "slug": program_slug,
+                "pkey": period_key,
+                "pref": period_ref,
+                "pstart": period_start,
+                "pend": period_end,
+                "trig": billing_trigger,
+                "st": unpaid_status,
+                "cls": classification,
+                "ccnt": client_count,
+                "tariff": required_tokens,
+                "std_tot": standard_total,
+                "ret_tot": retained_margin,
+                "cfg_snap": cfg_snap,
+                "port_snap": port_snap,
+                "guntil": grace_until_target,
+            },
+        )
+
+    session.execute(
+        text("""
+            UPDATE ait_program_subscription
+               SET status = :st,
+                   commenced_at = COALESCE(commenced_at, :comm_at),
+                   commencement_date = COALESCE(commencement_date, :comm_date),
+                   anniversary_day = COALESCE(anniversary_day, :aday),
+                   next_renewal_date = COALESCE(next_renewal_date, :pstart),
+                   grace_until = :guntil,
+                   suspended_at = CASE WHEN :st = 'suspended' THEN COALESCE(suspended_at, :susp_at) ELSE NULL END,
+                   anchor_client_key = :anchor,
+                   anchor_history_json = :ahist,
+                   outstanding_tariff = :tariff,
+                   outstanding_period_key = :pkey,
+                   updated_at = CURRENT_TIMESTAMP
+             WHERE id = :sid
+        """),
+        {
+            "st": unpaid_status,
+            "comm_at": commenced_at,
+            "comm_date": commencement_date,
+            "aday": int(anniversary_day),
+            "pstart": period_start,
+            "guntil": grace_until_target,
+            "susp_at": suspended_at_val,
+            "anchor": anchor_key,
+            "ahist": history_json,
+            "tariff": required_tokens,
+            "pkey": period_key,
+            "sid": sub_id,
+        },
+    )
+    return {
+        "outcome": unpaid_status,
+        "subscription_id": sub_id,
+        "period_key": period_key,
+        "period_reference": period_ref,
+        "classification": classification,
+        "classification_label": classification_label,
+        "required_tokens": required_tokens,
+        "available_tokens": available,
+        "shortfall_tokens": shortfall,
+        "grace_until": grace_until_target,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Public Lifecycle Operations
+# ---------------------------------------------------------------------------
+
+
+def commence_pm_subscription_on_first_property(
+    user_id: int,
+    *,
+    as_of_date: Optional[date] = None,
+    now_utc: Optional[datetime] = None,
+    session=None,
+) -> Dict[str, Any]:
+    """Commence a Property Management monthly subscription when the user creates their first property.
+
+    - No-op when global PM monthly billing is OFF.
+    - Never resets or double-charges an already commenced subscription.
+    - If a user is already active and just added another property/client portfolio,
+      refreshes anchor history and reports any upcoming tariff change (applied at next renewal).
+    """
+    sess = session or db.session
+    if not is_pm_monthly_billing_enabled(session=sess):
+        return {"outcome": "billing_disabled"}
+
+    utc_now = now_utc or datetime.now(timezone.utc)
+    today = as_of_date or billing_today(utc_now)
+
+    try:
+        sub = _get_or_create_locked_subscription(user_id, PM_PROGRAM_SLUG, sess)
+        if sub["status"] == "not_commenced" and sub["last_deduction_at"] is None:
+            anniversary_day = int(sub["anniversary_day"] or today.day)
+            comm_date = sub["commencement_date"] or today
+            period_start = today
+            period_end = add_calendar_month(period_start, anniversary_day)
+            grace_until = period_start + timedelta(days=GRACE_PERIOD_DAYS)
+
+            res = _atomic_charge_or_mark_unpaid(
+                sub=sub,
+                user_id=user_id,
+                program_slug=PM_PROGRAM_SLUG,
+                period_start=period_start,
+                period_end=period_end,
+                anniversary_day=anniversary_day,
+                billing_trigger="commencement",
+                today=today,
+                now_utc=utc_now,
+                commencement_date=comm_date,
+                commenced_at=utc_now,
+                grace_until_target=grace_until,
+                session=sess,
+            )
+            sess.commit()
+            return res
+
+        # Already commenced: update anchor history & detect mid-cycle tariff change (no immediate charge!)
+        prior_anchors = _parse_anchor_history(sub.get("anchor_history_json"))
+        summary = classify_manager_portfolio(
+            user_id,
+            session=sess,
+            anchor_client_key=sub.get("anchor_client_key"),
+            prior_anchor_keys=prior_anchors,
+        )
+        new_anchor = summary.get("anchor_client_key")
+        updated_history = _updated_anchor_history(prior_anchors, new_anchor)
+        sess.execute(
+            text("""
+                UPDATE ait_program_subscription
+                   SET anchor_client_key = :anchor,
+                       anchor_history_json = :ahist,
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = :sid
+            """),
+            {"anchor": new_anchor, "ahist": json.dumps(updated_history), "sid": int(sub["id"])},
+        )
+        sess.commit()
+
+        upcoming_tariff = q2(summary["monthly_tariff"])
+        paid_tariff = q2(sub["last_paid_tariff"]) if sub.get("last_paid_tariff") is not None else None
+        tariff_changed = paid_tariff is not None and upcoming_tariff != paid_tariff
+        return {
+            "outcome": "already_commenced",
+            "status": sub["status"],
+            "tariff_changed": tariff_changed,
+            "paid_tariff": paid_tariff,
+            "upcoming_tariff": upcoming_tariff,
+            "upcoming_classification_label": summary["classification_label"],
+            "next_renewal_date": sub.get("next_renewal_date"),
+        }
+    except IntegrityError:
+        sess.rollback()
+        return {"outcome": "concurrent_duplicate_prevented"}
+    except Exception:
+        sess.rollback()
+        logger.exception("commence_pm_subscription_on_first_property failed for user_id=%s", user_id)
+        raise
+
+
+def sync_pm_portfolio_anchor_and_notice(user_id: int, *, session=None) -> Optional[Dict[str, Any]]:
+    """Persist deterministic anchor updates after owner/property/utilities changes and return change notice.
+
+    Never performs mid-cycle deductions or pro-rata charges.
+    """
+    sess = session or db.session
+    if not subscription_schema_ready(sess):
+        return None
+    try:
+        sub = sess.execute(
+            text("""
+                SELECT * FROM ait_program_subscription
+                 WHERE user_id = :uid AND program_slug = :slug
+                 FOR UPDATE
+            """),
+            {"uid": int(user_id), "slug": PM_PROGRAM_SLUG},
+        ).mappings().first()
+        if not sub:
+            return None
+
+        prior_anchors = _parse_anchor_history(sub.get("anchor_history_json"))
+        summary = classify_manager_portfolio(
+            user_id,
+            session=sess,
+            anchor_client_key=sub.get("anchor_client_key"),
+            prior_anchor_keys=prior_anchors,
+        )
+        new_anchor = summary.get("anchor_client_key")
+        updated_history = _updated_anchor_history(prior_anchors, new_anchor)
+        sess.execute(
+            text("""
+                UPDATE ait_program_subscription
+                   SET anchor_client_key = :anchor,
+                       anchor_history_json = :ahist,
+                       updated_at = CURRENT_TIMESTAMP
+                 WHERE id = :sid
+            """),
+            {"anchor": new_anchor, "ahist": json.dumps(updated_history), "sid": int(sub["id"])},
+        )
+        sess.commit()
+
+        upcoming_tariff = q2(summary["monthly_tariff"])
+        paid_tariff = q2(sub["last_paid_tariff"]) if sub.get("last_paid_tariff") is not None else None
+        if paid_tariff is not None and upcoming_tariff != paid_tariff and sub["status"] == "active":
+            return {
+                "paid_tariff": paid_tariff,
+                "upcoming_tariff": upcoming_tariff,
+                "upcoming_tariff_display": format_tokens(upcoming_tariff),
+                "classification_label": summary["classification_label"],
+                "next_renewal_date": sub.get("next_renewal_date"),
+            }
+        return None
+    except Exception:
+        sess.rollback()
+        return None
+
+
+def process_user_subscription(
+    user_id: int,
+    *,
+    program_slug: str = PM_PROGRAM_SLUG,
+    as_of_date: Optional[date] = None,
+    now_utc: Optional[datetime] = None,
+    session=None,
+) -> Dict[str, Any]:
+    """Process one user's subscription lifecycle atomically (renewal, grace transition, or restoration).
+
+    Enforces:
+    - No-op when global PM billing is OFF.
+    - No-op for users who have 0 active properties and never commenced.
+    - Grace period restoration retains original ``anniversary_day``.
+    - Post-suspension restoration charges ONE prospective cycle from ``today`` and
+      re-anchors ``anniversary_day = today.day`` (zero arrears accumulation).
+    """
+    sess = session or db.session
+    if program_slug not in ACTIVE_SUBSCRIPTION_PROGRAMMES:
+        return {"outcome": "programme_inactive"}
+    if not is_pm_monthly_billing_enabled(session=sess):
+        return {"outcome": "billing_disabled"}
+
+    utc_now = now_utc or datetime.now(timezone.utc)
+    today = as_of_date or billing_today(utc_now)
+
+    try:
+        sub = sess.execute(
+            text("""
+                SELECT * FROM ait_program_subscription
+                 WHERE user_id = :uid AND program_slug = :slug
+                 FOR UPDATE
+            """),
+            {"uid": int(user_id), "slug": program_slug},
+        ).mappings().first()
+        if sub is None:
+            return {"outcome": "not_commenced"}
+        sub = dict(sub)
+        status = sub["status"]
+
+        # 1) Prospective commencement for existing users initialized when Admin turned billing ON
+        if status == "not_commenced":
+            due_date = sub.get("next_renewal_date")
+            if due_date is None or today < due_date:
+                return {"outcome": "not_due_yet"}
+            # Ensure user still has at least one active property
+            props_summary = classify_manager_portfolio(user_id, session=sess)
+            if int(props_summary["property_count"]) <= 0:
+                return {"outcome": "no_active_properties"}
+            # Prospective cycle starts today (never backdated)
+            p_start = today
+            aday = int(sub.get("anniversary_day") or today.day)
+            p_end = add_calendar_month(p_start, aday)
+            g_until = p_start + timedelta(days=GRACE_PERIOD_DAYS)
+            res = _atomic_charge_or_mark_unpaid(
+                sub=sub,
+                user_id=user_id,
+                program_slug=program_slug,
+                period_start=p_start,
+                period_end=p_end,
+                anniversary_day=aday,
+                billing_trigger="commencement",
+                today=today,
+                now_utc=utc_now,
+                commencement_date=p_start,
+                commenced_at=utc_now,
+                grace_until_target=g_until,
+                session=sess,
+            )
+            sess.commit()
+            return res
+
+        # 2) Active subscription: check if renewal is due
+        if status == "active":
+            due_date = sub.get("next_renewal_date")
+            if due_date is None or today < due_date:
+                return {"outcome": "active_current", "next_renewal_date": due_date}
+            aday = int(sub.get("anniversary_day") or due_date.day)
+            g_until = due_date + timedelta(days=GRACE_PERIOD_DAYS)
+
+            # If sweep was delayed past grace window and user still hasn't been billed,
+            # check wallet first: if affordable and within grace, keep anchor; if past grace,
+            # check whether restoration (prospective) or suspension applies.
+            if today > g_until:
+                # Grace window has already passed: if sufficient tokens exist today,
+                # apply prospective restoration (1 cycle from today, never multiple arrears);
+                # otherwise mark suspended.
+                wallet_id, avail = _ensure_and_lock_wallet(user_id, sess)
+                prior_anchors = _parse_anchor_history(sub.get("anchor_history_json"))
+                summary = classify_manager_portfolio(
+                    user_id,
+                    session=sess,
+                    anchor_client_key=sub.get("anchor_client_key"),
+                    prior_anchor_keys=prior_anchors,
+                )
+                req = q2(summary["monthly_tariff"])
+                if avail >= req:
+                    p_start = today
+                    new_aday = today.day
+                    p_end = add_calendar_month(p_start, new_aday)
+                    res = _atomic_charge_or_mark_unpaid(
+                        sub=sub,
+                        user_id=user_id,
+                        program_slug=program_slug,
+                        period_start=p_start,
+                        period_end=p_end,
+                        anniversary_day=new_aday,
+                        billing_trigger="restoration",
+                        today=today,
+                        now_utc=utc_now,
+                        commencement_date=sub.get("commencement_date") or p_start,
+                        commenced_at=sub.get("commenced_at") or utc_now,
+                        grace_until_target=g_until,
+                        session=sess,
+                    )
+                    sess.commit()
+                    return res
+
+            p_start = due_date
+            p_end = add_calendar_month(p_start, aday)
+            res = _atomic_charge_or_mark_unpaid(
+                sub=sub,
+                user_id=user_id,
+                program_slug=program_slug,
+                period_start=p_start,
+                period_end=p_end,
+                anniversary_day=aday,
+                billing_trigger="renewal",
+                today=today,
+                now_utc=utc_now,
+                commencement_date=sub.get("commencement_date") or p_start,
+                commenced_at=sub.get("commenced_at") or utc_now,
+                grace_until_target=g_until,
+                session=sess,
+            )
+            sess.commit()
+            return res
+
+        # 3) Grace Period: retain original anniversary anchor if paid within grace;
+        #    transition to suspended once today > grace_until.
+        if status == "grace_period":
+            due_date = sub.get("next_renewal_date") or today
+            aday = int(sub.get("anniversary_day") or due_date.day)
+            g_until = sub.get("grace_until") or (due_date + timedelta(days=GRACE_PERIOD_DAYS))
+
+            if today <= g_until:
+                p_start = due_date
+                p_end = add_calendar_month(p_start, aday)
+                res = _atomic_charge_or_mark_unpaid(
+                    sub=sub,
+                    user_id=user_id,
+                    program_slug=program_slug,
+                    period_start=p_start,
+                    period_end=p_end,
+                    anniversary_day=aday,
+                    billing_trigger="renewal",
+                    today=today,
+                    now_utc=utc_now,
+                    commencement_date=sub.get("commencement_date") or p_start,
+                    commenced_at=sub.get("commenced_at") or utc_now,
+                    grace_until_target=g_until,
+                    session=sess,
+                )
+                sess.commit()
+                return res
+
+            # Grace expired (today > g_until): transition to suspended (or restore if tokens now sufficient)
+            _wid, avail = _ensure_and_lock_wallet(user_id, sess)
+            prior_anchors = _parse_anchor_history(sub.get("anchor_history_json"))
+            summary = classify_manager_portfolio(
+                user_id,
+                session=sess,
+                anchor_client_key=sub.get("anchor_client_key"),
+                prior_anchor_keys=prior_anchors,
+            )
+            req = q2(summary["monthly_tariff"])
+            if avail >= req:
+                # Restore prospectively from today with new anniversary anchor (zero arrears)
+                p_start = today
+                new_aday = today.day
+                p_end = add_calendar_month(p_start, new_aday)
+                res = _atomic_charge_or_mark_unpaid(
+                    sub=sub,
+                    user_id=user_id,
+                    program_slug=program_slug,
+                    period_start=p_start,
+                    period_end=p_end,
+                    anniversary_day=new_aday,
+                    billing_trigger="restoration",
+                    today=today,
+                    now_utc=utc_now,
+                    commencement_date=sub.get("commencement_date") or p_start,
+                    commenced_at=sub.get("commenced_at") or utc_now,
+                    grace_until_target=g_until,
+                    session=sess,
+                )
+                sess.commit()
+                return res
+
+            # Still insufficient: mark suspended
+            p_start = due_date
+            p_end = add_calendar_month(p_start, aday)
+            res = _atomic_charge_or_mark_unpaid(
+                sub=sub,
+                user_id=user_id,
+                program_slug=program_slug,
+                period_start=p_start,
+                period_end=p_end,
+                anniversary_day=aday,
+                billing_trigger="renewal",
+                today=today,
+                now_utc=utc_now,
+                commencement_date=sub.get("commencement_date") or p_start,
+                commenced_at=sub.get("commenced_at") or utc_now,
+                grace_until_target=g_until,
+                session=sess,
+            )
+            sess.commit()
+            return res
+
+        # 4) Suspended: two-tier restoration policy (1 prospective month from restoration date,
+        #    re-anchored anniversary_day = today.day, zero accumulated arrears).
+        if status == "suspended":
+            _wid, avail = _ensure_and_lock_wallet(user_id, sess)
+            prior_anchors = _parse_anchor_history(sub.get("anchor_history_json"))
+            summary = classify_manager_portfolio(
+                user_id,
+                session=sess,
+                anchor_client_key=sub.get("anchor_client_key"),
+                prior_anchor_keys=prior_anchors,
+            )
+            req = q2(summary["monthly_tariff"])
+            if avail < req:
+                # Refresh outstanding tariff display without touching historical periods
+                sess.execute(
+                    text("""
+                        UPDATE ait_program_subscription
+                           SET outstanding_tariff = :req,
+                               updated_at = CURRENT_TIMESTAMP
+                         WHERE id = :sid
+                    """),
+                    {"req": req, "sid": int(sub["id"])},
+                )
+                sess.commit()
+                return {
+                    "outcome": "still_suspended",
+                    "required_tokens": req,
+                    "available_tokens": avail,
+                    "shortfall_tokens": q2(req - avail),
+                }
+
+            p_start = today
+            new_aday = today.day
+            p_end = add_calendar_month(p_start, new_aday)
+            res = _atomic_charge_or_mark_unpaid(
+                sub=sub,
+                user_id=user_id,
+                program_slug=program_slug,
+                period_start=p_start,
+                period_end=p_end,
+                anniversary_day=new_aday,
+                billing_trigger="restoration",
+                today=today,
+                now_utc=utc_now,
+                commencement_date=sub.get("commencement_date") or p_start,
+                commenced_at=sub.get("commenced_at") or utc_now,
+                grace_until_target=today + timedelta(days=GRACE_PERIOD_DAYS),
+                session=sess,
+            )
+            sess.commit()
+            return res
+
+        return {"outcome": "noop"}
+    except IntegrityError:
+        sess.rollback()
+        return {"outcome": "concurrent_duplicate_prevented"}
+    except Exception:
+        sess.rollback()
+        logger.exception("process_user_subscription failed for user_id=%s", user_id)
+        raise
+
+
+def try_restore_pm_subscription_after_topup(
+    user_id: int,
+    *,
+    as_of_date: Optional[date] = None,
+    now_utc: Optional[datetime] = None,
+    session=None,
+) -> Optional[Dict[str, Any]]:
+    """Fail-safe post-credit hook: automatically restores grace_period or suspended PM subscriptions."""
+    sess = session or db.session
+    try:
+        if not is_pm_monthly_billing_enabled(session=sess):
+            return None
+        row = sess.execute(
+            text("""
+                SELECT status FROM ait_program_subscription
+                 WHERE user_id = :uid AND program_slug = :slug
+                 LIMIT 1
+            """),
+            {"uid": int(user_id), "slug": PM_PROGRAM_SLUG},
+        ).mappings().first()
+        if not row or row["status"] not in ("grace_period", "suspended"):
+            return None
+        return process_user_subscription(
+            user_id,
+            program_slug=PM_PROGRAM_SLUG,
+            as_of_date=as_of_date,
+            now_utc=now_utc,
+            session=sess,
+        )
+    except Exception:
+        logger.exception("Post-topup PM subscription restoration check failed for user_id=%s", user_id)
+        try:
+            sess.rollback()
+        except Exception:
+            pass
+        return None
+
+
+def run_pm_monthly_subscription_sweep(
+    *,
+    as_of_date: Optional[date] = None,
+    now_utc: Optional[datetime] = None,
+    session=None,
+) -> Dict[str, Any]:
+    """Idempotent daily renewal/grace/suspension sweep for all due PM subscriptions."""
+    sess = session or db.session
+    utc_now = now_utc or datetime.now(timezone.utc)
+    today = as_of_date or billing_today(utc_now)
+
+    if not is_pm_monthly_billing_enabled(session=sess):
+        return {
+            "enabled": False,
+            "as_of_date": today.isoformat(),
+            "processed": 0,
+            "paid": 0,
+            "grace_period": 0,
+            "suspended": 0,
+            "skipped": 0,
+            "errors": 0,
+        }
+
+    candidate_uids = sess.execute(
+        text("""
+            SELECT user_id
+              FROM ait_program_subscription
+             WHERE program_slug = :slug
+               AND (
+                    (status IN ('not_commenced', 'active') AND next_renewal_date IS NOT NULL AND next_renewal_date <= :today)
+                 OR status IN ('grace_period', 'suspended')
+               )
+             ORDER BY id ASC
+        """),
+        {"slug": PM_PROGRAM_SLUG, "today": today},
+    ).scalars().all()
+
+    counts = {
+        "enabled": True,
+        "as_of_date": today.isoformat(),
+        "processed": 0,
+        "paid": 0,
+        "grace_period": 0,
+        "suspended": 0,
+        "skipped": 0,
+        "errors": 0,
+    }
+    for uid in candidate_uids:
+        try:
+            res = process_user_subscription(
+                int(uid),
+                program_slug=PM_PROGRAM_SLUG,
+                as_of_date=today,
+                now_utc=utc_now,
+                session=sess,
+            )
+            counts["processed"] += 1
+            outcome = res.get("outcome")
+            if outcome == "paid":
+                counts["paid"] += 1
+            elif outcome == "grace_period":
+                counts["grace_period"] += 1
+            elif outcome in ("suspended", "still_suspended"):
+                counts["suspended"] += 1
+            else:
+                counts["skipped"] += 1
+        except Exception:
+            counts["errors"] += 1
+            logger.exception("Sweep error for user_id=%s", uid)
+    return counts
+
+
+# ---------------------------------------------------------------------------
+# Access & UI State Helpers (Wallet, PM Hub, Read-Only Guard, Admin Preview)
+# ---------------------------------------------------------------------------
+
+
+def get_pm_subscription_state(
+    user_id: int,
+    *,
+    as_of_date: Optional[date] = None,
+    currency_code: Optional[str] = None,
+    evaluate_due: bool = False,
+    session=None,
+) -> Dict[str, Any]:
+    """Return authoritative PM subscription & access state for a user.
+
+    When ``evaluate_due=True`` and billing is enabled, processes any overdue renewal /
+    grace-expiry transition atomically so server-side read-only guards are always exact
+    even between daily scheduled sweeps.
+    """
+    sess = session or db.session
+    today = as_of_date or billing_today()
+    billing_enabled = is_pm_monthly_billing_enabled(session=sess)
+
+    if evaluate_due and billing_enabled:
+        try:
+            process_user_subscription(user_id, program_slug=PM_PROGRAM_SLUG, as_of_date=today, session=sess)
+        except Exception:
+            logger.exception("On-demand PM subscription evaluation failed for user_id=%s", user_id)
+
+    sub = None
+    if _table_exists("ait_program_subscription", sess):
+        with sess.begin_nested():
+            row = sess.execute(
+                text("""
+                    SELECT * FROM ait_program_subscription
+                     WHERE user_id = :uid AND program_slug = :slug
+                     LIMIT 1
+                """),
+                {"uid": int(user_id), "slug": PM_PROGRAM_SLUG},
+            ).mappings().first()
+            sub = dict(row) if row else None
+
+    prior_anchors = _parse_anchor_history(sub.get("anchor_history_json")) if sub else []
+    summary = classify_manager_portfolio(
+        user_id,
+        session=sess,
+        currency_code=currency_code,
+        anchor_client_key=sub.get("anchor_client_key") if sub else None,
+        prior_anchor_keys=prior_anchors,
+    )
+
+    available = Decimal("0.00")
+    if _table_exists("ait_token_wallet", sess):
+        with sess.begin_nested():
+            bal = sess.execute(
+                text("SELECT balance FROM ait_token_wallet WHERE user_id = :uid LIMIT 1"),
+                {"uid": int(user_id)},
+            ).scalar()
+            if bal is not None:
+                available = q2(bal)
+
+    upcoming_tariff = q2(summary["monthly_tariff"])
+    status = sub["status"] if sub else "not_commenced"
+    next_renewal_date = sub.get("next_renewal_date") if sub else None
+    grace_until = sub.get("grace_until") if sub else None
+    commencement_date = sub.get("commencement_date") if sub else None
+    last_deduction_at = sub.get("last_deduction_at") if sub else None
+    last_paid_tariff = q2(sub["last_paid_tariff"]) if (sub and sub.get("last_paid_tariff") is not None) else None
+    last_paid_classification = sub.get("last_paid_classification") if sub else None
+
+    # Effective read-only status: ONLY suspended when global billing is ON
+    effective_status = status
+    if billing_enabled and status == "grace_period" and grace_until and today > grace_until:
+        effective_status = "suspended"
+
+    is_read_only = bool(billing_enabled and effective_status == "suspended")
+
+    required_for_due = q2(sub["outstanding_tariff"]) if (sub and sub.get("outstanding_tariff") is not None) else upcoming_tariff
+    if effective_status in ("grace_period", "suspended"):
+        # During suspended state, restoration uses current live applicable tariff
+        if effective_status == "suspended":
+            required_for_due = upcoming_tariff
+        shortfall = q2(max(Decimal("0.00"), required_for_due - available))
+    else:
+        shortfall = Decimal("0.00")
+
+    reminder_days_left = None
+    show_renewal_reminder = False
+    if billing_enabled and effective_status == "active" and next_renewal_date is not None:
+        delta_days = (next_renewal_date - today).days
+        if 0 <= delta_days <= REMINDER_LEAD_DAYS:
+            show_renewal_reminder = True
+            reminder_days_left = delta_days
+
+    tariff_differs = bool(
+        last_paid_tariff is not None
+        and upcoming_tariff != last_paid_tariff
+        and effective_status == "active"
+    )
+
+    return {
+        "billing_enabled": billing_enabled,
+        "billing_timezone": BILLING_TIMEZONE_NAME,
+        "status": effective_status,
+        "status_label": STATUS_LABELS.get(effective_status, "Not Commenced"),
+        "is_read_only": is_read_only,
+        "available_balance": available,
+        "available_balance_display": format_tokens(available),
+        "available_balance_2dp": format_decimal_2dp(available),
+        "classification": summary["classification"],
+        "classification_label": summary["classification_label"],
+        "upcoming_tariff": upcoming_tariff,
+        "upcoming_tariff_display": format_tokens(upcoming_tariff),
+        "upcoming_tariff_2dp": format_decimal_2dp(upcoming_tariff),
+        "last_paid_tariff": last_paid_tariff,
+        "last_paid_tariff_display": format_tokens(last_paid_tariff) if last_paid_tariff is not None else None,
+        "last_paid_classification": last_paid_classification,
+        "tariff_differs": tariff_differs,
+        "commencement_date": commencement_date,
+        "next_renewal_date": next_renewal_date,
+        "grace_until": grace_until,
+        "last_deduction_at": last_deduction_at,
+        "required_tariff": required_for_due,
+        "required_tariff_display": format_tokens(required_for_due),
+        "shortfall": shortfall,
+        "shortfall_display": format_tokens(shortfall),
+        "show_renewal_reminder": show_renewal_reminder,
+        "reminder_days_left": reminder_days_left,
+        "summary": summary,
+    }
+
+
+def preview_pm_subscription_activation(*, as_of_date: Optional[date] = None, session=None) -> Dict[str, Any]:
+    """Read-only administrative preview of expected prospective deductions before activation."""
+    sess = session or db.session
+    today = as_of_date or billing_today()
+    cfg = pm_pricing_config(session=sess)
+    ctrl = get_pm_subscription_control(session=sess)
+    manager_ids = _active_property_manager_ids(sess)
+
+    rows: List[dict] = []
+    total_expected = Decimal("0.00")
+    total_sufficient = 0
+    total_shortfall = 0
+
+    if manager_ids:
+        users = sess.execute(
+            text('SELECT id, name, email FROM "user" WHERE id = ANY(:ids) ORDER BY lower(COALESCE(name, email)), id'),
+            {"ids": manager_ids},
+        ).mappings().all()
+        for u in users:
+            uid = int(u["id"])
+            st = get_pm_subscription_state(uid, as_of_date=today, evaluate_due=False, session=sess)
+            tariff = st["upcoming_tariff"]
+            avail = st["available_balance"]
+            shortfall = q2(max(Decimal("0.00"), tariff - avail))
+            prospective_date = st["next_renewal_date"] if (st["next_renewal_date"] and st["next_renewal_date"] >= today) else today
+            total_expected = q2(total_expected + tariff)
+            if shortfall > 0:
+                total_shortfall += 1
+            else:
+                total_sufficient += 1
+            rows.append({
+                "user_id": uid,
+                "user_name": u["name"] or u["email"] or f"User #{uid}",
+                "user_email": u["email"] or "",
+                "classification": st["classification"],
+                "classification_label": st["classification_label"],
+                "independent_client_count": st["summary"]["independent_client_count"],
+                "property_count": st["summary"]["property_count"],
+                "monthly_tariff": tariff,
+                "monthly_tariff_display": format_tokens(tariff),
+                "available_balance": avail,
+                "available_balance_display": format_tokens(avail),
+                "shortfall": shortfall,
+                "shortfall_display": format_tokens(shortfall),
+                "current_status": st["status"],
+                "current_status_label": st["status_label"],
+                "prospective_date": prospective_date,
+                "can_cover": shortfall == Decimal("0.00"),
+            })
+
+    return {
+        "as_of_date": today,
+        "control": ctrl,
+        "config": cfg.to_dict(),
+        "rows": rows,
+        "eligible_count": len(rows),
+        "sufficient_count": total_sufficient,
+        "shortfall_count": total_shortfall,
+        "total_expected_tokens": total_expected,
+        "total_expected_display": format_tokens(total_expected),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Wallet Transaction Ledger Statement & PDF Output (Single User Financial Record)
+# ---------------------------------------------------------------------------
+
+
+def build_wallet_ledger_statement(
+    user_id: int,
+    *,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+    session=None,
+) -> Dict[str, Any]:
+    """Build exact reconciled Credit / Debit / Running Balance statement from ait_token_transaction."""
+    sess = session or db.session
+    wallet_row = None
+    if _table_exists("ait_token_wallet", sess):
+        wallet_row = sess.execute(
+            text("SELECT id, balance, created_at FROM ait_token_wallet WHERE user_id = :uid LIMIT 1"),
+            {"uid": int(user_id)},
+        ).mappings().first()
+
+    if not wallet_row:
+        return {
+            "wallet_id": None,
+            "date_from": date_from,
+            "date_to": date_to,
+            "opening_balance": Decimal("0.00"),
+            "opening_balance_display": "0.00",
+            "total_credits": Decimal("0.00"),
+            "total_credits_display": "0.00",
+            "total_deductions": Decimal("0.00"),
+            "total_deductions_display": "0.00",
+            "closing_balance": Decimal("0.00"),
+            "closing_balance_display": "0.00",
+            "current_wallet_balance": Decimal("0.00"),
+            "current_wallet_balance_display": "0.00",
+            "rows": [],
+        }
+
+    wid = int(wallet_row["id"])
+    wallet_balance = q2(wallet_row["balance"])
+
+    all_txns = sess.execute(
+        text("""
+            SELECT id, amount, description, created_at
+              FROM ait_token_transaction
+             WHERE wallet_id = :wid
+             ORDER BY created_at ASC, id ASC
+        """),
+        {"wid": wid},
+    ).mappings().all()
+
+    opening = Decimal("0.00")
+    total_credits = Decimal("0.00")
+    total_deductions = Decimal("0.00")
+    running = Decimal("0.00")
+    rows: List[dict] = []
+
+    tz = billing_tz()
+
+    for tx in all_txns:
+        amt = q2(tx["amount"])
+        created = tx["created_at"]
+        if isinstance(created, datetime):
+            if created.tzinfo is None:
+                local_dt = created.replace(tzinfo=timezone.utc).astimezone(tz)
+            else:
+                local_dt = created.astimezone(tz)
+            tx_date = local_dt.date()
+            date_label = local_dt.strftime("%d %b %Y")
+            datetime_label = local_dt.strftime("%d %b %Y, %H:%M")
+        else:
+            tx_date = None
+            date_label = ""
+            datetime_label = ""
+
+        if date_from is not None and tx_date is not None and tx_date < date_from:
+            opening = q2(opening + amt)
+            running = opening
+            continue
+
+        if date_to is not None and tx_date is not None and tx_date > date_to:
+            continue
+
+        running = q2(running + amt)
+        credit = amt if amt > 0 else Decimal("0.00")
+        debit = q2(-amt) if amt < 0 else Decimal("0.00")
+        total_credits = q2(total_credits + credit)
+        total_deductions = q2(total_deductions + debit)
+
+        rows.append({
+            "id": int(tx["id"]),
+            "date": tx_date,
+            "date_label": date_label,
+            "datetime_label": datetime_label,
+            "description": tx["description"] or "Wallet Transaction",
+            "amount": amt,
+            "credit": credit,
+            "credit_display": f"{credit:.2f}" if credit > 0 else "—",
+            "debit": debit,
+            "debit_display": f"{debit:.2f}" if debit > 0 else "—",
+            "balance": running,
+            "balance_display": f"{running:.2f}",
+        })
+
+    closing = q2(opening + total_credits - total_deductions)
+    return {
+        "wallet_id": wid,
+        "date_from": date_from,
+        "date_to": date_to,
+        "opening_balance": opening,
+        "opening_balance_display": f"{opening:.2f}",
+        "total_credits": total_credits,
+        "total_credits_display": f"{total_credits:.2f}",
+        "total_deductions": total_deductions,
+        "total_deductions_display": f"{total_deductions:.2f}",
+        "closing_balance": closing,
+        "closing_balance_display": f"{closing:.2f}",
+        "current_wallet_balance": wallet_balance,
+        "current_wallet_balance_display": f"{wallet_balance:.2f}",
+        "rows": rows,
+    }
+
+
+def render_wallet_ledger_pdf(
+    statement: Dict[str, Any],
+    *,
+    user_name: str,
+    user_email: str,
+    programme_label: str = "AIT Token Wallet",
+) -> bytes:
+    """Render a clean printable PDF of the Token Wallet Transaction Ledger using ReportLab."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=16 * mm,
+        rightMargin=16 * mm,
+        topMargin=16 * mm,
+        bottomMargin=16 * mm,
+        title="AIT Token Wallet Transaction Ledger",
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("LedgerTitle", parent=styles["Heading1"], fontSize=15, textColor=colors.HexColor("#0f172a"), spaceAfter=4)
+    meta_style = ParagraphStyle("LedgerMeta", parent=styles["Normal"], fontSize=9, textColor=colors.HexColor("#334155"), leading=13)
+    cell_style = ParagraphStyle("LedgerCell", parent=styles["Normal"], fontSize=8.5, textColor=colors.HexColor("#0f172a"), leading=11)
+
+    elements = []
+    elements.append(Paragraph(f"{programme_label} — Transaction Ledger", title_style))
+
+    df = statement["date_from"].strftime("%d %b %Y") if statement.get("date_from") else "Beginning"
+    dt = statement["date_to"].strftime("%d %b %Y") if statement.get("date_to") else billing_today().strftime("%d %b %Y")
+    gen_str = billing_now().strftime("%d %b %Y, %H:%M SAST")
+    elements.append(
+        Paragraph(
+            f"<b>Account:</b> {user_name} ({user_email})<br/>"
+            f"<b>Period:</b> {df} to {dt} &nbsp;&nbsp;|&nbsp;&nbsp; <b>Generated:</b> {gen_str}",
+            meta_style,
+        )
+    )
+    elements.append(Spacer(1, 5 * mm))
+
+    # Summary strip
+    summary_data = [
+        ["Opening Balance", "Total Credits", "Total Deductions", "Closing Balance"],
+        [
+            f"{statement['opening_balance_display']} tokens",
+            f"{statement['total_credits_display']} tokens",
+            f"{statement['total_deductions_display']} tokens",
+            f"{statement['closing_balance_display']} tokens",
+        ],
+    ]
+    summary_tbl = Table(summary_data, colWidths=[44 * mm, 44 * mm, 44 * mm, 44 * mm])
+    summary_tbl.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f1f5f9")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#334155")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 8),
+            ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 1), (-1, 1), 10),
+            ("TEXTCOLOR", (0, 1), (-1, 1), colors.HexColor("#0f172a")),
+            ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#cbd5e1")),
+            ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#e2e8f0")),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ])
+    )
+    elements.append(summary_tbl)
+    elements.append(Spacer(1, 5 * mm))
+
+    table_rows = [["Date", "Description", "Credit", "Debit", "Balance"]]
+    table_rows.append([
+        df,
+        Paragraph("Opening balance brought forward", cell_style),
+        "—",
+        "—",
+        statement["opening_balance_display"],
+    ])
+    for r in statement["rows"]:
+        table_rows.append([
+            r["date_label"],
+            Paragraph(r["description"], cell_style),
+            r["credit_display"],
+            r["debit_display"],
+            r["balance_display"],
+        ])
+    table_rows.append([
+        "",
+        Paragraph("<b>Period Totals / Closing Balance</b>", cell_style),
+        statement["total_credits_display"],
+        statement["total_deductions_display"],
+        statement["closing_balance_display"],
+    ])
+
+    ledger_tbl = Table(table_rows, colWidths=[26 * mm, 78 * mm, 24 * mm, 24 * mm, 24 * mm], repeatRows=1)
+    ledger_tbl.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 8.5),
+            ("FONTSIZE", (0, 1), (-1, -1), 8.5),
+            ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#f8fafc")]),
+            ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#ecfdf5")),
+            ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+            ("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.HexColor("#0f172a")),
+            ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+            ("INNERGRID", (0, 0), (-1, -2), 0.3, colors.HexColor("#e2e8f0")),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ])
+    )
+    elements.append(ledger_tbl)
+    doc.build(elements)
+    return buf.getvalue()

@@ -1,0 +1,134 @@
+{% extends "admin/admin_layout.html" %}
+
+{% block admin_page_title %}PM Monthly Subscriptions{% endblock %}
+{% block admin_title %}Property Management Monthly Subscriptions{% endblock %}
+{% block admin_color %}bg-slate-800{% endblock %}
+{% block admin_back_url %}{{ url_for('admin_bp.index') }}{% endblock %}
+{% block admin_back_text %}Back{% endblock %}
+
+{% block admin_content %}
+<div class="space-y-6">
+  <!-- Status & Global Control Card -->
+  <div class="rounded-xl border border-slate-200 bg-slate-50 p-5 flex flex-wrap items-start justify-between gap-4">
+    <div class="max-w-2xl space-y-1.5">
+      <div class="flex items-center gap-2.5">
+        <span class="text-sm font-bold uppercase tracking-wider text-slate-700">Global Activation Status</span>
+        {% if preview.control.enabled %}
+          <span id="pm-sub-global-status" class="inline-flex items-center rounded-full bg-emerald-100 border border-emerald-300 px-3 py-0.5 text-xs font-bold text-emerald-900">ON</span>
+        {% else %}
+          <span id="pm-sub-global-status" class="inline-flex items-center rounded-full bg-slate-200 border border-slate-300 px-3 py-0.5 text-xs font-bold text-slate-800">OFF (Default)</span>
+        {% endif %}
+      </div>
+      <p class="text-sm text-slate-700">
+        Billing timezone: <strong>{{ preview.control.billing_timezone }}</strong>.
+        While <strong>OFF</strong>, no live monthly token deductions, no access restrictions, and no retrospective charges occur.
+        Activating assigns a prospective commencement date to existing property owners without modifying existing wallet balances.
+      </p>
+      {% if not preview.control.schema_ready %}
+      <p class="text-xs font-semibold text-rose-700">
+        Database migrations <code>ait_sub_001</code> and <code>ait_sub_002</code> must be applied before activating monthly billing.
+      </p>
+      {% endif %}
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <form method="POST" action="{{ url_for('admin_bp.pm_subscription_control') }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if preview.control.enabled %}
+          <input type="hidden" name="action" value="disable">
+          <button type="submit" class="rounded-lg border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-900 hover:bg-rose-100 transition">
+            Turn Monthly Billing OFF
+          </button>
+        {% else %}
+          <input type="hidden" name="action" value="enable">
+          <button type="submit" {% if not preview.control.schema_ready %}disabled{% endif %} class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 disabled:opacity-50 transition">
+            Activate Monthly Billing
+          </button>
+        {% endif %}
+      </form>
+
+      {% if preview.control.enabled %}
+      <form method="POST" action="{{ url_for('admin_bp.pm_subscription_control') }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="run_sweep">
+        <button type="submit" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">
+          Run Due Renewals Now
+        </button>
+      </form>
+      {% endif %}
+
+      <a href="{{ url_for('admin_bp.pm_activity_register') }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 transition">
+        PM Activity Register
+      </a>
+    </div>
+  </div>
+
+  <!-- Pre-Activation Preview Summary -->
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+    <div class="rounded-xl border border-slate-200 bg-white p-4">
+      <div class="text-xs font-semibold uppercase tracking-wide text-slate-600">Eligible Users (With Properties)</div>
+      <div class="mt-1 text-2xl font-bold text-slate-900">{{ preview.eligible_count }}</div>
+    </div>
+    <div class="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+      <div class="text-xs font-semibold uppercase tracking-wide text-blue-900">Projected Monthly Deductions</div>
+      <div class="mt-1 text-2xl font-bold text-slate-900">{{ preview.total_expected_display }} <span class="text-sm font-semibold text-slate-700">tokens</span></div>
+    </div>
+    <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+      <div class="text-xs font-semibold uppercase tracking-wide text-emerald-900">Sufficient Balance</div>
+      <div class="mt-1 text-2xl font-bold text-emerald-900">{{ preview.sufficient_count }}</div>
+    </div>
+    <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+      <div class="text-xs font-semibold uppercase tracking-wide text-amber-900">With Shortfall</div>
+      <div class="mt-1 text-2xl font-bold text-amber-900">{{ preview.shortfall_count }}</div>
+    </div>
+  </div>
+
+  <!-- Administrative Preview Table -->
+  <div>
+    <h2 class="text-base font-bold text-slate-900 mb-3">
+      Administrative Preview of Expected Prospective Deductions (As of {{ preview.as_of_date.strftime('%d %b %Y') }})
+    </h2>
+    <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <table class="min-w-full divide-y divide-slate-200 text-sm">
+        <thead class="bg-slate-100 text-xs font-bold uppercase tracking-wider text-slate-600">
+          <tr>
+            <th class="px-4 py-3 text-left">Registered User</th>
+            <th class="px-4 py-3 text-left">Classification</th>
+            <th class="px-4 py-3 text-right">Clients / Properties</th>
+            <th class="px-4 py-3 text-right">Expected Tariff</th>
+            <th class="px-4 py-3 text-right">Available Balance</th>
+            <th class="px-4 py-3 text-right">Shortfall</th>
+            <th class="px-4 py-3 text-left">Prospective Cycle Date</th>
+            <th class="px-4 py-3 text-left">Current Status</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200">
+          {% for r in preview.rows %}
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3">
+              <div class="font-semibold text-slate-900">{{ r.user_name }}</div>
+              {% if r.user_email %}<div class="text-xs text-slate-500">{{ r.user_email }}</div>{% endif %}
+            </td>
+            <td class="px-4 py-3 font-medium text-slate-800">{{ r.classification_label }}</td>
+            <td class="px-4 py-3 text-right text-slate-700">{{ r.independent_client_count }} / {{ r.property_count }}</td>
+            <td class="px-4 py-3 text-right font-bold text-slate-900">{{ r.monthly_tariff_display }} tokens</td>
+            <td class="px-4 py-3 text-right text-slate-800">{{ r.available_balance_display }} tokens</td>
+            <td class="px-4 py-3 text-right {% if r.shortfall > 0 %}font-bold text-rose-700{% else %}text-slate-400{% endif %}">
+              {% if r.shortfall > 0 %}{{ r.shortfall_display }} tokens{% else %}&mdash;{% endif %}
+            </td>
+            <td class="px-4 py-3 whitespace-nowrap text-slate-700">{{ r.prospective_date.strftime('%d %b %Y') if r.prospective_date else '—' }}</td>
+            <td class="px-4 py-3 whitespace-nowrap text-slate-700">{{ r.current_status_label }}</td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="8" class="px-4 py-8 text-center text-slate-500">
+              No Property Management users currently have active properties.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

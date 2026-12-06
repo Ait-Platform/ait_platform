@@ -447,6 +447,12 @@ def fulfill_order(email, subject, transaction=None):
             )
             db.session.add(tx)
             db.session.commit()
+            if subject == "billing_topup":
+                try:
+                    from app.program_subscriptions import try_restore_pm_subscription_after_topup
+                    try_restore_pm_subscription_after_topup(int(u.id), session=db.session)
+                except Exception:
+                    pass
         return True
 
     # ---------- METRO BILLING (DEBTORS) SUBSCRIPTION ----------

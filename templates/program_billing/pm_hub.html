@@ -14,6 +14,40 @@
         <a href="{{ url_for('bridge_bp.bridge') }}" class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200 transition">Back</a>
       </div>
 
+      {% if pm_subscription and pm_subscription.billing_enabled %}
+        {% if pm_subscription.status == 'suspended' %}
+          <div id="pm-subscription-banner" class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950">
+            <div>
+              <strong>Monthly subscription due (Read-only access):</strong>
+              Required: {{ pm_subscription.required_tariff_display }} tokens &bull;
+              Available: {{ pm_subscription.available_balance_display }} tokens &bull;
+              Shortfall: {{ pm_subscription.shortfall_display }} tokens.
+              Existing records, statements, preview, print and download remain available.
+            </div>
+            <a href="{{ url_for('payment_bp.wallet_topup', subject_slug='billing') }}" class="shrink-0 rounded-lg bg-purple-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-purple-800 transition">Purchase Tokens</a>
+          </div>
+        {% elif pm_subscription.status == 'grace_period' %}
+          <div id="pm-subscription-banner" class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            <div>
+              <strong>Monthly subscription due (Grace period until {{ pm_subscription.grace_until.strftime('%d %b %Y') if pm_subscription.grace_until else '' }}):</strong>
+              Required: {{ pm_subscription.required_tariff_display }} tokens &bull;
+              Available: {{ pm_subscription.available_balance_display }} tokens &bull;
+              Shortfall: {{ pm_subscription.shortfall_display }} tokens.
+            </div>
+            <a href="{{ url_for('payment_bp.wallet_topup', subject_slug='billing') }}" class="shrink-0 rounded-lg bg-purple-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-purple-800 transition">Purchase Tokens</a>
+          </div>
+        {% elif pm_subscription.show_renewal_reminder %}
+          <div id="pm-subscription-banner" class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm text-blue-950">
+            <div>
+              <strong>Upcoming renewal:</strong>
+              {{ pm_subscription.upcoming_tariff_display }} tokens due on {{ pm_subscription.next_renewal_date.strftime('%d %b %Y') if pm_subscription.next_renewal_date else '' }}
+              (Available: {{ pm_subscription.available_balance_display }} tokens).
+            </div>
+            <a href="{{ url_for('payment_bp.wallet_topup', subject_slug='billing') }}" class="shrink-0 rounded-lg border border-blue-300 bg-white px-3 py-1 text-xs font-semibold text-blue-900 hover:bg-blue-100 transition">Token Wallet</a>
+          </div>
+        {% endif %}
+      {% endif %}
+
       {% if selected_property %}
         <div id="pm-selected-property-banner" class="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-orange-200 bg-orange-50 p-4">
           <div class="min-w-0">

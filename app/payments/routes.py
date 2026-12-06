@@ -174,19 +174,61 @@ def wallet_topup(subject_slug):
 
     price_display = f"{price_cents / 100:.2f}"
     pm_summary = None
+    pm_subscription = None
     if subject_slug == "billing":
         try:
-            from app.program_billing.pm_pricing import classify_manager_portfolio
-            with db.session.begin_nested():
-                pm_summary = classify_manager_portfolio(
-                    current_user.id,
-                    session=db.session,
-                    currency_code=pm_display_currency,
-                )
+            from app.program_subscriptions import get_pm_subscription_state
+            pm_subscription = get_pm_subscription_state(
+                current_user.id,
+                currency_code=pm_display_currency,
+                evaluate_due=True,
+                session=db.session,
+            )
+            pm_summary = pm_subscription.get("summary")
+            # Refresh wallet after any automatic post-topup / due evaluation
+            wallet = AitTokenWallet.query.filter_by(user_id=current_user.id).first()
         except Exception:
-            pm_summary = None
+            try:
+                from app.program_billing.pm_pricing import classify_manager_portfolio
+                with db.session.begin_nested():
+                    pm_summary = classify_manager_portfolio(
+                        current_user.id,
+                        session=db.session,
+                        currency_code=pm_display_currency,
+                    )
+            except Exception:
+                pm_summary = None
 
-    return render_template("wallet_topup.html", wallet=wallet, currency=currency, currency_symbol=currency_symbol, price_display=price_display, price_cents=price_cents, zar_price_cents=zar_price_cents, subject_slug=subject_slug, tokens=bundle_tokens, min_tokens=min_tokens, pm_property_id=pm_property_id, pm_summary=pm_summary)
+    from app.program_pricing import format_tokens
+    from app.program_subscriptions import build_wallet_ledger_statement
+    wallet_balance_display = format_tokens(wallet.balance) if wallet else "0"
+
+    date_from = _parse_iso_date(request.args.get("date_from"))
+    date_to = _parse_iso_date(request.args.get("date_to"))
+    wallet_ledger = build_wallet_ledger_statement(
+        current_user.id,
+        date_from=date_from,
+        date_to=date_to,
+        session=db.session,
+    )
+
+    return render_template(
+        "wallet_topup.html",
+        wallet=wallet,
+        wallet_balance_display=wallet_balance_display,
+        wallet_ledger=wallet_ledger,
+        currency=currency,
+        currency_symbol=currency_symbol,
+        price_display=price_display,
+        price_cents=price_cents,
+        zar_price_cents=zar_price_cents,
+        subject_slug=subject_slug,
+        tokens=bundle_tokens,
+        min_tokens=min_tokens,
+        pm_property_id=pm_property_id,
+        pm_summary=pm_summary,
+        pm_subscription=pm_subscription,
+    )
 
 @payment_bp.route("/wallet/checkout", methods=["POST"])
 def wallet_checkout():
@@ -240,4 +282,122 @@ def wallet_checkout():
     checkout_subject = f"{subject_slug}_topup"
     
     return redirect(url_for('paystack_bp.paystack_start', subject=checkout_subject, email=current_user.email))
+
+
+def _parse_iso_date(raw_val):
+    from datetime import date
+    if not raw_val:
+        return None
+    s = str(raw_val).strip()
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+@payment_bp.get("/wallet/ledger/<subject_slug>/preview", endpoint="wallet_ledger_preview")
+def wallet_ledger_preview(subject_slug):
+    from flask_login import current_user
+    if not current_user.is_authenticated:
+        return redirect(url_for("auth_bp.login"))
+
+    auth_subject = AuthSubject.query.filter_by(slug=subject_slug).first()
+    if not auth_subject:
+        flash(f"Invalid module: {subject_slug}", "error")
+        return redirect("/")
+
+    from app.program_subscriptions import build_wallet_ledger_statement, billing_now
+    date_from = _parse_iso_date(request.args.get("date_from"))
+    date_to = _parse_iso_date(request.args.get("date_to"))
+    statement = build_wallet_ledger_statement(
+        current_user.id,
+        date_from=date_from,
+        date_to=date_to,
+        session=db.session,
+    )
+    programme_label = "Property Management" if subject_slug == "billing" else (auth_subject.name or "AIT Token Wallet")
+    return render_template(
+        "wallet_ledger_preview.html",
+        subject_slug=subject_slug,
+        programme_label=programme_label,
+        statement=statement,
+        generated_at=billing_now().strftime("%d %b %Y, %H:%M SAST"),
+        date_from_str=date_from.isoformat() if date_from else "",
+        date_to_str=date_to.isoformat() if date_to else "",
+    )
+
+
+@payment_bp.get("/wallet/ledger/<subject_slug>/pdf", endpoint="wallet_ledger_pdf")
+def wallet_ledger_pdf(subject_slug):
+    from flask import Response
+    from flask_login import current_user
+    if not current_user.is_authenticated:
+        return redirect(url_for("auth_bp.login"))
+
+    auth_subject = AuthSubject.query.filter_by(slug=subject_slug).first()
+    if not auth_subject:
+        flash(f"Invalid module: {subject_slug}", "error")
+        return redirect("/")
+
+    from app.program_subscriptions import build_wallet_ledger_statement, render_wallet_ledger_pdf
+    date_from = _parse_iso_date(request.args.get("date_from"))
+    date_to = _parse_iso_date(request.args.get("date_to"))
+    statement = build_wallet_ledger_statement(
+        current_user.id,
+        date_from=date_from,
+        date_to=date_to,
+        session=db.session,
+    )
+    programme_label = "Property Management" if subject_slug == "billing" else (auth_subject.name or "AIT Token Wallet")
+    pdf_bytes = render_wallet_ledger_pdf(
+        statement,
+        user_name=getattr(current_user, "name", None) or getattr(current_user, "email", "AIT User"),
+        user_email=getattr(current_user, "email", ""),
+        programme_label=programme_label,
+    )
+    safe_slug = "".join(ch for ch in subject_slug if ch.isalnum() or ch in ("_", "-")) or "wallet"
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="ait_wallet_ledger_{safe_slug}.pdf"',
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+from app.extensions import csrf as _payment_csrf
+
+
+@payment_bp.post("/internal/cron/pm-subscriptions", endpoint="cron_pm_subscriptions")
+@_payment_csrf.exempt
+def cron_pm_subscriptions():
+    """Secret-authenticated daily renewal sweep endpoint for external/Render cron triggers.
+
+    Disabled (HTTP 503) unless ``AIT_SUBSCRIPTION_CRON_SECRET`` (>= 16 chars) is configured.
+    Never logs or echoes the secret in responses.
+    """
+    import hmac
+    import os
+    from flask import current_app, jsonify
+
+    configured = (
+        current_app.config.get("AIT_SUBSCRIPTION_CRON_SECRET")
+        or os.environ.get("AIT_SUBSCRIPTION_CRON_SECRET")
+        or ""
+    ).strip()
+    if len(configured) < 16:
+        return jsonify({"error": "disabled", "message": "Scheduled cron endpoint is not configured."}), 503
+
+    provided = (request.headers.get("X-AIT-Cron-Secret") or "").strip()
+    if not provided or not hmac.compare_digest(provided, configured):
+        return jsonify({"error": "forbidden"}), 403
+
+    from app.program_subscriptions import run_pm_monthly_subscription_sweep
+    summary = run_pm_monthly_subscription_sweep(session=db.session)
+    resp = jsonify({"ok": True, **summary})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 

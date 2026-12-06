@@ -390,7 +390,7 @@ class AitTokenWallet(db.Model):
     __tablename__ = "ait_token_wallet"
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, unique=True)
-    balance = db.Column(db.Integer, default=0, nullable=False)
+    balance = db.Column(db.Numeric(12, 2, asdecimal=True), default=0, nullable=False)
     created_at = db.Column(db.DateTime, default=db.func.now())
     
     transactions = db.relationship("AitTokenTransaction", backref="wallet", lazy=True, cascade="all, delete-orphan")
@@ -401,7 +401,7 @@ class AitTokenTransaction(db.Model):
     __tablename__ = "ait_token_transaction"
     id = db.Column(db.Integer, primary_key=True)
     wallet_id = db.Column(db.Integer, db.ForeignKey('ait_token_wallet.id'), nullable=False)
-    amount = db.Column(db.Integer, nullable=False) # positive for top-up, negative for spend
+    amount = db.Column(db.Numeric(12, 2, asdecimal=True), nullable=False) # positive for top-up, negative for spend
     description = db.Column(db.String(255))
     created_at = db.Column(db.DateTime, default=db.func.now())
 

@@ -280,6 +280,8 @@ def classify_manager_portfolio(
     config: Optional[TierTariffConfig] = None,
     assume_utilities_property_id: Optional[int] = None,
     currency_code: Optional[str] = None,
+    anchor_client_key: Optional[str] = None,
+    prior_anchor_keys: Optional[List[str]] = None,
 ) -> dict:
     """Compute live client portfolios, automatic tier classification, and exact monthly tariff.
 
@@ -289,6 +291,8 @@ def classify_manager_portfolio(
     - Ignores Collective Owner display names and tenant counts for client identification.
     - Utilities Management is active for a client portfolio iff any property in that portfolio
       has at least one registered meter or municipal account (never triggered by opening Utilities Hub).
+    - Respects a persisted billing anchor (``anchor_client_key``) and prior anchor history
+      (``prior_anchor_keys``) so temporary removal/reactivation cannot game Commercial pricing.
     """
     if session is None:
         from app.extensions import db
@@ -340,8 +344,27 @@ def classify_manager_portfolio(
         if prop_uses_utilities:
             bucket["has_utilities"] = True
 
-    # Stable deterministic order: earliest active property id identifies the first chargeable client.
+    # Stable deterministic order: earliest active property id identifies default order.
+    # If an explicit billing anchor (or earlier historical anchor that has been reactivated)
+    # is among the active clients, promote it to index 0 so temporary archive/unarchive
+    # cannot manipulate the Commercial 100% vs 50% anchor rule.
     ordered_clients = sorted(buckets.values(), key=lambda b: (b["first_property_id"], b["client_key"]))
+    active_keys = {c["client_key"] for c in ordered_clients}
+    effective_anchor_key = None
+    if prior_anchor_keys:
+        for hist_key in prior_anchor_keys:
+            if hist_key in active_keys:
+                effective_anchor_key = hist_key
+                break
+    if effective_anchor_key is None and anchor_client_key and anchor_client_key in active_keys:
+        effective_anchor_key = anchor_client_key
+    if effective_anchor_key is not None:
+        ordered_clients = sorted(
+            ordered_clients,
+            key=lambda b: (0 if b["client_key"] == effective_anchor_key else 1, b["first_property_id"], b["client_key"]),
+        )
+    elif ordered_clients:
+        effective_anchor_key = ordered_clients[0]["client_key"]
 
     client_breakdown: List[dict] = []
     total_ait_charge = Decimal("0.00")
@@ -419,6 +442,7 @@ def classify_manager_portfolio(
         "retained_total_display": format_tokens(total_retained),
         "retained_total_local": format_local_amount(total_retained, resolved_currency),
         "clients": client_breakdown,
+        "anchor_client_key": effective_anchor_key,
         "config": cfg.to_dict(currency_code=resolved_currency),
     }
 
@@ -624,6 +648,13 @@ def pm_admin_activity_register(reporting_month: Optional[str] = None, session=No
                 or 0
             )
 
+        sub_state = None
+        try:
+            from app.program_subscriptions import get_pm_subscription_state
+            sub_state = get_pm_subscription_state(uid, evaluate_due=False, session=session)
+        except Exception:
+            sub_state = None
+
         rows.append({
             "user_id": uid,
             "user_name": (u["name"] or "").strip() or (u["email"] or f"User #{uid}"),
@@ -637,6 +668,15 @@ def pm_admin_activity_register(reporting_month: Optional[str] = None, session=No
             "municipal_bills_month": muni_bills_month,
             "monthly_tariff": summary["monthly_tariff"],
             "monthly_tariff_display": summary["monthly_tariff_display"],
+            "available_balance": sub_state["available_balance"] if sub_state else Decimal("0.00"),
+            "available_balance_display": sub_state["available_balance_display"] if sub_state else "0",
+            "commencement_date": sub_state["commencement_date"] if sub_state else None,
+            "last_deduction_at": sub_state["last_deduction_at"] if sub_state else None,
+            "next_renewal_date": sub_state["next_renewal_date"] if sub_state else None,
+            "subscription_status": sub_state["status"] if sub_state else "not_commenced",
+            "subscription_status_label": sub_state["status_label"] if sub_state else "Not Commenced",
+            "shortfall": sub_state["shortfall"] if sub_state else Decimal("0.00"),
+            "shortfall_display": sub_state["shortfall_display"] if sub_state else "0",
         })
 
     return {

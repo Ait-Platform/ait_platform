@@ -33,6 +33,68 @@ def _get_billing_enrollment_id(user_id):
 
 billing_bp = Blueprint('billing_bp', __name__)
 
+
+@billing_bp.before_request
+def _enforce_pm_subscription_readonly_guard():
+    """Server-side read-only enforcement when a PM monthly subscription is suspended.
+
+    Retains full read access to existing properties, leases, ledgers, utilities,
+    statements, reports, Preview, Print, Download, Token Wallet, and Purchase Tokens.
+    Blocks operational data capture, amendment, deletion, and financial posting
+    strictly at the server level when status is ``suspended`` and global billing is ON.
+    """
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    if not current_user or not getattr(current_user, "is_authenticated", False):
+        return None
+
+    ep = request.endpoint or ""
+    if ep in (
+        "billing_bp.billing_about",
+        "billing_bp.billing_price",
+        "billing_bp.lease_core_master",
+    ):
+        return None
+
+    # Allow strictly read-only preview/print/download endpoints if ever invoked via POST
+    path_lower = (request.path or "").lower()
+    readonly_segments = ("/preview", "/download", "/pdf", "/print")
+    mutating_segments = ("/save", "/create", "/delete", "/post", "/update", "/edit", "/add", "/remove", "/archive")
+    if any(seg in path_lower for seg in readonly_segments) and not any(mut in path_lower for mut in mutating_segments):
+        return None
+
+    try:
+        from app.program_subscriptions import get_pm_subscription_state
+        st = get_pm_subscription_state(int(current_user.id), evaluate_due=True, session=db.session)
+    except Exception:
+        return None
+
+    if not st["is_read_only"]:
+        return None
+
+    msg = (
+        f"Monthly subscription due — your Property Management workspace is currently read-only. "
+        f"Required: {st['required_tariff_display']} tokens. "
+        f"Available: {st['available_balance_display']} tokens. "
+        f"Shortfall: {st['shortfall_display']} tokens. "
+        f"Purchase tokens in your Token Wallet to restore full access."
+    )
+    wants_json = request.is_json or (
+        "application/json" in (request.headers.get("Accept") or "")
+        and "text/html" not in (request.headers.get("Accept") or "")
+    )
+    if wants_json:
+        return jsonify({
+            "error": "subscription_suspended_readonly",
+            "message": msg,
+            "required_tokens": str(st["required_tariff"]),
+            "available_tokens": str(st["available_balance"]),
+            "shortfall_tokens": str(st["shortfall"]),
+            "wallet_url": url_for("payment_bp.wallet_topup", subject_slug="billing"),
+        }), 402
+    flash(msg, "warning")
+    return redirect(url_for("payment_bp.wallet_topup", subject_slug="billing"))
+
 @billing_bp.route('/billing/checkout/<month>', methods=['GET'])
 @login_required
 def billing_checkout(month):

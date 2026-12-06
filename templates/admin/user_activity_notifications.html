@@ -1,0 +1,132 @@
+{% extends "admin/admin_layout.html" %}
+
+{% block admin_page_title %}User Activity Notifications{% endblock %}
+{% block admin_title %}User Activity Notifications{% endblock %}
+{% block admin_color %}bg-slate-800{% endblock %}
+{% block admin_back_url %}{{ url_for('admin_bp.index') }}{% endblock %}
+
+{% block admin_content %}
+<div class="max-w-3xl">
+  <p class="text-sm text-slate-600 mb-6">
+    Control which global AIT user activity events trigger live top-right alerts while an authorised platform administrator is signed in.
+    Turning off an event suppresses its live pop-up alert without disabling underlying authentication, registration, enrolment, or recent activity recording.
+  </p>
+
+  <form method="POST" action="{{ url_for('admin_bp.user_activity_notifications') }}" class="space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <!-- New user registration -->
+      <label class="flex items-start justify-between gap-4 p-4 sm:p-5 cursor-pointer hover:bg-slate-50/70 transition-colors">
+        <div class="flex items-start gap-3">
+          <span class="mt-1 inline-block h-3 w-3 shrink-0 rounded-full bg-emerald-400 border border-emerald-500" aria-hidden="true"></span>
+          <div>
+            <div class="text-sm font-semibold text-slate-900">New user registration</div>
+            <p class="mt-0.5 text-xs text-slate-600">Show a light green live pop-up when a new user account is successfully created.</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 pt-0.5">
+          <span class="text-xs font-medium {{ 'text-emerald-700' if settings.registration else 'text-slate-500' }}" data-toggle-label="registration">
+            {{ 'ON' if settings.registration else 'OFF' }}
+          </span>
+          <input
+            type="checkbox"
+            name="registration"
+            value="1"
+            {% if settings.registration %}checked{% endif %}
+            class="h-5 w-5 rounded border-slate-300 text-slate-800 focus:ring-indigo-500"
+            onchange="this.previousElementSibling.textContent = this.checked ? 'ON' : 'OFF'; this.previousElementSibling.className = 'text-xs font-medium ' + (this.checked ? 'text-emerald-700' : 'text-slate-500');"
+          >
+        </div>
+      </label>
+
+      <!-- Successful user login -->
+      <label class="flex items-start justify-between gap-4 p-4 sm:p-5 cursor-pointer hover:bg-slate-50/70 transition-colors">
+        <div class="flex items-start gap-3">
+          <span class="mt-1 inline-block h-3 w-3 shrink-0 rounded-full bg-blue-400 border border-blue-500" aria-hidden="true"></span>
+          <div>
+            <div class="text-sm font-semibold text-slate-900">Successful user login</div>
+            <p class="mt-0.5 text-xs text-slate-600">Show a light blue live pop-up when an existing user successfully signs in.</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 pt-0.5">
+          <span class="text-xs font-medium {{ 'text-emerald-700' if settings.login else 'text-slate-500' }}" data-toggle-label="login">
+            {{ 'ON' if settings.login else 'OFF' }}
+          </span>
+          <input
+            type="checkbox"
+            name="login"
+            value="1"
+            {% if settings.login %}checked{% endif %}
+            class="h-5 w-5 rounded border-slate-300 text-slate-800 focus:ring-indigo-500"
+            onchange="this.previousElementSibling.textContent = this.checked ? 'ON' : 'OFF'; this.previousElementSibling.className = 'text-xs font-medium ' + (this.checked ? 'text-emerald-700' : 'text-slate-500');"
+          >
+        </div>
+      </label>
+
+      <!-- New programme enrolment -->
+      <label class="flex items-start justify-between gap-4 p-4 sm:p-5 cursor-pointer hover:bg-slate-50/70 transition-colors">
+        <div class="flex items-start gap-3">
+          <span class="mt-1 inline-block h-3 w-3 shrink-0 rounded-full bg-purple-400 border border-purple-500" aria-hidden="true"></span>
+          <div>
+            <div class="text-sm font-semibold text-slate-900">New programme enrolment</div>
+            <p class="mt-0.5 text-xs text-slate-600">Show a light lavender live pop-up when a user completes a new programme enrolment.</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 pt-0.5">
+          <span class="text-xs font-medium {{ 'text-emerald-700' if settings.enrolment else 'text-slate-500' }}" data-toggle-label="enrolment">
+            {{ 'ON' if settings.enrolment else 'OFF' }}
+          </span>
+          <input
+            type="checkbox"
+            name="enrolment"
+            value="1"
+            {% if settings.enrolment %}checked{% endif %}
+            class="h-5 w-5 rounded border-slate-300 text-slate-800 focus:ring-indigo-500"
+            onchange="this.previousElementSibling.textContent = this.checked ? 'ON' : 'OFF'; this.previousElementSibling.className = 'text-xs font-medium ' + (this.checked ? 'text-emerald-700' : 'text-slate-500');"
+          >
+        </div>
+      </label>
+
+      <!-- Notification sound -->
+      <label class="flex items-start justify-between gap-4 p-4 sm:p-5 cursor-pointer hover:bg-slate-50/70 transition-colors">
+        <div class="flex items-start gap-3">
+          <span class="mt-1 inline-block h-3 w-3 shrink-0 rounded-full bg-slate-400 border border-slate-500" aria-hidden="true"></span>
+          <div>
+            <div class="text-sm font-semibold text-slate-900">Notification sound</div>
+            <p class="mt-0.5 text-xs text-slate-600">Play a gentle subtle tone when a live pop-up appears. Off by default and respects browser autoplay policies.</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 pt-0.5">
+          <span class="text-xs font-medium {{ 'text-emerald-700' if settings.sound else 'text-slate-500' }}" data-toggle-label="sound">
+            {{ 'ON' if settings.sound else 'OFF' }}
+          </span>
+          <input
+            type="checkbox"
+            name="sound"
+            value="1"
+            {% if settings.sound %}checked{% endif %}
+            class="h-5 w-5 rounded border-slate-300 text-slate-800 focus:ring-indigo-500"
+            onchange="this.previousElementSibling.textContent = this.checked ? 'ON' : 'OFF'; this.previousElementSibling.className = 'text-xs font-medium ' + (this.checked ? 'text-emerald-700' : 'text-slate-500');"
+          >
+        </div>
+      </label>
+    </div>
+
+    <div class="flex items-center justify-end gap-3 pt-2">
+      <button
+        type="submit"
+        class="inline-flex items-center rounded-md bg-slate-800 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2 transition-colors"
+      >
+        Save
+      </button>
+      <a
+        href="{{ url_for('admin_bp.index') }}"
+        class="inline-flex items-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition-colors"
+      >
+        Close
+      </a>
+    </div>
+  </form>
+</div>
+{% endblock %}

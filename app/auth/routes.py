@@ -481,6 +481,19 @@ def register():
             session["user_name"] = existing_user.name or email_norm.split("@")[0]
             session.pop("just_paid_subject_id", None)
 
+            # Global AIT administrator activity notification (fail-safe)
+            try:
+                from app.admin.user_activity_notifications import record_user_login
+                record_user_login(
+                    int(existing_user.id),
+                    user_name=existing_user.name,
+                    country_code=posted_cc or None,
+                    programme_slug=subject or None,
+                    session=db.session,
+                )
+            except Exception:
+                pass
+
             if subject == "sace_endorsement":
                 from app.program_sace.access import ensure_endorsement_enrollment
                 from app.program_sace.access import authenticate_provisioning, provisioning_destination
@@ -597,6 +610,17 @@ def register_decision():
         # 1. We still run _ensure_enrollment_row so they have the subject on their AIT Dashboard
         #    but it is purely a participation record.
         enrollment_id = _ensure_enrollment_row(user_id=user_id, subject_slug=subject)
+        try:
+            from app.admin.user_activity_notifications import record_programme_enrolment
+            record_programme_enrolment(
+                int(user_id),
+                programme_slug=subject,
+                enrollment_id=int(enrollment_id) if enrollment_id else None,
+                country_code=(ctx.get("country_code") or "").strip().upper() or None,
+                session=db.session,
+            )
+        except Exception:
+            pass
 
         session.pop("reg_ctx", None)
         session.pop("just_paid_subject_id", None)
@@ -1249,6 +1273,17 @@ def login():
 
     # stash it
     session["is_admin"] = bool(is_admin_global)
+
+    # Global AIT administrator activity notification for successful existing-user login (fail-safe)
+    try:
+        from app.admin.user_activity_notifications import record_user_login
+        record_user_login(
+            int(user.id),
+            user_name=user.name,
+            session=db.session,
+        )
+    except Exception:
+        pass
 
     # 2) subject admin slugs
     admin_subjects = []
@@ -2140,6 +2175,7 @@ def _finalize_user_after_payment():
 
     # 2) Create-or-get user; only set password_hash if creating
     user = User.query.filter_by(email=email_norm).first()
+    created_new_user = False
     if not user:
         user = User(email=email_norm, name=(full_name or email_norm.split("@", 1)[0]))
         user.password_hash = staged_hash
@@ -2147,12 +2183,18 @@ def _finalize_user_after_payment():
             try: setattr(user, "password", None)
             except Exception: pass
         db.session.add(user); db.session.flush()
+        created_new_user = True
 
     # 3) Promote enrollment to active WITHOUT started_at column
     sid = db.session.execute(sa_text(
         "SELECT id FROM auth_subject WHERE slug=:s OR name=:s LIMIT 1"
     ), {"s": subject_slug}).scalar()
+    prior_enr_status = None
     if sid:
+        prior_enr_status = db.session.execute(
+            sa_text("SELECT status FROM user_enrollment WHERE user_id=:uid AND subject_id=:sid LIMIT 1"),
+            {"uid": user.id, "sid": int(sid)},
+        ).scalar()
         db.session.execute(sa_text("""
             INSERT INTO user_enrollment (user_id, subject_id, status)
             VALUES (:uid, :sid, 'active')
@@ -2160,6 +2202,36 @@ def _finalize_user_after_payment():
         """), {"uid": user.id, "sid": int(sid)})
 
     db.session.commit()
+
+    # Global AIT administrator activity notifications (fail-safe)
+    try:
+        from app.admin.user_activity_notifications import (
+            record_programme_enrolment,
+            record_user_registration,
+        )
+        reg_cc = (
+            (reg_ctx.get("country_code") or "").strip().upper()
+            or ((reg_ctx.get("quote") or {}).get("country_code") or "").strip().upper()
+            or None
+        )
+        if created_new_user:
+            record_user_registration(
+                int(user.id),
+                user_name=user.name,
+                country_code=reg_cc,
+                programme_slug=subject_slug,
+                session=db.session,
+            )
+        if sid and (prior_enr_status or "").lower() not in ("active", "paid"):
+            record_programme_enrolment(
+                int(user.id),
+                programme_slug=subject_slug,
+                subject_id=int(sid),
+                country_code=reg_cc,
+                session=db.session,
+            )
+    except Exception:
+        pass
 
 
     # Log them in and hydrate session, like login() does

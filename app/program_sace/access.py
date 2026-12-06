@@ -149,12 +149,28 @@ def ensure_endorsement_enrollment(user_id):
     if subject is None:
         abort(503, description="SACE Endorsement is not configured.")
     enrollment = UserEnrollment.query.filter_by(user_id=user_id, subject_id=subject.id).first()
+    activated_new = False
     if enrollment is None:
         enrollment = UserEnrollment(user_id=user_id, subject_id=subject.id, status="active",
                                     country_code="ZA", local_currency="ZAR",
                                     local_amount_cents=0, zar_amount_cents=0)
         db.session.add(enrollment)
+        activated_new = True
     elif enrollment.status == "pending":
         enrollment.status = "active"
+        activated_new = True
     db.session.commit()
+    if activated_new:
+        try:
+            from app.admin.user_activity_notifications import record_programme_enrolment
+            record_programme_enrolment(
+                int(user_id),
+                programme_slug=SUBJECT,
+                subject_id=int(subject.id),
+                enrollment_id=int(enrollment.id),
+                country_code=enrollment.country_code,
+                session=db.session,
+            )
+        except Exception:
+            pass
     return enrollment

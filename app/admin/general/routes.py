@@ -194,3 +194,78 @@ AIT Admin Team"""
 
     orgs = CoreOrganization.query.order_by(CoreOrganization.name).all()
     return render_template('admin/uip_provisioning.html', orgs=orgs)
+
+
+@admin_bp.route('/user-activity-notifications', methods=['GET', 'POST'], endpoint='user_activity_notifications')
+def user_activity_notifications_settings():
+    from app.admin.user_activity_notifications import (
+        get_notification_settings,
+        is_authorised_platform_admin,
+        save_notification_settings,
+    )
+
+    if not is_authorised_platform_admin():
+        return redirect(url_for('public_bp.welcome'))
+
+    if request.method == 'POST':
+        updated = {
+            'registration': request.form.get('registration') == '1',
+            'login': request.form.get('login') == '1',
+            'enrolment': request.form.get('enrolment') == '1',
+            'sound': request.form.get('sound') == '1',
+        }
+        save_notification_settings(updated, session=db.session)
+        flash('User activity notification settings saved.', 'success')
+        return redirect(url_for('admin_bp.user_activity_notifications'))
+
+    settings = get_notification_settings(session=db.session)
+    return render_template('admin/user_activity_notifications.html', settings=settings)
+
+
+@admin_bp.get('/api/user-activity', endpoint='api_user_activity')
+def api_user_activity():
+    from flask import jsonify
+    from app.admin.user_activity_notifications import (
+        current_admin_actor_key,
+        fetch_activity_feed,
+        is_authorised_platform_admin,
+    )
+
+    if not is_authorised_platform_admin():
+        return jsonify({'error': 'Forbidden'}), 403
+
+    after_id = request.args.get('after_id', type=int)
+    limit = request.args.get('limit', default=25, type=int)
+    payload = fetch_activity_feed(
+        current_admin_actor_key(),
+        after_id=after_id,
+        limit=limit,
+        session=db.session,
+    )
+    resp = jsonify(payload)
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
+@admin_bp.post('/api/user-activity/mark-read', endpoint='api_user_activity_mark_read')
+def api_user_activity_mark_read():
+    from flask import jsonify
+    from app.admin.user_activity_notifications import (
+        current_admin_actor_key,
+        is_authorised_platform_admin,
+        mark_all_activity_read,
+    )
+
+    if not is_authorised_platform_admin():
+        return jsonify({'error': 'Forbidden'}), 403
+
+    data = request.get_json(silent=True) or {}
+    up_to_id = data.get('up_to_id')
+    result = mark_all_activity_read(
+        current_admin_actor_key(),
+        up_to_id=up_to_id,
+        session=db.session,
+    )
+    resp = jsonify({'ok': True, **result})
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp

@@ -1,0 +1,18 @@
+{% if is_platform_admin %}
+<div
+  id="ait-admin-notif-root"
+  data-feed-url="{{ url_for('admin_bp.api_user_activity') }}"
+  data-mark-read-url="{{ url_for('admin_bp.api_user_activity_mark_read') }}"
+  data-poll-interval="30000"
+  data-dismiss-ms="6000"
+  class="print:hidden"
+>
+  <div
+    id="ait-admin-notif-toasts"
+    class="fixed top-14 right-4 z-[65] flex flex-col gap-2.5 w-80 max-w-[calc(100vw-2rem)] pointer-events-none"
+    aria-live="polite"
+    aria-atomic="false"
+  ></div>
+</div>
+<script src="{{ url_for('static', filename='js/admin_activity_notifications.js', v='20261206') }}" defer></script>
+{% endif %}

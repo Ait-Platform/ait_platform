@@ -98,4 +98,22 @@ def _ensure_or_create_user_from_session(ctx: dict, *, award_signup_tokens: bool 
 
     db.session.commit()
 
+    # Global AIT administrator activity notification (fail-safe; never blocks registration)
+    try:
+        from app.admin.user_activity_notifications import record_user_registration
+        reg_cc = (
+            (ctx.get("country_code") or "").strip().upper()
+            or ((ctx.get("quote") or {}).get("country_code") or "").strip().upper()
+            or None
+        )
+        record_user_registration(
+            new_id,
+            user_name=name,
+            country_code=reg_cc,
+            programme_slug=subject or None,
+            session=db.session,
+        )
+    except Exception:
+        pass
+
     return new_id

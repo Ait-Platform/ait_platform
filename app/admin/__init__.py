@@ -1,4 +1,4 @@
-from flask import Blueprint, redirect, request, url_for
+from flask import Blueprint, jsonify, redirect, request, url_for
 from flask_login import current_user
 from app.utils.roles import is_admin
 
@@ -9,6 +9,13 @@ admin_bp = Blueprint("admin_bp", __name__, url_prefix="/admin")
 def _guard():
     # Allow authenticated property managers to access billing statement routes
     if request.path.startswith('/admin/billing/') and current_user.is_authenticated:
+        return None
+
+    # Strictly guard global admin activity notification APIs with 403 JSON
+    if request.path.startswith('/admin/api/user-activity'):
+        from app.admin.user_activity_notifications import is_authorised_platform_admin
+        if not is_authorised_platform_admin():
+            return jsonify({"error": "Forbidden"}), 403
         return None
         
     if not is_admin():

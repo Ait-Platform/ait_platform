@@ -326,8 +326,12 @@ def create_app(test_config=None, *, operator_mode=False):
 
     @app.before_request
     def log_site_hit():
-        # skip obvious noise / health / static
-        if request.endpoint in ("static",) or request.path.startswith("/healthz"):
+        # skip obvious noise / health / static / admin activity polling
+        if (
+            request.endpoint in ("static",)
+            or request.path.startswith("/healthz")
+            or request.path.startswith("/admin/api/user-activity")
+        ):
             return
 
         try:
@@ -353,7 +357,11 @@ def create_app(test_config=None, *, operator_mode=False):
 
     @app.context_processor
     def _inject_helpers():
-        return dict(price_cents_for=price_cents_for)
+        from app.admin.user_activity_notifications import is_authorised_platform_admin
+        return dict(
+            price_cents_for=price_cents_for,
+            is_platform_admin=is_authorised_platform_admin(),
+        )
 
     @login_manager.user_loader
     def load_user(user_id: str):

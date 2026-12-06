@@ -31,6 +31,14 @@ def activate_pm_enrollment(
         from app.program_billing.pm_pricing import resolve_pm_local_currency
         cur = resolve_pm_local_currency(country_code=cc, session=db.session)["currency_code"]
 
+    prior_row = db.session.execute(
+        text(
+            "SELECT user_id, subject_id, status, country_code "
+            "FROM user_enrollment WHERE id = :eid LIMIT 1"
+        ),
+        {"eid": enrollment_id},
+    ).first()
+
     db.session.execute(
         text(
             """
@@ -49,12 +57,33 @@ def activate_pm_enrollment(
     )
     db.session.commit()
 
+    if prior_row and (prior_row.status or "").lower() not in ("active", "paid"):
+        try:
+            from app.admin.user_activity_notifications import record_programme_enrolment
+            record_programme_enrolment(
+                int(prior_row.user_id),
+                subject_id=int(prior_row.subject_id),
+                enrollment_id=int(enrollment_id),
+                country_code=cc or prior_row.country_code,
+                session=db.session,
+            )
+        except Exception:
+            pass
+
 
 def mark_loss_enrollment_free(enrollment_id: int) -> None:
     """
     Mark a LOSS enrollment as free (ad campaign).
     Keeps pricing columns consistent but zeroed.
     """
+    prior_row = db.session.execute(
+        text(
+            "SELECT user_id, subject_id, status, country_code "
+            "FROM user_enrollment WHERE id = :eid LIMIT 1"
+        ),
+        {"eid": enrollment_id},
+    ).first()
+
     db.session.execute(
         text(
             """
@@ -72,6 +101,19 @@ def mark_loss_enrollment_free(enrollment_id: int) -> None:
         {"eid": enrollment_id},
     )
     db.session.commit()
+
+    if prior_row and (prior_row.status or "").lower() not in ("active", "paid"):
+        try:
+            from app.admin.user_activity_notifications import record_programme_enrolment
+            record_programme_enrolment(
+                int(prior_row.user_id),
+                subject_id=int(prior_row.subject_id),
+                enrollment_id=int(enrollment_id),
+                country_code=prior_row.country_code,
+                session=db.session,
+            )
+        except Exception:
+            pass
 
 
 def get_sms_base_price_cents(default_cents: int = 150000) -> int:

@@ -41,6 +41,10 @@ def settle_user_enrollment_paid(*, user_id: int, subject_slug: str, program: str
     if not sid:
         current_app.logger.warning("settle_user_enrollment_paid: subject not found '%s'", subject_slug)
         return
+    prior_status = db.session.execute(
+        text("SELECT status FROM user_enrollment WHERE user_id=:uid AND subject_id=:sid LIMIT 1"),
+        {"uid": user_id, "sid": sid},
+    ).scalar()
     sql = text("""
         INSERT INTO user_enrollment (
             user_id, program, current_chapter, payment_pending, completed,
@@ -54,6 +58,17 @@ def settle_user_enrollment_paid(*, user_id: int, subject_slug: str, program: str
     """)
     db.session.execute(sql, {"uid": user_id, "sid": sid, "program": (program or subject_slug)})
     db.session.commit()
+    if (prior_status or "").lower() not in ("active", "paid"):
+        try:
+            from app.admin.user_activity_notifications import record_programme_enrolment
+            record_programme_enrolment(
+                int(user_id),
+                programme_slug=subject_slug,
+                subject_id=int(sid),
+                session=db.session,
+            )
+        except Exception:
+            pass
 
 def ensure_pending_enrollment(user_id: int, subject_id: int, program: str | None = None):
     """
@@ -114,12 +129,14 @@ def ensure_free_enrollment(user_id: int, subject_slug: str):
         return False  # signal failure
 
     existing = db.session.execute(
-        text("SELECT trial_count FROM user_enrollment WHERE user_id=:uid AND subject_id=:sid"),
+        text("SELECT trial_count, status FROM user_enrollment WHERE user_id=:uid AND subject_id=:sid"),
         {"uid": user_id, "sid": sid}
     ).fetchone()
 
     if existing and existing.trial_count >= 1:
         return False  # already consumed free enrollment
+
+    prior_status = (existing.status or "").lower() if existing else ""
 
     sql = text("""
         INSERT INTO user_enrollment (
@@ -147,6 +164,19 @@ def ensure_free_enrollment(user_id: int, subject_slug: str):
     db.session.commit()
 
     enrollment = UserEnrollment.query.filter_by(user_id=user_id, subject_id=sid).first()
+    if enrollment and prior_status not in ("active", "paid"):
+        try:
+            from app.admin.user_activity_notifications import record_programme_enrolment
+            record_programme_enrolment(
+                int(user_id),
+                programme_slug=slug,
+                subject_id=int(sid),
+                enrollment_id=int(enrollment.id),
+                country_code=enrollment.country_code,
+                session=db.session,
+            )
+        except Exception:
+            pass
     session["enrollment_dict"] = {
         "id": enrollment.id,
         "user_id": enrollment.user_id,
@@ -179,13 +209,14 @@ def ensure_trial_enrollment(
         return False
 
     existing = db.session.execute(
-        text("SELECT trial_count FROM user_enrollment WHERE user_id=:uid AND subject_id=:sid"),
+        text("SELECT trial_count, status FROM user_enrollment WHERE user_id=:uid AND subject_id=:sid"),
         {"uid": user_id, "sid": sid}
     ).fetchone()
 
     if existing and existing.trial_count and existing.trial_count >= max_trials:
         return False
 
+    prior_status = (existing.status or "").lower() if existing else ""
     new_trial_count = 1 if not existing or not existing.trial_count else existing.trial_count + 1
 
     # Look up price row for this subject/country
@@ -242,6 +273,19 @@ def ensure_trial_enrollment(
     db.session.commit()
 
     enrollment = UserEnrollment.query.filter_by(user_id=user_id, subject_id=sid).first()
+    if enrollment and prior_status not in ("active", "paid"):
+        try:
+            from app.admin.user_activity_notifications import record_programme_enrolment
+            record_programme_enrolment(
+                int(user_id),
+                programme_slug=slug,
+                subject_id=int(sid),
+                enrollment_id=int(enrollment.id),
+                country_code=country_code or enrollment.country_code,
+                session=db.session,
+            )
+        except Exception:
+            pass
     session["enrollment_dict"] = {
         "id": enrollment.id,
         "user_id": enrollment.user_id,

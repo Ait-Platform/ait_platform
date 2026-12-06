@@ -1,0 +1,93 @@
+{% if selected_breakdown %}
+<section id="pm-tariff-breakdown-panel" class="rounded-xl border border-indigo-200 bg-indigo-50/40 p-5 shadow-sm space-y-4">
+  <div class="flex flex-wrap items-start justify-between gap-4 border-b border-indigo-200/80 pb-3">
+    <div class="space-y-1">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h2 class="text-lg font-bold text-slate-950">Tariff Breakdown &mdash; {{ selected_breakdown.user_name }}</h2>
+        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold
+          {% if selected_breakdown.classification == 'commercial' %}bg-indigo-100 text-indigo-900
+          {% elif selected_breakdown.classification == 'comprehensive' %}bg-orange-100 text-orange-900
+          {% else %}bg-slate-200 text-slate-800{% endif %}">
+          {{ selected_breakdown.classification_label }}
+        </span>
+      </div>
+      <div class="text-sm text-slate-800">
+        {% if selected_breakdown.user_email %}<span class="font-medium">{{ selected_breakdown.user_email }}</span> &bull; {% endif %}
+        {{ selected_breakdown.independent_client_count }} independent {{ 'client portfolio' if selected_breakdown.independent_client_count == 1 else 'client portfolios' }} &bull;
+        {{ selected_breakdown.property_count }} {{ 'property' if selected_breakdown.property_count == 1 else 'properties' }} &bull;
+        Monthly AIT tariff: <strong>{{ selected_breakdown.monthly_tariff_2dp }} tokens</strong>
+      </div>
+    </div>
+    <a id="pm-breakdown-close"
+       href="{{ breakdown_close_url }}"
+       class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-sm hover:bg-slate-100 transition-colors">
+      Close
+    </a>
+  </div>
+
+  <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <table id="pm-tariff-breakdown-table" class="min-w-full divide-y divide-slate-200 text-[15px] text-slate-900">
+      <thead class="bg-slate-100 text-xs font-bold uppercase tracking-wider text-slate-800">
+        <tr>
+          <th scope="col" class="px-4 py-3 text-left">Portfolio</th>
+          <th scope="col" class="px-4 py-3 text-left">Properties</th>
+          <th scope="col" class="px-4 py-3 text-right">Meters</th>
+          <th scope="col" class="px-4 py-3 text-right">Municipal Accounts</th>
+          <th scope="col" class="px-4 py-3 text-left">Classification</th>
+          <th scope="col" class="px-4 py-3 text-left">Reason</th>
+          <th scope="col" class="px-4 py-3 text-right">Standard Tariff</th>
+          <th scope="col" class="px-4 py-3 text-right">Weight</th>
+          <th scope="col" class="px-4 py-3 text-right">AIT Tariff</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for client in selected_breakdown.clients %}
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-3 font-semibold text-slate-950 whitespace-nowrap">
+            {{ client.label }}
+            {% if client.is_first_client and selected_breakdown.independent_client_count > 1 %}
+              <span class="ml-1.5 inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 border border-slate-200">Anchor</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 text-slate-900">
+            {{ client.property_names|join(', ') if client.property_names else '—' }}
+          </td>
+          <td class="px-4 py-3 text-right font-medium text-slate-900">{{ client.meter_count }}</td>
+          <td class="px-4 py-3 text-right font-medium text-slate-900">{{ client.account_count }}</td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold
+              {% if client.tier == 'comprehensive' %}bg-orange-100 text-orange-900{% else %}bg-slate-200 text-slate-800{% endif %}">
+              {{ client.tier_label }}
+            </span>
+          </td>
+          <td class="px-4 py-3 text-sm text-slate-800">{{ client.classification_reason }}</td>
+          <td class="px-4 py-3 text-right font-medium text-slate-900 whitespace-nowrap">{{ client.standard_tariff_2dp }}</td>
+          <td class="px-4 py-3 text-right font-semibold text-slate-900 whitespace-nowrap">{{ client.weight_pct }}%</td>
+          <td class="px-4 py-3 text-right font-bold text-slate-950 whitespace-nowrap">{{ client.ait_charge_2dp }}</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="9" class="px-4 py-6 text-center text-slate-700">
+            No active properties registered yet (baseline Basic tariff: {{ selected_breakdown.monthly_tariff_2dp }} tokens on first property).
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% if selected_breakdown.clients %}
+      <tfoot>
+        <tr class="bg-slate-100 font-bold text-slate-950 border-t-2 border-slate-300">
+          <td class="px-4 py-3">Total</td>
+          <td class="px-4 py-3">{{ selected_breakdown.property_count }} {{ 'property' if selected_breakdown.property_count == 1 else 'properties' }}</td>
+          <td class="px-4 py-3 text-right">{{ selected_breakdown.total_meter_count }}</td>
+          <td class="px-4 py-3 text-right">{{ selected_breakdown.total_account_count }}</td>
+          <td class="px-4 py-3" colspan="2"></td>
+          <td class="px-4 py-3 text-right whitespace-nowrap">{{ selected_breakdown.standard_total_2dp }}</td>
+          <td class="px-4 py-3 text-right"></td>
+          <td class="px-4 py-3 text-right whitespace-nowrap">{{ selected_breakdown.monthly_tariff_2dp }}</td>
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+</section>
+{% endif %}

@@ -318,15 +318,20 @@ def classify_manager_portfolio(
                     seen_names.add(nm)
                     owner_names.append(nm)
             portfolio_label = " & ".join(owner_names) if owner_names else prop["name"]
+            owner_assigned = True
         else:
             owner_keys = (f"unassigned_property:{pid}",)
+            owner_names = []
             portfolio_label = prop["name"]
+            owner_assigned = False
 
         bucket = buckets.get(owner_keys)
         if bucket is None:
             bucket = {
                 "client_key": "|".join(owner_keys),
                 "label": portfolio_label,
+                "owner_assigned": owner_assigned,
+                "owner_names": list(owner_names),
                 "first_property_id": pid,
                 "properties": [],
                 "meter_count": 0,
@@ -380,28 +385,50 @@ def classify_manager_portfolio(
         total_standard = q2(total_standard + standard_tariff)
         total_ait_charge = q2(total_ait_charge + ait_charge)
         total_retained = q2(total_retained + retained)
+        m_cnt_total = int(client["meter_count"])
+        a_cnt_total = int(client["account_count"])
+        if uses_utilities:
+            util_parts = []
+            if m_cnt_total > 0:
+                util_parts.append(f"{m_cnt_total} registered {'meter' if m_cnt_total == 1 else 'meters'}")
+            if a_cnt_total > 0:
+                util_parts.append(f"{a_cnt_total} municipal {'account' if a_cnt_total == 1 else 'accounts'}")
+            if not util_parts:
+                util_parts.append("Utilities Management enabled")
+            reason_text = f"Automated Utilities active ({', '.join(util_parts)})"
+        else:
+            reason_text = "Basic Property Management (no registered meters or municipal accounts)"
+        if not client.get("owner_assigned", True):
+            reason_text += " · No registered owner linked yet"
+
         client_breakdown.append({
             "index": idx + 1,
             "is_first_client": is_first,
             "client_key": client["client_key"],
             "label": client["label"],
+            "owner_assigned": bool(client.get("owner_assigned", True)),
+            "owner_names": list(client.get("owner_names") or []),
             "property_ids": [p["id"] for p in client["properties"]],
             "property_names": [p["name"] for p in client["properties"]],
             "property_count": len(client["properties"]),
-            "meter_count": client["meter_count"],
-            "account_count": client["account_count"],
+            "meter_count": m_cnt_total,
+            "account_count": a_cnt_total,
             "uses_utilities": uses_utilities,
             "tier": client_tier,
             "tier_label": client_tier_label,
+            "classification_reason": reason_text,
             "weight_pct": 100 if is_first else cfg.commercial_additional_rate_pct,
             "standard_tariff": standard_tariff,
             "standard_tariff_display": format_tokens(standard_tariff),
+            "standard_tariff_2dp": f"{standard_tariff:.2f}",
             "standard_tariff_local": format_local_amount(standard_tariff, currency_code),
             "ait_charge": ait_charge,
             "ait_charge_display": format_tokens(ait_charge),
+            "ait_charge_2dp": f"{ait_charge:.2f}",
             "ait_charge_local": format_local_amount(ait_charge, currency_code),
             "retained_portion": retained,
             "retained_portion_display": format_tokens(retained),
+            "retained_portion_2dp": f"{retained:.2f}",
             "retained_portion_local": format_local_amount(retained, currency_code),
         })
 
@@ -434,12 +461,15 @@ def classify_manager_portfolio(
         "uses_utilities": any(c["uses_utilities"] for c in client_breakdown),
         "monthly_tariff": total_ait_charge,
         "monthly_tariff_display": format_tokens(total_ait_charge),
+        "monthly_tariff_2dp": f"{total_ait_charge:.2f}",
         "monthly_tariff_local": format_local_amount(total_ait_charge, resolved_currency),
         "standard_total": total_standard,
         "standard_total_display": format_tokens(total_standard),
+        "standard_total_2dp": f"{total_standard:.2f}",
         "standard_total_local": format_local_amount(total_standard, resolved_currency),
         "retained_total": total_retained,
         "retained_total_display": format_tokens(total_retained),
+        "retained_total_2dp": f"{total_retained:.2f}",
         "retained_total_local": format_local_amount(total_retained, resolved_currency),
         "clients": client_breakdown,
         "anchor_client_key": effective_anchor_key,
@@ -617,7 +647,14 @@ def pm_admin_activity_register(reporting_month: Optional[str] = None, session=No
     rows = []
     for u in users:
         uid = int(u["id"])
-        summary = classify_manager_portfolio(uid, session=session, config=cfg)
+        sub_state = None
+        try:
+            from app.program_subscriptions import get_pm_subscription_state
+            sub_state = get_pm_subscription_state(uid, evaluate_due=False, session=session)
+        except Exception:
+            sub_state = None
+
+        summary = (sub_state or {}).get("summary") or classify_manager_portfolio(uid, session=session, config=cfg)
         active_pids = [pid for client in summary["clients"] for pid in client["property_ids"]]
         meter_count = sum(int(client["meter_count"]) for client in summary["clients"])
 
@@ -648,13 +685,6 @@ def pm_admin_activity_register(reporting_month: Optional[str] = None, session=No
                 or 0
             )
 
-        sub_state = None
-        try:
-            from app.program_subscriptions import get_pm_subscription_state
-            sub_state = get_pm_subscription_state(uid, evaluate_due=False, session=session)
-        except Exception:
-            sub_state = None
-
         rows.append({
             "user_id": uid,
             "user_name": (u["name"] or "").strip() or (u["email"] or f"User #{uid}"),
@@ -683,4 +713,55 @@ def pm_admin_activity_register(reporting_month: Optional[str] = None, session=No
         "reporting_month": month,
         "rows": rows,
         "config": cfg.to_dict(),
+    }
+
+
+def get_pm_user_tariff_breakdown(user_id: int, session=None) -> Optional[dict]:
+    """Read-only per-portfolio tariff breakdown for a PM user directly from the pricing engine.
+
+    Never duplicates tariff calculation logic; reuses ``get_pm_subscription_state`` /
+    ``classify_manager_portfolio`` including persisted Commercial anchor history.
+    """
+    if session is None:
+        from app.extensions import db
+        session = db.session
+    if not _table_exists("user", session):
+        return None
+    u = session.execute(
+        text('SELECT id, name, email FROM "user" WHERE id = :uid LIMIT 1'),
+        {"uid": int(user_id)},
+    ).mappings().first()
+    if not u:
+        return None
+
+    sub_state = None
+    try:
+        from app.program_subscriptions import get_pm_subscription_state
+        sub_state = get_pm_subscription_state(int(user_id), evaluate_due=False, session=session)
+    except Exception:
+        sub_state = None
+
+    summary = (sub_state or {}).get("summary") or classify_manager_portfolio(int(user_id), session=session)
+    clients = list(summary.get("clients") or [])
+    return {
+        "user_id": int(u["id"]),
+        "user_name": (u["name"] or "").strip() or (u["email"] or f"User #{u['id']}"),
+        "user_email": u["email"] or "",
+        "classification": summary["classification"],
+        "classification_label": summary["classification_label"],
+        "independent_client_count": int(summary["independent_client_count"]),
+        "property_count": int(summary["property_count"]),
+        "total_meter_count": sum(int(c["meter_count"]) for c in clients),
+        "total_account_count": sum(int(c["account_count"]) for c in clients),
+        "standard_total": summary["standard_total"],
+        "standard_total_display": summary["standard_total_display"],
+        "standard_total_2dp": summary.get("standard_total_2dp", f"{summary['standard_total']:.2f}"),
+        "monthly_tariff": summary["monthly_tariff"],
+        "monthly_tariff_display": summary["monthly_tariff_display"],
+        "monthly_tariff_2dp": summary.get("monthly_tariff_2dp", f"{summary['monthly_tariff']:.2f}"),
+        "retained_total": summary["retained_total"],
+        "retained_total_2dp": summary.get("retained_total_2dp", f"{summary['retained_total']:.2f}"),
+        "available_balance_display": sub_state["available_balance_display"] if sub_state else "0",
+        "subscription_status_label": sub_state["status_label"] if sub_state else "Not Commenced",
+        "clients": clients,
     }

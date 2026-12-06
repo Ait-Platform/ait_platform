@@ -830,6 +830,81 @@ class PMMonthlySubscriptionTests(unittest.TestCase):
                     )
             eng.dispose()
 
+    def test_09_admin_registers_wide_sticky_and_clickable_tariff_breakdown(self):
+        """Verify 95% wide PM admin workspaces, sticky user column, clickable tariff breakdown, and isolation."""
+        from app.extensions import db
+
+        # Build Bill-like Commercial portfolio on Manager 10: Almond (Comp 75 @ 100%) + Dale (Comp 75 @ 50% = 37.50) => 112.50
+        self._credit_wallet(10, Decimal("100.00"), "Initial balance")
+        pid_almond = self._add_property_with_owner(10, "Almond", "Almond Trust", "TRUST-1", with_meter=True)
+        pid_dale = self._add_property_with_owner(10, "Dale", "Dale Holdings", "TRUST-2", with_meter=True)
+        # Add 13 more meters to Almond/Dale (total 15 meters) and 1 municipal account each
+        for i in range(1, 10):
+            db.session.execute(
+                text("INSERT INTO bil_meter (property_id, meter_number, utility_type, status) VALUES (:p, :mn, 'water', 'active')"),
+                {"p": pid_almond, "mn": f"ALM-{i}"},
+            )
+        for i in range(1, 5):
+            db.session.execute(
+                text("INSERT INTO bil_meter (property_id, meter_number, utility_type, status) VALUES (:p, :mn, 'electricity', 'active')"),
+                {"p": pid_dale, "mn": f"DAL-{i}"},
+            )
+        db.session.execute(text("INSERT INTO bil_muni_account (property_id, account_number) VALUES (:p, 'ACC-ALM-1')"), {"p": pid_almond})
+        db.session.execute(text("INSERT INTO bil_muni_account (property_id, account_number) VALUES (:p, 'ACC-DAL-1')"), {"p": pid_dale})
+        db.session.commit()
+
+        admin_client = self.app.test_client()
+        self._login(admin_client, 1, "admin@ait.test", "Platform Admin", is_admin=True)
+
+        # 1. Both PM admin workspaces use 95% desktop width, dark 15px table font, and sticky Registered User column
+        for url in ("/admin/pm-activity-register", "/admin/pm-subscriptions"):
+            html = admin_client.get(url).get_data(as_text=True)
+            self.assertIn("w-[95%] max-w-[95vw]", html, url)
+            self.assertIn("sticky left-0", html, url)
+            self.assertIn("text-[15px]", html, url)
+            self.assertIn("user_id=10", html, url)
+            self.assertNotIn("pm-tariff-breakdown-panel", html, url)
+
+        # 2. Other admin pages MUST remain unaffected (retain standard max-w-6xl / max-w-3xl / max-w-7xl)
+        hub_html = admin_client.get("/admin/").get_data(as_text=True)
+        self.assertIn("max-w-6xl", hub_html)
+        self.assertIn("max-w-3xl", hub_html)
+        self.assertIn("max-w-7xl", hub_html)
+        self.assertNotIn("max-w-[95vw]", hub_html)
+
+        # 3. Clicking Registered User opens one read-only Tariff Breakdown in both registers with exact totals
+        for url, expected_close in (
+            ("/admin/pm-activity-register?month=2026-12&user_id=10", "/admin/pm-activity-register?month=2026-12"),
+            ("/admin/pm-subscriptions?user_id=10", "/admin/pm-subscriptions"),
+        ):
+            b_html = admin_client.get(url).get_data(as_text=True)
+            self.assertIn("pm-tariff-breakdown-panel", b_html, url)
+            self.assertIn("Tariff Breakdown", b_html, url)
+            self.assertIn("Manager One", b_html, url)
+            self.assertIn("Almond Trust", b_html, url)
+            self.assertIn("Dale Holdings", b_html, url)
+            self.assertIn("Almond", b_html, url)
+            self.assertIn("Dale", b_html, url)
+            self.assertIn("Comprehensive", b_html, url)
+            self.assertIn("Automated Utilities active", b_html, url)
+            self.assertIn("75.00", b_html, url)
+            self.assertIn("100%", b_html, url)
+            self.assertIn("50%", b_html, url)
+            self.assertIn("37.50", b_html, url)
+            self.assertIn("150.00", b_html, url)
+            self.assertIn("112.50", b_html, url)
+            self.assertIn(f'href="{expected_close}"', b_html, url)
+
+        # 4. Unlisted / invalid user_id does not open breakdown panel
+        invalid_html = admin_client.get("/admin/pm-subscriptions?user_id=99999").get_data(as_text=True)
+        self.assertNotIn("pm-tariff-breakdown-panel", invalid_html)
+
+        # 5. Non-admin blocked from viewing breakdown
+        mgr_client = self.app.test_client()
+        self._login(mgr_client, 10, "mgr1@ait.test", "Manager One", is_admin=False)
+        self.assertEqual(mgr_client.get("/admin/pm-activity-register?user_id=10").status_code, 302)
+        self.assertEqual(mgr_client.get("/admin/pm-subscriptions?user_id=10").status_code, 302)
+
 
 if __name__ == "__main__":
     unittest.main()

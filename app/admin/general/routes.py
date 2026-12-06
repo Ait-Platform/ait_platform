@@ -127,15 +127,25 @@ def global_tariffs():
 @admin_bp.get('/pm-activity-register', endpoint='pm_activity_register')
 def pm_activity_register():
     from app.program_billing.lease_core_master import require_admin
-    from app.program_billing.pm_pricing import pm_admin_activity_register
+    from app.program_billing.pm_pricing import get_pm_user_tariff_breakdown, pm_admin_activity_register
     require_admin()
     reporting_month = (request.args.get('month') or '').strip() or None
     register = pm_admin_activity_register(reporting_month=reporting_month, session=db.session)
+    selected_uid = request.args.get('user_id', type=int)
+    valid_uids = {int(r['user_id']) for r in register['rows']}
+    selected_breakdown = (
+        get_pm_user_tariff_breakdown(selected_uid, session=db.session)
+        if selected_uid and selected_uid in valid_uids
+        else None
+    )
     return render_template(
         'admin/pm_activity_register.html',
         reporting_month=register['reporting_month'],
         rows=register['rows'],
         pricing_config=register['config'],
+        selected_user_id=selected_breakdown['user_id'] if selected_breakdown else None,
+        selected_breakdown=selected_breakdown,
+        breakdown_close_url=url_for('admin_bp.pm_activity_register', month=register['reporting_month']),
     )
 
 
@@ -318,4 +328,18 @@ def pm_subscription_control():
         return redirect(url_for('admin_bp.pm_subscription_control'))
 
     preview = preview_pm_subscription_activation(session=db.session)
-    return render_template('admin/pm_subscription_control.html', preview=preview)
+    selected_uid = request.args.get('user_id', type=int)
+    valid_uids = {int(r['user_id']) for r in preview['rows']}
+    from app.program_billing.pm_pricing import get_pm_user_tariff_breakdown
+    selected_breakdown = (
+        get_pm_user_tariff_breakdown(selected_uid, session=db.session)
+        if selected_uid and selected_uid in valid_uids
+        else None
+    )
+    return render_template(
+        'admin/pm_subscription_control.html',
+        preview=preview,
+        selected_user_id=selected_breakdown['user_id'] if selected_breakdown else None,
+        selected_breakdown=selected_breakdown,
+        breakdown_close_url=url_for('admin_bp.pm_subscription_control'),
+    )

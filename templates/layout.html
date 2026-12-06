@@ -79,7 +79,7 @@
   </header>
 
   <!-- Page container -->
-  <div class="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
+  <div class="{% block outer_container_classes %}mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8{% endblock %}">
     {% block page_header %}{% endblock %}
 
     {# Flash messages (inline basic renderer; replace with your partial if you prefer) #}

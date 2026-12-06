@@ -1,0 +1,96 @@
+<article id="ait-output-document" style="padding:20px;background:#fff;color:#0f172a;font-size:14px;">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:2px solid #cbd5e1;padding-bottom:12px;margin-bottom:14px;">
+    <div>
+      <h2 style="margin:0;font-size:20px;color:#0f172a;">Statement of Account</h2>
+      <div style="margin-top:4px;font-size:13px;color:#334155;">
+        <strong>{{ soa.franchisee.business_name }}</strong>
+        {% if soa.franchisee.contact_email %} &middot; {{ soa.franchisee.contact_email }}{% endif %}
+        {% if soa.franchisee.contact_phone %} &middot; {{ soa.franchisee.contact_phone }}{% endif %}
+      </div>
+    </div>
+    <div style="text-align:right;font-size:13px;color:#334155;">
+      <div><strong>Account Ref:</strong> {{ soa.account_code }}</div>
+      <div><strong>Programme:</strong> {{ soa.program_label }}</div>
+      <div><strong>Period:</strong> {{ soa.period_label }}</div>
+    </div>
+  </div>
+
+  <div style="margin-bottom:14px;font-size:13.5px;">
+    <strong>Client:</strong> {{ soa.client_name }}
+    {% if soa.client_email %} &middot; {{ soa.client_email }}{% endif %}
+    {% if soa.client_phone %} &middot; {{ soa.client_phone }}{% endif %}
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px;">
+    <div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;background:#f8fafc;">
+      <div style="font-size:11px;text-transform:uppercase;color:#475569;font-weight:700;">Opening Balance</div>
+      <div style="font-size:16px;font-weight:700;margin-top:4px;">{{ soa.opening_balance_display }}</div>
+    </div>
+    <div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;background:#f8fafc;">
+      <div style="font-size:11px;text-transform:uppercase;color:#475569;font-weight:700;">Total Debits</div>
+      <div style="font-size:16px;font-weight:700;margin-top:4px;">{{ soa.total_debits_display }}</div>
+    </div>
+    <div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;background:#ecfdf5;">
+      <div style="font-size:11px;text-transform:uppercase;color:#065f46;font-weight:700;">Total Credits</div>
+      <div style="font-size:16px;font-weight:700;margin-top:4px;color:#065f46;">{{ soa.total_credits_display }}</div>
+    </div>
+    <div style="border:1px solid #93c5fd;border-radius:8px;padding:10px;background:#eff6ff;">
+      <div style="font-size:11px;text-transform:uppercase;color:#1e3a8a;font-weight:700;">{{ soa.balance_status_label }}</div>
+      <div style="font-size:16px;font-weight:700;margin-top:4px;color:#0f172a;">{{ soa.balance_status_amount_display }}</div>
+    </div>
+  </div>
+
+  <table id="franchise-client-soa-table" style="width:100%;border-collapse:collapse;font-size:13px;">
+    <thead>
+      <tr style="background:#1e293b;color:#fff;">
+        <th style="padding:8px;text-align:left;">Date</th>
+        <th style="padding:8px;text-align:left;">Reference</th>
+        <th style="padding:8px;text-align:left;">Description</th>
+        <th style="padding:8px;text-align:right;">Debit</th>
+        <th style="padding:8px;text-align:right;">Credit</th>
+        <th style="padding:8px;text-align:right;">Balance</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+        <td style="padding:7px 8px;">{{ soa.date_from.strftime('%d %b %Y') if soa.date_from else '' }}</td>
+        <td style="padding:7px 8px;">&mdash;</td>
+        <td style="padding:7px 8px;">Opening balance brought forward</td>
+        <td style="padding:7px 8px;text-align:right;">&mdash;</td>
+        <td style="padding:7px 8px;text-align:right;">&mdash;</td>
+        <td style="padding:7px 8px;text-align:right;font-weight:600;">{{ "%.2f"|format(soa.opening_balance) }}</td>
+      </tr>
+      {% for r in soa.rows %}
+      <tr style="border-bottom:1px solid #e2e8f0;">
+        <td style="padding:7px 8px;white-space:nowrap;">{{ r.date_label }}</td>
+        <td style="padding:7px 8px;white-space:nowrap;">{{ r.reference }}</td>
+        <td style="padding:7px 8px;">{{ r.description }}</td>
+        <td style="padding:7px 8px;text-align:right;white-space:nowrap;">{{ r.debit_display }}</td>
+        <td style="padding:7px 8px;text-align:right;white-space:nowrap;">{{ r.credit_display }}</td>
+        <td style="padding:7px 8px;text-align:right;white-space:nowrap;font-weight:600;">{{ r.balance_display }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr style="background:#eff6ff;font-weight:700;border-top:2px solid #0f172a;">
+        <td colspan="3" style="padding:8px;">Closing Balance ({{ soa.balance_status_label }})</td>
+        <td style="padding:8px;text-align:right;">{{ "%.2f"|format(soa.total_debits) }}</td>
+        <td style="padding:8px;text-align:right;">{{ "%.2f"|format(soa.total_credits) }}</td>
+        <td style="padding:8px;text-align:right;">{{ "%.2f"|format(soa.closing_balance) }}</td>
+      </tr>
+    </tfoot>
+  </table>
+
+  {% if soa.franchisee.has_banking_details %}
+  <div id="soa-banking-details" style="margin-top:16px;padding:12px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;font-size:13px;">
+    <div style="font-weight:700;margin-bottom:4px;">Banking Details for Payment</div>
+    <div><strong>Bank:</strong> {{ soa.franchisee.bank_name }} &nbsp;|&nbsp; <strong>Account Holder:</strong> {{ soa.franchisee.account_holder or soa.franchisee.business_name }}</div>
+    <div>
+      <strong>Account Number:</strong> {{ soa.franchisee.account_number }}
+      {% if soa.franchisee.branch_code %} &nbsp;|&nbsp; <strong>Branch Code:</strong> {{ soa.franchisee.branch_code }}{% endif %}
+      {% if soa.franchisee.account_type %} &nbsp;|&nbsp; <strong>Account Type:</strong> {{ soa.franchisee.account_type }}{% endif %}
+    </div>
+    <div><strong>Payment Reference:</strong> {{ soa.franchisee.payment_reference_hint or soa.account_code }}</div>
+  </div>
+  {% endif %}
+</article>

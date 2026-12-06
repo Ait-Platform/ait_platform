@@ -13,17 +13,57 @@
     </div>
     {% include 'partials/flash_messages.html' %}
     {% if registration and registration.franchisee_number %}<p>Franchisee number: <strong>{{ registration.franchisee_number }}</strong> &middot; {{ 'Suspended' if registration.is_suspended else 'Active' }}</p>{% endif %}
+
+    {% if registration and registration.status == 'Approved' and authorised_programmes|length > 1 %}
+    <form method="get" action="{{ url_for('franchisee_bp.opportunities') }}" style="display:flex;align-items:center;gap:10px;margin:10px 0 14px;flex-wrap:wrap;">
+      <input type="hidden" name="area" value="{{ area or 'clients' }}">
+      <label for="franchise-programme-select" style="font-size:13.5px;font-weight:700;color:#0f172a;">Programme:</label>
+      <select id="franchise-programme-select" name="programme" style="border:1px solid #94a3b8;border-radius:8px;padding:6px 10px;font-size:14px;background:#fff;">
+        {% for prog in authorised_programmes %}
+          <option value="{{ prog.slug }}" {% if selected_programme == prog.slug %}selected{% endif %}>{{ prog.label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="franchisee-button">Switch Programme</button>
+    </form>
+    {% endif %}
+
     <nav aria-label="Franchisee working areas" class="franchisee-menu">
-      {% for key,label,color,border in [('programmes','Available Franchise Programmes','#eff6ff','#93c5fd'),('clients','Client Register','#f5f3ff','#c4b5fd'),('output','Output','#f0fdfa','#5eead4')] + ([('register','Register','#fefce8','#fcd34d')] if not registration or not registration.franchisee_number else []) %}
-      <a href="{{ url_for('franchisee_bp.output') if key=='output' else url_for('franchisee_bp.opportunities',area=key) }}" aria-controls="working-area" aria-expanded="{{ 'true' if area==key or key=='register' and editing else 'false' }}" class="franchisee-button" style="background-color:{{ color }};border-color:{{ border }};{% if area==key or key=='register' and editing %}box-shadow:inset 0 -3px #475569;{% endif %}">{{ label }}</a>
-      {% endfor %}
+      {% if pm_franchise_enabled and selected_programme == 'billing' %}
+        {% set menu_items = [
+          ('clients', 'Client Register', '#f5f3ff', '#c4b5fd', url_for('franchisee_bp.opportunities', area='clients', programme='billing')),
+          ('accounts', 'Client Accounts', '#eff6ff', '#93c5fd', url_for('franchisee_bp.opportunities', area='accounts', programme='billing')),
+          ('activity', 'Activity Register', '#fefce8', '#fcd34d', url_for('franchisee_bp.opportunities', area='activity', programme='billing')),
+          ('financials', 'Financial Summary', '#ecfdf5', '#6ee7b7', url_for('franchisee_bp.opportunities', area='financials', programme='billing')),
+          ('output', 'Output', '#f0fdfa', '#5eead4', url_for('franchisee_bp.client_output', programme='billing')),
+          ('programmes', 'Available Franchise Programmes', '#f8fafc', '#cbd5e1', url_for('franchisee_bp.opportunities', area='programmes', programme='billing')),
+        ] + ([('register', 'Register', '#fefce8', '#fcd34d', url_for('franchisee_bp.opportunities', area='register'))] if not registration or not registration.franchisee_number else []) %}
+        {% for key, label, color, border, href in menu_items %}
+        <a href="{{ href }}" aria-controls="working-area" aria-expanded="{{ 'true' if area==key or key=='register' and editing else 'false' }}" class="franchisee-button" style="background-color:{{ color }};border-color:{{ border }};{% if area==key or key=='register' and editing %}box-shadow:inset 0 -3px #475569;{% endif %}">{{ label }}</a>
+        {% endfor %}
+      {% else %}
+        {% for key,label,color,border in [('programmes','Available Franchise Programmes','#eff6ff','#93c5fd'),('clients','Client Register','#f5f3ff','#c4b5fd'),('output','Output','#f0fdfa','#5eead4')] + ([('register','Register','#fefce8','#fcd34d')] if not registration or not registration.franchisee_number else []) %}
+        <a href="{{ url_for('franchisee_bp.output') if key=='output' else url_for('franchisee_bp.opportunities',area=key) }}" aria-controls="working-area" aria-expanded="{{ 'true' if area==key or key=='register' and editing else 'false' }}" class="franchisee-button" style="background-color:{{ color }};border-color:{{ border }};{% if area==key or key=='register' and editing %}box-shadow:inset 0 -3px #475569;{% endif %}">{{ label }}</a>
+        {% endfor %}
+      {% endif %}
     </nav>
+
     <section id="working-area" class="franchisee-working-area" {% if not area %}hidden{% endif %} aria-labelledby="working-area-title">
       <div class="franchisee-working-header">
-        <h2 id="working-area-title">{{ {'register':'Register','edit':'Edit Franchise Profile','clients':'Client Register','programmes':'Available Franchise Programmes'}.get(area,'') }}</h2>
-        <a class="franchisee-button" href="{{ url_for('franchisee_bp.opportunities',area='close') }}">Close</a>
+        <h2 id="working-area-title">{{ {
+          'register': 'Register',
+          'edit': 'Edit Franchise Profile',
+          'clients': 'Client Register',
+          'accounts': 'Client Accounts',
+          'activity': 'Activity Register',
+          'financials': 'Financial Summary',
+          'banking': 'Billing & Banking Details (for SOAs)',
+          'programmes': 'Available Franchise Programmes'
+        }.get(area, '') }}</h2>
+        <a class="franchisee-button" href="{{ url_for('franchisee_bp.opportunities', area='close', programme=selected_programme) }}">Close</a>
       </div>
+
       {% if error %}<div class="franchisee-error" role="alert" id="franchise-save-error"><strong>{{ 'Profile changes were not confirmed.' if editing else 'Registration was not saved.' }}</strong><p>{{ error }}</p>{% if errors %}<ul>{% for field,message in errors.items() %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}<p>Correct the highlighted fields and choose Save again. A saved registration must appear in the Franchise Register below.</p></div>{% endif %}
+
       {% if area=='edit' %}
         {% if profile_unavailable %}<p>Your saved record remains in the register below. No profile values have been overwritten.</p>
         {% else %}
@@ -54,16 +94,320 @@
           {% set registration_email = current_user.email %}
           {% include 'franchisees/_registration_form.html' %}
         {% endif %}
-      {% elif registration and registration.is_suspended %}
-        <p>Your franchisee access has been suspended by AIT Admin.</p>
-      {% elif not registration or not registration.is_active %}
+      {% elif not registration or registration.status != 'Approved' %}
         <p>Complete Register to activate your franchisee account and use this area.</p>
+      {% elif registration.is_suspended and selected_programme != 'billing' %}
+        <p>Your franchisee access has been suspended by AIT Admin.</p>
       {% elif area=='programmes' %}
-        <p>Programmes specifically available under the AIT Franchise model. Programme permissions and regulatory requirements remain separate from Franchise registration.</p>
-        <div class="franchisee-table-scroll"><table><thead><tr><th>Programme</th><th>Description</th></tr></thead><tbody>
-          {% for item in programmes %}<tr><td>{{ item.name }}</td><td>{{ item.description }}</td></tr>
-          {% else %}<tr><td colspan="2">No Franchise programmes are currently available.</td></tr>{% endfor %}
-        </tbody></table></div>
+        {% if registration.is_suspended %}
+          <p>Your franchisee access has been suspended by AIT Admin.</p>
+        {% else %}
+          <p>Programmes specifically available under the AIT Franchise model. Programme permissions and regulatory requirements remain separate from Franchise registration.</p>
+          <div class="franchisee-table-scroll"><table><thead><tr><th>Programme</th><th>Description</th></tr></thead><tbody>
+            {% for item in programmes %}<tr><td>{{ item.name }}</td><td>{{ item.description }}</td></tr>
+            {% else %}<tr><td colspan="2">No Franchise programmes are currently available.</td></tr>{% endfor %}
+          </tbody></table></div>
+        {% endif %}
+      {% elif area=='clients' and selected_programme=='billing' %}
+        {% if registration.is_suspended %}<p class="franchisee-error">Your Franchise registration is suspended. Historical client accounts remain viewable read-only; new financial transactions are disabled.</p>{% endif %}
+        <p>Clients are retrieved automatically from your registered Property Management owner portfolios. Click a client name to open their Franchisee client account.</p>
+        {% if not fc_schema_ready %}
+          <p class="franchisee-error">Franchisee client account storage awaits migration <code>franchise_client_001</code>.</p>
+        {% else %}
+        <div class="franchisee-table-scroll">
+          <table id="franchise-pm-client-register">
+            <thead>
+              <tr>
+                <th>Client Code</th>
+                <th>Client Name</th>
+                <th>Programme</th>
+                <th>Classification</th>
+                <th class="numeric">Registered Properties</th>
+                <th class="numeric">Monthly Client Tariff</th>
+                <th class="numeric">Account Balance</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for acc in client_accounts %}
+              <tr>
+                <td><strong>{{ acc.account_code }}</strong></td>
+                <td>
+                  <a href="{{ url_for('franchisee_bp.opportunities', area='accounts', programme='billing', account_id=acc.id) }}" style="color:#1d4ed8;font-weight:700;text-decoration:underline;">
+                    {{ acc.display_name }}
+                  </a>
+                </td>
+                <td>{{ acc.program_label }}</td>
+                <td>{{ acc.classification_label }}</td>
+                <td class="numeric">{{ acc.property_count }}</td>
+                <td class="numeric">{{ acc.monthly_client_tariff_display }}</td>
+                <td class="numeric"><strong>{{ acc.balance_display }}</strong>{% if acc.is_credit_balance %} (Cr){% endif %}</td>
+                <td>{{ acc.status_label }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="8">No registered independent Property Management client portfolios found yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      {% elif area=='accounts' and selected_programme=='billing' %}
+        {% if registration.is_suspended %}<p class="franchisee-error">Your Franchise registration is suspended. Historical client ledgers and SOAs remain available read-only; new payments and reversals are blocked.</p>{% endif %}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+          <form method="get" action="{{ url_for('franchisee_bp.opportunities') }}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input type="hidden" name="area" value="accounts">
+            <input type="hidden" name="programme" value="billing">
+            <label for="fc-account-select" style="font-weight:700;">Client Account:</label>
+            <select id="fc-account-select" name="account_id" style="border:1px solid #94a3b8;border-radius:8px;padding:6px 10px;background:#fff;">
+              {% for acc in client_accounts %}
+                <option value="{{ acc.id }}" {% if selected_account and selected_account.id == acc.id %}selected{% endif %}>
+                  {{ acc.account_code }} &mdash; {{ acc.display_name }} ({{ acc.balance_display }})
+                </option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="franchisee-button">Open</button>
+          </form>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            {% if selected_account %}
+            <a class="franchisee-button" style="background:#f0fdfa;border-color:#5eead4;" href="{{ url_for('franchisee_bp.client_output', programme='billing', doc_type='soa', account_id=selected_account.id, preview='1') }}">Individual Client SOA</a>
+            {% endif %}
+            {% if registration.is_active %}
+            <a class="franchisee-button" style="background:#fefce8;border-color:#fcd34d;" href="{{ url_for('franchisee_bp.opportunities', area='banking', programme='billing') }}">Banking Details (for SOAs)</a>
+            {% endif %}
+          </div>
+        </div>
+
+        {% if selected_account and selected_soa %}
+        <div style="border:1px solid #cbd5e1;border-radius:10px;padding:14px;background:#f8fafc;margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <div>
+              <strong style="font-size:16px;">{{ selected_account.display_name }}</strong>
+              <span style="margin-left:8px;font-size:13px;color:#475569;">{{ selected_account.account_code }} &middot; {{ selected_account.classification_label }} &middot; {{ selected_account.status_label }}</span>
+            </div>
+            <div style="font-size:15px;">
+              <strong>{{ selected_soa.balance_status_label }}:</strong> {{ selected_soa.balance_status_amount_display }}
+            </div>
+          </div>
+          <p style="font-size:12.5px;color:#475569;margin:6px 0 0;">
+            This Franchisee client account tracks amounts payable by the client to you. It is completely separate from your AIT Token Wallet and tenant rental ledgers.
+          </p>
+        </div>
+
+        {% if registration.is_active %}
+        <div style="border:1px solid #bbf7d0;border-radius:10px;padding:14px;background:#f0fdf4;margin-bottom:16px;">
+          <h3 style="margin:0 0 10px;font-size:15px;">Record Client Payment</h3>
+          <form id="franchise-payment-form" method="post" action="{{ url_for('franchisee_bp.client_payment', account_id=selected_account.id) }}" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="idempotency_key" value="{{ payment_idempotency_key }}">
+            <label style="font-size:13px;font-weight:600;">Payment Date
+              <input type="date" name="tx_date" value="{{ today_iso }}" required style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:6px 8px;background:#fff;">
+            </label>
+            <label style="font-size:13px;font-weight:600;">Amount ({{ selected_account.currency_code }})
+              <input type="number" name="amount" step="0.01" min="0.01" required placeholder="0.00" style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:6px 8px;background:#fff;">
+            </label>
+            <label style="font-size:13px;font-weight:600;">Payment Method
+              <select name="payment_method" required style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:6px 8px;background:#fff;">
+                <option value="eft">EFT</option>
+                <option value="cash">Cash</option>
+                <option value="card">Card</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label style="font-size:13px;font-weight:600;">Payment Reference
+              <input type="text" name="payment_reference" required maxlength="120" placeholder="EFT-2026-001" style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:6px 8px;background:#fff;">
+            </label>
+            <label style="font-size:13px;font-weight:600;">Notes (optional)
+              <input type="text" name="notes" maxlength="200" placeholder="Optional note" style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:6px 8px;background:#fff;">
+            </label>
+            <div>
+              <button type="submit" class="franchisee-button franchisee-save">Record Payment</button>
+            </div>
+          </form>
+        </div>
+
+        <details style="margin-bottom:14px;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;background:#fff;">
+          <summary style="cursor:pointer;font-weight:600;font-size:13.5px;">Client Contact Details (optional, used as default SOA email recipient)</summary>
+          <form method="post" action="{{ url_for('franchisee_bp.client_contact', account_id=selected_account.id) }}" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:10px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label style="font-size:13px;font-weight:600;">Client Email
+              <input type="email" name="contact_email" value="{{ selected_account.contact_email }}" style="display:block;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:6px 8px;min-width:220px;">
+            </label>
+            <label style="font-size:13px;font-weight:600;">Client Phone
+              <input type="text" name="contact_phone" value="{{ selected_account.contact_phone }}" style="display:block;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:6px 8px;min-width:160px;">
+            </label>
+            <button type="submit" class="franchisee-button">Save Contact</button>
+          </form>
+        </details>
+        {% endif %}
+
+        <div class="franchisee-table-scroll">
+          <table id="franchise-client-ledger-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Reference</th>
+                <th>Description</th>
+                <th class="numeric">Debit</th>
+                <th class="numeric">Credit</th>
+                <th class="numeric">Balance</th>
+                {% if registration.is_active %}<th>Correction</th>{% endif %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in selected_soa.rows %}
+              <tr>
+                <td>{{ row.date_label }}</td>
+                <td>{{ row.reference }}</td>
+                <td>{{ row.description }}</td>
+                <td class="numeric">{{ row.debit_display }}</td>
+                <td class="numeric">{{ row.credit_display }}</td>
+                <td class="numeric"><strong>{{ row.balance_display }}</strong></td>
+                {% if registration.is_active %}
+                <td>
+                  {% if not row.is_reversed and row.tx_type != 'correction_reversal' %}
+                  <details>
+                    <summary style="cursor:pointer;font-size:12px;color:#b91c1c;font-weight:600;">Reverse</summary>
+                    <form method="post" action="{{ url_for('franchisee_bp.client_reversal', account_id=selected_account.id, tx_id=row.id) }}" style="margin-top:6px;display:flex;flex-direction:column;gap:6px;min-width:200px;">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <input type="text" name="reason" required placeholder="Reason for reversal" style="border:1px solid #94a3b8;border-radius:4px;padding:4px 6px;font-size:12px;">
+                      <input type="number" name="replacement_amount" step="0.01" min="0.01" placeholder="Optional replacement amount" style="border:1px solid #94a3b8;border-radius:4px;padding:4px 6px;font-size:12px;">
+                      <button type="submit" class="franchisee-button" style="font-size:12px;padding:4px 8px;">Confirm Reversal</button>
+                    </form>
+                  </details>
+                  {% elif row.is_reversed %}
+                    <span style="font-size:12px;color:#64748b;">Reversed</span>
+                  {% else %}
+                    <span style="font-size:12px;color:#64748b;">Reversal entry</span>
+                  {% endif %}
+                </td>
+                {% endif %}
+              </tr>
+              {% else %}
+              <tr><td colspan="{{ 7 if registration.is_active else 6 }}">No transactions recorded on this client account yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+          <p>No Franchisee client accounts exist yet. Clients appear automatically once registered Property Management owner portfolios are linked.</p>
+        {% endif %}
+      {% elif area=='banking' and selected_programme=='billing' %}
+        {% if registration.is_suspended %}
+          <p class="franchisee-error">Suspended Franchisees cannot modify billing or banking details.</p>
+        {% else %}
+          <p>Configure optional business contact and banking details displayed on your Individual Client Statements of Account. Banking details are restricted to your account and excluded from logs.</p>
+          <form method="post" action="{{ url_for('franchisee_bp.billing_profile') }}" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label style="font-size:13px;font-weight:600;">Business / Issuer Name<input type="text" name="business_name" value="{{ billing_profile.business_name if billing_profile else '' }}" style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:7px;"></label>
+            <label style="font-size:13px;font-weight:600;">Contact Email<input type="email" name="contact_email" value="{{ billing_profile.contact_email if billing_profile else '' }}" style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:7px;"></label>
+            <label style="font-size:13px;font-weight:600;">Contact Phone<input type="text" name="contact_phone" value="{{ billing_profile.contact_phone if billing_profile else '' }}" style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:7px;"></label>
+            <label style="font-size:13px;font-weight:600;">Bank Name<input type="text" name="bank_name" value="{{ billing_profile.bank_name if billing_profile else '' }}" style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:7px;"></label>
+            <label style="font-size:13px;font-weight:600;">Account Holder<input type="text" name="account_holder" value="{{ billing_profile.account_holder if billing_profile else '' }}" style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:7px;"></label>
+            <label style="font-size:13px;font-weight:600;">Account Number<input type="text" name="account_number" value="{{ billing_profile.account_number if billing_profile else '' }}" style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:7px;"></label>
+            <label style="font-size:13px;font-weight:600;">Branch Code<input type="text" name="branch_code" value="{{ billing_profile.branch_code if billing_profile else '' }}" style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:7px;"></label>
+            <label style="font-size:13px;font-weight:600;">Account Type<input type="text" name="account_type" value="{{ billing_profile.account_type if billing_profile else '' }}" placeholder="Cheque / Business" style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:7px;"></label>
+            <label style="font-size:13px;font-weight:600;grid-column:1 / -1;">Payment Reference Hint<input type="text" name="payment_reference_hint" value="{{ billing_profile.payment_reference_hint if billing_profile else '' }}" placeholder="Use your Client Account Code as reference" style="width:100%;margin-top:4px;border:1px solid #94a3b8;border-radius:6px;padding:7px;"></label>
+            <div style="grid-column:1 / -1;display:flex;justify-content:flex-end;gap:8px;">
+              <a class="franchisee-button" href="{{ url_for('franchisee_bp.opportunities', area='accounts', programme='billing') }}">Back to Client Accounts</a>
+              <button type="submit" class="franchisee-button franchisee-save">Save Banking Details</button>
+            </div>
+          </form>
+        {% endif %}
+      {% elif area=='activity' and selected_programme=='billing' and pm_activity %}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+          <form method="get" action="{{ url_for('franchisee_bp.opportunities') }}" style="display:flex;align-items:center;gap:8px;">
+            <input type="hidden" name="area" value="activity">
+            <input type="hidden" name="programme" value="billing">
+            <label for="fc-act-month" style="font-weight:700;">Reporting Month:</label>
+            <input id="fc-act-month" type="month" name="month" value="{{ reporting_month }}" style="border:1px solid #94a3b8;border-radius:6px;padding:5px 8px;">
+            <button type="submit" class="franchisee-button">View</button>
+          </form>
+          <a class="franchisee-button" style="background:#f0fdfa;border-color:#5eead4;" href="{{ url_for('franchisee_bp.client_output', programme='billing', doc_type='activity_register', month=reporting_month, preview='1') }}">Output (Preview / PDF / Email)</a>
+        </div>
+        <div class="franchisee-table-scroll">
+          <table id="franchise-pm-activity-table">
+            <thead>
+              <tr>
+                <th>Client</th>
+                <th>Classification</th>
+                <th class="numeric">Registered Properties</th>
+                <th class="numeric">Active Tenancies</th>
+                <th class="numeric">Registered Meters</th>
+                <th class="numeric">Municipal Accounts</th>
+                <th class="numeric">Monthly Municipal Bills</th>
+                <th class="numeric">Standard Client Tariff</th>
+                <th class="numeric">AIT Charge</th>
+                <th class="numeric">Potential Margin</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in pm_activity.rows %}
+              <tr>
+                <td><strong>{{ row.client_name }}</strong></td>
+                <td>{{ row.classification_label }}</td>
+                <td class="numeric">{{ row.registered_properties }}</td>
+                <td class="numeric">{{ row.active_tenancies }}</td>
+                <td class="numeric">{{ row.registered_meters }}</td>
+                <td class="numeric">{{ row.municipal_accounts }}</td>
+                <td class="numeric">{{ row.monthly_municipal_bills }}</td>
+                <td class="numeric">{{ row.standard_client_tariff_2dp }}</td>
+                <td class="numeric">{{ row.ait_charge_2dp }}</td>
+                <td class="numeric"><strong>{{ row.potential_margin_2dp }}</strong></td>
+              </tr>
+              {% else %}
+              <tr><td colspan="10">No registered Property Management client portfolios found.</td></tr>
+              {% endfor %}
+            </tbody>
+            <tfoot>
+              <tr style="font-weight:700;">
+                <td>Total</td>
+                <td>{{ pm_activity.totals.client_count }} clients</td>
+                <td class="numeric">{{ pm_activity.totals.registered_properties }}</td>
+                <td class="numeric">{{ pm_activity.totals.active_tenancies }}</td>
+                <td class="numeric">{{ pm_activity.totals.registered_meters }}</td>
+                <td class="numeric">{{ pm_activity.totals.municipal_accounts }}</td>
+                <td class="numeric">{{ pm_activity.totals.monthly_municipal_bills }}</td>
+                <td class="numeric">{{ pm_activity.totals.standard_client_tariff_2dp }}</td>
+                <td class="numeric">{{ pm_activity.totals.ait_charge_2dp }}</td>
+                <td class="numeric">{{ pm_activity.totals.potential_margin_2dp }}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      {% elif area=='financials' and selected_programme=='billing' and financial_summary %}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+          <form method="get" action="{{ url_for('franchisee_bp.opportunities') }}" style="display:flex;align-items:center;gap:8px;">
+            <input type="hidden" name="area" value="financials">
+            <input type="hidden" name="programme" value="billing">
+            <label for="fc-fin-month" style="font-weight:700;">Reporting Month:</label>
+            <input id="fc-fin-month" type="month" name="month" value="{{ reporting_month }}" style="border:1px solid #94a3b8;border-radius:6px;padding:5px 8px;">
+            <button type="submit" class="franchisee-button">View</button>
+          </form>
+          <a class="franchisee-button" style="background:#f0fdfa;border-color:#5eead4;" href="{{ url_for('franchisee_bp.client_output', programme='billing', doc_type='financial_summary', month=reporting_month, preview='1') }}">Output (Preview / PDF / Email)</a>
+        </div>
+        <div class="franchisee-table-scroll">
+          <table id="franchise-financial-summary-table">
+            <thead>
+              <tr><th>Financial Item</th><th class="numeric">Value</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Active independent clients</td><td class="numeric"><strong>{{ financial_summary.active_independent_clients }}</strong></td></tr>
+              <tr><td>Basic clients</td><td class="numeric">{{ financial_summary.basic_clients }}</td></tr>
+              <tr><td>Comprehensive clients</td><td class="numeric">{{ financial_summary.comprehensive_clients }}</td></tr>
+              <tr><td>Commercial qualification</td><td class="numeric"><strong>{% if financial_summary.qualifies_for_commercial %}Qualifies ({{ financial_summary.commercial_discount_pct }}% Commercial discount){% else %}Standard tariffs ({{ financial_summary.active_independent_clients }} of {{ financial_summary.commercial_qualifying_clients }} clients){% endif %}</strong></td></tr>
+              <tr><td>Opening client balances</td><td class="numeric">{{ financial_summary.opening_client_balance_display }}</td></tr>
+              <tr><td>Total client charges</td><td class="numeric"><strong>{{ financial_summary.total_client_charges_display }}</strong></td></tr>
+              <tr><td>Payments received</td><td class="numeric" style="color:#065f46;font-weight:700;">{{ financial_summary.payments_received_display }}</td></tr>
+              <tr><td>Outstanding client balances</td><td class="numeric"><strong>{{ financial_summary.outstanding_client_balances_display }}</strong></td></tr>
+              <tr><td>AIT subscription deductions</td><td class="numeric"><strong>{{ financial_summary.ait_subscription_deductions_display }}</strong></td></tr>
+              <tr><td>Potential Franchisee margin</td><td class="numeric" style="color:#3730a3;font-weight:700;">{{ financial_summary.potential_franchisee_margin_display }}</td></tr>
+              <tr style="background:#ecfdf5;font-weight:700;"><td>Actual net cash position (Payments received &minus; AIT deductions)</td><td class="numeric">{{ financial_summary.actual_net_cash_position_display }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="font-size:12.5px;color:#475569;margin-top:8px;">
+          Unpaid client charges are client receivables, not cash received. Commercial discounts reduce AIT Token Wallet deductions and are not commission payments from AIT.
+        </p>
       {% elif area=='clients' %}
         <p>ProTrade business activity for your client shops. Counts reflect completed document receipts, excluding drafts, previews and reprints. Tokens Used includes recorded BOQ section charges; historical charges retain their original values.</p>
         <div class="franchisee-table-scroll"><table id="franchise-activity-table"><thead><tr><th>Client / Shop</th><th>Trade</th><th class="numeric">Quotations</th><th class="numeric">Invoices</th><th class="numeric">SOAs</th><th class="numeric">Tokens Used</th></tr></thead><tbody>
@@ -73,6 +417,7 @@
         {% if activity and not activity_totals.tokens_used %}<p>No completed document activity or token consumption has been recorded for these shops.</p>{% endif %}
       {% endif %}
     </section>
+
     <section aria-labelledby="franchise-register-title" class="franchisee-register">
       <h2 id="franchise-register-title">Franchise Register</h2>
       <div class="franchisee-table-scroll"><table id="franchise-register-table"><thead><tr><th>Franchisee Number</th><th>Full Name</th><th>Cellphone</th><th>Email</th><th>Status</th><th>Action</th></tr></thead><tbody>

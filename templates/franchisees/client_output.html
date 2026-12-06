@@ -1,0 +1,122 @@
+{% extends 'layout.html' %}
+{% set hide_navbar = true %}
+{% block title %}Franchisee Output{% endblock %}
+{% block flashes %}{% endblock %}
+{% block head %}{% include 'franchisees/_dashboard_style.html' %}
+<style>
+.ait-output-row{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-bottom:10px}
+.ait-output-row label{flex:1;min-width:160px;font-size:13px;font-weight:600;color:#0f172a}
+.ait-output-row select,.ait-output-row input{width:100%;display:block;margin-top:5px;border:1px solid #94a3b8;border-radius:8px;background:#fff;padding:7px 10px;font-size:14px}
+.ait-output-actions{display:flex;justify-content:flex-end;gap:8px;margin:14px 0;flex-wrap:wrap}
+#output-preview{margin-top:16px;border:1px solid #cbd5e1;border-radius:8px;overflow-x:auto}
+#output-email-form{border:1px solid #cbd5e1;border-radius:8px;padding:18px;margin-top:18px;background:#f8fafc}
+#output-email-form input,#output-email-form textarea{width:100%;max-width:none;border:1px solid #94a3b8;border-radius:6px;padding:8px}
+#output-email-form textarea{height:120px}
+@media print{
+  @page{size:{% if doc_type=='activity_register' %}A4 landscape{% else %}A4 portrait{% endif %};margin:10mm}
+  body *{visibility:hidden}
+  #ait-output-document,#ait-output-document *{visibility:visible}
+  #ait-output-document{position:absolute;left:0;top:0;width:100%;padding:0}
+  header,footer,.franchisee-header,.ait-output-select,.ait-output-actions,#output-email-form,#output-action-message{display:none!important}
+  #output-preview{border:0}
+}
+</style>
+{% endblock %}
+{% block content %}
+<div class="franchisee-tile">
+  <div class="franchisee-strip"></div>
+  <div class="franchisee-body">
+    <div class="franchisee-header">
+      <h1>Franchisee Output &mdash; Property Management</h1>
+      <a class="franchisee-button" href="{{ url_for('franchisee_bp.opportunities', programme=program_slug) }}">Back</a>
+    </div>
+    {% include 'partials/flash_messages.html' %}
+    {% if error %}<p class="franchisee-error" role="alert">{{ error }}</p>{% endif %}
+
+    <form method="get" action="{{ url_for('franchisee_bp.client_output') }}" class="ait-output-select">
+      <input type="hidden" name="programme" value="{{ program_slug }}">
+      <input type="hidden" name="preview" value="1">
+      <div class="ait-output-row">
+        <label>Document Type
+          <select name="doc_type">
+            <option value="soa" {% if doc_type=='soa' %}selected{% endif %}>Individual Client Statement of Account (SOA)</option>
+            <option value="financial_summary" {% if doc_type=='financial_summary' %}selected{% endif %}>Monthly Franchisee Financial Summary</option>
+            <option value="activity_register" {% if doc_type=='activity_register' %}selected{% endif %}>Monthly Franchisee Activity Register</option>
+          </select>
+        </label>
+        {% if doc_type=='soa' %}
+        <label>Client Account
+          <select name="account_id">
+            {% for acc in accounts %}
+            <option value="{{ acc.id }}" {% if account_id==acc.id %}selected{% endif %}>{{ acc.account_code }} &mdash; {{ acc.display_name }} ({{ acc.status_label }})</option>
+            {% else %}
+            <option value="">No client accounts yet</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Date From
+          <input type="date" name="date_from" value="{{ date_from }}">
+        </label>
+        <label>Date To
+          <input type="date" name="date_to" value="{{ date_to }}">
+        </label>
+        {% else %}
+        <label>Reporting Month
+          <input type="month" name="month" value="{{ reporting_month }}">
+        </label>
+        {% endif %}
+        <div style="margin-left:auto;">
+          <button type="submit" class="franchisee-button franchisee-save">Preview</button>
+        </div>
+      </div>
+    </form>
+
+    <div class="ait-output-actions">
+      <button type="button" id="output-print" class="franchisee-button" {% if not report %}disabled{% endif %}>Print</button>
+      {% if pdf_url %}
+      <a id="output-download" href="{{ pdf_url }}" class="franchisee-button" style="background:#eef2ff;border-color:#a5b4fc;">Download PDF</a>
+      {% else %}
+      <button type="button" class="franchisee-button" disabled>Download PDF</button>
+      {% endif %}
+      {% if report and registration and registration.is_active %}
+      <button type="button" id="output-email-open" class="franchisee-button" style="background:#ecfdf5;border-color:#6ee7b7;">Email</button>
+      {% else %}
+      <button type="button" class="franchisee-button" disabled>Email</button>
+      {% endif %}
+    </div>
+
+    {% if report %}
+      <div id="output-preview">{{ document_html|safe }}</div>
+    {% else %}
+      <p>Select a document and click <strong>Preview</strong> to view, print, download PDF, or email.</p>
+    {% endif %}
+
+    <p id="output-action-message" role="status" aria-live="polite"></p>
+
+    {% if report and registration and registration.is_active %}
+    <form id="output-email-form" method="post" action="{{ url_for('franchisee_bp.client_output') }}" {% if request.method!='POST' %}hidden{% endif %}>
+      <h2 style="margin-top:0;">Email {{ doc_label }}</h2>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="programme" value="{{ program_slug }}">
+      <input type="hidden" name="doc_type" value="{{ doc_type }}">
+      {% if doc_type=='soa' %}
+      <input type="hidden" name="account_id" value="{{ account_id }}">
+      <input type="hidden" name="date_from" value="{{ date_from }}">
+      <input type="hidden" name="date_to" value="{{ date_to }}">
+      {% else %}
+      <input type="hidden" name="month" value="{{ reporting_month }}">
+      {% endif %}
+      <input type="hidden" name="preview_token" value="{{ preview_token }}">
+      <input type="hidden" name="action" value="email">
+      {% include 'partials/email_composer_fields.html' %}
+      <p style="font-size:12.5px;color:#475569;">Attachment: <strong>{{ filename }}</strong>. Editing the recipient email applies only to this send.</p>
+      <div class="franchisee-actions">
+        <button class="franchisee-button" type="button" id="output-email-cancel">Cancel</button>
+        <button class="franchisee-button franchisee-save" type="submit">Send Email</button>
+      </div>
+    </form>
+    {% endif %}
+    <script src="{{ url_for('static',filename='js/ait_output_actions.js') }}" defer></script>
+  </div>
+</div>
+{% endblock %}

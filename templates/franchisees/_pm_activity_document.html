@@ -1,0 +1,57 @@
+<article id="ait-output-document" style="padding:20px;background:#fff;color:#0f172a;font-size:13.5px;">
+  <div style="border-bottom:2px solid #cbd5e1;padding-bottom:10px;margin-bottom:14px;">
+    <h2 style="margin:0;font-size:20px;">Franchisee Activity Register &mdash; {{ activity.program_label }}</h2>
+    <div style="margin-top:4px;font-size:13px;color:#334155;">
+      <strong>{{ registration.full_name or registration.email }}</strong> ({{ registration.franchisee_number }}) &middot;
+      <strong>Reporting Month:</strong> {{ activity.reporting_month }}
+    </div>
+  </div>
+  <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+    <thead>
+      <tr style="background:#1e293b;color:#fff;">
+        <th style="padding:7px;text-align:left;">Client</th>
+        <th style="padding:7px;text-align:left;">Classification</th>
+        <th style="padding:7px;text-align:right;">Registered Properties</th>
+        <th style="padding:7px;text-align:right;">Active Tenancies</th>
+        <th style="padding:7px;text-align:right;">Registered Meters</th>
+        <th style="padding:7px;text-align:right;">Municipal Accounts</th>
+        <th style="padding:7px;text-align:right;">Monthly Municipal Bills</th>
+        <th style="padding:7px;text-align:right;">Standard Client Tariff</th>
+        <th style="padding:7px;text-align:right;">AIT Charge</th>
+        <th style="padding:7px;text-align:right;">Potential Margin</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in activity.rows %}
+      <tr style="border-bottom:1px solid #e2e8f0;">
+        <td style="padding:7px;font-weight:600;">{{ r.client_name }}</td>
+        <td style="padding:7px;">{{ r.classification_label }}</td>
+        <td style="padding:7px;text-align:right;">{{ r.registered_properties }}</td>
+        <td style="padding:7px;text-align:right;">{{ r.active_tenancies }}</td>
+        <td style="padding:7px;text-align:right;">{{ r.registered_meters }}</td>
+        <td style="padding:7px;text-align:right;">{{ r.municipal_accounts }}</td>
+        <td style="padding:7px;text-align:right;">{{ r.monthly_municipal_bills }}</td>
+        <td style="padding:7px;text-align:right;">{{ r.standard_client_tariff_2dp }}</td>
+        <td style="padding:7px;text-align:right;">{{ r.ait_charge_2dp }}</td>
+        <td style="padding:7px;text-align:right;font-weight:600;">{{ r.potential_margin_2dp }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="10" style="padding:12px;text-align:center;color:#475569;">No registered independent client portfolios for this programme.</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr style="background:#eff6ff;font-weight:700;border-top:2px solid #0f172a;">
+        <td style="padding:7px;">Total</td>
+        <td style="padding:7px;">{{ activity.totals.client_count }} clients</td>
+        <td style="padding:7px;text-align:right;">{{ activity.totals.registered_properties }}</td>
+        <td style="padding:7px;text-align:right;">{{ activity.totals.active_tenancies }}</td>
+        <td style="padding:7px;text-align:right;">{{ activity.totals.registered_meters }}</td>
+        <td style="padding:7px;text-align:right;">{{ activity.totals.municipal_accounts }}</td>
+        <td style="padding:7px;text-align:right;">{{ activity.totals.monthly_municipal_bills }}</td>
+        <td style="padding:7px;text-align:right;">{{ activity.totals.standard_client_tariff_2dp }}</td>
+        <td style="padding:7px;text-align:right;">{{ activity.totals.ait_charge_2dp }}</td>
+        <td style="padding:7px;text-align:right;">{{ activity.totals.potential_margin_2dp }}</td>
+      </tr>
+    </tfoot>
+  </table>
+</article>

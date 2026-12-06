@@ -570,6 +570,7 @@ def _atomic_charge_or_mark_unpaid(
 
             if existing_period:
                 # Transition existing unpaid grace/suspended period into paid
+                period_id = int(existing_period["id"])
                 session.execute(
                     text("""
                         UPDATE ait_program_subscription_period
@@ -604,52 +605,55 @@ def _atomic_charge_or_mark_unpaid(
                         "port_snap": port_snap,
                         "txid": tx_id,
                         "ded_at": now_utc,
-                        "pid": int(existing_period["id"]),
+                        "pid": period_id,
                     },
                 )
             else:
-                session.execute(
-                    text("""
-                        INSERT INTO ait_program_subscription_period (
-                            subscription_id, user_id, program_slug,
-                            period_key, period_reference, period_start, period_end,
-                            billing_trigger, is_paid, status,
-                            classification, independent_client_count,
-                            tariff_tokens, standard_total_tokens, retained_margin_tokens,
-                            config_snapshot_json, portfolio_snapshot_json,
-                            wallet_transaction_id, deducted_at, grace_until,
-                            created_at, updated_at
-                        )
-                        VALUES (
-                            :sid, :uid, :slug,
-                            :pkey, :pref, :pstart, :pend,
-                            :trig, TRUE, 'paid',
-                            :cls, :ccnt,
-                            :tariff, :std_tot, :ret_tot,
-                            :cfg_snap, :port_snap,
-                            :txid, :ded_at, NULL,
-                            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-                        )
-                    """),
-                    {
-                        "sid": sub_id,
-                        "uid": int(user_id),
-                        "slug": program_slug,
-                        "pkey": period_key,
-                        "pref": period_ref,
-                        "pstart": period_start,
-                        "pend": period_end,
-                        "trig": billing_trigger,
-                        "cls": classification,
-                        "ccnt": client_count,
-                        "tariff": required_tokens,
-                        "std_tot": standard_total,
-                        "ret_tot": retained_margin,
-                        "cfg_snap": cfg_snap,
-                        "port_snap": port_snap,
-                        "txid": tx_id,
-                        "ded_at": now_utc,
-                    },
+                period_id = int(
+                    session.execute(
+                        text("""
+                            INSERT INTO ait_program_subscription_period (
+                                subscription_id, user_id, program_slug,
+                                period_key, period_reference, period_start, period_end,
+                                billing_trigger, is_paid, status,
+                                classification, independent_client_count,
+                                tariff_tokens, standard_total_tokens, retained_margin_tokens,
+                                config_snapshot_json, portfolio_snapshot_json,
+                                wallet_transaction_id, deducted_at, grace_until,
+                                created_at, updated_at
+                            )
+                            VALUES (
+                                :sid, :uid, :slug,
+                                :pkey, :pref, :pstart, :pend,
+                                :trig, TRUE, 'paid',
+                                :cls, :ccnt,
+                                :tariff, :std_tot, :ret_tot,
+                                :cfg_snap, :port_snap,
+                                :txid, :ded_at, NULL,
+                                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                            )
+                            RETURNING id
+                        """),
+                        {
+                            "sid": sub_id,
+                            "uid": int(user_id),
+                            "slug": program_slug,
+                            "pkey": period_key,
+                            "pref": period_ref,
+                            "pstart": period_start,
+                            "pend": period_end,
+                            "trig": billing_trigger,
+                            "cls": classification,
+                            "ccnt": client_count,
+                            "tariff": required_tokens,
+                            "std_tot": standard_total,
+                            "ret_tot": retained_margin,
+                            "cfg_snap": cfg_snap,
+                            "port_snap": port_snap,
+                            "txid": tx_id,
+                            "ded_at": now_utc,
+                        },
+                    ).scalar_one()
                 )
 
             session.execute(
@@ -689,6 +693,7 @@ def _atomic_charge_or_mark_unpaid(
             return {
                 "outcome": "paid",
                 "subscription_id": sub_id,
+                "subscription_period_id": period_id,
                 "period_key": period_key,
                 "period_reference": period_ref,
                 "classification": classification,
@@ -823,6 +828,30 @@ def _atomic_charge_or_mark_unpaid(
     }
 
 
+def _try_post_franchise_client_charges(res: dict, session) -> None:
+    """Distinct, fail-safe post-commit hook for Franchisee client charges on paid periods.
+
+    - Strictly runs AFTER the AIT Token Wallet deduction has committed.
+    - No-op when global ``franchise_client_billing_control`` is OFF (default).
+    - Never affects the AIT wallet if an error occurs; missing client charges are
+      recoverable via ``reconcile_missing_franchise_client_charges()``.
+    """
+    if not isinstance(res, dict) or res.get("outcome") != "paid":
+        return
+    spid = res.get("subscription_period_id")
+    if not spid:
+        return
+    try:
+        from app.franchise_client_billing import post_franchise_client_charges_for_period
+        post_franchise_client_charges_for_period(int(spid), session=session)
+    except Exception:
+        logger.exception("Post-commit Franchisee client charge posting failed for period_id=%s", spid)
+        try:
+            session.rollback()
+        except Exception:
+            pass
+
+
 # ---------------------------------------------------------------------------
 # Public Lifecycle Operations
 # ---------------------------------------------------------------------------
@@ -874,6 +903,7 @@ def commence_pm_subscription_on_first_property(
                 session=sess,
             )
             sess.commit()
+            _try_post_franchise_client_charges(res, sess)
             return res
 
         # Already commenced: detect mid-cycle tariff/qualification change (no immediate charge or refund!)
@@ -1030,6 +1060,7 @@ def process_user_subscription(
                 session=sess,
             )
             sess.commit()
+            _try_post_franchise_client_charges(res, sess)
             return res
 
         # 2) Active subscription: check if renewal is due
@@ -1070,6 +1101,7 @@ def process_user_subscription(
                         session=sess,
                     )
                     sess.commit()
+                    _try_post_franchise_client_charges(res, sess)
                     return res
 
             p_start = due_date
@@ -1090,6 +1122,7 @@ def process_user_subscription(
                 session=sess,
             )
             sess.commit()
+            _try_post_franchise_client_charges(res, sess)
             return res
 
         # 3) Grace Period: retain original anniversary anchor if paid within grace;
@@ -1118,6 +1151,7 @@ def process_user_subscription(
                     session=sess,
                 )
                 sess.commit()
+                _try_post_franchise_client_charges(res, sess)
                 return res
 
             # Grace expired (today > g_until): transition to suspended (or restore if tokens now sufficient)
@@ -1145,6 +1179,7 @@ def process_user_subscription(
                     session=sess,
                 )
                 sess.commit()
+                _try_post_franchise_client_charges(res, sess)
                 return res
 
             # Still insufficient: mark suspended
@@ -1212,6 +1247,7 @@ def process_user_subscription(
                 session=sess,
             )
             sess.commit()
+            _try_post_franchise_client_charges(res, sess)
             return res
 
         return {"outcome": "noop"}

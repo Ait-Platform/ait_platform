@@ -1,0 +1,32 @@
+<article id="ait-output-document" style="padding:20px;background:#fff;color:#0f172a;font-size:14px;">
+  <div style="border-bottom:2px solid #cbd5e1;padding-bottom:10px;margin-bottom:14px;">
+    <h2 style="margin:0;font-size:20px;">Franchisee Monthly Financial Summary</h2>
+    <div style="margin-top:4px;font-size:13px;color:#334155;">
+      <strong>{{ registration.full_name or registration.email }}</strong> ({{ registration.franchisee_number }}) &middot;
+      <strong>Programme:</strong> {{ summary.program_label }} &middot;
+      <strong>Month:</strong> {{ summary.reporting_month }}
+    </div>
+  </div>
+  <table style="width:100%;border-collapse:collapse;font-size:13.5px;">
+    <thead>
+      <tr style="background:#1e293b;color:#fff;">
+        <th style="padding:8px;text-align:left;">Financial Item</th>
+        <th style="padding:8px;text-align:right;">Value</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:8px;">Active Independent Clients</td><td style="padding:8px;text-align:right;font-weight:600;">{{ summary.active_independent_clients }}</td></tr>
+      <tr style="border-bottom:1px solid #e2e8f0;background:#f8fafc;"><td style="padding:8px;">Basic Clients</td><td style="padding:8px;text-align:right;">{{ summary.basic_clients }}</td></tr>
+      <tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:8px;">Comprehensive Clients</td><td style="padding:8px;text-align:right;">{{ summary.comprehensive_clients }}</td></tr>
+      <tr style="border-bottom:1px solid #e2e8f0;background:#f8fafc;"><td style="padding:8px;">Commercial Qualification</td><td style="padding:8px;text-align:right;font-weight:600;">{% if summary.qualifies_for_commercial %}Qualifies ({{ summary.commercial_discount_pct }}% Commercial discount){% else %}Standard tariffs ({{ summary.active_independent_clients }} of {{ summary.commercial_qualifying_clients }} clients){% endif %}</td></tr>
+      <tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:8px;">Opening Client Balances</td><td style="padding:8px;text-align:right;">{{ summary.opening_client_balance_display }}</td></tr>
+      <tr style="border-bottom:1px solid #e2e8f0;background:#f8fafc;"><td style="padding:8px;">Total Client Charges (Period)</td><td style="padding:8px;text-align:right;font-weight:600;">{{ summary.total_client_charges_display }}</td></tr>
+      <tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:8px;">Payments Received (Cash Collected)</td><td style="padding:8px;text-align:right;font-weight:600;color:#065f46;">{{ summary.payments_received_display }}</td></tr>
+      <tr style="border-bottom:1px solid #e2e8f0;background:#f8fafc;"><td style="padding:8px;">Outstanding Client Balances (Closing)</td><td style="padding:8px;text-align:right;font-weight:600;">{{ summary.outstanding_client_balances_display }}</td></tr>
+      <tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:8px;">Actual AIT Subscription Deductions</td><td style="padding:8px;text-align:right;font-weight:600;">{{ summary.ait_subscription_deductions_display }}</td></tr>
+      <tr style="border-bottom:1px solid #e2e8f0;background:#f8fafc;"><td style="padding:8px;">Potential Franchisee Margin</td><td style="padding:8px;text-align:right;font-weight:700;color:#3730a3;">{{ summary.potential_franchisee_margin_display }}</td></tr>
+      <tr style="background:#ecfdf5;font-weight:700;border-top:2px solid #0f172a;"><td style="padding:9px 8px;">Actual Net Cash Position (Payments Received &minus; AIT Deductions)</td><td style="padding:9px 8px;text-align:right;">{{ summary.actual_net_cash_position_display }}</td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:12px;font-size:12px;color:#475569;">Unpaid client charges are receivables, not cash received. Commercial Growth Incentive discounts reduce AIT Token Wallet deductions and are not AIT commission payments.</p>
+</article>

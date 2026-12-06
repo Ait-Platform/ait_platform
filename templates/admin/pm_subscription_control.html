@@ -122,6 +122,7 @@
             <td class="px-4 py-3.5 whitespace-nowrap">
               <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold
                 {% if r.classification == 'commercial' %}bg-indigo-100 text-indigo-900
+                {% elif r.classification == 'standard_multi_client' %}bg-sky-100 text-sky-900
                 {% elif r.classification == 'comprehensive' %}bg-orange-100 text-orange-900
                 {% else %}bg-slate-200 text-slate-800{% endif %}">
                 {{ r.classification_label }}

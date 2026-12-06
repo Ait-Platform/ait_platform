@@ -84,11 +84,14 @@ def global_tariffs():
                 flash('This legacy Property Management tariff key has been retired. Manage complimentary registration tokens under Property Management.', 'info')
                 return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme or 'billing'))
             if tariff and new_cost is not None and new_cost >= 0:
-                if tariff.program_slug == 'billing' and tariff.action_name == 'pm_commercial_additional_rate_pct' and new_cost > 100:
-                    flash('Commercial additional-client rate must be between 0% and 100%.', 'danger')
+                if tariff.program_slug == 'billing' and tariff.action_name == 'pm_commercial_qualifying_clients' and new_cost < 2:
+                    flash('Commercial qualifying client count must be at least 2.', 'danger')
+                    return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme or None))
+                if tariff.program_slug == 'billing' and tariff.action_name == 'pm_commercial_discount_pct' and new_cost > 100:
+                    flash('Commercial discount percentage must be between 0% and 100%.', 'danger')
                     return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme or None))
                 if tariff.program_slug == 'billing' and tariff.action_name == 'pm_minimum_topup_tokens' and new_cost < 1:
-                    flash('Minimum wallet top-up must be at least 1 token.', 'danger')
+                    flash('Minimum token top-up must be at least 1 token.', 'danger')
                     return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme or None))
                 tariff.base_token_cost = new_cost
                 db.session.commit()
@@ -147,6 +150,94 @@ def pm_activity_register():
         selected_breakdown=selected_breakdown,
         breakdown_close_url=url_for('admin_bp.pm_activity_register', month=register['reporting_month']),
     )
+
+
+@admin_bp.get('/pm-activity-register/preview', endpoint='pm_activity_register_preview')
+def pm_activity_register_preview():
+    from decimal import Decimal
+    from app.program_billing.lease_core_master import require_admin
+    from app.program_billing.pm_pricing import pm_admin_activity_register
+    from app.program_pricing import format_tokens, q2
+    from app.program_subscriptions import billing_now
+    require_admin()
+    reporting_month = (request.args.get('month') or '').strip() or None
+    register = pm_admin_activity_register(reporting_month=reporting_month, session=db.session)
+    rows = register['rows']
+    totals = {
+        'total_users': len(rows),
+        'total_clients': sum(int(r.get('independent_client_count') or 0) for r in rows),
+        'total_properties': sum(int(r.get('property_count') or 0) for r in rows),
+        'total_monthly_tariffs_display': format_tokens(
+            q2(sum((q2(r.get('monthly_tariff') or Decimal('0.00')) for r in rows), Decimal('0.00')))
+        ),
+    }
+    return render_template(
+        'admin/pm_activity_register_preview.html',
+        reporting_month=register['reporting_month'],
+        rows=rows,
+        totals=totals,
+        generated_at=billing_now(),
+    )
+
+
+@admin_bp.get('/pm-activity-register/pdf', endpoint='pm_activity_register_pdf')
+def pm_activity_register_pdf():
+    from flask import Response
+    from app.program_billing.lease_core_master import require_admin
+    from app.program_billing.pm_pricing import pm_admin_activity_register, render_pm_activity_register_pdf
+    require_admin()
+    reporting_month = (request.args.get('month') or '').strip() or None
+    register = pm_admin_activity_register(reporting_month=reporting_month, session=db.session)
+    pdf_bytes = render_pm_activity_register_pdf(register)
+    month = register['reporting_month']
+    return Response(
+        pdf_bytes,
+        mimetype='application/pdf',
+        headers={
+            'Content-Disposition': f'attachment; filename="pm-activity-register-{month}.pdf"',
+            'Cache-Control': 'no-store',
+        },
+    )
+
+
+@admin_bp.post('/pm-activity-register/email', endpoint='pm_activity_register_email')
+def pm_activity_register_email():
+    from flask_login import current_user
+    from email_validator import EmailNotValidError, validate_email
+    from app.program_billing.lease_core_master import require_admin
+    from app.program_billing.pm_pricing import pm_admin_activity_register, render_pm_activity_register_pdf
+    from app.utils.mailer import send_standard_report_email
+    require_admin()
+    reporting_month = (request.form.get('month') or '').strip() or None
+    raw_email = (request.form.get('recipient_email') or '').strip()
+    register = pm_admin_activity_register(reporting_month=reporting_month, session=db.session)
+    month = register['reporting_month']
+
+    try:
+        validated = validate_email(raw_email, check_deliverability=False).normalized
+    except (EmailNotValidError, ValueError):
+        flash('Enter a valid recipient email address to send the PM Activity Register.', 'danger')
+        return redirect(url_for('admin_bp.pm_activity_register', month=month))
+
+    pdf_bytes = render_pm_activity_register_pdf(register)
+    pdf_url = url_for('admin_bp.pm_activity_register_pdf', month=month, _external=True)
+    subject = f'AIT Property Management Activity Register ({month})'
+    filename = f'pm-activity-register-{month}.pdf'
+    try:
+        send_standard_report_email(
+            to_email=validated,
+            subject=subject,
+            pdf_url=pdf_url,
+            pdf_bytes=pdf_bytes,
+            filename=filename,
+            user_name=getattr(current_user, 'name', None) or 'Administrator',
+            document_label=f'Property Management Activity Register (Municipal Bill Reporting Month: {month})',
+            message='Generated from the AIT Administrative Property Management Activity Register (landscape PDF).',
+        )
+        flash(f'Property Management Activity Register ({month}) emailed to {validated}.', 'success')
+    except Exception:
+        flash('Email delivery could not be completed. Verify mail server configuration and try again.', 'danger')
+    return redirect(url_for('admin_bp.pm_activity_register', month=month))
 
 
 @admin_bp.route('/uip-provisioning', methods=['GET', 'POST'])

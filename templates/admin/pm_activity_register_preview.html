@@ -1,0 +1,152 @@
+{% extends "layout.html" %}
+{% set hide_navbar = true %}
+{% block title %}PM Activity Register Preview ({{ reporting_month }}){% endblock %}
+{% block flashes %}{% endblock %}
+
+{% block content %}
+<style>
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  @media print {
+    .no-print { display: none !important; }
+    body { background: #ffffff !important; }
+    .preview-sheet {
+      box-shadow: none !important;
+      border: none !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      max-width: none !important;
+    }
+  }
+</style>
+
+<div class="mx-auto w-[96%] max-w-[1400px] py-6 space-y-5">
+  <div class="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5 shadow-sm">
+    <div>
+      <div class="text-sm font-bold text-slate-900">Property Management Activity Register &mdash; Landscape Print Preview</div>
+      <div class="text-xs text-slate-700">Municipal Bill Reporting Month: <strong>{{ reporting_month }}</strong></div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="{{ url_for('admin_bp.pm_activity_register', month=reporting_month) }}"
+         class="rounded-lg border border-slate-300 bg-slate-100 px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200 transition">
+        &larr; Back to Register
+      </a>
+      <button type="button"
+              onclick="window.print()"
+              class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition">
+        Print Landscape
+      </button>
+      <a href="{{ url_for('admin_bp.pm_activity_register_pdf', month=reporting_month) }}"
+         class="rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-900 hover:bg-indigo-100 transition">
+        Download PDF
+      </a>
+    </div>
+  </div>
+
+  <div class="preview-sheet rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+    <div class="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
+      <div>
+        <h1 class="text-2xl font-bold text-slate-950">Property Management Activity Register</h1>
+        <p class="mt-1 text-sm text-slate-700">
+          Municipal Bill Reporting Month: <strong>{{ reporting_month }}</strong> &nbsp;&bull;&nbsp;
+          Generated: <strong>{{ generated_at.strftime('%d %b %Y, %H:%M SAST') }}</strong>
+        </p>
+      </div>
+      <div class="text-xs text-slate-600 text-right">
+        Read-only administrative monitoring register &bull; Landscape A4 format
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+        <div class="text-xs font-semibold uppercase tracking-wide text-slate-700">Registered PM Users</div>
+        <div class="mt-1 text-xl font-bold text-slate-950">{{ totals.total_users }}</div>
+      </div>
+      <div class="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3">
+        <div class="text-xs font-semibold uppercase tracking-wide text-blue-900">Total Independent Clients</div>
+        <div class="mt-1 text-xl font-bold text-slate-950">{{ totals.total_clients }}</div>
+      </div>
+      <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3">
+        <div class="text-xs font-semibold uppercase tracking-wide text-emerald-900">Total Active Properties</div>
+        <div class="mt-1 text-xl font-bold text-slate-950">{{ totals.total_properties }}</div>
+      </div>
+      <div class="rounded-xl border border-purple-200 bg-purple-50/70 px-4 py-3">
+        <div class="text-xs font-semibold uppercase tracking-wide text-purple-900">Combined Monthly Tariffs</div>
+        <div class="mt-1 text-xl font-bold text-slate-950">{{ totals.total_monthly_tariffs_display }} <span class="text-sm font-semibold text-slate-800">tokens</span></div>
+      </div>
+    </div>
+
+    <div class="overflow-x-auto rounded-xl border border-slate-200">
+      <table id="pm-activity-register-preview-table" class="min-w-full divide-y divide-slate-200 text-xs text-slate-900">
+        <thead class="bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-white">
+          <tr>
+            <th scope="col" class="px-3 py-2.5 text-left">Registered User</th>
+            <th scope="col" class="px-3 py-2.5 text-left">Classification</th>
+            <th scope="col" class="px-2.5 py-2.5 text-right">Clients</th>
+            <th scope="col" class="px-2.5 py-2.5 text-right">Properties</th>
+            <th scope="col" class="px-2.5 py-2.5 text-right">Tenancies</th>
+            <th scope="col" class="px-2.5 py-2.5 text-right">Meters</th>
+            <th scope="col" class="px-2.5 py-2.5 text-right">Muni Bills ({{ reporting_month }})</th>
+            <th scope="col" class="px-3 py-2.5 text-right">Monthly Tariff</th>
+            <th scope="col" class="px-3 py-2.5 text-right">Wallet Balance</th>
+            <th scope="col" class="px-2.5 py-2.5 text-left">Commenced</th>
+            <th scope="col" class="px-2.5 py-2.5 text-left">Last Deduction</th>
+            <th scope="col" class="px-2.5 py-2.5 text-left">Next Renewal</th>
+            <th scope="col" class="px-3 py-2.5 text-left">Subscription Status</th>
+            <th scope="col" class="px-2.5 py-2.5 text-right">Shortfall</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200">
+          {% for row in rows %}
+          <tr class="even:bg-slate-50/70">
+            <td class="px-3 py-2.5">
+              <div class="font-semibold text-slate-950">{{ row.user_name }}</div>
+              {% if row.user_email %}<div class="text-[11px] text-slate-600">{{ row.user_email }}</div>{% endif %}
+            </td>
+            <td class="px-3 py-2.5 whitespace-nowrap">
+              <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold
+                {% if row.classification == 'commercial' %}bg-indigo-100 text-indigo-900
+                {% elif row.classification == 'standard_multi_client' %}bg-sky-100 text-sky-900
+                {% elif row.classification == 'comprehensive' %}bg-orange-100 text-orange-900
+                {% else %}bg-slate-200 text-slate-800{% endif %}">
+                {{ row.classification_label }}
+              </span>
+            </td>
+            <td class="px-2.5 py-2.5 text-right">{{ row.independent_client_count }}</td>
+            <td class="px-2.5 py-2.5 text-right">{{ row.property_count }}</td>
+            <td class="px-2.5 py-2.5 text-right">{{ row.active_tenancy_count }}</td>
+            <td class="px-2.5 py-2.5 text-right">{{ row.registered_meter_count }}</td>
+            <td class="px-2.5 py-2.5 text-right">{{ row.municipal_bills_month }}</td>
+            <td class="px-3 py-2.5 text-right font-bold whitespace-nowrap">{{ row.monthly_tariff_display }} tokens</td>
+            <td class="px-3 py-2.5 text-right whitespace-nowrap">{{ row.available_balance_display }} tokens</td>
+            <td class="px-2.5 py-2.5 whitespace-nowrap">{{ row.commencement_date.strftime('%d %b %Y') if row.commencement_date else '—' }}</td>
+            <td class="px-2.5 py-2.5 whitespace-nowrap">{{ row.last_deduction_at.strftime('%d %b %Y') if row.last_deduction_at else '—' }}</td>
+            <td class="px-2.5 py-2.5 whitespace-nowrap">{{ row.next_renewal_date.strftime('%d %b %Y') if row.next_renewal_date else '—' }}</td>
+            <td class="px-3 py-2.5 whitespace-nowrap">
+              <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold
+                {% if row.subscription_status == 'active' %}bg-emerald-100 text-emerald-900
+                {% elif row.subscription_status == 'grace_period' %}bg-amber-100 text-amber-900
+                {% elif row.subscription_status == 'suspended' %}bg-rose-100 text-rose-900
+                {% else %}bg-slate-100 text-slate-800{% endif %}">
+                {{ row.subscription_status_label }}
+              </span>
+            </td>
+            <td class="px-2.5 py-2.5 text-right whitespace-nowrap {% if row.shortfall > 0 %}font-bold text-rose-700{% else %}text-slate-500{% endif %}">
+              {% if row.shortfall > 0 %}{{ row.shortfall_display }} tokens{% else %}&mdash;{% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="14" class="px-4 py-6 text-center text-slate-700">
+              No registered Property Management users found for this reporting period.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

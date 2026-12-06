@@ -258,23 +258,17 @@ def set_pm_monthly_billing_enabled(
                 {"uid": uid, "slug": PM_PROGRAM_SLUG},
             ).mappings().first()
 
-            summary = classify_manager_portfolio(uid, session=sess)
-            anchor_key = summary.get("anchor_client_key")
-            anchor_hist = json.dumps([anchor_key] if anchor_key else [])
-
             if sub is None:
                 sess.execute(
                     text("""
                         INSERT INTO ait_program_subscription (
                             user_id, program_slug, status,
                             commencement_date, anniversary_day, next_renewal_date,
-                            anchor_client_key, anchor_history_json,
                             created_at, updated_at
                         )
                         VALUES (
                             :uid, :slug, 'not_commenced',
                             :today, :aday, :today,
-                            :anchor, :ahist,
                             CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
                         )
                     """),
@@ -283,8 +277,6 @@ def set_pm_monthly_billing_enabled(
                         "slug": PM_PROGRAM_SLUG,
                         "today": today,
                         "aday": today.day,
-                        "anchor": anchor_key,
-                        "ahist": anchor_hist,
                     },
                 )
                 prospective_initialized += 1
@@ -345,10 +337,12 @@ def _updated_anchor_history(existing_keys: List[str], current_anchor: Optional[s
 def _serialize_config_snapshot(summary: dict) -> str:
     cfg = summary.get("config") or {}
     snap = {
+        "pricing_policy_version": "commercial-growth-incentive-v2-franchise",
         "program_slug": PM_PROGRAM_SLUG,
         "basic_monthly_tokens": str(q2(cfg.get("basic_monthly_tokens", 50))),
         "comprehensive_monthly_tokens": str(q2(cfg.get("comprehensive_monthly_tokens", 75))),
-        "commercial_additional_rate_pct": int(cfg.get("commercial_additional_rate_pct", 50)),
+        "commercial_qualifying_clients": int(cfg.get("commercial_qualifying_clients", 3)),
+        "commercial_discount_pct": int(cfg.get("commercial_discount_pct", 50)),
         "minimum_topup_tokens": int(cfg.get("minimum_topup_tokens", 50)),
     }
     return json.dumps(snap, separators=(",", ":"), sort_keys=True)
@@ -358,31 +352,55 @@ def _serialize_portfolio_snapshot(summary: dict) -> str:
     """Serialize immutable per-client portfolio breakdown (Franchisee SOA ready)."""
     clients_out = []
     for c in summary.get("clients") or []:
+        disc_amt = str(q2(c.get("discount_amount", c.get("retained_portion", Decimal("0.00")))))
+        ait_amt = str(q2(c["ait_charge"]))
         clients_out.append({
             "index": int(c["index"]),
-            "is_first_client": bool(c["is_first_client"]),
             "client_key": c["client_key"],
             "label": c["label"],
+            "owner_assigned": bool(c.get("owner_assigned", True)),
+            "counts_toward_commercial": bool(c.get("counts_toward_commercial", True)),
             "property_ids": [int(pid) for pid in (c.get("property_ids") or [])],
             "property_names": list(c.get("property_names") or []),
             "property_count": int(c.get("property_count", 0)),
+            "meter_count": int(c.get("meter_count", 0)),
+            "account_count": int(c.get("account_count", 0)),
             "uses_utilities": bool(c.get("uses_utilities", False)),
             "tier": c["tier"],
             "tier_label": c["tier_label"],
-            "weight_pct": int(c["weight_pct"]),
             "full_client_tariff": str(q2(c["standard_tariff"])),
-            "ait_deduction": str(q2(c["ait_charge"])),
-            "franchisee_margin": str(q2(c["retained_portion"])),
+            "commercial_discount_pct": int(c.get("discount_pct", 0)),
+            "commercial_discount_amount": disc_amt,
+            "ait_charge": ait_amt,
+            "ait_deduction": ait_amt,
+            "potential_franchisee_margin": disc_amt,
+            "franchisee_margin": disc_amt,
         })
+    std_tot = str(q2(summary["standard_total"]))
+    disc_tot = str(q2(summary.get("discount_total", summary.get("retained_total", Decimal("0.00")))))
+    ait_tot = str(q2(summary["monthly_tariff"]))
     payload = {
+        "pricing_policy_version": "commercial-growth-incentive-v2-franchise",
         "classification": summary["classification"],
         "classification_label": summary["classification_label"],
-        "anchor_client_key": summary.get("anchor_client_key"),
         "independent_client_count": int(summary["independent_client_count"]),
+        "qualifying_client_count": int(summary.get("qualifying_client_count", summary["independent_client_count"])),
         "property_count": int(summary["property_count"]),
-        "total_full_client_tariff": str(q2(summary["standard_total"])),
-        "total_ait_deduction": str(q2(summary["monthly_tariff"])),
-        "total_franchisee_margin": str(q2(summary["retained_total"])),
+        "qualifies_for_commercial": bool(summary.get("qualifies_for_commercial", False)),
+        "commercial_qualifying_clients": int(summary.get("commercial_qualifying_clients", 3)),
+        "commercial_discount_pct": int(summary.get("commercial_discount_pct", 50)),
+        "applied_discount_pct": int(summary.get("applied_discount_pct", 0)),
+        "is_active_franchisee": bool(summary.get("is_active_franchisee", False)),
+        "programme_franchise_enabled": bool(summary.get("programme_franchise_enabled", False)),
+        "is_franchise_eligible": bool(summary.get("is_franchise_eligible", False)),
+        "franchisee_number": summary.get("franchisee_number"),
+        "combined_standard_tariff": std_tot,
+        "total_full_client_tariff": std_tot,
+        "commercial_discount_amount": disc_tot,
+        "actual_ait_deduction": ait_tot,
+        "total_ait_deduction": ait_tot,
+        "potential_franchisee_margin": disc_tot,
+        "total_franchisee_margin": disc_tot,
         "clients": clients_out,
     }
     return json.dumps(payload, separators=(",", ":"), sort_keys=True)
@@ -495,17 +513,8 @@ def _atomic_charge_or_mark_unpaid(
             "wallet_transaction_id": int(existing_period["wallet_transaction_id"]),
         }
 
-    # Compute live portfolio & anchor state
-    prior_anchors = _parse_anchor_history(sub.get("anchor_history_json"))
-    summary = classify_manager_portfolio(
-        user_id,
-        session=session,
-        anchor_client_key=sub.get("anchor_client_key"),
-        prior_anchor_keys=prior_anchors,
-    )
-    anchor_key = summary.get("anchor_client_key")
-    updated_history = _updated_anchor_history(prior_anchors, anchor_key)
-    history_json = json.dumps(updated_history)
+    # Compute live portfolio & Franchise-gated Commercial state (no first-client anchor weighting)
+    summary = classify_manager_portfolio(user_id, session=session)
 
     required_tokens = q2(summary["monthly_tariff"])
     standard_total = q2(summary["standard_total"])
@@ -655,8 +664,6 @@ def _atomic_charge_or_mark_unpaid(
                            next_renewal_date = :pend,
                            grace_until = NULL,
                            suspended_at = NULL,
-                           anchor_client_key = :anchor,
-                           anchor_history_json = :ahist,
                            last_paid_classification = :cls,
                            last_paid_tariff = :tariff,
                            last_deduction_at = :ded_at,
@@ -672,8 +679,6 @@ def _atomic_charge_or_mark_unpaid(
                     "aday": int(anniversary_day),
                     "pstart": period_start,
                     "pend": period_end,
-                    "anchor": anchor_key,
-                    "ahist": history_json,
                     "cls": classification,
                     "tariff": required_tokens,
                     "ded_at": now_utc,
@@ -786,8 +791,6 @@ def _atomic_charge_or_mark_unpaid(
                    next_renewal_date = COALESCE(next_renewal_date, :pstart),
                    grace_until = :guntil,
                    suspended_at = CASE WHEN :st = 'suspended' THEN COALESCE(suspended_at, :susp_at) ELSE NULL END,
-                   anchor_client_key = :anchor,
-                   anchor_history_json = :ahist,
                    outstanding_tariff = :tariff,
                    outstanding_period_key = :pkey,
                    updated_at = CURRENT_TIMESTAMP
@@ -801,8 +804,6 @@ def _atomic_charge_or_mark_unpaid(
             "pstart": period_start,
             "guntil": grace_until_target,
             "susp_at": suspended_at_val,
-            "anchor": anchor_key,
-            "ahist": history_json,
             "tariff": required_tokens,
             "pkey": period_key,
             "sid": sub_id,
@@ -875,26 +876,8 @@ def commence_pm_subscription_on_first_property(
             sess.commit()
             return res
 
-        # Already commenced: update anchor history & detect mid-cycle tariff change (no immediate charge!)
-        prior_anchors = _parse_anchor_history(sub.get("anchor_history_json"))
-        summary = classify_manager_portfolio(
-            user_id,
-            session=sess,
-            anchor_client_key=sub.get("anchor_client_key"),
-            prior_anchor_keys=prior_anchors,
-        )
-        new_anchor = summary.get("anchor_client_key")
-        updated_history = _updated_anchor_history(prior_anchors, new_anchor)
-        sess.execute(
-            text("""
-                UPDATE ait_program_subscription
-                   SET anchor_client_key = :anchor,
-                       anchor_history_json = :ahist,
-                       updated_at = CURRENT_TIMESTAMP
-                 WHERE id = :sid
-            """),
-            {"anchor": new_anchor, "ahist": json.dumps(updated_history), "sid": int(sub["id"])},
-        )
+        # Already commenced: detect mid-cycle tariff/qualification change (no immediate charge or refund!)
+        summary = classify_manager_portfolio(user_id, session=sess)
         sess.commit()
 
         upcoming_tariff = q2(summary["monthly_tariff"])
@@ -907,6 +890,8 @@ def commence_pm_subscription_on_first_property(
             "paid_tariff": paid_tariff,
             "upcoming_tariff": upcoming_tariff,
             "upcoming_classification_label": summary["classification_label"],
+            "qualifies_for_commercial": bool(summary["qualifies_for_commercial"]),
+            "is_franchise_eligible": bool(summary["is_franchise_eligible"]),
             "next_renewal_date": sub.get("next_renewal_date"),
         }
     except IntegrityError:
@@ -919,9 +904,10 @@ def commence_pm_subscription_on_first_property(
 
 
 def sync_pm_portfolio_anchor_and_notice(user_id: int, *, session=None) -> Optional[Dict[str, Any]]:
-    """Persist deterministic anchor updates after owner/property/utilities changes and return change notice.
+    """Evaluate mid-cycle portfolio/Franchise tariff changes and return an upcoming-renewal notice.
 
-    Never performs mid-cycle deductions or pro-rata charges.
+    Never performs mid-cycle deductions, refunds, or pro-rata adjustments, and never mutates
+    historical paid period records.
     """
     sess = session or db.session
     if not subscription_schema_ready(sess):
@@ -931,42 +917,41 @@ def sync_pm_portfolio_anchor_and_notice(user_id: int, *, session=None) -> Option
             text("""
                 SELECT * FROM ait_program_subscription
                  WHERE user_id = :uid AND program_slug = :slug
-                 FOR UPDATE
+                 LIMIT 1
             """),
             {"uid": int(user_id), "slug": PM_PROGRAM_SLUG},
         ).mappings().first()
         if not sub:
             return None
 
-        prior_anchors = _parse_anchor_history(sub.get("anchor_history_json"))
-        summary = classify_manager_portfolio(
-            user_id,
-            session=sess,
-            anchor_client_key=sub.get("anchor_client_key"),
-            prior_anchor_keys=prior_anchors,
-        )
-        new_anchor = summary.get("anchor_client_key")
-        updated_history = _updated_anchor_history(prior_anchors, new_anchor)
-        sess.execute(
-            text("""
-                UPDATE ait_program_subscription
-                   SET anchor_client_key = :anchor,
-                       anchor_history_json = :ahist,
-                       updated_at = CURRENT_TIMESTAMP
-                 WHERE id = :sid
-            """),
-            {"anchor": new_anchor, "ahist": json.dumps(updated_history), "sid": int(sub["id"])},
-        )
-        sess.commit()
-
+        summary = classify_manager_portfolio(user_id, session=sess)
         upcoming_tariff = q2(summary["monthly_tariff"])
         paid_tariff = q2(sub["last_paid_tariff"]) if sub.get("last_paid_tariff") is not None else None
         if paid_tariff is not None and upcoming_tariff != paid_tariff and sub["status"] == "active":
+            notice_text = (
+                f"Your portfolio classification is now {summary['classification_label']} "
+                f"({format_tokens(upcoming_tariff)} tokens/month), effective at your next monthly renewal."
+            )
+            if summary["qualifies_for_commercial"]:
+                notice_text = (
+                    f"You now qualify for the Commercial Franchisee discount "
+                    f"({summary['commercial_discount_pct']}% off combined standard tariffs): "
+                    f"{format_tokens(upcoming_tariff)} tokens/month, effective at your next monthly renewal."
+                )
+            elif sub.get("last_paid_classification") == "commercial" and summary["is_franchise_eligible"]:
+                notice_text = (
+                    f"Your portfolio is currently below the Commercial Franchisee threshold "
+                    f"({summary['qualifying_client_count']} of {summary['commercial_qualifying_clients']} independent clients). "
+                    f"Standard combined tariff of {format_tokens(upcoming_tariff)} tokens/month will apply at your next renewal."
+                )
             return {
                 "paid_tariff": paid_tariff,
                 "upcoming_tariff": upcoming_tariff,
                 "upcoming_tariff_display": format_tokens(upcoming_tariff),
                 "classification_label": summary["classification_label"],
+                "qualifies_for_commercial": bool(summary["qualifies_for_commercial"]),
+                "is_franchise_eligible": bool(summary["is_franchise_eligible"]),
+                "notice_text": notice_text,
                 "next_renewal_date": sub.get("next_renewal_date"),
             }
         return None
@@ -1063,13 +1048,7 @@ def process_user_subscription(
                 # apply prospective restoration (1 cycle from today, never multiple arrears);
                 # otherwise mark suspended.
                 wallet_id, avail = _ensure_and_lock_wallet(user_id, sess)
-                prior_anchors = _parse_anchor_history(sub.get("anchor_history_json"))
-                summary = classify_manager_portfolio(
-                    user_id,
-                    session=sess,
-                    anchor_client_key=sub.get("anchor_client_key"),
-                    prior_anchor_keys=prior_anchors,
-                )
+                summary = classify_manager_portfolio(user_id, session=sess)
                 req = q2(summary["monthly_tariff"])
                 if avail >= req:
                     p_start = today
@@ -1143,13 +1122,7 @@ def process_user_subscription(
 
             # Grace expired (today > g_until): transition to suspended (or restore if tokens now sufficient)
             _wid, avail = _ensure_and_lock_wallet(user_id, sess)
-            prior_anchors = _parse_anchor_history(sub.get("anchor_history_json"))
-            summary = classify_manager_portfolio(
-                user_id,
-                session=sess,
-                anchor_client_key=sub.get("anchor_client_key"),
-                prior_anchor_keys=prior_anchors,
-            )
+            summary = classify_manager_portfolio(user_id, session=sess)
             req = q2(summary["monthly_tariff"])
             if avail >= req:
                 # Restore prospectively from today with new anniversary anchor (zero arrears)
@@ -1199,13 +1172,7 @@ def process_user_subscription(
         #    re-anchored anniversary_day = today.day, zero accumulated arrears).
         if status == "suspended":
             _wid, avail = _ensure_and_lock_wallet(user_id, sess)
-            prior_anchors = _parse_anchor_history(sub.get("anchor_history_json"))
-            summary = classify_manager_portfolio(
-                user_id,
-                session=sess,
-                anchor_client_key=sub.get("anchor_client_key"),
-                prior_anchor_keys=prior_anchors,
-            )
+            summary = classify_manager_portfolio(user_id, session=sess)
             req = q2(summary["monthly_tariff"])
             if avail < req:
                 # Refresh outstanding tariff display without touching historical periods
@@ -1409,13 +1376,10 @@ def get_pm_subscription_state(
             ).mappings().first()
             sub = dict(row) if row else None
 
-    prior_anchors = _parse_anchor_history(sub.get("anchor_history_json")) if sub else []
     summary = classify_manager_portfolio(
         user_id,
         session=sess,
         currency_code=currency_code,
-        anchor_client_key=sub.get("anchor_client_key") if sub else None,
-        prior_anchor_keys=prior_anchors,
     )
 
     available = Decimal("0.00")
@@ -1478,6 +1442,25 @@ def get_pm_subscription_state(
         "available_balance_2dp": format_decimal_2dp(available),
         "classification": summary["classification"],
         "classification_label": summary["classification_label"],
+        "independent_client_count": summary["independent_client_count"],
+        "qualifying_client_count": summary["qualifying_client_count"],
+        "qualifies_for_commercial": summary["qualifies_for_commercial"],
+        "commercial_qualifying_clients": summary["commercial_qualifying_clients"],
+        "commercial_discount_pct": summary["commercial_discount_pct"],
+        "applied_discount_pct": summary["applied_discount_pct"],
+        "is_active_franchisee": summary["is_active_franchisee"],
+        "programme_franchise_enabled": summary["programme_franchise_enabled"],
+        "is_franchise_eligible": summary["is_franchise_eligible"],
+        "franchisee_number": summary["franchisee_number"],
+        "standard_total": summary["standard_total"],
+        "standard_total_display": summary["standard_total_display"],
+        "standard_total_2dp": summary["standard_total_2dp"],
+        "discount_total": summary["discount_total"],
+        "discount_total_display": summary["discount_total_display"],
+        "discount_total_2dp": summary["discount_total_2dp"],
+        "potential_franchisee_margin_total": summary["potential_franchisee_margin_total"],
+        "potential_franchisee_margin_total_display": summary["potential_franchisee_margin_total_display"],
+        "potential_franchisee_margin_total_2dp": summary["potential_franchisee_margin_total_2dp"],
         "upcoming_tariff": upcoming_tariff,
         "upcoming_tariff_display": format_tokens(upcoming_tariff),
         "upcoming_tariff_2dp": format_decimal_2dp(upcoming_tariff),

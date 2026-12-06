@@ -242,7 +242,7 @@ class PMDynamicPricingAndNavigationTests(unittest.TestCase):
         ).scalar()
         self.assertEqual(bal, 80)
 
-        # 3) Commercial weighted calculation uses adjusted 65 / 95 / 40%
+        # 3) Multi-client standard tariff calculation uses adjusted 65 / 95 (ordinary user pays 100% combined)
         p1 = db.session.execute(
             text("INSERT INTO bil_property (name, manager_id, is_archived, onboarding_status) VALUES ('Client One', :u, false, 'completed') RETURNING id"),
             {"u": uid},
@@ -251,18 +251,33 @@ class PMDynamicPricingAndNavigationTests(unittest.TestCase):
             text("INSERT INTO bil_property (name, manager_id, is_archived, onboarding_status) VALUES ('Client Two', :u, false, 'completed') RETURNING id"),
             {"u": uid},
         ).scalar()
+        o1 = db.session.execute(
+            text("INSERT INTO bil_owner_identity (identity_type, display_name, identity_number, created_by) VALUES ('sa_id', 'Owner One', 'DYN-1', :u) RETURNING id"),
+            {"u": uid},
+        ).scalar()
+        o2 = db.session.execute(
+            text("INSERT INTO bil_owner_identity (identity_type, display_name, identity_number, created_by) VALUES ('sa_id', 'Owner Two', 'DYN-2', :u) RETURNING id"),
+            {"u": uid},
+        ).scalar()
+        db.session.execute(
+            text("""
+                INSERT INTO bil_property_ownership (property_id, owner_id, owner_name_snapshot, owner_type_snapshot, created_by, ownership_percentage)
+                VALUES (:p1, :o1, 'Owner One', 'individual', :u, 100), (:p2, :o2, 'Owner Two', 'individual', :u, 100)
+            """),
+            {"p1": p1, "o1": o1, "p2": p2, "o2": o2, "u": uid},
+        )
         db.session.execute(
             text("INSERT INTO bil_meter (property_id, meter_number, utility_type, status) VALUES (:p2, 'M-999', 'Water', 'active')"),
             {"p2": p2},
         )
         db.session.commit()
 
-        # Client 1 (Basic, first = 100% of 65 = 65.00) + Client 2 (Comprehensive, additional = 40% of 95 = 38.00) = 103.00
+        # Client 1 (Basic = 65.00) + Client 2 (Comprehensive = 95.00) = 160.00 standard combined tariff
         summary = classify_manager_portfolio(uid, session=db.session, currency_code="ZAR")
-        self.assertEqual(summary["classification"], "commercial")
-        self.assertEqual(summary["monthly_tariff"], Decimal("103.00"))
-        self.assertEqual(summary["monthly_tariff_local"], "R103")
-        self.assertEqual(summary["retained_total"], Decimal("57.00"))
+        self.assertEqual(summary["classification"], "standard_multi_client")
+        self.assertEqual(summary["monthly_tariff"], Decimal("160.00"))
+        self.assertEqual(summary["monthly_tariff_local"], "R160")
+        self.assertEqual(summary["retained_total"], Decimal("0.00"))
 
         # 4) Global Token Wallet uses dynamic minimum top-up (60 tokens / R60) and dynamic tier amounts
         with self.app.test_request_context():
@@ -272,7 +287,7 @@ class PMDynamicPricingAndNavigationTests(unittest.TestCase):
         w_html = w_res.get_data(as_text=True)
         self.assertIn("60 tokens", w_html)
         self.assertIn("R60 <span", w_html)
-        self.assertIn("103 tokens", w_html)
+        self.assertIn("160 tokens", w_html)
 
         # 5) Verify universal_signup_bonus fallback when pm_basic_complimentary_tokens row is absent
         db.session.execute(

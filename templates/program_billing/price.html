@@ -66,21 +66,23 @@
         </p>
       </div>
 
-      <!-- Three Clean, Equally Aligned Pricing Cards -->
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+      <!-- Two Clean, Equally Aligned Public Pricing Cards (Basic & Comprehensive Only) -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
         <!-- Tier 1 — Basic -->
-        <div class="bg-slate-50 rounded-2xl p-6 border border-slate-200 flex flex-col justify-between text-center">
+        <div id="pm-tier-basic-card" class="bg-slate-50 rounded-2xl p-6 border border-slate-200 flex flex-col justify-between text-center">
           <div>
             <h2 class="text-lg font-bold text-slate-900">Tier 1 &mdash; Basic</h2>
             <p class="mt-2 text-sm text-slate-800">Without Utilities Management</p>
+            <p class="mt-1 text-xs text-slate-700">Full properties, owners, tenants, leases, rental ledgers, manual utility charges, statements and outputs.</p>
           </div>
           <div class="mt-6 pt-4 border-t border-slate-200">
             <div id="pm-basic-price" class="text-2xl font-bold text-orange-700">{{ p.basic_monthly_local }}/month</div>
+            <p class="mt-1 text-xs text-slate-700">per independent client portfolio</p>
           </div>
         </div>
 
         <!-- Tier 2 — Comprehensive -->
-        <div class="bg-slate-50 rounded-2xl p-6 border border-orange-200 flex flex-col justify-between text-center">
+        <div id="pm-tier-comprehensive-card" class="bg-slate-50 rounded-2xl p-6 border border-orange-200 flex flex-col justify-between text-center">
           <div>
             <h2 class="text-lg font-bold text-slate-900">Tier 2 &mdash; Comprehensive</h2>
             <p class="mt-2 text-sm text-slate-800">With Utilities Management</p>
@@ -88,17 +90,7 @@
           </div>
           <div class="mt-6 pt-4 border-t border-orange-200">
             <div id="pm-comprehensive-price" class="text-2xl font-bold text-orange-700">{{ p.comprehensive_monthly_local }}/month</div>
-          </div>
-        </div>
-
-        <!-- Tier 3 — Commercial -->
-        <div class="bg-slate-50 rounded-2xl p-6 border border-slate-200 flex flex-col justify-between text-center">
-          <div>
-            <h2 class="text-lg font-bold text-slate-900">Tier 3 &mdash; Commercial</h2>
-            <p class="mt-2 text-sm text-slate-800">Multiple independent clients</p>
-          </div>
-          <div class="mt-6 pt-4 border-t border-slate-200">
-            <div class="text-xl font-bold text-orange-700">Weighted monthly tariff</div>
+            <p class="mt-1 text-xs text-slate-700">per independent client portfolio</p>
           </div>
         </div>
       </div>
@@ -106,7 +98,7 @@
       <!-- Unified Tier Note, Supported Municipality Note & Token Rate -->
       <div class="text-center space-y-2 pt-2">
         <p class="text-sm md:text-base text-slate-800">
-          All three tiers enjoy the same core Property Management benefits. AIT automatically determines the applicable pricing tier based on usage. Comprehensive automated utilities functionality is currently available only for properties within supported municipalities.
+          Both tiers enjoy the same core Property Management benefits. AIT automatically determines the applicable pricing tier for each independent client portfolio based on usage. Comprehensive automated utilities functionality is currently available only for properties within supported municipalities.
         </p>
         <p id="pm-one-token-rate" class="text-base font-bold text-slate-900">1 token = {{ p.one_token_local }}</p>
       </div>

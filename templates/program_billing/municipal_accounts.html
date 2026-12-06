@@ -48,7 +48,7 @@
   <p>
     Registering a municipal account or meter activates <strong>Utilities Management</strong> for this client portfolio,
     automatically updating its classification from <strong>Basic ({{ pricing_impact.before_client_charge }} tokens/month)</strong>
-    to <strong>Comprehensive ({{ pricing_impact.after_client_charge }} tokens/month{% if pricing_impact.is_additional_commercial_client %} — 50% Commercial additional-client rate{% endif %})</strong>.
+    to <strong>Comprehensive ({{ pricing_impact.after_client_charge }} tokens/month{% if pricing_impact.qualifies_for_commercial %} &mdash; after {{ pricing_impact.commercial_discount_pct }}% Commercial Franchisee discount{% endif %})</strong>.
     Your calculated monthly tariff will update from <strong>{{ pricing_impact.before_total }}</strong> to <strong>{{ pricing_impact.after_total }} tokens/month</strong>.
     No separate per-meter or per-bill token charges apply.
   </p>

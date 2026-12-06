@@ -57,13 +57,47 @@
                                 {{ pm_subscription.classification_label if pm_subscription else (pm_summary.classification_label if pm_summary else 'Basic') }}
                             </span>
                         </div>
-                        {% if pm_subscription or pm_summary %}
+                        {% if pm_subscription and pm_subscription.qualifies_for_commercial %}
+                        <div id="pm-wallet-commercial-breakdown" class="rounded-lg border border-indigo-200 bg-white/90 px-3.5 py-2.5 space-y-1.5 text-xs text-slate-800">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium text-slate-700">Franchise Status</span>
+                                <span class="font-bold text-indigo-900">Active Franchisee{% if pm_subscription.franchisee_number %} ({{ pm_subscription.franchisee_number }}){% endif %}</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium text-slate-700">Independent Clients</span>
+                                <span id="pm-wallet-independent-clients" class="font-bold text-slate-900">{{ pm_subscription.qualifying_client_count }}</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium text-slate-700">Combined Standard Tariff</span>
+                                <span id="pm-wallet-combined-standard" class="font-semibold text-slate-900">{{ pm_subscription.standard_total_2dp }} tokens</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium text-slate-700">Commercial Discount ({{ pm_subscription.commercial_discount_pct }}%)</span>
+                                <span id="pm-wallet-commercial-discount" class="font-bold text-emerald-800">-{{ pm_subscription.discount_total_2dp }} tokens</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2 border-t border-slate-200 pt-1.5">
+                                <span class="font-semibold text-slate-900">Monthly Subscription</span>
+                                <span id="pm-wallet-monthly-tariff" class="font-bold text-slate-950">{{ pm_subscription.upcoming_tariff_2dp }} tokens</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium text-slate-700">Potential Franchisee Margin</span>
+                                <span id="pm-wallet-franchisee-margin" class="font-semibold text-indigo-900">{{ pm_subscription.potential_franchisee_margin_total_2dp }} tokens</span>
+                            </div>
+                        </div>
+                        {% elif pm_subscription or pm_summary %}
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <span class="text-slate-800 font-medium">Applicable Monthly Tariff</span>
                             <span id="pm-wallet-monthly-tariff" class="font-bold text-slate-900">
                                 {{ pm_subscription.upcoming_tariff_display if pm_subscription else pm_summary.monthly_tariff_display }} tokens
                             </span>
                         </div>
+                        {% if pm_subscription and pm_subscription.is_franchise_eligible %}
+                        <div id="pm-wallet-franchise-progress" class="rounded-lg border border-indigo-200 bg-white/80 px-3 py-2 text-xs text-slate-800">
+                            <span class="font-bold text-indigo-900">Active Franchisee{% if pm_subscription.franchisee_number %} ({{ pm_subscription.franchisee_number }}){% endif %}:</span>
+                            Commercial discount ({{ pm_subscription.commercial_discount_pct }}%) applies from {{ pm_subscription.commercial_qualifying_clients }} registered independent clients
+                            ({{ pm_subscription.qualifying_client_count }} of {{ pm_subscription.commercial_qualifying_clients }} currently registered).
+                        </div>
+                        {% endif %}
                         {% endif %}
                         {% if pm_subscription and pm_subscription.tariff_differs %}
                         <div id="pm-wallet-tariff-revision" class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-950">

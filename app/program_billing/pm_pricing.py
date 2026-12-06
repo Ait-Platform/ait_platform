@@ -1,16 +1,22 @@
 """Property Management automatic classification, portfolio identification & pricing engine.
 
-Implements AIT's three-tier Property Management pricing model:
-- Basic: one independent client portfolio without Utilities Management (50 tokens/month).
-- Comprehensive: one independent client portfolio using Utilities Management (75 tokens/month).
-- Commercial: weighted pricing for multiple independent client portfolios
-  (first client 100%, every additional independent client 50%).
+Implements AIT's approved Property Management Commercial Growth Incentive policy:
+- Basic: client portfolio without automated Utilities Management (50 tokens/month default).
+- Comprehensive: client portfolio using automated Utilities Management (75 tokens/month default).
+- Ordinary PM users pay 100% of their combined applicable Basic and Comprehensive tariffs,
+  irrespective of the number of independent clients managed.
+- Commercial (Franchise-gated): requires BOTH an active Franchise registration applicable to
+  Property Management AND at least the configured minimum number of registered independent
+  client portfolios (default 3). Qualifying Franchisees receive the configured Commercial
+  discount (default 50%) across their entire combined monthly tariff, including the first client.
 
-All monetary/token arithmetic uses exact ``Decimal`` — fractional tariffs (e.g. 37.50)
-are never rounded. Collective Owner display names never determine billing identity.
+All monetary/token arithmetic uses exact ``Decimal`` — fractional tariffs (e.g. 37.50, 112.50)
+are never rounded to integers, and per-client allocations sum to the exact cent.
+Collective Owner display names and unassigned properties never trigger Commercial qualification.
 """
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Dict, FrozenSet, List, Optional, Tuple
@@ -283,17 +289,28 @@ def classify_manager_portfolio(
     anchor_client_key: Optional[str] = None,
     prior_anchor_keys: Optional[List[str]] = None,
 ) -> dict:
-    """Compute live client portfolios, automatic tier classification, and exact monthly tariff.
+    """Compute live client portfolios, automatic classification, and exact monthly tariff.
 
     - Preserves manager-level isolation.
     - Groups properties owned by the same registered owner (or same joint-ownership set)
-      into one independent client portfolio.
-    - Ignores Collective Owner display names and tenant counts for client identification.
+      into one registered independent client portfolio (``owner_assigned=True``,
+      ``counts_toward_commercial=True``).
+    - Groups properties without a registered legal owner into at most one non-qualifying
+      bucket (``owner_assigned=False``, ``counts_toward_commercial=False``) so unassigned
+      properties or temporary owner unlinking can never trigger Commercial qualification,
+      while initial single-property capture remains fully supported.
+    - Ignores Collective Owner display names, tenant counts, lease counts, and registration
+      order for client identification and tariff calculation.
     - Utilities Management is active for a client portfolio iff any property in that portfolio
       has at least one registered meter or municipal account (never triggered by opening Utilities Hub).
-    - Respects a persisted billing anchor (``anchor_client_key``) and prior anchor history
-      (``prior_anchor_keys``) so temporary removal/reactivation cannot game Commercial pricing.
+    - Commercial qualification requires BOTH:
+        1. An active Franchise registration applicable to Property Management (reusing the
+           existing Franchise registration and programme eligibility architecture), AND
+        2. At least ``cfg.commercial_qualifying_clients`` registered independent clients.
+    - ``anchor_client_key`` and ``prior_anchor_keys`` are accepted only as ignored legacy
+      compatibility arguments; first-client weighting is retired.
     """
+    del anchor_client_key, prior_anchor_keys
     if session is None:
         from app.extensions import db
         session = db.session
@@ -303,7 +320,12 @@ def classify_manager_portfolio(
     owners_map = _owners_by_property(pids, session)
     meter_counts, account_counts = _utilities_counts_by_property(pids, session)
 
+    from app.franchisees import get_user_franchise_eligibility
+    franchise = get_user_franchise_eligibility(int(manager_id), PM_PROGRAM_SLUG, session=session)
+
     # Group properties by canonical legal ownership set.
+    # Unassigned properties collapse into a single non-qualifying bucket so they can never
+    # artificially inflate the independent client count to qualify for Commercial discount.
     buckets: Dict[Tuple[str, ...], dict] = {}
     for prop in props:
         pid = int(prop["id"])
@@ -319,11 +341,13 @@ def classify_manager_portfolio(
                     owner_names.append(nm)
             portfolio_label = " & ".join(owner_names) if owner_names else prop["name"]
             owner_assigned = True
+            counts_toward_commercial = True
         else:
-            owner_keys = (f"unassigned_property:{pid}",)
+            owner_keys = ("unassigned_properties",)
             owner_names = []
             portfolio_label = prop["name"]
             owner_assigned = False
+            counts_toward_commercial = False
 
         bucket = buckets.get(owner_keys)
         if bucket is None:
@@ -331,6 +355,7 @@ def classify_manager_portfolio(
                 "client_key": "|".join(owner_keys),
                 "label": portfolio_label,
                 "owner_assigned": owner_assigned,
+                "counts_toward_commercial": counts_toward_commercial,
                 "owner_names": list(owner_names),
                 "first_property_id": pid,
                 "properties": [],
@@ -342,49 +367,54 @@ def classify_manager_portfolio(
 
         m_cnt = meter_counts.get(pid, 0)
         a_cnt = account_counts.get(pid, 0)
-        prop_uses_utilities = (m_cnt > 0 or a_cnt > 0 or (assume_utilities_property_id is not None and pid == int(assume_utilities_property_id)))
+        prop_uses_utilities = (
+            m_cnt > 0
+            or a_cnt > 0
+            or (assume_utilities_property_id is not None and pid == int(assume_utilities_property_id))
+        )
         bucket["properties"].append({"id": pid, "name": prop["name"], "meter_count": m_cnt, "account_count": a_cnt})
         bucket["meter_count"] += m_cnt
         bucket["account_count"] += a_cnt
         if prop_uses_utilities:
             bucket["has_utilities"] = True
+        if not owner_assigned and len(bucket["properties"]) > 1:
+            bucket["label"] = "Unassigned Properties"
 
-    # Stable deterministic order: earliest active property id identifies default order.
-    # If an explicit billing anchor (or earlier historical anchor that has been reactivated)
-    # is among the active clients, promote it to index 0 so temporary archive/unarchive
-    # cannot manipulate the Commercial 100% vs 50% anchor rule.
-    ordered_clients = sorted(buckets.values(), key=lambda b: (b["first_property_id"], b["client_key"]))
-    active_keys = {c["client_key"] for c in ordered_clients}
-    effective_anchor_key = None
-    if prior_anchor_keys:
-        for hist_key in prior_anchor_keys:
-            if hist_key in active_keys:
-                effective_anchor_key = hist_key
-                break
-    if effective_anchor_key is None and anchor_client_key and anchor_client_key in active_keys:
-        effective_anchor_key = anchor_client_key
-    if effective_anchor_key is not None:
-        ordered_clients = sorted(
-            ordered_clients,
-            key=lambda b: (0 if b["client_key"] == effective_anchor_key else 1, b["first_property_id"], b["client_key"]),
-        )
-    elif ordered_clients:
-        effective_anchor_key = ordered_clients[0]["client_key"]
+    # Deterministic order completely independent of registration/creation order:
+    # registered independent client portfolios sorted alphabetically, unassigned bucket last.
+    ordered_clients = sorted(
+        buckets.values(),
+        key=lambda b: (0 if b["owner_assigned"] else 1, b["label"].lower(), b["client_key"]),
+    )
+
+    qualifying_client_count = sum(1 for c in ordered_clients if c["counts_toward_commercial"])
+    qualifies_for_commercial = bool(
+        franchise["is_eligible_for_programme"]
+        and qualifying_client_count >= cfg.commercial_qualifying_clients
+    )
+
+    standard_items: List[Tuple[str, Decimal]] = [
+        (c["client_key"], cfg.standard_monthly_for(bool(c["has_utilities"])))
+        for c in ordered_clients
+    ]
+    alloc = cfg.allocate_commercial_charges(
+        standard_items,
+        qualifies_for_commercial=qualifies_for_commercial,
+    )
+    per_client_alloc = alloc["per_client"]
 
     client_breakdown: List[dict] = []
-    total_ait_charge = Decimal("0.00")
-    total_standard = Decimal("0.00")
-    total_retained = Decimal("0.00")
-
     for idx, client in enumerate(ordered_clients):
-        is_first = idx == 0
         uses_utilities = bool(client["has_utilities"])
         client_tier = "comprehensive" if uses_utilities else "basic"
         client_tier_label = "Comprehensive" if uses_utilities else "Basic"
-        standard_tariff, ait_charge, retained = cfg.weighted_monthly_for(uses_utilities, is_first_client=is_first)
-        total_standard = q2(total_standard + standard_tariff)
-        total_ait_charge = q2(total_ait_charge + ait_charge)
-        total_retained = q2(total_retained + retained)
+        c_alloc = per_client_alloc[client["client_key"]]
+        standard_tariff = c_alloc["standard_tariff"]
+        discount_pct = int(c_alloc["discount_pct"])
+        discount_amount = c_alloc["discount_amount"]
+        ait_charge = c_alloc["ait_charge"]
+        potential_margin = c_alloc["potential_franchisee_margin"]
+
         m_cnt_total = int(client["meter_count"])
         a_cnt_total = int(client["account_count"])
         if uses_utilities:
@@ -398,15 +428,16 @@ def classify_manager_portfolio(
             reason_text = f"Automated Utilities active ({', '.join(util_parts)})"
         else:
             reason_text = "Basic Property Management (no registered meters or municipal accounts)"
-        if not client.get("owner_assigned", True):
-            reason_text += " · No registered owner linked yet"
+        if not client["owner_assigned"]:
+            reason_text += " · Unassigned (does not count toward Commercial qualification)"
 
         client_breakdown.append({
             "index": idx + 1,
-            "is_first_client": is_first,
+            "is_first_client": False,
             "client_key": client["client_key"],
             "label": client["label"],
-            "owner_assigned": bool(client.get("owner_assigned", True)),
+            "owner_assigned": bool(client["owner_assigned"]),
+            "counts_toward_commercial": bool(client["counts_toward_commercial"]),
             "owner_names": list(client.get("owner_names") or []),
             "property_ids": [p["id"] for p in client["properties"]],
             "property_names": [p["name"] for p in client["properties"]],
@@ -417,7 +448,11 @@ def classify_manager_portfolio(
             "tier": client_tier,
             "tier_label": client_tier_label,
             "classification_reason": reason_text,
-            "weight_pct": 100 if is_first else cfg.commercial_additional_rate_pct,
+            "discount_pct": discount_pct,
+            "discount_amount": discount_amount,
+            "discount_amount_display": format_tokens(discount_amount),
+            "discount_amount_2dp": f"{discount_amount:.2f}",
+            "discount_amount_local": format_local_amount(discount_amount, currency_code),
             "standard_tariff": standard_tariff,
             "standard_tariff_display": format_tokens(standard_tariff),
             "standard_tariff_2dp": f"{standard_tariff:.2f}",
@@ -426,16 +461,22 @@ def classify_manager_portfolio(
             "ait_charge_display": format_tokens(ait_charge),
             "ait_charge_2dp": f"{ait_charge:.2f}",
             "ait_charge_local": format_local_amount(ait_charge, currency_code),
-            "retained_portion": retained,
-            "retained_portion_display": format_tokens(retained),
-            "retained_portion_2dp": f"{retained:.2f}",
-            "retained_portion_local": format_local_amount(retained, currency_code),
+            "retained_portion": potential_margin,
+            "retained_portion_display": format_tokens(potential_margin),
+            "retained_portion_2dp": f"{potential_margin:.2f}",
+            "retained_portion_local": format_local_amount(potential_margin, currency_code),
+            "potential_franchisee_margin": potential_margin,
+            "potential_franchisee_margin_display": format_tokens(potential_margin),
+            "potential_franchisee_margin_2dp": f"{potential_margin:.2f}",
         })
 
     client_count = len(client_breakdown)
-    if client_count >= 2:
+    if qualifies_for_commercial:
         classification = "commercial"
         classification_label = "Commercial"
+    elif client_count >= 2:
+        classification = "standard_multi_client"
+        classification_label = "Standard Multi-Client"
     elif client_count == 1 and client_breakdown[0]["uses_utilities"]:
         classification = "comprehensive"
         classification_label = "Comprehensive"
@@ -443,10 +484,16 @@ def classify_manager_portfolio(
         classification = "basic"
         classification_label = "Basic"
 
+    total_standard = alloc["combined_standard"]
+    total_discount = alloc["total_discount"]
+    total_ait_charge = alloc["total_ait_charge"]
+    total_retained = alloc["total_potential_franchisee_margin"]
+
     # A newly registered manager with 0 properties yet classifies as Basic (50 tokens/month baseline).
     if client_count == 0:
         total_ait_charge = q2(cfg.basic_monthly_tokens)
         total_standard = q2(cfg.basic_monthly_tokens)
+        total_discount = Decimal("0.00")
         total_retained = Decimal("0.00")
 
     resolved_currency = (currency_code or "").strip().upper() or None
@@ -457,8 +504,18 @@ def classify_manager_portfolio(
         "classification": classification,
         "classification_label": classification_label,
         "independent_client_count": client_count,
+        "qualifying_client_count": qualifying_client_count,
         "property_count": len(props),
         "uses_utilities": any(c["uses_utilities"] for c in client_breakdown),
+        "qualifies_for_commercial": qualifies_for_commercial,
+        "commercial_qualifying_clients": cfg.commercial_qualifying_clients,
+        "commercial_discount_pct": cfg.commercial_discount_pct,
+        "applied_discount_pct": cfg.commercial_discount_pct if qualifies_for_commercial else 0,
+        "franchise": franchise,
+        "is_active_franchisee": franchise["is_active_franchisee"],
+        "programme_franchise_enabled": franchise["programme_franchise_enabled"],
+        "is_franchise_eligible": franchise["is_eligible_for_programme"],
+        "franchisee_number": franchise["franchisee_number"],
         "monthly_tariff": total_ait_charge,
         "monthly_tariff_display": format_tokens(total_ait_charge),
         "monthly_tariff_2dp": f"{total_ait_charge:.2f}",
@@ -467,12 +524,19 @@ def classify_manager_portfolio(
         "standard_total_display": format_tokens(total_standard),
         "standard_total_2dp": f"{total_standard:.2f}",
         "standard_total_local": format_local_amount(total_standard, resolved_currency),
+        "discount_total": total_discount,
+        "discount_total_display": format_tokens(total_discount),
+        "discount_total_2dp": f"{total_discount:.2f}",
+        "discount_total_local": format_local_amount(total_discount, resolved_currency),
         "retained_total": total_retained,
         "retained_total_display": format_tokens(total_retained),
         "retained_total_2dp": f"{total_retained:.2f}",
         "retained_total_local": format_local_amount(total_retained, resolved_currency),
+        "potential_franchisee_margin_total": total_retained,
+        "potential_franchisee_margin_total_display": format_tokens(total_retained),
+        "potential_franchisee_margin_total_2dp": f"{total_retained:.2f}",
         "clients": client_breakdown,
-        "anchor_client_key": effective_anchor_key,
+        "anchor_client_key": None,
         "config": cfg.to_dict(currency_code=resolved_currency),
     }
 
@@ -510,7 +574,8 @@ def utilities_activation_impact(manager_id: int, property_id: int, session=None)
         "after_total": after["monthly_tariff_display"],
         "before_classification": before["classification_label"],
         "after_classification": after["classification_label"],
-        "is_additional_commercial_client": bool(after_client and not after_client["is_first_client"]),
+        "qualifies_for_commercial": bool(after["qualifies_for_commercial"]),
+        "commercial_discount_pct": int(after["applied_discount_pct"]),
     }
 
 
@@ -692,10 +757,19 @@ def pm_admin_activity_register(reporting_month: Optional[str] = None, session=No
             "classification": summary["classification"],
             "classification_label": summary["classification_label"],
             "independent_client_count": summary["independent_client_count"],
+            "qualifying_client_count": summary["qualifying_client_count"],
+            "qualifies_for_commercial": summary["qualifies_for_commercial"],
+            "is_active_franchisee": summary["is_active_franchisee"],
+            "is_franchise_eligible": summary["is_franchise_eligible"],
+            "franchisee_number": summary["franchisee_number"],
             "property_count": summary["property_count"],
             "active_tenancy_count": active_tenancies,
             "registered_meter_count": meter_count,
             "municipal_bills_month": muni_bills_month,
+            "standard_total": summary["standard_total"],
+            "standard_total_display": summary["standard_total_display"],
+            "discount_total": summary["discount_total"],
+            "discount_total_display": summary["discount_total_display"],
             "monthly_tariff": summary["monthly_tariff"],
             "monthly_tariff_display": summary["monthly_tariff_display"],
             "available_balance": sub_state["available_balance"] if sub_state else Decimal("0.00"),
@@ -720,7 +794,7 @@ def get_pm_user_tariff_breakdown(user_id: int, session=None) -> Optional[dict]:
     """Read-only per-portfolio tariff breakdown for a PM user directly from the pricing engine.
 
     Never duplicates tariff calculation logic; reuses ``get_pm_subscription_state`` /
-    ``classify_manager_portfolio`` including persisted Commercial anchor history.
+    ``classify_manager_portfolio`` including live Franchise eligibility and configured thresholds.
     """
     if session is None:
         from app.extensions import db
@@ -750,18 +824,266 @@ def get_pm_user_tariff_breakdown(user_id: int, session=None) -> Optional[dict]:
         "classification": summary["classification"],
         "classification_label": summary["classification_label"],
         "independent_client_count": int(summary["independent_client_count"]),
+        "qualifying_client_count": int(summary["qualifying_client_count"]),
+        "qualifies_for_commercial": bool(summary["qualifies_for_commercial"]),
+        "commercial_qualifying_clients": int(summary["commercial_qualifying_clients"]),
+        "commercial_discount_pct": int(summary["commercial_discount_pct"]),
+        "applied_discount_pct": int(summary["applied_discount_pct"]),
+        "franchise": summary["franchise"],
+        "is_active_franchisee": bool(summary["is_active_franchisee"]),
+        "programme_franchise_enabled": bool(summary["programme_franchise_enabled"]),
+        "is_franchise_eligible": bool(summary["is_franchise_eligible"]),
+        "franchisee_number": summary.get("franchisee_number"),
         "property_count": int(summary["property_count"]),
         "total_meter_count": sum(int(c["meter_count"]) for c in clients),
         "total_account_count": sum(int(c["account_count"]) for c in clients),
         "standard_total": summary["standard_total"],
         "standard_total_display": summary["standard_total_display"],
         "standard_total_2dp": summary.get("standard_total_2dp", f"{summary['standard_total']:.2f}"),
+        "discount_total": summary["discount_total"],
+        "discount_total_display": summary["discount_total_display"],
+        "discount_total_2dp": summary.get("discount_total_2dp", f"{summary['discount_total']:.2f}"),
         "monthly_tariff": summary["monthly_tariff"],
         "monthly_tariff_display": summary["monthly_tariff_display"],
         "monthly_tariff_2dp": summary.get("monthly_tariff_2dp", f"{summary['monthly_tariff']:.2f}"),
         "retained_total": summary["retained_total"],
         "retained_total_2dp": summary.get("retained_total_2dp", f"{summary['retained_total']:.2f}"),
+        "potential_franchisee_margin_total": summary["potential_franchisee_margin_total"],
+        "potential_franchisee_margin_total_2dp": summary.get(
+            "potential_franchisee_margin_total_2dp",
+            f"{summary['retained_total']:.2f}",
+        ),
         "available_balance_display": sub_state["available_balance_display"] if sub_state else "0",
+        "subscription_status": sub_state["status"] if sub_state else "not_commenced",
         "subscription_status_label": sub_state["status_label"] if sub_state else "Not Commenced",
         "clients": clients,
     }
+
+
+def render_pm_activity_register_pdf(register_data: dict, *, generated_at=None) -> bytes:
+    """Render the Property Management Activity Register as a landscape A4 PDF via ReportLab."""
+    from datetime import datetime, timezone
+    from xml.sax.saxutils import escape as xml_escape
+
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    try:
+        from app.program_subscriptions import billing_now
+        gen_dt = billing_now(generated_at) if generated_at is not None else billing_now()
+    except Exception:
+        gen_dt = generated_at or datetime.now(timezone.utc)
+
+    reporting_month = str(register_data.get("reporting_month") or "")
+    rows = list(register_data.get("rows") or [])
+    total_users = len(rows)
+    total_clients = sum(int(r.get("independent_client_count") or 0) for r in rows)
+    total_properties = sum(int(r.get("property_count") or 0) for r in rows)
+    total_monthly_tariffs = q2(sum((q2(r.get("monthly_tariff") or Decimal("0.00")) for r in rows), Decimal("0.00")))
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=landscape(A4),
+        leftMargin=10 * mm,
+        rightMargin=10 * mm,
+        topMargin=11 * mm,
+        bottomMargin=11 * mm,
+        title=f"Property Management Activity Register ({reporting_month})",
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "PMRegTitle",
+        parent=styles["Heading1"],
+        fontSize=14,
+        leading=17,
+        textColor=colors.HexColor("#0f172a"),
+        spaceAfter=2,
+    )
+    meta_style = ParagraphStyle(
+        "PMRegMeta",
+        parent=styles["Normal"],
+        fontSize=8.5,
+        leading=12,
+        textColor=colors.HexColor("#334155"),
+    )
+    cell_style = ParagraphStyle(
+        "PMRegCell",
+        parent=styles["Normal"],
+        fontSize=7.2,
+        leading=9.2,
+        textColor=colors.HexColor("#0f172a"),
+    )
+    cell_sub_style = ParagraphStyle(
+        "PMRegCellSub",
+        parent=styles["Normal"],
+        fontSize=6.6,
+        leading=8.5,
+        textColor=colors.HexColor("#475569"),
+    )
+    hdr_style = ParagraphStyle(
+        "PMRegHdr",
+        parent=styles["Normal"],
+        fontSize=7.0,
+        leading=8.8,
+        fontName="Helvetica-Bold",
+        textColor=colors.white,
+    )
+
+    elements = [
+        Paragraph("Property Management Activity Register", title_style),
+        Paragraph(
+            f"<b>Municipal Bill Reporting Month:</b> {xml_escape(reporting_month)} &nbsp;&nbsp;|&nbsp;&nbsp; "
+            f"<b>Generated:</b> {gen_dt.strftime('%d %b %Y, %H:%M SAST')} &nbsp;&nbsp;|&nbsp;&nbsp; "
+            f"<b>Scope:</b> Read-only administrative monitoring register (counts do not trigger separate charges)",
+            meta_style,
+        ),
+        Spacer(1, 4 * mm),
+    ]
+
+    kpi_table = Table(
+        [
+            ["Registered PM Users", "Total Independent Clients", "Total Active Properties", "Combined Monthly Tariffs"],
+            [str(total_users), str(total_clients), str(total_properties), f"{format_tokens(total_monthly_tariffs)} tokens"],
+        ],
+        colWidths=[69.25 * mm] * 4,
+    )
+    kpi_table.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f1f5f9")),
+            ("BACKGROUND", (0, 1), (0, 1), colors.HexColor("#ffffff")),
+            ("BACKGROUND", (1, 1), (1, 1), colors.HexColor("#eff6ff")),
+            ("BACKGROUND", (2, 1), (2, 1), colors.HexColor("#ecfdf5")),
+            ("BACKGROUND", (3, 1), (3, 1), colors.HexColor("#f5f3ff")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#334155")),
+            ("TEXTCOLOR", (0, 1), (-1, 1), colors.HexColor("#0f172a")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 7.5),
+            ("FONTSIZE", (0, 1), (-1, 1), 10),
+            ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+            ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#e2e8f0")),
+            ("TOPPADDING", (0, 0), (-1, -1), 4.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ])
+    )
+    elements.append(kpi_table)
+    elements.append(Spacer(1, 4 * mm))
+
+    headers = [
+        Paragraph("Registered User", hdr_style),
+        Paragraph("Classification", hdr_style),
+        Paragraph("Clients", hdr_style),
+        Paragraph("Props", hdr_style),
+        Paragraph("Tenants", hdr_style),
+        Paragraph("Meters", hdr_style),
+        Paragraph(f"Muni Bills<br/>({xml_escape(reporting_month)})", hdr_style),
+        Paragraph("Monthly Tariff", hdr_style),
+        Paragraph("Wallet Balance", hdr_style),
+        Paragraph("Commenced", hdr_style),
+        Paragraph("Last Deduction", hdr_style),
+        Paragraph("Next Renewal", hdr_style),
+        Paragraph("Subscription Status", hdr_style),
+        Paragraph("Shortfall", hdr_style),
+    ]
+    # Total usable landscape width: 297 - 20 = 277 mm
+    col_widths = [
+        44 * mm,  # Registered User
+        25 * mm,  # Classification
+        12 * mm,  # Clients
+        11 * mm,  # Props
+        13 * mm,  # Tenants
+        12 * mm,  # Meters
+        17 * mm,  # Muni Bills
+        22 * mm,  # Monthly Tariff
+        22 * mm,  # Wallet Balance
+        19 * mm,  # Commenced
+        19 * mm,  # Last Deduction
+        19 * mm,  # Next Renewal
+        24 * mm,  # Subscription Status
+        18 * mm,  # Shortfall
+    ]
+
+    table_data = [headers]
+    style_cmds = [
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (2, 1), (8, -1), "RIGHT"),
+        ("ALIGN", (13, 1), (13, -1), "RIGHT"),
+        ("FONTSIZE", (0, 1), (-1, -1), 7.2),
+        ("TEXTCOLOR", (0, 1), (-1, -1), colors.HexColor("#0f172a")),
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#94a3b8")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#e2e8f0")),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), 3.5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 3.5),
+    ]
+
+    cls_bg = {
+        "commercial": colors.HexColor("#e0e7ff"),
+        "standard_multi_client": colors.HexColor("#e0f2fe"),
+        "comprehensive": colors.HexColor("#ffedd5"),
+        "basic": colors.HexColor("#f1f5f9"),
+    }
+    st_bg = {
+        "active": colors.HexColor("#d1fae5"),
+        "grace_period": colors.HexColor("#fef3c7"),
+        "suspended": colors.HexColor("#ffe4e6"),
+        "not_commenced": colors.HexColor("#f1f5f9"),
+    }
+
+    if rows:
+        for row_idx, r in enumerate(rows, start=1):
+            if row_idx % 2 == 0:
+                style_cmds.append(("BACKGROUND", (0, row_idx), (-1, row_idx), colors.HexColor("#f8fafc")))
+            c_key = str(r.get("classification") or "basic")
+            s_key = str(r.get("subscription_status") or "not_commenced")
+            style_cmds.append(("BACKGROUND", (1, row_idx), (1, row_idx), cls_bg.get(c_key, colors.HexColor("#f1f5f9"))))
+            style_cmds.append(("BACKGROUND", (12, row_idx), (12, row_idx), st_bg.get(s_key, colors.HexColor("#f1f5f9"))))
+
+            name_html = f"<b>{xml_escape(str(r.get('user_name') or ''))}</b>"
+            if r.get("user_email"):
+                name_html += f"<br/><font size='6.3' color='#475569'>{xml_escape(str(r['user_email']))}</font>"
+            comm_str = r["commencement_date"].strftime("%d %b %Y") if r.get("commencement_date") else "—"
+            last_str = r["last_deduction_at"].strftime("%d %b %Y") if r.get("last_deduction_at") else "—"
+            next_str = r["next_renewal_date"].strftime("%d %b %Y") if r.get("next_renewal_date") else "—"
+            sf = q2(r.get("shortfall") or Decimal("0.00"))
+            sf_str = f"{r.get('shortfall_display')} tkn" if sf > 0 else "—"
+
+            table_data.append([
+                Paragraph(name_html, cell_style),
+                Paragraph(f"<b>{xml_escape(str(r.get('classification_label') or 'Basic'))}</b>", cell_style),
+                str(int(r.get("independent_client_count") or 0)),
+                str(int(r.get("property_count") or 0)),
+                str(int(r.get("active_tenancy_count") or 0)),
+                str(int(r.get("registered_meter_count") or 0)),
+                str(int(r.get("municipal_bills_month") or 0)),
+                f"{r.get('monthly_tariff_display', '0')} tkn",
+                f"{r.get('available_balance_display', '0')} tkn",
+                comm_str,
+                last_str,
+                next_str,
+                Paragraph(f"<b>{xml_escape(str(r.get('subscription_status_label') or 'Not Commenced'))}</b>", cell_style),
+                sf_str,
+            ])
+    else:
+        table_data.append([
+            Paragraph("No registered Property Management users found for this reporting period.", cell_sub_style),
+            "", "", "", "", "", "", "", "", "", "", "", "", "",
+        ])
+        style_cmds.append(("SPAN", (0, 1), (-1, 1)))
+        style_cmds.append(("ALIGN", (0, 1), (-1, 1), "CENTER"))
+
+    reg_table = Table(table_data, colWidths=col_widths, repeatRows=1)
+    reg_table.setStyle(TableStyle(style_cmds))
+    elements.append(reg_table)
+
+    doc.build(elements)
+    return buf.getvalue()

@@ -162,6 +162,35 @@ class PMMonthlySubscriptionTests(unittest.TestCase):
             db.session.execute(text(f"CREATE TEMP SEQUENCE {s} START WITH 1"))
             db.session.execute(text(f"ALTER TABLE pg_temp.{q} ALTER COLUMN id SET DEFAULT nextval('pg_temp.{s}')"))
 
+        # Ensure pg_temp.franchise_registration exists for Franchise-gated Commercial tests
+        if not db.session.execute(text("SELECT to_regclass('pg_temp.franchise_registration')")).scalar():
+            db.session.execute(
+                text("""
+                    CREATE TEMP TABLE franchise_registration (
+                        id SERIAL PRIMARY KEY,
+                        email VARCHAR(254) NOT NULL,
+                        user_id INTEGER,
+                        status VARCHAR(16) NOT NULL DEFAULT 'Invited',
+                        full_name VARCHAR(160),
+                        cellphone VARCHAR(20),
+                        occupation VARCHAR(160),
+                        identity_ciphertext TEXT,
+                        address_ciphertext TEXT,
+                        identity_digest VARCHAR(64),
+                        invitation_digest VARCHAR(64),
+                        invitation_expires_at TIMESTAMPTZ,
+                        invitation_sent_at TIMESTAMPTZ,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        submitted_at TIMESTAMPTZ,
+                        reviewed_at TIMESTAMPTZ,
+                        created_by INTEGER NOT NULL,
+                        reviewed_by INTEGER,
+                        franchisee_number VARCHAR(32),
+                        history JSON NOT NULL DEFAULT '[]'::json
+                    )
+                """)
+            )
+
         # Add unique & check constraints matching production ait_sub_002
         db.session.execute(
             text("""
@@ -199,6 +228,8 @@ class PMMonthlySubscriptionTests(unittest.TestCase):
                 VALUES
                     ('billing', 'pm_basic_monthly_tokens', 50),
                     ('billing', 'pm_comprehensive_monthly_tokens', 75),
+                    ('billing', 'pm_commercial_qualifying_clients', 3),
+                    ('billing', 'pm_commercial_discount_pct', 50),
                     ('billing', 'pm_commercial_additional_rate_pct', 50),
                     ('billing', 'pm_minimum_topup_tokens', 50);
 
@@ -364,40 +395,59 @@ class PMMonthlySubscriptionTests(unittest.TestCase):
         self.assertEqual(r2["tariff_tokens"], Decimal("75.00"))
         self.assertEqual(r2["new_balance"], Decimal("25.00"))
 
-        # Commercial weighted fractional test (Section 2 exact example on Manager 11):
-        # Client A (Basic 50), Client B (Comp 37.50), Client C (Basic 25), Client D (Comp 37.50) => 150.00 total
-        # First test 2-client fractional 87.50: Client A Basic (50) + Client B Comp (37.50) = 87.50
+        # Commercial Growth Incentive fractional test (Franchise-gated) on Manager 11:
+        # Activate PM Franchise programme & register Manager 11 as active Franchisee
+        from app.franchisees import set_franchise_programme_enabled
+        set_franchise_programme_enabled("billing", True, session=db.session)
+        db.session.execute(
+            text("""
+                INSERT INTO franchise_registration (
+                    email, user_id, status, full_name, cellphone, address_ciphertext,
+                    created_at, submitted_at, reviewed_at, created_by, reviewed_by,
+                    franchisee_number, history
+                )
+                VALUES (
+                    'mgr2@ait.test', 11, 'Approved', 'Manager Two', '0820001111', 'enc:addr',
+                    CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1, 1,
+                    'FR-0011', CAST(:hist AS json)
+                )
+            """),
+            {"hist": json.dumps([{"action": "approved", "actor_id": 1}])},
+        )
+        db.session.commit()
+
+        # 3 Comprehensive clients (75 + 75 + 75 = 225.00 standard) -> 50% Commercial discount = 112.50 fractional debit!
         self._credit_wallet(11, Decimal("200.00"), "Paystack token purchase", datetime(2026, 12, 8, 9, 0))
-        self._add_property_with_owner(11, "CA-1", "Client A", "UK-A", with_meter=False)
+        self._add_property_with_owner(11, "CA-1", "Client A", "UK-A", with_meter=True)
         self._add_property_with_owner(11, "CB-1", "Client B", "UK-B", with_meter=True)
+        self._add_property_with_owner(11, "CC-1", "Client C", "UK-C", with_meter=True)
         r_frac = commence_pm_subscription_on_first_property(11, as_of_date=date(2026, 12, 8), session=db.session)
         self.assertEqual(r_frac["outcome"], "paid")
-        self.assertEqual(r_frac["tariff_tokens"], Decimal("87.50"))
-        self.assertEqual(r_frac["new_balance"], Decimal("112.50"))
+        self.assertEqual(r_frac["tariff_tokens"], Decimal("112.50"))
+        self.assertEqual(r_frac["new_balance"], Decimal("87.50"))
 
-        # Add Client C (Basic 25.00) + Client D (Comp 37.50) -> next renewal total = 150.00, full client total = 250.00, margin = 100.00
-        self._add_property_with_owner(11, "CC-1", "Client C", "UK-C", with_meter=False)
-        self._add_property_with_owner(11, "CD-1", "Client D", "UK-D", with_meter=True)
+        # Add Client D (Basic 50) -> 4 clients combined 275.00 -> 50% discount = 137.50 AIT deduction, 137.50 potential margin
+        self._add_property_with_owner(11, "CD-1", "Client D", "UK-D", with_meter=False)
         self._credit_wallet(11, Decimal("100.00"), "Paystack token purchase", datetime(2027, 1, 5, 9, 0))
         r_comm = process_user_subscription(11, as_of_date=date(2027, 1, 8), session=db.session)
         self.assertEqual(r_comm["outcome"], "paid")
-        self.assertEqual(r_comm["tariff_tokens"], Decimal("150.00"))
-        self.assertEqual(r_comm["new_balance"], Decimal("62.50"))
+        self.assertEqual(r_comm["tariff_tokens"], Decimal("137.50"))
+        self.assertEqual(r_comm["new_balance"], Decimal("50.00"))
 
         # Verify frozen portfolio snapshot for future Franchisee client SOAs
         snap_row = db.session.execute(
             text("SELECT tariff_tokens, standard_total_tokens, retained_margin_tokens, portfolio_snapshot_json FROM ait_program_subscription_period WHERE user_id = 11 AND period_key = '2027-01-08'")
         ).mappings().first()
-        self.assertEqual(snap_row["tariff_tokens"], Decimal("150.00"))
-        self.assertEqual(snap_row["standard_total_tokens"], Decimal("250.00"))
-        self.assertEqual(snap_row["retained_margin_tokens"], Decimal("100.00"))
+        self.assertEqual(snap_row["tariff_tokens"], Decimal("137.50"))
+        self.assertEqual(snap_row["standard_total_tokens"], Decimal("275.00"))
+        self.assertEqual(snap_row["retained_margin_tokens"], Decimal("137.50"))
         psnap = json.loads(snap_row["portfolio_snapshot_json"])
         self.assertEqual(len(psnap["clients"]), 4)
-        self.assertEqual(psnap["clients"][1]["full_client_tariff"], "75.00")
-        self.assertEqual(psnap["clients"][1]["ait_deduction"], "37.50")
-        self.assertEqual(psnap["clients"][1]["franchisee_margin"], "37.50")
+        self.assertEqual(psnap["clients"][0]["full_client_tariff"], "75.00")
+        self.assertEqual(psnap["clients"][0]["ait_deduction"], "37.50")
+        self.assertEqual(psnap["clients"][0]["franchisee_margin"], "37.50")
 
-        # Mutate Admin tariff later (Basic 50 -> 60): historical period snapshot MUST remain immutable at 50.00 / 87.50
+        # Mutate Admin tariff later (Basic 50 -> 60): historical period snapshot MUST remain immutable at 50.00 / 112.50
         db.session.execute(text("UPDATE universal_token_tariff SET base_token_cost = 60 WHERE program_slug = 'billing' AND action_name = 'pm_basic_monthly_tokens'"))
         db.session.commit()
         hist_tariff = db.session.execute(
@@ -440,24 +490,25 @@ class PMMonthlySubscriptionTests(unittest.TestCase):
 
         set_pm_monthly_billing_enabled(True, actor_email="admin@ait.test", as_of_date=date(2026, 12, 8), session=db.session)
         self._credit_wallet(10, Decimal("200.00"))
-        pid_a = self._add_property_with_owner(10, "Alpha", "Client A", "ANCH-A", with_meter=True)   # Comp 75 (anchor)
-        pid_b = self._add_property_with_owner(10, "Beta", "Client B", "ANCH-B", with_meter=False)  # Basic 50 * 50% = 25
+        pid_a = self._add_property_with_owner(10, "Alpha", "Client A", "ANCH-A", with_meter=True)   # Comp 75
+        self._add_property_with_owner(10, "Beta", "Client B", "ANCH-B", with_meter=False)           # Basic 50
+        # Ordinary user with 2 clients pays 100% combined standard tariff (75 + 50 = 125.00)
         res = commence_pm_subscription_on_first_property(10, as_of_date=date(2026, 12, 8), session=db.session)
-        self.assertEqual(res["tariff_tokens"], Decimal("100.00"))  # 75 + 25
+        self.assertEqual(res["tariff_tokens"], Decimal("125.00"))
 
-        # Archive Client A -> Client B becomes deterministic replacement anchor (Basic 50.00)
+        # Archive Client A -> Client B remains alone (Basic 50.00 effective at next renewal; cycle NOT reset)
         db.session.execute(text("UPDATE bil_property SET is_archived = TRUE WHERE id = :p"), {"p": pid_a})
         db.session.commit()
         notice = sync_pm_portfolio_anchor_and_notice(10, session=db.session)
         self.assertIsNotNone(notice)
         self.assertEqual(notice["upcoming_tariff"], Decimal("50.00"))
 
-        # Reactivate Client A -> Client A retains historical anchor priority so tariff returns to 100.00 (NOT gamed to 87.50!)
+        # Reactivate Client A -> order-independent standard combined tariff returns cleanly to 125.00
         db.session.execute(text("UPDATE bil_property SET is_archived = FALSE WHERE id = :p"), {"p": pid_a})
         db.session.commit()
         sync_pm_portfolio_anchor_and_notice(10, session=db.session)
         st = get_pm_subscription_state(10, as_of_date=date(2026, 12, 15), session=db.session)
-        self.assertEqual(st["upcoming_tariff"], Decimal("100.00"))
+        self.assertEqual(st["upcoming_tariff"], Decimal("125.00"))
         self.assertEqual(st["next_renewal_date"], date(2027, 1, 8))  # Cycle NOT reset
 
     def test_05_insufficient_balance_grace_readonly_enforcement_and_two_tier_restoration(self):
@@ -888,11 +939,9 @@ class PMMonthlySubscriptionTests(unittest.TestCase):
             self.assertIn("Comprehensive", b_html, url)
             self.assertIn("Automated Utilities active", b_html, url)
             self.assertIn("75.00", b_html, url)
-            self.assertIn("100%", b_html, url)
-            self.assertIn("50%", b_html, url)
-            self.assertIn("37.50", b_html, url)
+            self.assertIn("0%", b_html, url)
+            self.assertIn("0.00 tokens", b_html, url)
             self.assertIn("150.00", b_html, url)
-            self.assertIn("112.50", b_html, url)
             self.assertIn(f'href="{expected_close}"', b_html, url)
 
         # 4. Unlisted / invalid user_id does not open breakdown panel

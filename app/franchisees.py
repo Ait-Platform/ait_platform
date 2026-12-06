@@ -344,6 +344,122 @@ def is_franchise_enabled(slug, explicit=None, name=None):
     return _is_default_franchise_programme(slug, name=name)
 
 
+def _history_is_suspended(history) -> bool:
+    """Mirror FranchiseeRegistration.is_suspended for both ORM and raw JSON rows."""
+    if not history:
+        return False
+    if isinstance(history, str):
+        import json
+        try:
+            history = json.loads(history)
+        except Exception:
+            return False
+    if not isinstance(history, list):
+        return False
+    for event in reversed(history):
+        if isinstance(event, dict) and event.get('action') in {'suspended', 'reinstated'}:
+            return event['action'] == 'suspended'
+    return False
+
+
+def get_user_franchise_eligibility(user_id: int, program_slug: str, session=None) -> dict:
+    """Authoritative server-side Franchise registration & programme eligibility check.
+
+    Reuses the existing Franchise registration table (``franchise_registration``, falling
+    back to legacy ``ait_franchisee_registration`` if present) and central programme
+    authorisation in ``system_settings`` (``franchise_enabled_<slug>``). Never mutates data.
+    """
+    sess = session or db.session
+    slug = _norm_slug(program_slug)
+    default_result = {
+        "has_registration": False,
+        "registration_id": None,
+        "franchisee_number": None,
+        "registration_status": None,
+        "is_suspended": False,
+        "is_active_franchisee": False,
+        "programme_franchise_enabled": False,
+        "is_eligible_for_programme": False,
+    }
+    if user_id is None:
+        return default_result
+
+    try:
+        with sess.begin_nested():
+            explicit = franchise_programme_settings(session=sess)
+            programme_enabled = bool(is_franchise_enabled(slug, explicit=explicit))
+    except Exception:
+        programme_enabled = False
+    default_result["programme_franchise_enabled"] = programme_enabled
+
+    table_name = None
+    try:
+        with sess.begin_nested():
+            canonical = sess.execute(text("SELECT to_regclass('franchise_registration')")).scalar()
+            if canonical:
+                table_name = "franchise_registration"
+            else:
+                legacy = sess.execute(text("SELECT to_regclass('ait_franchisee_registration')")).scalar()
+                if legacy:
+                    table_name = "ait_franchisee_registration"
+    except Exception:
+        table_name = None
+
+    if not table_name:
+        return default_result
+
+    row = None
+    try:
+        with sess.begin_nested():
+            row = sess.execute(
+                text(f"""
+                    SELECT id, user_id, email, status, franchisee_number, history
+                      FROM {table_name}
+                     WHERE user_id = :uid
+                     LIMIT 1
+                """),
+                {"uid": int(user_id)},
+            ).mappings().first()
+
+            if row is None:
+                user_email = sess.execute(
+                    text('SELECT email FROM "user" WHERE id = :uid LIMIT 1'),
+                    {"uid": int(user_id)},
+                ).scalar()
+                if user_email and str(user_email).strip():
+                    matches = sess.execute(
+                        text(f"""
+                            SELECT id, user_id, email, status, franchisee_number, history
+                              FROM {table_name}
+                             WHERE user_id IS NULL
+                               AND lower(trim(email)) = lower(trim(:email))
+                             LIMIT 2
+                        """),
+                        {"email": str(user_email).strip()},
+                    ).mappings().all()
+                    if len(matches) == 1:
+                        row = matches[0]
+    except Exception:
+        return default_result
+
+    if row is None:
+        return default_result
+
+    status = str(row["status"] or "").strip() or None
+    is_suspended = _history_is_suspended(row.get("history"))
+    is_active = bool(status == "Approved" and not is_suspended)
+    return {
+        "has_registration": True,
+        "registration_id": int(row["id"]),
+        "franchisee_number": row.get("franchisee_number"),
+        "registration_status": status,
+        "is_suspended": is_suspended,
+        "is_active_franchisee": is_active,
+        "programme_franchise_enabled": programme_enabled,
+        "is_eligible_for_programme": bool(is_active and programme_enabled),
+    }
+
+
 def set_franchise_programme_enabled(slug, enabled, session=None):
     sess = session or db.session
     if not sess.execute(text("SELECT to_regclass('system_settings')")).scalar():

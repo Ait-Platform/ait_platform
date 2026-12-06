@@ -38,8 +38,9 @@ SLUG_TO_CANONICAL: Dict[str, str] = {
 HUMAN_ACTION_LABELS: Dict[str, str] = {
     "pm_basic_monthly_tokens": "Basic monthly tariff",
     "pm_comprehensive_monthly_tokens": "Comprehensive monthly tariff",
-    "pm_commercial_additional_rate_pct": "Commercial additional client rate (%)",
-    "pm_minimum_topup_tokens": "Minimum wallet top-up",
+    "pm_commercial_qualifying_clients": "Commercial qualifying client count",
+    "pm_commercial_discount_pct": "Commercial discount percentage",
+    "pm_minimum_topup_tokens": "Minimum token top-up",
     "ledger_entry": "Cashbook entry",
     "save_transaction": "Save transaction",
     "enquiry_intake": "Enquiry intake",
@@ -102,7 +103,9 @@ def _subject_name_map(session) -> Dict[str, str]:
 def _tariff_unit_and_bounds(tariff: TokenTariff) -> Tuple[str, int, Optional[int]]:
     slug = (tariff.program_slug or "").strip().lower()
     action = (tariff.action_name or "").strip()
-    if slug == "billing" and action == "pm_commercial_additional_rate_pct":
+    if slug == "billing" and action == "pm_commercial_qualifying_clients":
+        return "Clients", 2, None
+    if slug == "billing" and action == "pm_commercial_discount_pct":
         return "%", 0, 100
     if slug == "billing" and action == "pm_minimum_topup_tokens":
         return "Tokens", 1, None
@@ -255,10 +258,14 @@ def save_programme_workspace(selected_key: str, form_data, session) -> Tuple[boo
         min_val = row["min_value"]
         max_val = row["max_value"]
         if parsed < min_val:
-            if row["kind"] == "tariff" and row["label"].lower().startswith("minimum wallet top-up"):
-                return False, "danger", "Minimum wallet top-up must be at least 1 token."
+            if row["kind"] == "tariff" and row["label"].lower().startswith("minimum token top-up"):
+                return False, "danger", "Minimum token top-up must be at least 1 token."
+            if row["kind"] == "tariff" and row["label"].lower().startswith("commercial qualifying client"):
+                return False, "danger", "Commercial qualifying client count must be at least 2."
             return False, "danger", f"{row['label']} must be at least {min_val}."
         if max_val is not None and parsed > max_val:
+            if row["unit"] == "%":
+                return False, "danger", f"{row['label']} must be between {min_val}% and {max_val}%."
             return False, "danger", f"{row['label']} must be between {min_val} and {max_val}."
 
         if row["kind"] == "bonus":

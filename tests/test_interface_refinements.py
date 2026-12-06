@@ -169,6 +169,8 @@ class InterfaceRefinementsTests(unittest.TestCase):
             VALUES
               ('billing', 'pm_basic_monthly_tokens', 50),
               ('billing', 'pm_comprehensive_monthly_tokens', 75),
+              ('billing', 'pm_commercial_qualifying_clients', 3),
+              ('billing', 'pm_commercial_discount_pct', 50),
               ('billing', 'pm_commercial_additional_rate_pct', 50),
               ('billing', 'pm_minimum_topup_tokens', 50),
               ('billing', 'pm_basic_registration_fee', 50),
@@ -396,13 +398,16 @@ class InterfaceRefinementsTests(unittest.TestCase):
                 "Complimentary registration tokens",
                 "Basic monthly tariff",
                 "Comprehensive monthly tariff",
-                "Commercial additional client rate (%)",
-                "Minimum wallet top-up",
+                "Commercial qualifying client count",
+                "Commercial discount percentage",
+                "Minimum token top-up",
             ],
         )
         for tech_key in (
             "pm_basic_monthly_tokens",
             "pm_comprehensive_monthly_tokens",
+            "pm_commercial_qualifying_clients",
+            "pm_commercial_discount_pct",
             "pm_commercial_additional_rate_pct",
             "pm_minimum_topup_tokens",
             "pm_basic_registration_fee",
@@ -413,7 +418,7 @@ class InterfaceRefinementsTests(unittest.TestCase):
         self.assertEqual(len(pm_doc.xpath("//button[@id='tariff-workspace-save']")), 1)
         self.assertEqual(pm_doc.xpath("//a[@id='tariff-workspace-close']/@href")[0], "/admin/tariffs")
 
-        # 4) Validation rejects invalid commercial rate (>100) and invalid minimum top-up (<1) without modifying DB
+        # 4) Validation rejects invalid commercial discount (>100) and invalid threshold (<2) without modifying DB
         pm_bonus_id = db.session.execute(text("SELECT id FROM universal_signup_bonus WHERE program_slug = 'billing'")).scalar()
         pm_tariffs = dict(
             db.session.execute(
@@ -430,7 +435,7 @@ class InterfaceRefinementsTests(unittest.TestCase):
                 "action": "save_workspace",
                 "programme": "billing",
                 f"bonus_{pm_bonus_id}": "50",
-                f"tariff_{pm_tariffs['pm_commercial_additional_rate_pct']}": "150",
+                f"tariff_{pm_tariffs['pm_commercial_discount_pct']}": "150",
             },
             follow_redirects=False,
         )
@@ -438,7 +443,7 @@ class InterfaceRefinementsTests(unittest.TestCase):
         self.assertIn("programme=billing", bad_pct.location)
         # Value unchanged in DB
         self.assertEqual(
-            db.session.execute(text("SELECT base_token_cost FROM universal_token_tariff WHERE id = :i"), {"i": pm_tariffs["pm_commercial_additional_rate_pct"]}).scalar(),
+            db.session.execute(text("SELECT base_token_cost FROM universal_token_tariff WHERE id = :i"), {"i": pm_tariffs["pm_commercial_discount_pct"]}).scalar(),
             50,
         )
 
@@ -452,7 +457,8 @@ class InterfaceRefinementsTests(unittest.TestCase):
                 f"bonus_{pm_bonus_id}": "60",
                 f"tariff_{pm_tariffs['pm_basic_monthly_tokens']}": "55",
                 f"tariff_{pm_tariffs['pm_comprehensive_monthly_tokens']}": "80",
-                f"tariff_{pm_tariffs['pm_commercial_additional_rate_pct']}": "45",
+                f"tariff_{pm_tariffs['pm_commercial_qualifying_clients']}": "4",
+                f"tariff_{pm_tariffs['pm_commercial_discount_pct']}": "45",
                 f"tariff_{pm_tariffs['pm_minimum_topup_tokens']}": "55",
                 f"tariff_{budget_tid}": "999",  # tampered foreign programme field MUST be ignored!
             },

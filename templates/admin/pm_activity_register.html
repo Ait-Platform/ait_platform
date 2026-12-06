@@ -11,18 +11,73 @@
 {% block admin_outer_classes %}mx-auto w-full max-w-none py-2 px-0{% endblock %}
 
 {% block admin_content %}
+<style>
+  @media print {
+    @page { size: A4 landscape; margin: 10mm; }
+    .no-print { display: none !important; }
+  }
+</style>
 <div class="space-y-6">
-  <div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-    <p class="text-[15px] text-slate-800 max-w-4xl">
-      Read-only administrative monitoring register for Property Management users.
-      Property, tenancy, meter, and municipal bill counts are for <strong>administrative monitoring only</strong> and do not trigger separate charges.
-      Click a registered user's name to inspect their portfolio tariff breakdown.
-    </p>
-    <form method="get" action="{{ url_for('admin_bp.pm_activity_register') }}" class="flex items-center gap-2 shrink-0">
-      <label for="reporting-month" class="text-sm font-semibold text-slate-800 whitespace-nowrap">Reporting Month</label>
-      <input id="reporting-month" type="month" name="month" value="{{ reporting_month }}" class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900" style="width: auto;">
-      <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition-colors">
-        View
+  <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3 no-print">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <p class="text-[15px] text-slate-800 max-w-4xl">
+        Read-only administrative monitoring register for Property Management users.
+        Property, tenancy, meter, and municipal bill counts are for <strong>administrative monitoring only</strong> and do not trigger separate charges.
+        Click a registered user's name to inspect their portfolio tariff breakdown.
+      </p>
+      <form method="get" action="{{ url_for('admin_bp.pm_activity_register') }}" class="flex flex-wrap items-center gap-2 shrink-0">
+        <label for="reporting-month" class="text-sm font-semibold text-slate-800 whitespace-nowrap">Municipal Bill Reporting Month</label>
+        <input id="reporting-month" type="month" name="month" value="{{ reporting_month }}" class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900" style="width: auto;">
+        <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition-colors">
+          View
+        </button>
+      </form>
+    </div>
+
+    <div id="pm-register-output-bar" class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
+      <span class="text-xs font-bold uppercase tracking-wider text-slate-700">Activity Register Output (Landscape)</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <a id="pm-register-preview-btn"
+           href="{{ url_for('admin_bp.pm_activity_register_preview', month=reporting_month) }}"
+           class="inline-flex items-center rounded-lg bg-slate-800 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-slate-900 transition-colors">
+          Preview
+        </a>
+        <button id="pm-register-print-btn"
+                type="button"
+                onclick="window.print()"
+                class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition-colors">
+          Print
+        </button>
+        <a id="pm-register-pdf-btn"
+           href="{{ url_for('admin_bp.pm_activity_register_pdf', month=reporting_month) }}"
+           class="inline-flex items-center rounded-lg border border-indigo-300 bg-indigo-50 px-3.5 py-1.5 text-sm font-semibold text-indigo-900 hover:bg-indigo-100 transition-colors">
+          Download PDF
+        </a>
+        <button id="pm-register-email-toggle"
+                type="button"
+                onclick="var f=document.getElementById('pm-register-email-form'); if(f){f.classList.toggle('hidden');}"
+                class="inline-flex items-center rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-1.5 text-sm font-semibold text-emerald-900 hover:bg-emerald-100 transition-colors">
+          Email
+        </button>
+      </div>
+    </div>
+
+    <form id="pm-register-email-form"
+          method="post"
+          action="{{ url_for('admin_bp.pm_activity_register_email') }}"
+          class="hidden flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="month" value="{{ reporting_month }}">
+      <label for="pm-register-recipient-email" class="text-sm font-semibold text-slate-800">Send Landscape PDF to:</label>
+      <input id="pm-register-recipient-email"
+             type="email"
+             name="recipient_email"
+             required
+             placeholder="admin@example.com"
+             value="{{ current_user.email if current_user and current_user.is_authenticated else '' }}"
+             class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 min-w-[260px]">
+      <button type="submit" class="rounded-lg bg-emerald-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors">
+        Send Email
       </button>
     </form>
   </div>
@@ -63,6 +118,7 @@
           <td class="px-4 py-3.5 whitespace-nowrap">
             <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold
               {% if row.classification == 'commercial' %}bg-indigo-100 text-indigo-900
+              {% elif row.classification == 'standard_multi_client' %}bg-sky-100 text-sky-900
               {% elif row.classification == 'comprehensive' %}bg-orange-100 text-orange-900
               {% else %}bg-slate-200 text-slate-800{% endif %}">
               {{ row.classification_label }}

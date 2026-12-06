@@ -419,8 +419,9 @@ class PMInternationalAndRefinementsTests(unittest.TestCase):
             "Complimentary registration tokens",
             "Basic monthly tariff",
             "Comprehensive monthly tariff",
-            "Commercial additional client rate (%)",
-            "Minimum wallet top-up",
+            "Commercial qualifying client count",
+            "Commercial discount percentage",
+            "Minimum token top-up",
         ):
             self.assertIn(active_label, tariffs_html)
         for hidden_key in (
@@ -429,6 +430,7 @@ class PMInternationalAndRefinementsTests(unittest.TestCase):
             "pm_comprehensive_registration_fee",
             "pm_basic_complimentary_tokens",
             "pm_comprehensive_complimentary_tokens",
+            "pm_commercial_additional_rate_pct",
         ):
             self.assertNotIn(hidden_key, tariffs_html)
         # Legacy DB rows were NOT physically deleted

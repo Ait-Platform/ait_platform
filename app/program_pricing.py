@@ -1,9 +1,19 @@
-"""Reusable three-tier programme pricing architecture (activated exclusively for Property Management).
+"""Reusable programme pricing architecture (activated exclusively for Property Management).
 
 Design principles:
 - Central Admin-configurable tariffs stored in existing ``universal_token_tariff``
   and ``universal_signup_bonus`` tables (zero database migrations).
-- Exact ``Decimal`` arithmetic throughout — never rounds fractional tariffs such as 37.50.
+- Exact ``Decimal`` arithmetic throughout — never rounds fractional tariffs such as 37.50
+  or 112.50, with deterministic cent-level residual allocation where odd discount
+  percentages apply.
+- Approved Commercial Growth Incentive policy (Franchise-gated):
+    * Basic & Comprehensive remain the underlying per-client service tariffs.
+    * Ordinary PM users pay 100% of their combined applicable Basic & Comprehensive
+      tariffs irrespective of client count.
+    * Qualifying Franchisees (active Franchise registration applicable to Property
+      Management AND at least ``commercial_qualifying_clients`` registered independent
+      clients, default 3) receive ``commercial_discount_pct`` (default 50%) across
+      their entire combined monthly tariff, including the first client.
 - Any AIT programme may register a ``ProgrammePricingDefinition`` specifying its own
   functional dividing line between Basic and Comprehensive; currently registered and
   activated exclusively for Property Management (``billing``).
@@ -19,6 +29,7 @@ from sqlalchemy import text
 
 
 TWO_PLACES = Decimal("0.01")
+ONE_CENT = Decimal("0.01")
 
 CURRENCY_SYMBOLS: Dict[str, str] = {
     "ZAR": "R",
@@ -81,7 +92,8 @@ class TierTariffConfig:
     complimentary_tokens_configured: bool
     basic_monthly_tokens: Decimal
     comprehensive_monthly_tokens: Decimal
-    commercial_additional_rate_pct: int
+    commercial_qualifying_clients: int
+    commercial_discount_pct: int
     minimum_topup_tokens: int
 
     @property
@@ -90,25 +102,101 @@ class TierTariffConfig:
         return self.complimentary_tokens
 
     @property
-    def additional_multiplier(self) -> Decimal:
-        return Decimal(self.commercial_additional_rate_pct) / Decimal(100)
+    def commercial_discount_rate(self) -> Decimal:
+        return Decimal(self.commercial_discount_pct) / Decimal(100)
 
     def standard_monthly_for(self, uses_comprehensive_feature: bool) -> Decimal:
         return q2(self.comprehensive_monthly_tokens if uses_comprehensive_feature else self.basic_monthly_tokens)
 
-    def weighted_monthly_for(self, uses_comprehensive_feature: bool, *, is_first_client: bool) -> Tuple[Decimal, Decimal, Decimal]:
-        """Return (standard_tariff, ait_charge, retained_portion) as exact Decimals."""
-        standard = self.standard_monthly_for(uses_comprehensive_feature)
-        if is_first_client:
-            return standard, standard, Decimal("0.00")
-        ait_charge = q2(standard * self.additional_multiplier)
-        retained = q2(standard - ait_charge)
-        return standard, ait_charge, retained
+    def allocate_commercial_charges(
+        self,
+        standard_items: List[Tuple[str, Decimal]],
+        *,
+        qualifies_for_commercial: bool,
+    ) -> dict:
+        """Compute exact Decimal totals and per-client allocations under the Commercial Growth Incentive.
+
+        Guarantees that ``sum(client.ait_charge) == total_ait_charge`` and
+        ``sum(client.discount_amount) == total_discount_amount`` to the exact cent,
+        including for odd discount percentages (e.g. 33%, 17%).
+        """
+        normalized: List[Tuple[str, Decimal]] = [(str(k), q2(amt)) for k, amt in standard_items]
+        combined_standard = q2(sum((amt for _, amt in normalized), Decimal("0.00")))
+
+        if not qualifies_for_commercial or self.commercial_discount_pct <= 0 or not normalized:
+            per_client: Dict[str, dict] = {}
+            for key, std in normalized:
+                per_client[key] = {
+                    "standard_tariff": std,
+                    "discount_pct": 0,
+                    "discount_amount": Decimal("0.00"),
+                    "ait_charge": std,
+                    "potential_franchisee_margin": Decimal("0.00"),
+                }
+            return {
+                "qualifies_for_commercial": bool(qualifies_for_commercial),
+                "discount_pct": self.commercial_discount_pct if qualifies_for_commercial else 0,
+                "combined_standard": combined_standard,
+                "total_discount": Decimal("0.00"),
+                "total_ait_charge": combined_standard,
+                "total_potential_franchisee_margin": Decimal("0.00"),
+                "per_client": per_client,
+            }
+
+        pct = int(self.commercial_discount_pct)
+        disc_rate = Decimal(pct) / Decimal(100)
+        payable_rate = Decimal(100 - pct) / Decimal(100)
+        total_discount = q2(combined_standard * disc_rate)
+        total_ait = q2(combined_standard - total_discount)
+
+        # Initial per-client cent-quantised AIT charges
+        raw_ait: Dict[str, Decimal] = {
+            key: q2(std * payable_rate) for key, std in normalized
+        }
+        allocated_sum = q2(sum(raw_ait.values(), Decimal("0.00")))
+        residual = q2(total_ait - allocated_sum)
+
+        # Deterministically distribute any ±0.01 rounding residual across clients sorted by key
+        if residual != Decimal("0.00") and normalized:
+            step = ONE_CENT if residual > 0 else -ONE_CENT
+            steps_remaining = int(abs(residual) / ONE_CENT)
+            sorted_keys = sorted(k for k, _ in normalized)
+            std_map = dict(normalized)
+            idx = 0
+            safety = 0
+            while steps_remaining > 0 and safety < steps_remaining + len(sorted_keys) * 2:
+                k = sorted_keys[idx % len(sorted_keys)]
+                candidate = q2(raw_ait[k] + step)
+                if Decimal("0.00") <= candidate <= std_map[k]:
+                    raw_ait[k] = candidate
+                    steps_remaining -= 1
+                idx += 1
+                safety += 1
+
+        per_client = {}
+        for key, std in normalized:
+            ait_amt = q2(raw_ait[key])
+            disc_amt = q2(std - ait_amt)
+            per_client[key] = {
+                "standard_tariff": std,
+                "discount_pct": pct,
+                "discount_amount": disc_amt,
+                "ait_charge": ait_amt,
+                "potential_franchisee_margin": disc_amt,
+            }
+
+        return {
+            "qualifies_for_commercial": True,
+            "discount_pct": pct,
+            "combined_standard": combined_standard,
+            "total_discount": total_discount,
+            "total_ait_charge": total_ait,
+            "total_potential_franchisee_margin": total_discount,
+            "per_client": per_client,
+        }
 
     def to_dict(self, currency_code: Optional[str] = None) -> dict:
         code = (currency_code or "").strip().upper() or None
-        add_basic = q2(self.basic_monthly_tokens * self.additional_multiplier)
-        add_comp = q2(self.comprehensive_monthly_tokens * self.additional_multiplier)
         return {
             "program_slug": self.program_slug,
             "program_label": self.program_label,
@@ -119,20 +207,13 @@ class TierTariffConfig:
             "basic_complimentary_tokens": self.complimentary_tokens,
             "basic_monthly_tokens": self.basic_monthly_tokens,
             "comprehensive_monthly_tokens": self.comprehensive_monthly_tokens,
-            "commercial_additional_rate_pct": self.commercial_additional_rate_pct,
+            "commercial_qualifying_clients": self.commercial_qualifying_clients,
+            "commercial_discount_pct": self.commercial_discount_pct,
             "minimum_topup_tokens": self.minimum_topup_tokens,
-            "additional_basic_monthly_tokens": add_basic,
-            "additional_comprehensive_monthly_tokens": add_comp,
-            "additional_basic_retained_tokens": q2(self.basic_monthly_tokens - add_basic),
-            "additional_comprehensive_retained_tokens": q2(self.comprehensive_monthly_tokens - add_comp),
             "basic_monthly_display": format_tokens(self.basic_monthly_tokens),
             "comprehensive_monthly_display": format_tokens(self.comprehensive_monthly_tokens),
-            "additional_basic_display": format_tokens(add_basic),
-            "additional_comprehensive_display": format_tokens(add_comp),
             "basic_monthly_local": format_local_amount(self.basic_monthly_tokens, code),
             "comprehensive_monthly_local": format_local_amount(self.comprehensive_monthly_tokens, code),
-            "additional_basic_local": format_local_amount(add_basic, code),
-            "additional_comprehensive_local": format_local_amount(add_comp, code),
             "minimum_topup_local": format_local_amount(self.minimum_topup_tokens, code),
             "one_token_local": format_local_amount(1, code),
         }
@@ -152,22 +233,24 @@ class ProgrammePricingDefinition:
 
 
 # Active Property Management tariff settings managed in Admin -> Platform Token Tariffs.
-# Retired legacy keys (pm_basic_registration_fee, pm_comprehensive_registration_fee,
-# pm_basic_complimentary_tokens, pm_comprehensive_complimentary_tokens) are ignored by
-# active PM pricing logic; complimentary registration tokens use universal_signup_bonus
-# as the single source of truth.
+# Retired legacy keys (registration fees, PM-specific complimentary keys, and superseded
+# first-client additional-rate weighting) are hidden and ignored by active PM pricing logic;
+# historical DB rows are preserved without migration. Complimentary registration tokens use
+# universal_signup_bonus as the single source of truth.
 PM_RETIRED_TARIFF_ACTIONS = frozenset({
     "pm_basic_registration_fee",
     "pm_comprehensive_registration_fee",
     "pm_basic_complimentary_tokens",
     "pm_comprehensive_complimentary_tokens",
+    "pm_commercial_additional_rate_pct",
 })
 
 PM_CENTRAL_TIER_TARIFFS: Tuple[Tuple[str, int, str], ...] = (
-    ("pm_basic_monthly_tokens", 50, "Basic monthly tariff (tokens)"),
-    ("pm_comprehensive_monthly_tokens", 75, "Comprehensive monthly tariff (tokens)"),
-    ("pm_commercial_additional_rate_pct", 50, "Commercial additional client rate (%)"),
-    ("pm_minimum_topup_tokens", 50, "Minimum wallet top-up (tokens)"),
+    ("pm_basic_monthly_tokens", 50, "Basic monthly tariff"),
+    ("pm_comprehensive_monthly_tokens", 75, "Comprehensive monthly tariff"),
+    ("pm_commercial_qualifying_clients", 3, "Commercial qualifying client count"),
+    ("pm_commercial_discount_pct", 50, "Commercial discount percentage"),
+    ("pm_minimum_topup_tokens", 50, "Minimum token top-up"),
 )
 
 PM_TARIFF_ACTION_LABELS: Dict[str, str] = {action: label for action, _, label in PM_CENTRAL_TIER_TARIFFS}
@@ -188,7 +271,7 @@ def active_programme_pricing_slugs() -> Tuple[str, ...]:
     return tuple(slug for slug, defn in _REGISTRY.items() if defn.active)
 
 
-# Register Property Management as the sole active programme under the new three-tier model.
+# Register Property Management as the sole active programme under the Commercial Growth Incentive model.
 register_programme_pricing(
     ProgrammePricingDefinition(
         program_slug="billing",
@@ -196,7 +279,7 @@ register_programme_pricing(
         comprehensive_feature_name="Utilities Management",
         basic_description="Property Management without Utilities Management.",
         comprehensive_description="Property Management including Utilities Management.",
-        commercial_description="Weighted pricing for multiple independent client portfolios.",
+        commercial_description="Franchise-gated Commercial Growth Incentive discount on combined client portfolios.",
         defaults=PM_CENTRAL_TIER_TARIFFS,
         active=True,
     )
@@ -308,8 +391,9 @@ def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = 
     complimentary_configured = global_bonus is not None
     complimentary_tokens = int(global_bonus) if global_bonus is not None else 0
 
-    # Clamp percentage to [0, 100] and minimum top-up to at least 1.
-    rate_pct = min(100, max(0, int(values["pm_commercial_additional_rate_pct"])))
+    # Clamp threshold to >= 2, percentage to [0, 100], and minimum top-up to >= 1.
+    qualifying_clients = max(2, int(values["pm_commercial_qualifying_clients"]))
+    discount_pct = min(100, max(0, int(values["pm_commercial_discount_pct"])))
     min_topup = max(1, int(values["pm_minimum_topup_tokens"]))
     return TierTariffConfig(
         program_slug=defn.program_slug,
@@ -318,7 +402,8 @@ def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = 
         complimentary_tokens_configured=complimentary_configured,
         basic_monthly_tokens=q2(values["pm_basic_monthly_tokens"]),
         comprehensive_monthly_tokens=q2(values["pm_comprehensive_monthly_tokens"]),
-        commercial_additional_rate_pct=rate_pct,
+        commercial_qualifying_clients=qualifying_clients,
+        commercial_discount_pct=discount_pct,
         minimum_topup_tokens=min_topup,
     )
 

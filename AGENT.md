@@ -3925,3 +3925,27 @@ Implemented as one focused update starting from `229bb3d4` (**migration `geo_ref
 - **Exact production migration command (after deployment & DB backup):**
   - `alembic -c migrations/alembic.ini upgrade geo_ref_002` (rollback: `alembic -c migrations/alembic.ini downgrade geo_ref_001`)
 **Preserved on HOLD:** About page pastel backgrounds, Token Wallet redesign, Admin Platform Token Tariffs redesign, Monthly token billing activation, ProTrade, BOQ, Franchise, RCM, and Folder Management.
+
+
+## Interface Refinements — About Pastel Tiles, Transactional Token Wallet & Dynamic Admin Tariffs Hub/Workspace - 6 December 2026
+
+Implemented as one focused update starting from `3a7220f1` (**zero database migrations; production `geo_ref_001` & `geo_ref_002`, pricing calculations, commercial weights, complimentary token grants, wallet balances/transactions, Paystack settlement, and all PM functional modules preserved untouched**):
+- **About Property Management (`/billing/about`, `templates/program_billing/about.html`):**
+  - Applied four distinct soft pastel backgrounds with matching subtle borders and dark readable text (`text-slate-900` / `text-slate-800`), preserving approved wording, font sizes, responsive two-column grid, and top-right stacked **Back** + **See Pricing & Enrol** CTA:
+    - Properties, Owners & Leases: light blue (`bg-blue-50 border-blue-200`)
+    - Tenant Ledger, Statements & Outputs: light green (`bg-emerald-50 border-emerald-200`)
+    - Automated Utilities: light amber (`bg-amber-50 border-amber-200`)
+    - Other Municipalities & Countries: light lavender (`bg-purple-50 border-purple-200`)
+- **Simplified Transactional Token Wallet (`/wallet/topup/<subject_slug>`, `templates/wallet_topup.html`):**
+  - Removed repeated PM pricing policy explanations, independent client counts, and client-by-client calculation basis copy.
+  - Replaced with two clean pastel transactional blocks across the page:
+    - **Block A — Available Balance (`bg-emerald-50 border-emerald-200`):** Prominent token balance; for PM (`billing`) ONLY, dynamically displays Current Classification and Applicable Monthly Tariff in tokens (no active monthly deduction or due date while monthly billing remains inactive; never displayed on unrelated programmes).
+    - **Block B — Purchase Tokens (`bg-purple-50 border-purple-200`):** Dynamically displays minimum wallet top-up, applicable currency, editable token quantity with live payable-amount calculation, necessary Paystack ZAR settlement disclosure for non-ZAR currencies, and existing checkout form/validation.
+  - Preserved the full **Transaction Ledger** below both blocks, including historical `+100` complimentary credits unchanged.
+- **Reusable Admin Platform Token Tariffs Hub & Workspace (`/admin/tariffs`, `app/admin/tariff_workspace.py`, `app/admin/general/routes.py`, `templates/admin/tariffs.html`):**
+  - **Architecture:** Follows AIT's Hub and Workspace pattern — initially renders a clean hub (`Platform Token Tariffs`, top-right `Back to Admin Hub`, single dynamic `Select Programme` dropdown) with no open workspace; only one programme workspace opens at a time (`?programme=<key>`).
+  - **Dynamic discovery & scalability:** `discover_tariff_workspaces()` builds the programme list dynamically from `auth_subject`, `universal_token_tariff`, `universal_signup_bonus`, and active `ProgrammePricingDefinition` registrations (zero hardcoded programme list; canonicalises legacy slug aliases such as `culturalfire` → `cultural_fire` and `protrade` → `mechanic` without mutating DB storage). Any future AIT programme appears automatically.
+  - **Unified workspace & storage preservation:** Combines each programme's complimentary registration allocation (`universal_signup_bonus`) and active tariffs (`universal_token_tariff`) into one compact `Setting | Current Value | Update` table with human-readable labels, visible input borders, and **zero technical database keys** in the visible UI. Keeps `universal_signup_bonus` and `universal_token_tariff` separate in PostgreSQL, keeps the four retired PM keys hidden and untouched in DB, protects audited `protrade` tariffs as read-only with a link to audited ProTrade Pricing, and exposes shared non-programme settings under **Global Platform Settings** (`__global__`).
+  - **Controls & security:** `Save` validates and atomically updates ONLY the selected programme's editable settings, rejects cross-programme tampering, displays a concise confirmation, and keeps the workspace open; `Close` returns to the clean hub; `Back to Admin Hub` returns to `admin_bp.index`; existing admin-only access guard preserved.
+- **Focused Verification:** Python AST + Jinja2 parse + `git diff --check` + `tests/test_interface_refinements.py`, `tests/test_pm_international_and_refinements.py`, and `tests/test_pm_dynamic_pricing_and_navigation.py` (**8/8 passed** on guarded local TEMP PostgreSQL) + live Chromium browser verification across desktop (`1280x800`) and mobile (`390x844`) viewports on isolated local server (`127.0.0.1:5099`) followed by mobile card padding/wrapping polish.
+**Preserved on HOLD:** Global Live User Activity Notifications, Monthly token billing activation, ProTrade, BOQ, Franchise, RCM, and Folder Management.

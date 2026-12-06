@@ -1,23 +1,23 @@
 {% extends "layout.html" %}
 
-{% block title %}Token Wallet & Topup{% endblock %}
+{% block title %}Token Wallet &amp; Topup{% endblock %}
 {% block flashes %}{% endblock %}
 
 {% block content %}
-<div class="mx-auto max-w-5xl mb-12">
+<div class="mx-auto max-w-5xl px-0 sm:px-4 py-4 sm:py-6 mb-12">
     <!-- Main Tile -->
     <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden relative">
         <!-- Color Strip matching welcome page -->
         <div class="absolute top-0 left-0 right-0 h-2 {% if subject_slug == 'budget' %}bg-amber-500{% elif subject_slug == 'billing' %}bg-orange-500{% else %}bg-indigo-600{% endif %}"></div>
 
-        <div class="p-6 md:p-8 pt-10">
+        <div class="p-4 sm:p-6 md:p-8 pt-8 sm:pt-10">
             <!-- Flash inside the tile -->
             {% include "partials/flash_messages.html" %}
 
-            <!-- Row 1: Title left, back button right -->
-            <div class="flex justify-between items-center mb-8 border-b border-slate-100 pb-4">
-                <h1 class="text-2xl font-bold text-slate-800">Your Token Wallet</h1>
-                
+            <!-- Row 1: Title left, Back button right -->
+            <div class="flex flex-wrap justify-between items-center gap-3 mb-6 border-b border-slate-200 pb-4">
+                <h1 class="text-2xl font-bold text-slate-900">Your Token Wallet</h1>
+
                 {% set back_url = url_for('debtors_bp.dashboard') %}
                 {% if subject_slug == 'practice_crm' %}
                     {% set back_url = url_for('practice_crm_bp.pipeline') %}
@@ -30,186 +30,161 @@
                 {% elif subject_slug == 'billing' %}
                     {% set back_url = url_for('billing_bp.learner_dashboard', property_id=pm_property_id) if pm_property_id else url_for('billing_bp.learner_dashboard') %}
                 {% endif %}
-                
-                <a href="{{ back_url }}" class="text-sm font-medium text-slate-500 hover:text-slate-700 transition">
-                    &larr; Back
+
+                <a href="{{ back_url }}" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200 hover:text-slate-950 transition">
+                    <span>&larr;</span><span>Back</span>
                 </a>
             </div>
 
-            <!-- Content -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-8 items-start mb-4">
-                
-                <!-- Balance Info -->
-                <div class="bg-slate-50 rounded-lg p-6 border border-slate-200 text-center md:text-left h-full flex flex-col justify-center">
-                    <div class="text-slate-500 font-medium mb-1 uppercase tracking-wider text-sm">Available Balance</div>
-                    <div class="text-4xl font-black text-slate-800 flex items-baseline justify-center md:justify-start gap-2 mb-6">
-                        {{ wallet.balance if wallet else 0 }} 
-                        <span class="text-lg font-semibold text-slate-500">Tokens</span>
+            <!-- Two Transactional Blocks -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 items-stretch mb-4">
+
+                <!-- Block A: Available Balance (Light Green Pastel) -->
+                <section id="wallet-balance-block" class="bg-emerald-50 rounded-xl p-4 sm:p-6 border border-emerald-200 flex flex-col justify-between min-w-0">
+                    <div>
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-900">Available Balance</h2>
+                        <div id="wallet-available-balance" class="mt-3 text-4xl font-black text-slate-900 flex flex-wrap items-baseline gap-2">
+                            <span>{{ wallet.balance if wallet else 0 }}</span>
+                            <span class="text-lg font-semibold text-slate-700">Tokens</span>
+                        </div>
                     </div>
-                    
+
                     {% if subject_slug == 'billing' %}
-                    {% set pm_cfg = pm_summary.config if pm_summary else {
-                      'currency_code': None,
-                      'basic_monthly_display': '50',
-                      'comprehensive_monthly_display': '75',
-                      'basic_monthly_local': '50 local currency units',
-                      'comprehensive_monthly_local': '75 local currency units',
-                      'additional_basic_display': '25',
-                      'additional_comprehensive_display': '37.50',
-                      'additional_basic_local': '25 local currency units',
-                      'additional_comprehensive_local': '37.50 local currency units',
-                      'commercial_additional_rate_pct': 50,
-                      'minimum_topup_tokens': 50,
-                      'minimum_topup_local': '50 local currency units'
-                    } %}
-                    <div id="pm-wallet-classification" class="bg-white p-4 rounded-lg border border-orange-200 shadow-sm text-sm text-slate-700 text-left space-y-2">
-                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                            <span class="font-semibold text-orange-800">Property Management Classification</span>
-                            {% if pm_summary %}
-                            <span class="inline-flex items-center rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-bold text-orange-900">{{ pm_summary.classification_label }}</span>
-                            {% endif %}
+                    <div id="pm-wallet-status" class="mt-6 pt-4 border-t border-emerald-200 space-y-2.5 text-sm">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-slate-800 font-medium">Current Classification</span>
+                            <span id="pm-wallet-classification-label" class="inline-flex items-center rounded-full bg-white border border-emerald-300 px-3 py-0.5 text-xs font-bold text-slate-900">
+                                {{ pm_summary.classification_label if pm_summary else 'Basic' }}
+                            </span>
                         </div>
                         {% if pm_summary %}
-                        <div class="grid grid-cols-2 gap-2 text-xs">
-                            <div class="rounded bg-slate-50 p-2 border border-slate-100">
-                                <div class="text-slate-500">Independent Clients</div>
-                                <div class="font-bold text-slate-900 text-sm">{{ pm_summary.independent_client_count }}</div>
-                            </div>
-                            <div class="rounded bg-slate-50 p-2 border border-slate-100">
-                                <div class="text-slate-500">Calculated Monthly Tariff</div>
-                                <div class="font-bold text-orange-700 text-sm">{{ pm_summary.monthly_tariff_display }} tokens ({{ pm_summary.monthly_tariff_local }})</div>
-                            </div>
-                        </div>
-                        {% if pm_summary.clients %}
-                        <div class="pt-1">
-                            <div class="text-xs font-semibold text-slate-600 mb-1">Calculation Basis</div>
-                            <ul class="space-y-1 text-xs text-slate-700">
-                                {% for c in pm_summary.clients %}
-                                <li class="flex items-center justify-between gap-2 rounded bg-slate-50 px-2.5 py-1.5 border border-slate-100">
-                                    <span><strong>{{ c.label }}</strong> &mdash; {{ c.tier_label }} ({% if c.is_first_client %}first client, 100%{% else %}additional client, {{ c.weight_pct }}%{% endif %})</span>
-                                    <span class="font-bold text-slate-900 whitespace-nowrap">{{ c.ait_charge_display }} tokens ({{ c.ait_charge_local }})</span>
-                                </li>
-                                {% endfor %}
-                            </ul>
-                            {% if pm_summary.classification == 'commercial' %}
-                            <p class="mt-2 text-xs text-slate-600">
-                                Commercial user's retained portion (assuming clients pay standard tariffs): <strong>{{ pm_summary.retained_total_display }} tokens ({{ pm_summary.retained_total_local }}) / month</strong>.
-                            </p>
-                            {% endif %}
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-slate-800 font-medium">Applicable Monthly Tariff</span>
+                            <span id="pm-wallet-monthly-tariff" class="font-bold text-slate-900">
+                                {{ pm_summary.monthly_tariff_display }} tokens
+                            </span>
                         </div>
                         {% endif %}
-                        {% endif %}
-                        <ul class="list-disc pl-4 space-y-1 text-xs text-slate-600 pt-2 border-t border-slate-100">
-                            <li><strong>Basic:</strong> Property Management without Utilities Management ({{ pm_cfg.basic_monthly_display }} tokens / {{ pm_cfg.basic_monthly_local }} per month).</li>
-                            <li><strong>Comprehensive:</strong> Property Management including Utilities Management ({{ pm_cfg.comprehensive_monthly_display }} tokens / {{ pm_cfg.comprehensive_monthly_local }} per month).</li>
-                            <li><strong>Commercial:</strong> Weighted pricing for multiple independent client portfolios (first client 100%, each additional client {{ pm_cfg.commercial_additional_rate_pct }}%: {{ pm_cfg.additional_basic_local }} Basic / {{ pm_cfg.additional_comprehensive_local }} Comprehensive).</li>
-                            <li><strong>1 token = 1 local currency unit.</strong> Minimum top-up: {{ pm_cfg.minimum_topup_tokens }} tokens ({{ pm_cfg.minimum_topup_local }}). Payment settlement currency conversion is handled separately at checkout.</li>
-                        </ul>
                     </div>
                     {% else %}
-                    <div class="bg-white p-4 rounded border border-indigo-100 shadow-sm text-sm text-slate-600 text-left">
-                        <p class="font-semibold text-indigo-700 mb-2">How are tokens consumed?</p>
-                        <p class="mb-2">Tokens are automatically deducted from your wallet when generating official documents:</p>
-                        <p class="text-xs mt-2 italic text-slate-500">The exact token cost varies depending on the document type and is configured by your platform administrator.</p>
-                    </div>
-                    {% endif %}
-
-                    {% if subject_slug == 'mechanic' %}
-                    <div class="bg-indigo-600 p-4 rounded shadow-sm text-sm text-white text-left mt-4">
-                        <p class="font-bold mb-2"><i class="fas fa-lightbulb text-yellow-300 mr-2"></i> Why use ProTrade?</p>
-                        <ul class="list-disc pl-5 space-y-1 text-indigo-100">
-                            <li><strong class="text-white">Professionalism:</strong> Look like a dealership with instant PDF quotes.</li>
-                            <li><strong class="text-white">Zero Risk:</strong> 100 free tokens means your first 10+ jobs are free.</li>
-                            <li><strong class="text-white">Zero Out-Of-Pocket:</strong> Build the tiny token cost into your customer quotes!</li>
-                            <li><strong class="text-white">Debt Collection:</strong> Bridges seamlessly to Debtors for slow-paying customers.</li>
-                        </ul>
-                    </div>
-                    {% elif subject_slug == 'budget' %}
-                    <div class="bg-amber-600 p-4 rounded shadow-sm text-sm text-white text-left mt-4">
-                        <p class="font-bold mb-2"><i class="fas fa-wallet text-amber-200 mr-2"></i> BudgetCash Prepaid Tokens</p>
-                        <ul class="list-disc pl-5 space-y-1 text-amber-100">
-                            <li><strong class="text-white">Pay-As-You-Go:</strong> Tokens are deducted only when capturing cashbook entries.</li>
-                            <li><strong class="text-white">Free Accounts & Reports:</strong> Generating reports, statements, and creating accounts are always free.</li>
-                            <li><strong class="text-white">Instant Credit:</strong> Purchased tokens are immediately available in your BudgetCash wallet.</li>
-                        </ul>
-                    </div>
-                    {% endif %}
-                </div>
-
-                <!-- Topup Form -->
-                <div class="bg-indigo-50 rounded-lg p-6 border border-indigo-100">
-                    <div class="text-center mb-4">
-                        <div class="text-indigo-700 font-bold mb-1">
-                            {% if subject_slug == 'budget' %}BudgetCash Top-Up ({{ tokens|default(50) }} Tokens){% elif subject_slug == 'billing' %}Property Management Top-Up (Min {{ min_tokens|default(50) }} Tokens){% else %}Standard Bundle ({{ tokens|default(100) }} Tokens){% endif %}
-                        </div>
-                        <div class="text-3xl font-black text-indigo-900">
-                            {% if subject_slug == 'billing' and not currency %}
-                            {{ tokens|default(min_tokens|default(50)) }} <span class="text-sm font-medium text-indigo-600 ml-1">local currency units</span>
-                            {% else %}
-                            {{ currency_symbol }}{{ tokens if subject_slug == 'billing' else price_display }} <span class="text-sm font-medium text-indigo-600 ml-1">{{ currency }}</span>
-                            {% endif %}
-                        </div>
-                        {% if currency and currency != 'ZAR' %}
-                        <div class="text-xs text-slate-500 mt-2 font-medium">
-                            (Payment settlement converted separately at checkout: R{{ "%.2f"|format(zar_price_cents / 100) }} ZAR)
-                        </div>
+                    <div class="mt-6 pt-4 border-t border-emerald-200 text-sm text-slate-800 space-y-1.5">
+                        {% if subject_slug == 'mechanic' %}
+                        <p class="font-semibold text-slate-900">ProTrade Token Wallet</p>
+                        <p class="text-xs text-slate-700">Tokens are deducted only when generating quotes, invoices or schedules according to your platform tariff.</p>
+                        {% elif subject_slug == 'budget' %}
+                        <p class="font-semibold text-slate-900">BudgetCash Prepaid Tokens</p>
+                        <p class="text-xs text-slate-700">Pay-as-you-go tokens for cashbook entries. Reports, statements and accounts remain free.</p>
+                        {% else %}
+                        <p class="font-semibold text-slate-900">Token Usage</p>
+                        <p class="text-xs text-slate-700">Tokens are deducted according to the tariffs configured by your platform administrator.</p>
                         {% endif %}
                     </div>
-                    
-                    <form action="{{ url_for('payment_bp.wallet_checkout') }}" method="POST">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    {% endif %}
+                </section>
+
+                <!-- Block B: Purchase Tokens (Light Lavender Pastel) -->
+                <section id="wallet-purchase-block" class="bg-purple-50 rounded-xl p-4 sm:p-6 border border-purple-200 flex flex-col justify-between min-w-0">
+                    <div>
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-purple-900">Purchase Tokens</h2>
+
                         {% if subject_slug == 'billing' %}
-                        <div class="mb-4 text-left">
-                            <label for="billing-topup-tokens" class="block text-xs font-semibold text-indigo-900 mb-1">Tokens to purchase (minimum {{ min_tokens|default(50) }}, 1 token = 1 {{ currency or 'local currency unit' }})</label>
-                            <input id="billing-topup-tokens" type="number" name="tokens" min="{{ min_tokens|default(50) }}" step="1" value="{{ tokens|default(min_tokens|default(50)) }}" required class="w-full rounded-md border border-indigo-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900">
+                        <div class="mt-3 space-y-2 text-sm text-slate-800">
+                            <div class="flex items-center justify-between gap-3">
+                                <span class="font-medium text-slate-800">Minimum Wallet Top-Up</span>
+                                <span id="wallet-min-topup" class="font-bold text-slate-900">{{ min_tokens }} tokens</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-3">
+                                <span class="font-medium text-slate-800">Applicable Currency</span>
+                                <span id="wallet-currency-code" class="font-bold text-slate-900">{{ currency or 'Local currency units' }}</span>
+                            </div>
                         </div>
                         {% else %}
-                        <input type="hidden" name="tokens" value="{{ tokens|default(100) }}">
+                        <div class="mt-3 space-y-1">
+                            <div class="text-sm font-semibold text-slate-800">
+                                {% if subject_slug == 'budget' %}BudgetCash Top-Up ({{ tokens }} Tokens){% else %}Standard Bundle ({{ tokens }} Tokens){% endif %}
+                            </div>
+                        </div>
+                        {% endif %}
+
+                        <div class="mt-4 rounded-lg bg-white border border-purple-200 px-4 py-3">
+                            <div class="text-xs font-semibold uppercase tracking-wide text-slate-700">Amount Payable</div>
+                            <div id="wallet-amount-payable" class="mt-1 text-2xl font-black text-slate-900">
+                                {% if subject_slug == 'billing' and not currency %}
+                                {{ tokens }} <span class="text-sm font-semibold text-slate-700">local currency units</span>
+                                {% elif subject_slug == 'billing' %}
+                                {{ currency_symbol }}{{ tokens }} <span class="text-sm font-semibold text-slate-700">{{ currency }}</span>
+                                {% else %}
+                                {{ currency_symbol }}{{ price_display }} <span class="text-sm font-semibold text-slate-700">{{ currency }}</span>
+                                {% endif %}
+                            </div>
+                            {% if currency and currency != 'ZAR' %}
+                            <div id="wallet-settlement-disclosure" class="text-xs text-slate-700 mt-1.5 font-medium">
+                                Checkout settles in ZAR via Paystack: R<span id="wallet-zar-settlement">{{ "%.2f"|format(zar_price_cents / 100) }}</span> ZAR
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <form action="{{ url_for('payment_bp.wallet_checkout') }}" method="POST" class="mt-5 space-y-4">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                        {% if subject_slug == 'billing' %}
+                        <div>
+                            <label for="billing-topup-tokens" class="block text-sm font-semibold text-slate-900 mb-1.5">Number of Tokens to Purchase</label>
+                            <input id="billing-topup-tokens"
+                                   type="number"
+                                   name="tokens"
+                                   min="{{ min_tokens }}"
+                                   step="1"
+                                   value="{{ tokens }}"
+                                   required
+                                   class="w-full rounded-lg border border-slate-400 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-purple-600 focus:outline-none focus:ring-2 focus:ring-purple-200">
+                        </div>
+                        {% else %}
+                        <input type="hidden" name="tokens" value="{{ tokens }}">
                         {% endif %}
                         <input type="hidden" name="price_cents" value="{{ price_cents }}">
                         <input type="hidden" name="zar_price_cents" value="{{ zar_price_cents }}">
                         <input type="hidden" name="currency" value="{{ currency }}">
                         <input type="hidden" name="subject_slug" value="{{ subject_slug }}">
-                        
-                        <!-- Row 2: Any other buttons right aligned -->
-                        <div class="flex justify-end mt-4">
-                            <button type="submit" autofocus class="bg-indigo-600 hover:bg-indigo-700 text-white py-3 px-8 rounded-lg shadow-md transition font-bold outline outline-2 outline-offset-2 outline-indigo-500 focus:outline-indigo-700 w-full md:w-auto">
+
+                        <div class="flex justify-end">
+                            <button type="submit" class="bg-purple-700 hover:bg-purple-800 text-white py-2.5 px-6 rounded-lg shadow-sm transition font-semibold text-sm w-full md:w-auto">
                                 Proceed to Checkout
                             </button>
                         </div>
                     </form>
-                </div>
-                
+                </section>
+
             </div>
-            
-            <!-- Ledger -->
-            <div class="mt-12 border-t border-slate-200 pt-8">
-                <h2 class="text-xl font-bold text-slate-800 mb-6 flex items-center">
-                    <i class="fas fa-history text-slate-400 mr-3"></i> Transaction Ledger
+
+            <!-- Transaction Ledger -->
+            <div class="mt-10 border-t border-slate-200 pt-8">
+                <h2 class="text-xl font-bold text-slate-900 mb-5 flex items-center">
+                    <i class="fas fa-history text-slate-500 mr-3"></i> Transaction Ledger
                 </h2>
-                
+
                 {% if wallet and wallet.transactions %}
                 <div class="overflow-hidden bg-white rounded-xl border border-slate-200 shadow-sm">
                     <div class="overflow-x-auto">
-                        <table class="min-w-full divide-y divide-slate-200 text-sm">
+                        <table id="wallet-transaction-ledger" class="min-w-full divide-y divide-slate-200 text-sm">
                             <thead class="bg-slate-50">
                                 <tr>
-                                    <th class="px-6 py-4 text-left font-bold text-slate-700 uppercase tracking-wider text-xs">Date & Time</th>
-                                    <th class="px-6 py-4 text-left font-bold text-slate-700 uppercase tracking-wider text-xs">Description</th>
-                                    <th class="px-6 py-4 text-right font-bold text-slate-700 uppercase tracking-wider text-xs">Amount</th>
+                                    <th class="px-6 py-3.5 text-left font-bold text-slate-800 uppercase tracking-wider text-xs">Date &amp; Time</th>
+                                    <th class="px-6 py-3.5 text-left font-bold text-slate-800 uppercase tracking-wider text-xs">Description</th>
+                                    <th class="px-6 py-3.5 text-right font-bold text-slate-800 uppercase tracking-wider text-xs">Amount</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
                                 {% for txn in wallet.transactions|sort(attribute='created_at', reverse=true) %}
-                                <tr class="hover:bg-slate-50/50 transition-colors">
-                                    <td class="px-6 py-4 whitespace-nowrap text-slate-500">
+                                <tr class="hover:bg-slate-50/70 transition-colors">
+                                    <td class="px-6 py-3.5 whitespace-nowrap text-slate-700">
                                         {{ txn.created_at.strftime('%d %b %Y, %H:%M') if txn.created_at else 'N/A' }}
                                     </td>
-                                    <td class="px-6 py-4 text-slate-700 font-medium">
+                                    <td class="px-6 py-3.5 text-slate-900 font-medium">
                                         {{ txn.description or 'Wallet Update' }}
                                     </td>
-                                    <td class="px-6 py-4 whitespace-nowrap text-right font-black {% if txn.amount > 0 %}text-green-600{% else %}text-rose-600{% endif %}">
-                                        {% if txn.amount > 0 %}+{% endif %}{{ txn.amount }} <span class="text-xs font-semibold opacity-75">TKN</span>
+                                    <td class="px-6 py-3.5 whitespace-nowrap text-right font-black {% if txn.amount > 0 %}text-emerald-700{% else %}text-rose-700{% endif %}">
+                                        {% if txn.amount > 0 %}+{% endif %}{{ txn.amount }} <span class="text-xs font-semibold opacity-80">TKN</span>
                                     </td>
                                 </tr>
                                 {% endfor %}
@@ -218,16 +193,67 @@
                     </div>
                 </div>
                 {% else %}
-                <div class="text-center py-12 text-slate-500 bg-slate-50 rounded-xl border border-slate-200 border-dashed">
-                    <div class="text-4xl text-slate-300 mb-3"><i class="fas fa-receipt"></i></div>
-                    <p class="font-medium text-slate-600">No token transactions yet.</p>
-                    <p class="text-sm mt-1">When you top up or consume tokens, they will appear here.</p>
+                <div class="text-center py-10 text-slate-700 bg-slate-50 rounded-xl border border-slate-200 border-dashed">
+                    <div class="text-3xl text-slate-400 mb-2"><i class="fas fa-receipt"></i></div>
+                    <p class="font-medium text-slate-800">No token transactions yet.</p>
+                    <p class="text-sm text-slate-700 mt-1">When you top up or consume tokens, they will appear here.</p>
                 </div>
                 {% endif %}
             </div>
-            
+
         </div>
     </div>
 </div>
-{% endblock %}
 
+{% if subject_slug == 'billing' %}
+<script id="wallet-purchase-config" type="application/json">{{ {
+  "baseTokens": tokens,
+  "minTokens": min_tokens,
+  "currency": currency or "",
+  "currencySymbol": currency_symbol or "",
+  "baseZarCents": zar_price_cents
+}|tojson }}</script>
+<script>
+(function () {
+  const input = document.getElementById('billing-topup-tokens');
+  const payableEl = document.getElementById('wallet-amount-payable');
+  const zarEl = document.getElementById('wallet-zar-settlement');
+  const cfgEl = document.getElementById('wallet-purchase-config');
+  if (!input || !payableEl || !cfgEl) return;
+
+  const cfg = JSON.parse(cfgEl.textContent || '{}');
+  const baseTokens = Math.max(1, Number(cfg.baseTokens) || Number(cfg.minTokens) || 1);
+  const baseZarCents = Number(cfg.baseZarCents) || (baseTokens * 100);
+  const currency = String(cfg.currency || '').trim();
+  const symbol = String(cfg.currencySymbol || '');
+
+  function updatePayable() {
+    const val = parseInt(input.value, 10);
+    if (!Number.isFinite(val) || val <= 0) return;
+    if (currency) {
+      payableEl.innerHTML = '';
+      payableEl.appendChild(document.createTextNode(symbol + String(val) + ' '));
+      const span = document.createElement('span');
+      span.className = 'text-sm font-semibold text-slate-700';
+      span.textContent = currency;
+      payableEl.appendChild(span);
+    } else {
+      payableEl.innerHTML = '';
+      payableEl.appendChild(document.createTextNode(String(val) + ' '));
+      const span = document.createElement('span');
+      span.className = 'text-sm font-semibold text-slate-700';
+      span.textContent = 'local currency units';
+      payableEl.appendChild(span);
+    }
+    if (zarEl) {
+      const scaledCents = Math.max(2000, Math.round(baseZarCents * (val / baseTokens)));
+      zarEl.textContent = (scaledCents / 100).toFixed(2);
+    }
+  }
+
+  input.addEventListener('input', updatePayable);
+  input.addEventListener('change', updatePayable);
+})();
+</script>
+{% endif %}
+{% endblock %}

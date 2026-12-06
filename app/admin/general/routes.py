@@ -49,11 +49,30 @@ def global_tariffs():
     from app.program_pricing import (
         PM_RETIRED_TARIFF_ACTIONS,
         PM_TARIFF_ACTION_LABELS,
-        PM_TARIFF_ACTION_ORDER,
         ensure_programme_tier_tariffs,
     )
+    from app.admin.tariff_workspace import (
+        discover_tariff_workspaces,
+        save_programme_workspace,
+    )
+
+    # Ensure active Property Management tariff rows exist without modifying any existing values
+    # and without reintroducing retired legacy registration fee/complimentary keys.
+    ensure_programme_tier_tariffs('billing', db.session)
+    db.session.commit()
+
     if request.method == 'POST':
-        # Handle Token Tariff Update
+        selected_programme = (request.form.get('programme') or '').strip()
+
+        # Unified workspace save (saves ONLY the selected programme's settings atomically)
+        if request.form.get('action') == 'save_workspace' and selected_programme:
+            ok, category, message = save_programme_workspace(selected_programme, request.form, db.session)
+            if not ok:
+                db.session.rollback()
+            flash(message, category)
+            return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme))
+
+        # Backwards-compatible single-row updates (retaining all existing validation & security guards)
         tariff_id = request.form.get('tariff_id')
         if tariff_id:
             new_cost = request.form.get('base_token_cost', type=int)
@@ -62,21 +81,20 @@ def global_tariffs():
                 flash('Use audited ProTrade pricing approval to change these tariffs.', 'info')
                 return redirect(url_for('mechanic_bp.protrade_pricing'))
             if tariff and tariff.program_slug == 'billing' and tariff.action_name in PM_RETIRED_TARIFF_ACTIONS:
-                flash('This legacy Property Management tariff key has been retired. Manage complimentary registration tokens under Signup Bonuses.', 'info')
-                return redirect(url_for('admin_bp.global_tariffs'))
+                flash('This legacy Property Management tariff key has been retired. Manage complimentary registration tokens under Property Management.', 'info')
+                return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme or 'billing'))
             if tariff and new_cost is not None and new_cost >= 0:
                 if tariff.program_slug == 'billing' and tariff.action_name == 'pm_commercial_additional_rate_pct' and new_cost > 100:
                     flash('Commercial additional-client rate must be between 0% and 100%.', 'danger')
-                    return redirect(url_for('admin_bp.global_tariffs'))
+                    return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme or None))
                 if tariff.program_slug == 'billing' and tariff.action_name == 'pm_minimum_topup_tokens' and new_cost < 1:
                     flash('Minimum wallet top-up must be at least 1 token.', 'danger')
-                    return redirect(url_for('admin_bp.global_tariffs'))
+                    return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme or None))
                 tariff.base_token_cost = new_cost
                 db.session.commit()
                 label = PM_TARIFF_ACTION_LABELS.get(tariff.action_name, tariff.action_name)
                 flash(f'Updated tariff for {label} to {new_cost}.', 'success')
 
-        # Handle Signup Bonus Update (single source of truth for complimentary registration tokens)
         bonus_id = request.form.get('bonus_id')
         if bonus_id:
             new_bonus = request.form.get('bonus_tokens', type=int)
@@ -84,37 +102,26 @@ def global_tariffs():
             if bonus and new_bonus is not None and new_bonus >= 0:
                 bonus.bonus_tokens = new_bonus
                 db.session.commit()
-                flash(f'Updated signup bonus for {bonus.program_slug} to {new_bonus}.', 'success')
+                flash(f'Updated complimentary registration tokens to {new_bonus}.', 'success')
 
+        if selected_programme:
+            return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme))
         return redirect(url_for('admin_bp.global_tariffs'))
 
-    # Auto-seed central three-tier Property Management tariffs so Admin can review and configure them centrally.
-    ensure_programme_tier_tariffs('billing', db.session)
-    db.session.commit()
-
-    all_tariffs = TokenTariff.query.order_by(TokenTariff.program_slug, TokenTariff.action_name).all()
-    pm_tier_map = {
-        t.action_name: t
-        for t in all_tariffs
-        if t.program_slug == 'billing' and t.action_name in PM_TARIFF_ACTION_LABELS
-    }
-    pm_tier_tariffs = [
-        {'tariff': pm_tier_map[act], 'label': PM_TARIFF_ACTION_LABELS[act]}
-        for act in PM_TARIFF_ACTION_ORDER
-        if act in pm_tier_map
+    workspaces = discover_tariff_workspaces(db.session)
+    programme_options = [
+        {"key": ws["key"], "label": ws["label"], "is_global": ws["is_global"]}
+        for ws in workspaces.values()
     ]
-    tariffs = [t for t in all_tariffs if t.program_slug != 'billing']
+    selected_key = (request.args.get('programme') or '').strip()
+    selected_workspace = workspaces.get(selected_key) if selected_key else None
 
-    # Auto-seed core modules so they show up in the admin Token Tile
-    core_modules = ['practice_crm', 'cultural_fire', 'debtors', 'mechanic', 'budget', 'billing']
-    for slug in core_modules:
-        if not SignupBonus.query.filter_by(program_slug=slug).first():
-            default_bonus = 50 if slug in ('billing', 'budget') else 100
-            db.session.add(SignupBonus(program_slug=slug, bonus_tokens=default_bonus))
-    db.session.commit()
-
-    bonuses = SignupBonus.query.order_by(SignupBonus.program_slug).all()
-    return render_template('admin/tariffs.html', tariffs=tariffs, pm_tier_tariffs=pm_tier_tariffs, bonuses=bonuses)
+    return render_template(
+        'admin/tariffs.html',
+        programme_options=programme_options,
+        selected_key=selected_key if selected_workspace else '',
+        selected_workspace=selected_workspace,
+    )
 
 
 @admin_bp.get('/pm-activity-register', endpoint='pm_activity_register')

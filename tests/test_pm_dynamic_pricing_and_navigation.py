@@ -270,9 +270,9 @@ class PMDynamicPricingAndNavigationTests(unittest.TestCase):
         w_res = client.get(wallet_url)
         self.assertEqual(w_res.status_code, 200)
         w_html = w_res.get_data(as_text=True)
-        self.assertIn("Min 60 Tokens", w_html)
+        self.assertIn("60 tokens", w_html)
         self.assertIn("R60 <span", w_html)
-        self.assertIn("103 tokens (R103)", w_html)
+        self.assertIn("103 tokens", w_html)
 
         # 5) Verify universal_signup_bonus fallback when pm_basic_complimentary_tokens row is absent
         db.session.execute(

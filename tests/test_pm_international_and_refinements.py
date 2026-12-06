@@ -407,23 +407,30 @@ class PMInternationalAndRefinementsTests(unittest.TestCase):
             sess["is_admin"] = True
             sess["role"] = "admin"
             sess["email"] = "admin@example.com"
-        tariffs_res = admin_client.get("/admin/tariffs")
+        # Initial /admin/tariffs hub shows Select Programme with no open workspace; selecting Property Management opens its 5-row workspace with human labels only
+        hub_res = admin_client.get("/admin/tariffs")
+        self.assertEqual(hub_res.status_code, 200)
+        self.assertNotIn("admin-tariff-workspace", hub_res.get_data(as_text=True))
+
+        tariffs_res = admin_client.get("/admin/tariffs?programme=billing")
         self.assertEqual(tariffs_res.status_code, 200)
         tariffs_html = tariffs_res.get_data(as_text=True)
-        for active_key in (
-            "pm_basic_monthly_tokens",
-            "pm_comprehensive_monthly_tokens",
-            "pm_commercial_additional_rate_pct",
-            "pm_minimum_topup_tokens",
+        for active_label in (
+            "Complimentary registration tokens",
+            "Basic monthly tariff",
+            "Comprehensive monthly tariff",
+            "Commercial additional client rate (%)",
+            "Minimum wallet top-up",
         ):
-            self.assertIn(active_key, tariffs_html)
-        for retired_key in (
+            self.assertIn(active_label, tariffs_html)
+        for hidden_key in (
+            "pm_basic_monthly_tokens",
             "pm_basic_registration_fee",
             "pm_comprehensive_registration_fee",
             "pm_basic_complimentary_tokens",
             "pm_comprehensive_complimentary_tokens",
         ):
-            self.assertNotIn(retired_key, tariffs_html)
+            self.assertNotIn(hidden_key, tariffs_html)
         # Legacy DB rows were NOT physically deleted
         legacy_count = db.session.execute(
             text("""
@@ -438,9 +445,10 @@ class PMInternationalAndRefinementsTests(unittest.TestCase):
             """)
         ).scalar()
         self.assertEqual(legacy_count, 4)
-        # BudgetCash tariff & signup bonus preserved
-        self.assertIn("save_transaction", tariffs_html)
-        self.assertIn("budget", tariffs_html)
+        # BudgetCash tariff & signup bonus preserved via BudgetCash workspace
+        budget_ws = admin_client.get("/admin/tariffs?programme=budget").get_data(as_text=True)
+        self.assertIn("BudgetCash", budget_ws)
+        self.assertIn("Save transaction", budget_ws)
 
         # Updating PM monthly tariff via Admin POST propagates immediately to /billing/price in ZAR & BWP
         basic_tid = db.session.execute(

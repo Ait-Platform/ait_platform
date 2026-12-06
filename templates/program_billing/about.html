@@ -2,7 +2,7 @@
 {% block title %}About Property Management{% endblock %}
 
 {% block content %}
-<div class="min-h-screen bg-slate-50 flex flex-col items-center py-10 px-4">
+<div class="min-h-screen bg-slate-50 flex flex-col items-center py-6 sm:py-10 px-0 sm:px-4">
 
   <!-- Unified Tile with Color Strip -->
   <div class="w-full max-w-4xl bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
@@ -10,7 +10,7 @@
     <!-- Top Color Strip -->
     <div class="h-2 bg-orange-600"></div>
 
-    <div class="p-6 md:p-8 space-y-6">
+    <div class="p-4 sm:p-6 md:p-8 space-y-6">
 
       <!-- Row 1: Title & Stacked Top-Right Actions (Back + See Pricing & Enrol) -->
       <div class="flex flex-col sm:flex-row justify-between items-start pb-4 border-b border-slate-100 gap-4">
@@ -55,28 +55,28 @@
       <!-- Core Programme Capabilities -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
 
-        <div class="bg-slate-50 p-5 rounded-xl border border-slate-200">
+        <div id="about-tile-properties" class="bg-blue-50 p-5 rounded-xl border border-blue-200">
           <h3 class="font-semibold text-slate-900 mb-2">Properties, Owners &amp; Leases</h3>
           <p class="text-sm text-slate-800 leading-relaxed">
             Maintain structured property, owner and tenant records alongside lease agreements and annexures internationally from one central workspace.
           </p>
         </div>
 
-        <div class="bg-slate-50 p-5 rounded-xl border border-slate-200">
+        <div id="about-tile-ledger" class="bg-emerald-50 p-5 rounded-xl border border-emerald-200">
           <h3 class="font-semibold text-slate-900 mb-2">Tenant Ledger, Statements &amp; Outputs</h3>
           <p class="text-sm text-slate-800 leading-relaxed">
             Record rent, payments, adjustments and independently calculated utility charges, and produce clear tenant Statements of Account and outputs.
           </p>
         </div>
 
-        <div class="bg-slate-50 p-5 rounded-xl border border-slate-200">
+        <div id="about-tile-utilities" class="bg-amber-50 p-5 rounded-xl border border-amber-200">
           <h3 class="font-semibold text-slate-900 mb-2">Automated Utilities (Supported Municipalities)</h3>
           <p class="text-sm text-slate-800 leading-relaxed">
             Within South Africa, automated municipal billing is currently available for eThekwini Municipality &mdash; covering municipal accounts, meters, readings, reconciliation and METSOA.
           </p>
         </div>
 
-        <div class="bg-slate-50 p-5 rounded-xl border border-slate-200">
+        <div id="about-tile-international" class="bg-purple-50 p-5 rounded-xl border border-purple-200">
           <h3 class="font-semibold text-slate-900 mb-2">Other Municipalities &amp; Countries</h3>
           <p class="text-sm text-slate-800 leading-relaxed">
             Use full property, lease, ledger and statement management in any country or municipality, post manual utility charges directly to the tenant ledger, and share sample municipal accounts and tariff schedules to help expand automated coverage.

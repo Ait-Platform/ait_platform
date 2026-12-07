@@ -57,7 +57,7 @@ class ExistingAccountMeterTests(AccountCorrectionsTests):
     def test_ambiguous_meter_identity_fails_closed_without_any_writes(self):
         self.missing_pointers(missing_bill=True)
         self.session.execute(text("INSERT INTO bil_meter(id,property_id,meter_number,utility_type) VALUES(90,26,'000wr','Water')"));self.session.commit();self.conn.commit()
-        before=self.snapshot();response=self.edit(water_number='',owner_name='Correct Owner')
+        before=self.snapshot();response=self.edit(water_number='000WR',owner_name='Correct Owner')
         self.assertEqual(response.status_code,409,response.text);self.assertIn('Multiple water meters',response.text)
         self.assertEqual(before,self.snapshot())
     def test_foreign_meter_is_not_resolved_by_same_declared_number(self):

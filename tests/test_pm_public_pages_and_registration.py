@@ -102,6 +102,9 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
             "auth_subject_admin",
             "user_enrollment",
             "ref_country_currency",
+            "ref_province",
+            "ref_municipality",
+            "ref_municipality_billing_config",
             "subject_country_price",
             "universal_token_tariff",
             "universal_signup_bonus",
@@ -156,40 +159,46 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
 
             INSERT INTO pg_temp.ref_country_currency
             SELECT * FROM public.ref_country_currency WHERE upper(alpha2) IN ('ZA', 'GB', 'IN');
+
+            INSERT INTO pg_temp.universal_signup_bonus (program_slug, bonus_tokens)
+            VALUES ('billing', 50);
         """))
+        if db.session.execute(text("SELECT to_regclass('pg_temp.ref_province')")).scalar():
+            db.session.execute(text("INSERT INTO pg_temp.ref_province SELECT * FROM public.ref_province"))
+        if db.session.execute(text("SELECT to_regclass('pg_temp.ref_municipality')")).scalar():
+            db.session.execute(text("INSERT INTO pg_temp.ref_municipality SELECT * FROM public.ref_municipality"))
+        if db.session.execute(text("SELECT to_regclass('pg_temp.ref_municipality_billing_config')")).scalar():
+            db.session.execute(text("INSERT INTO pg_temp.ref_municipality_billing_config SELECT * FROM public.ref_municipality_billing_config"))
         from app.program_pricing import ensure_programme_tier_tariffs
         ensure_programme_tier_tariffs("billing", session=db.session)
         db.session.commit()
 
-    def _register_pm_user(self, *, municipality: str, email: str, full_name: str, password: str = "ValidPass123!"):
+    def _register_pm_user(self, *, country_code: str = "ZA", email: str, full_name: str, password: str = "ValidPass123!"):
         g.pop("_login_user", None)
         client = self.app.test_client()
 
-        # 1) Public Pricing page
-        p_res = client.get(f"/billing/price?municipality={municipality}")
+        # 1) Public Pricing page with selected country
+        p_res = client.get(f"/billing/price?country_code={country_code}")
         self.assertEqual(p_res.status_code, 200)
         p_html = p_res.get_data(as_text=True)
-        self.assertIn("country_code=ZA", p_html)
-        self.assertIn(f"municipality={municipality}", p_html)
+        self.assertIn(f"country_code={country_code}", p_html)
 
         # 2) Registration GET
         r_get = client.get(
-            f"/register?subject=billing&next=/billing/dashboard&country_code=ZA&municipality={municipality}"
+            f"/register?subject=billing&next=/billing/dashboard&country_code={country_code}"
         )
         self.assertEqual(r_get.status_code, 200)
         r_html = r_get.get_data(as_text=True)
-        self.assertIn('name="country_code" value="ZA"', r_html)
-        self.assertIn(f'name="municipality" value="{municipality}"', r_html)
+        self.assertIn(f'name="country_code" value="{country_code}"', r_html)
 
-        # 3) Validation retry preserves country_code and municipality
+        # 3) Validation retry preserves country_code
         r_bad = client.post(
             "/register",
             data={
                 "subject": "billing",
                 "role": "user",
                 "next": "/billing/dashboard",
-                "country_code": "ZA",
-                "municipality": municipality,
+                "country_code": country_code,
                 "full_name": full_name,
                 "email": email,
                 "password": "short",
@@ -197,8 +206,7 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
         )
         self.assertEqual(r_bad.status_code, 200)
         r_bad_html = r_bad.get_data(as_text=True)
-        self.assertIn('name="country_code" value="ZA"', r_bad_html)
-        self.assertIn(f'name="municipality" value="{municipality}"', r_bad_html)
+        self.assertIn(f'name="country_code" value="{country_code}"', r_bad_html)
 
         # 4) Registration POST -> decision -> Bridge
         r_post = client.post(
@@ -207,8 +215,7 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
                 "subject": "billing",
                 "role": "user",
                 "next": "/billing/dashboard",
-                "country_code": "ZA",
-                "municipality": municipality,
+                "country_code": country_code,
                 "full_name": full_name,
                 "email": email,
                 "password": password,
@@ -217,8 +224,7 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
         )
         self.assertEqual(r_post.status_code, 302)
         self.assertIn("/register/decision", r_post.location)
-        self.assertIn("country_code=ZA", r_post.location)
-        self.assertIn(f"municipality={municipality}", r_post.location)
+        self.assertIn(f"country_code={country_code}", r_post.location)
 
         d_res = client.get(r_post.location, follow_redirects=False)
         self.assertEqual(d_res.status_code, 302)
@@ -232,27 +238,14 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
         doc = lxml_html.fromstring(body)
         text_content = " ".join(doc.text_content().split())
 
-        # Exact required heading & introductory paragraphs
+        # Approved international PM About copy & supported-municipality clarity
         self.assertIn("Why Choose Property Management?", text_content)
         self.assertIn(
-            "AIT Property Management provides an integrated solution for property owners, landlords, rental agents and property managers throughout South Africa.",
+            "AIT Property Management provides an integrated platform for property owners, landlords, rental agents and property managers internationally.",
             text_content,
         )
-        self.assertIn(
-            "Manage your properties, owners, tenants, lease agreements, rental accounts, payments and statements from one central platform.",
-            text_content,
-        )
-        self.assertIn(
-            "Automated municipal tariff calculations, reconciliation and METSOA are currently configured for eThekwini Municipality. Users in other municipalities can calculate utility charges independently and capture these amounts directly in their tenants' accounts.",
-            text_content,
-        )
-        self.assertIn(
-            "We welcome enquiries from other municipalities and countries. By providing sample municipal accounts and applicable tariff schedules, users can assist us in expanding our automated municipal billing coverage.",
-            text_content,
-        )
-
-        # Retained CTA
-        self.assertIn("See Pricing & Enroll", text_content)
+        self.assertIn("eThekwini Municipality", text_content)
+        self.assertIn("See Pricing & Enrol", text_content)
         self.assertIn('href="/billing/price"', body)
 
         # Removed outdated/unsupported claims
@@ -267,29 +260,23 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, lower_text, f"Outdated claim still present: {forbidden}")
 
-    def test_2_pricing_page_fixed_za_zar_municipality_dropdown_and_simplified_cards(self):
+    def test_2_pricing_page_international_selector_and_basic_comprehensive_cards_only(self):
         client = self.app.test_client()
-        res = client.get("/billing/price")
+        res = client.get("/billing/price?country_code=ZA")
         self.assertEqual(res.status_code, 200)
         body = res.get_data(as_text=True)
         doc = lxml_html.fromstring(body)
         text_content = " ".join(doc.text_content().split())
 
-        # Fixed South Africa & ZAR (not selectable country dropdown)
-        self.assertEqual(doc.xpath("string(//*[@id='pm-fixed-country'])").strip(), "South Africa")
-        self.assertEqual(doc.xpath("string(//*[@id='pm-fixed-currency'])").strip(), "ZAR")
-        self.assertEqual(len(doc.xpath("//*[@id='uniform_country_selector']")), 0)
+        # Selectable international country & local currency display
+        self.assertEqual(len(doc.xpath("//*[@id='pm-country-select']")), 1)
+        self.assertEqual(doc.xpath("string(//*[@id='pm-currency-display'])").strip(), "ZAR")
 
-        # Municipality dropdown options
-        option_labels = [opt.text_content().strip() for opt in doc.xpath("//*[@id='pm_municipality_selector']/option")]
-        self.assertIn("eThekwini Municipality", option_labels)
-        self.assertIn("Other Municipality", option_labels)
-
-        # Registration offer displayed ONCE ONLY
+        # Registration offer displayed ONCE ONLY (centrally configured = 50)
         self.assertEqual(text_content.count("50 complimentary tokens"), 1)
         self.assertIn("FREE REGISTRATION — 50 complimentary tokens", text_content)
 
-        # Three clean pricing cards
+        # Two clean public pricing cards ONLY (Basic & Comprehensive); Commercial rules remain confidential
         self.assertIn("Tier 1 — Basic", text_content)
         self.assertIn("Without Utilities Management", text_content)
         self.assertIn("R50/month", text_content)
@@ -298,15 +285,10 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
         self.assertIn("With Utilities Management", text_content)
         self.assertIn("R75/month", text_content)
 
-        self.assertIn("Tier 3 — Commercial", text_content)
-        self.assertIn("Multiple independent clients", text_content)
-        self.assertIn("Weighted monthly tariff", text_content)
+        self.assertNotIn("Tier 3", text_content)
+        self.assertNotIn("Weighted monthly tariff", text_content)
+        self.assertNotIn("Commercial", text_content)
 
-        # Unified note & token rate
-        self.assertIn(
-            "All three tiers enjoy the same benefits provided by the Property Management programme. AIT automatically determines the applicable pricing tier based on usage.",
-            text_content,
-        )
         self.assertIn("1 token = R1", text_content)
         self.assertIn("Register & Get Started", text_content)
 
@@ -322,7 +304,7 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
         ):
             self.assertNotIn(removed, lower_text, f"Removed pricing text still present: {removed}")
 
-        # Underlying international country & currency architecture remains intact
+        # Underlying international country & currency architecture (1:1 local denomination)
         from app.program_billing.pm_pricing import resolve_pm_local_currency
         from app.extensions import db
         gb_cur = resolve_pm_local_currency(country_code="GB", session=db.session)
@@ -334,7 +316,7 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
         client = self.app.test_client()
 
         # PM registration form
-        pm_res = client.get("/register?subject=billing&role=user&next=/billing/dashboard&country_code=ZA&municipality=ethekwini")
+        pm_res = client.get("/register?subject=billing&role=user&next=/billing/dashboard&country_code=ZA")
         self.assertEqual(pm_res.status_code, 200)
         pm_body = pm_res.get_data(as_text=True)
         pm_doc = lxml_html.fromstring(pm_body)
@@ -347,15 +329,12 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
         self.assertNotIn("complimentary tokens", pm_text.lower())
         self.assertNotIn("Comprehensive", pm_text)
         self.assertNotIn("Commercial", pm_text)
-        # Retained short login guidance and password requirement
         self.assertIn("clicking the Login button", pm_text)
         self.assertIn("At least 8 characters.", pm_text)
-        # Required inputs
         self.assertEqual(len(pm_doc.xpath("//input[@name='full_name']")), 1)
         self.assertEqual(len(pm_doc.xpath("//input[@name='email']")), 1)
         self.assertEqual(len(pm_doc.xpath("//input[@name='password']")), 1)
         self.assertEqual(pm_doc.xpath("string(//input[@name='country_code']/@value)"), "ZA")
-        self.assertEqual(pm_doc.xpath("string(//input[@name='municipality']/@value)"), "ethekwini")
 
         # Other programme registration flow preserved untouched (e.g. BudgetCash)
         other_res = client.get("/register?subject=budget&role=user&next=/budget/dashboard")
@@ -365,23 +344,21 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
         other_text = " ".join(other_doc.text_content().split())
         self.assertIn("Budget • User", other_text)
         self.assertNotIn("Property Management", other_text)
-        self.assertEqual(len(other_doc.xpath("//input[@name='municipality']")), 0)
 
-    def test_4_registration_ethekwini_and_other_municipalities_once_off_tokens_and_continuity(self):
+    def test_4_registration_international_countries_once_off_tokens_and_continuity(self):
         from app.extensions import db
         from app.program_pricing import grant_once_registration_complimentary_tokens
-        from app.program_billing.pm_municipality import get_user_registration_municipality
 
-        for muni, email, name in (
-            ("ethekwini", "ethekwini.mgr@example.com", "eThekwini Manager"),
-            ("other", "other.mgr@example.com", "Other Municipality Manager"),
+        for cc, cur, sym, email, name in (
+            ("ZA", "ZAR", "R", "za.mgr@example.com", "ZA Manager"),
+            ("GB", "GBP", "£", "gb.mgr@example.com", "GB Manager"),
         ):
-            self._register_pm_user(municipality=muni, email=email, full_name=name)
+            self._register_pm_user(country_code=cc, email=email, full_name=name)
 
             row = db.session.execute(
                 text("""
                     SELECT u.id AS user_id, ue.country_code, ue.local_currency, ue.status,
-                           ue.local_amount_cents, ue.zar_amount_cents, ue.price_version,
+                           ue.local_amount_cents, ue.zar_amount_cents,
                            w.balance AS wallet_balance
                       FROM "user" u
                       JOIN user_enrollment ue ON ue.user_id = u.id
@@ -393,12 +370,11 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
             ).mappings().first()
 
             self.assertIsNotNone(row)
-            self.assertEqual(row["country_code"], "ZA")
-            self.assertEqual(row["local_currency"], "ZAR")
+            self.assertEqual(row["country_code"], cc)
+            self.assertEqual(row["local_currency"], cur)
             self.assertEqual(row["status"], "active")
             self.assertEqual(row["local_amount_cents"], 0)
             self.assertEqual(row["zar_amount_cents"], 0)
-            self.assertEqual(row["price_version"], f"pm-tariff:{muni}")
             self.assertEqual(row["wallet_balance"], 50)
 
             # Duplicate complimentary token allocation is prevented
@@ -410,11 +386,7 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
             ).scalar()
             self.assertEqual(bal_after, 50)
 
-            # Fresh subsequent session preserves ZA/ZAR and registration municipality
-            self.assertEqual(
-                get_user_registration_municipality(row["user_id"], session_dict={}, db_session=db.session),
-                muni,
-            )
+            # Fresh subsequent session preserves persisted country/currency
             g.pop("_login_user", None)
             fresh = self.app.test_client()
             with patch("app.sace_activity.resolve_response", return_value=None):
@@ -425,8 +397,8 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
             w_res = fresh.get(wallet_url)
             self.assertEqual(w_res.status_code, 200)
             w_html = w_res.get_data(as_text=True)
-            self.assertIn("R50 <span", w_html)
-            self.assertIn(">ZAR</span>", w_html)
+            self.assertIn(f"{sym}50 <span", w_html)
+            self.assertIn(f">{cur}</span>", w_html)
 
     def test_5_unsupported_municipality_protection_flexibility_and_manual_ledger_classification(self):
         from app.extensions import db
@@ -435,9 +407,9 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
         from app.program_billing.utilities_reconciliation import reconcile as utilities_reconcile
         from app.program_billing.utilities_configuration import save as utilities_save
 
-        # Register an 'Other Municipality' manager
+        # Register a South African manager
         client = self._register_pm_user(
-            municipality="other",
+            country_code="ZA",
             email="capetown.mgr@example.com",
             full_name="Cape Town Manager",
         )
@@ -446,22 +418,41 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
             {"e": "capetown.mgr@example.com"},
         ).scalar()
 
-        # Create two properties + tenant + manual utility ledger entries
+        # Look up an unsupported SA municipality vs supported eThekwini in ref_municipality (if geo_ref_001 present)
+        eth_id = None
+        other_muni_id = None
+        if db.session.execute(text("SELECT to_regclass('pg_temp.ref_municipality')")).scalar():
+            eth_id = db.session.execute(
+                text("""
+                    SELECT m.id FROM ref_municipality m
+                    JOIN ref_municipality_billing_config c ON c.municipality_id = m.id
+                    WHERE c.automated_billing_supported = true LIMIT 1
+                """)
+            ).scalar()
+            other_muni_id = db.session.execute(
+                text("""
+                    SELECT m.id FROM ref_municipality m
+                    LEFT JOIN ref_municipality_billing_config c ON c.municipality_id = m.id
+                    WHERE COALESCE(c.automated_billing_supported, false) = false LIMIT 1
+                """)
+            ).scalar()
+
+        # Create two properties: Property 1 in unsupported municipality, Property 2 in eThekwini
         p1 = db.session.execute(
             text("""
-                INSERT INTO bil_property (name, address, manager_id, is_archived, onboarding_status)
-                VALUES ('Table View Flat', '10 Ocean Rd', :u, false, 'completed')
+                INSERT INTO bil_property (name, address, manager_id, is_archived, onboarding_status, country_code, municipality_id)
+                VALUES ('Table View Flat', '10 Ocean Rd', :u, false, 'completed', 'ZA', :mid)
                 RETURNING id
             """),
-            {"u": uid},
+            {"u": uid, "mid": other_muni_id},
         ).scalar()
         p2 = db.session.execute(
             text("""
-                INSERT INTO bil_property (name, address, manager_id, is_archived, onboarding_status)
-                VALUES ('Umhlanga Unit', '5 Lighthouse Rd', :u, false, 'completed')
+                INSERT INTO bil_property (name, address, manager_id, is_archived, onboarding_status, country_code, municipality_id)
+                VALUES ('Umhlanga Unit', '5 Lighthouse Rd', :u, false, 'completed', 'ZA', :mid)
                 RETURNING id
             """),
-            {"u": uid},
+            {"u": uid, "mid": eth_id},
         ).scalar()
         owner_id = db.session.execute(
             text("""
@@ -482,7 +473,6 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
             text("INSERT INTO bil_tenant (property_id, name, is_active, rent_includes_metro) VALUES (:p1, 'Sam Tenant', true, 0) RETURNING id"),
             {"p1": p1},
         ).scalar()
-        # Capture manual independently calculated utility charges directly in tenant ledger
         db.session.execute(
             text("""
                 INSERT INTO bil_tenant_ledger (tenant_id, txn_date, kind, description, amount)
@@ -500,57 +490,35 @@ class PMPublicPagesAndRegistrationTests(unittest.TestCase):
         self.assertEqual(summary["monthly_tariff"], Decimal("50.00"))
         self.assertEqual(summary["monthly_tariff_local"], "R50")
 
-        # 2) Utilities Hub for Other Municipality property blocks eThekwini automated actions & guides to Ledger Hub
-        uh_res = client.get(f"/billing/utilities?property_id={p1}")
-        self.assertEqual(uh_res.status_code, 200)
-        uh_html = uh_res.get_data(as_text=True)
-        self.assertIn("utilities-unsupported-municipality-notice", uh_html)
-        self.assertIn("Open Ledger Hub", uh_html)
-        self.assertNotIn("Municipal Accounts", uh_html)
+        if other_muni_id is not None and eth_id is not None:
+            # 2) Unsupported municipality property blocks automated eThekwini actions & guides to Ledger Hub
+            uh_res = client.get(f"/billing/utilities?property_id={p1}")
+            self.assertEqual(uh_res.status_code, 200)
+            uh_html = uh_res.get_data(as_text=True)
+            self.assertIn("utilities-unsupported-municipality-notice", uh_html)
+            self.assertIn("Open Ledger Hub", uh_html)
+            self.assertNotIn("Municipal Accounts", uh_html)
 
-        # POSTing an automated utilities action (metsoa / accounts / readings) is blocked and redirected cleanly
-        uh_post = client.post(
-            "/billing/utilities",
-            data={"property_id": str(p1), "billing_month": "2026-12", "action": "metsoa"},
-            follow_redirects=False,
-        )
-        self.assertEqual(uh_post.status_code, 302)
-        self.assertIn("/billing/utilities", uh_post.location)
+            self.assertEqual(client.get(f"/metsoa/{p1}/2026-12").status_code, 400)
+            self.assertEqual(client.get(f"/metsoa/{p1}/2026-12/pdf").status_code, 400)
+            self.assertEqual(client.get(f"/billing/utilities/{p1}/consumption/2026-12").status_code, 400)
 
-        # Direct hits to eThekwini tariff / reconciliation / METSOA endpoints are refused (400)
-        self.assertEqual(client.get(f"/metsoa/{p1}/2026-12").status_code, 400)
-        self.assertEqual(client.get(f"/metsoa/{p1}/2026-12/pdf").status_code, 400)
-        self.assertEqual(client.get(f"/billing/utilities/{p1}/consumption/2026-12").status_code, 400)
+            with self.app.test_request_context():
+                with patch("app.program_billing.metsoa_setup_safety.property_scope", return_value=p1):
+                    with self.assertRaises(BadRequest):
+                        metsoa_build(p1, "2026-12")
+                    with self.assertRaises(BadRequest):
+                        utilities_reconcile(p1, "2026-12")
+                    with self.assertRaises(BadRequest):
+                        utilities_save(p1, {})
 
-        with self.app.test_request_context():
-            with patch("app.program_billing.metsoa_setup_safety.property_scope", return_value=p1):
-                with self.assertRaises(BadRequest):
-                    metsoa_build(p1, "2026-12")
-                with self.assertRaises(BadRequest):
-                    utilities_reconcile(p1, "2026-12")
-                with self.assertRaises(BadRequest):
-                    utilities_save(p1, {})
-
-        # 3) Manager is NOT permanently locked to one municipality across all properties:
-        # switching Property 2 (Umhlanga Unit) to eThekwini unlocks automated utilities for Property 2
-        # while Property 1 (Table View Flat) remains protected as Other Municipality!
-        switch_res = client.post(
-            f"/billing/utilities?property_id={p2}",
-            data={
-                "property_id": str(p2),
-                "billing_month": "2026-12",
-                "action": "set_municipality",
-                "municipality": "ethekwini",
-            },
-            follow_redirects=True,
-        )
-        self.assertEqual(switch_res.status_code, 200)
-        p2_html = switch_res.get_data(as_text=True)
-        self.assertNotIn("utilities-unsupported-municipality-notice", p2_html)
-        self.assertIn("eThekwini Municipality", p2_html)
-
-        # Property 1 is STILL Other Municipality & blocked from eThekwini METSOA
-        self.assertEqual(client.get(f"/metsoa/{p1}/2026-12").status_code, 400)
+            # 3) Property 2 in supported eThekwini unlocks automated utilities independently while Property 1 stays protected
+            p2_res = client.get(f"/billing/utilities?property_id={p2}")
+            self.assertEqual(p2_res.status_code, 200)
+            p2_html = p2_res.get_data(as_text=True)
+            self.assertNotIn("utilities-unsupported-municipality-notice", p2_html)
+            self.assertIn("eThekwini", p2_html)
+            self.assertEqual(client.get(f"/metsoa/{p1}/2026-12").status_code, 400)
 
 
 if __name__ == "__main__":

@@ -81,7 +81,7 @@ class AnnualRegisterTests(ManagementTests):
         with self.client.session_transaction() as state: state.clear()
         self.assertEqual(self.client.get(self.url).status_code, 302)
         self.sign_in()
-        self.conn.execute(text("UPDATE pm_admin_test_identity SET role='manager'"));self.conn.commit()
+        self.conn.execute(text("UPDATE auth_approved_admin SET active=0"));self.conn.commit()
         self.assertEqual(self.get().status_code, 403)
 
     def test_year_selection_uses_existing_resolver_and_preserves_actual_dates(self):
@@ -217,7 +217,7 @@ class AnnualRegisterTests(ManagementTests):
             for year in self.review.YEARS:self.assertEqual(self.get(year).status_code,200)
         finally:event.remove(self.conn,'before_cursor_execute',record)
         self.assertTrue(queries)
-        self.assertTrue(all(sql.lstrip().upper().startswith('SELECT') for sql in queries),queries)
+        self.assertTrue(all(sql.lstrip().upper().startswith(('SELECT','SAVEPOINT ','RELEASE SAVEPOINT ')) for sql in queries),queries)
         self.conn.rollback()
         self.assertEqual(before,self.snapshot())
         self.assertEqual(audit_before,[dict(r) for r in self.conn.execute(text('SELECT * FROM bil_tariff_verification')).mappings()])

@@ -105,25 +105,39 @@ class PMPricingPart2Tests(unittest.TestCase):
         self.session.commit()
 
         cfg = load_programme_tier_config("billing", self.session)
-        self.assertEqual(cfg.basic_registration_fee, Decimal("50.00"))
-        self.assertEqual(cfg.comprehensive_registration_fee, Decimal("75.00"))
-        self.assertEqual(cfg.basic_complimentary_tokens, 50)
-        self.assertEqual(cfg.comprehensive_complimentary_tokens, 75)
+        self.assertEqual(cfg.complimentary_tokens, 0)
         self.assertEqual(cfg.basic_monthly_tokens, Decimal("50.00"))
         self.assertEqual(cfg.comprehensive_monthly_tokens, Decimal("75.00"))
-        self.assertEqual(cfg.commercial_additional_rate_pct, 50)
+        self.assertEqual(cfg.commercial_qualifying_clients, 3)
+        self.assertEqual(cfg.commercial_discount_pct, 50)
         self.assertEqual(cfg.minimum_topup_tokens, 50)
 
-        # Updating central Admin tariff immediately reflects in loaded config
+        # Updating central Admin tariff & complimentary tokens immediately reflects in loaded config
+        self.session.execute(
+            text("INSERT INTO universal_signup_bonus (program_slug, bonus_tokens) VALUES ('billing', 50)")
+        )
         self.session.execute(
             text("UPDATE universal_token_tariff SET base_token_cost = 60 WHERE program_slug='billing' AND action_name='pm_basic_monthly_tokens'")
         )
         self.session.commit()
         updated = load_programme_tier_config("billing", self.session)
         self.assertEqual(updated.basic_monthly_tokens, Decimal("60.00"))
+        self.assertEqual(updated.complimentary_tokens, 50)
 
     def test_complimentary_tokens_granted_once_and_never_reduces_existing_balance(self):
         from app.program_pricing import grant_once_registration_complimentary_tokens
+
+        # With central complimentary tokens unconfigured (0), zero tokens are granted
+        g0, a0 = grant_once_registration_complimentary_tokens(100, "billing", session=self.session)
+        self.session.commit()
+        self.assertFalse(g0)
+        self.assertEqual(a0, 0)
+
+        # Configure central Admin complimentary tokens = 50
+        self.session.execute(
+            text("INSERT INTO universal_signup_bonus (program_slug, bonus_tokens) VALUES ('billing', 50)")
+        )
+        self.session.commit()
 
         # Brand-new PM registrant receives 50 complimentary tokens once
         granted1, amt1 = grant_once_registration_complimentary_tokens(101, "billing", session=self.session)

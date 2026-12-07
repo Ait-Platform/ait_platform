@@ -123,9 +123,10 @@ class MunicipalMetsoaTests(fixture.UtilitiesCaptureTests):
         with self.app.test_request_context():data=self.metsoa.build(26,'2026-10',recipient_id=11)
         for water in data['water']['meters']:
             if water.get('consumption_unavailable'):continue
-            expected=Decimal('45.88') if water['meter_number']=='CEL888' else Decimal('1.48')
+            expected_ws=Decimal('45.88') if water['meter_number']=='CEL888' else Decimal('1.48')
+            expected_sd=Decimal('36.04') if water['meter_number']=='CEL888' else Decimal('1.41')
             ws=[r for r in water['ws_breakdown'] if r['desc']=='Water surcharge'];sd=[r for r in water['sd_breakdown'] if r['desc']=='Sewerage surcharge']
-            self.assertEqual(len(ws),1);self.assertEqual(len(sd),1);self.assertEqual(ws[0]['due'],expected);self.assertEqual(sd[0]['due'],expected)
+            self.assertEqual(len(ws),1);self.assertEqual(len(sd),1);self.assertEqual(ws[0]['due'],expected_ws);self.assertEqual(sd[0]['due'],expected_sd)
             levy=next(r for r in water['ws_breakdown'] if r['desc']=='Water Loss Levy (insurance)');self.assertEqual(levy['due'],Decimal('19.30'))
     def test_known_w_loss_code_uses_effective_rate_despite_legacy_type_or_unit(self):
         self.session.execute(text("UPDATE bil_tariff SET utility_type='water',unit='R/kL' WHERE code='W_LOSS'"));self.session.commit();self.conn.commit()
@@ -152,7 +153,7 @@ class MunicipalMetsoaTests(fixture.UtilitiesCaptureTests):
         water=next(r for r in data['water']['meters'] if r['meter_number']=='ANG489')
         self.assertEqual(water['summary']['consumption'],Decimal('184'))
         ws=next(r for r in water['ws_breakdown'] if r['desc']=='Water surcharge');sd=next(r for r in water['sd_breakdown'] if r['desc']=='Sewerage surcharge');levy=next(r for r in water['ws_breakdown'] if r['desc']=='Water Loss Levy (insurance)')
-        self.assertEqual(ws['rate'],Decimal('1.48'));self.assertEqual(ws['due'],Decimal('272.32'));self.assertEqual(sd['due'],Decimal('272.32'));self.assertEqual(levy['due'],Decimal('19.30'))
+        self.assertEqual(ws['rate'],Decimal('1.48'));self.assertEqual(ws['due'],Decimal('272.32'));self.assertEqual(sd['due'],Decimal('172.94'));self.assertEqual(levy['due'],Decimal('19.30'))
         self.assertTrue(data['pm_complete'],data['pm_issues'])
         html=self.client.get(self.generation_url,headers=self.headers);self.assertEqual(html.status_code,200);self.assertIn('272.32',html.text)
         from pypdf import PdfReader

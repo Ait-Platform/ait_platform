@@ -70,7 +70,7 @@ class LesseePersistenceTests(unittest.TestCase):
         select=next(node for node in tenant_tree.body if isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='SELECT' for t in node.targets))
         tenant.__dict__.update(__package__='app.program_billing',db=self.db,text=text,abort=abort,current_user=self.user,readiness=lambda:None,inspect=inspect,re=re,request=request,redirect=redirect,url_for=url_for,flash=flash,deepcopy=copy.deepcopy,uuid=uuid,SQLAlchemyError=SQLAlchemyError,snapshot=snap,billing_bp=bp,render_pm_template=render_template)
         exec(compile(ast.Module(body=[select,next(node for node in tenant_tree.body if isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='FIELDS' for t in node.targets))],type_ignores=[]),'real-tenant-select','exec'),tenant.__dict__)
-        functions('app/program_billing/tenant_register.py',{'rows','selected','validate','save','register'},tenant.__dict__)
+        functions('app/program_billing/tenant_register.py',{'rows','selected','validate','save','register','_tenant_has_external_links','register_or_reuse_from_lease','debtor_codes_for'},tenant.__dict__)
         workflow.selected_party_snapshots=certificate.selected_tenants
         self.tenant=tenant
         payments.signed=lambda draft:any(row.get('kind')=='signed_original' for row in draft['items'].get('_lease_history',{}).get('documents',[]))

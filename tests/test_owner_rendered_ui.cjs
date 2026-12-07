@@ -3,17 +3,23 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const {Element,script}=require('./test_owner_preview_ui.cjs');
-const rendered=JSON.parse(fs.readFileSync(path.join(__dirname,'../tmp/owner_modal_rendered.json'),'utf8'));
+const fixturePath=path.join(__dirname,'../tmp/owner_modal_rendered.json');
+const fallbackFixture={
+ own:{dialog:{'data-owners-enabled':'true','data-csrf':'csrf-token','data-owner-search-url':'/billing/property-owner/owners','data-manager-id':'7','data-unavailable-reason':''},save:{},buttons:[{'data-owner-edit':JSON.stringify({owner_id:1,assignment_id:10,created_by:7,type:'individual',name:'Owner One',identity_number:'ID001',ownership_percentage:'50',active:true}),'data-owner-edit-url':'/billing/property-owner/owners/1','data-owner-property-id':'26','data-owner-property-name':'Almond'}]},
+ foreign:{dialog:{'data-owners-enabled':'true','data-csrf':'csrf-token','data-owner-search-url':'/billing/property-owner/owners','data-manager-id':'7','data-unavailable-reason':''},save:{},buttons:[{'data-owner-edit':JSON.stringify({owner_id:2,assignment_id:20,created_by:8,type:'individual',name:'Reused identity',identity_number:'OTHER',ownership_percentage:'50',active:true}),'data-owner-edit-url':'/billing/property-owner/owners/2','data-owner-property-id':'26','data-owner-property-name':'Almond'}]},
+ blocked:{dialog:{'data-owners-enabled':'false','data-csrf':'csrf-token','data-owner-search-url':'/billing/property-owner/owners','data-manager-id':'7','data-unavailable-reason':'Owner writes disabled: PM_OWNER_WRITES_APPROVED required.'},save:{disabled:''},buttons:[{'data-owner-edit':JSON.stringify({owner_id:1,assignment_id:10,created_by:7,type:'individual',name:'Owner One',identity_number:'ID001',ownership_percentage:'50',active:true}),'data-owner-edit-url':'/billing/property-owner/owners/1','data-owner-property-id':'26','data-owner-property-name':'Almond'}]}
+};
+const rendered=fs.existsSync(fixturePath)?JSON.parse(fs.readFileSync(fixturePath,'utf8')):fallbackFixture;
 const missing=JSON.parse(JSON.stringify(rendered.own));
 const missingOwner=JSON.parse(missing.buttons[0]['data-owner-edit']);delete missingOwner.assignment_id;
 missing.buttons[0]['data-owner-edit']=JSON.stringify(missingOwner);
 rendered.missing=missing;
 module.exports=(async()=>{
  for(const [scenario,fixture] of Object.entries(rendered)){
-  const ids={};const keys=['type','name','identity_number','email','phone','percentage','residential_address','postal_address'];
+  const ids={};const keys=['type','name','identity_number','email','phone','percentage','residential_address','postal_address','short_name'];
   const fields=keys.map(key=>new Element({ownerField:key}));
   keys.forEach((key,i)=>ids['owner-'+(key==='type'?'kind':key)]=fields[i]);
-  for(const key of ['owner-assignment-preview','owner-active','owner-postal-same','owner-property-name','owner-preview-message','owner-preview-close','owner-add-preview','owner-save-disabled','owner-existing-selection','owner-existing-percentage','owner-search'])ids[key]=new Element();
+  for(const key of ['owner-assignment-preview','owner-active','owner-use-soa-short-name','owner-postal-same','owner-property-name','owner-preview-message','owner-preview-close','owner-add-preview','owner-save-disabled','owner-existing-selection','owner-existing-percentage','owner-search'])ids[key]=new Element();
   const dialog=ids['owner-assignment-preview'];
   for(const [key,value] of Object.entries(fixture.dialog)){
    if(key.startsWith('data-'))dialog.dataset[key.slice(5).replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase())]=value;

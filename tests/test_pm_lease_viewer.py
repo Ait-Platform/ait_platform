@@ -90,7 +90,8 @@ class LeaseViewerTests(unittest.TestCase):
         self.leases = [{"id": 71, "property_id": 11, "start_date": "2026-01-01", "end_date": "2026-12-31", "rent_amount": 100},
             {"id": 82, "property_id": 22, "start_date": "2026-02-01", "end_date": "2027-01-31", "rent_amount": 200}]
         self.sql_history = []
-        self.database = types.SimpleNamespace(session=types.SimpleNamespace(execute=Mock(side_effect=self.authorize)))
+        import contextlib
+        self.database = types.SimpleNamespace(session=types.SimpleNamespace(execute=Mock(side_effect=self.authorize), begin_nested=contextlib.nullcontext))
         blueprint = Blueprint("admin_bp", __name__, url_prefix="/admin")
         workspace = Blueprint("billing_bp", __name__)
         for endpoint in ("utilities_hub", "bank_accounts", "property_portfolio"):

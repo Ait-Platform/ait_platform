@@ -45,6 +45,12 @@ class LeaseSnapshotTests(unittest.TestCase):
                 test.calls.append(('get',values['Bucket'],values['Key']))
                 if test.deny:raise ClientError({'Error':{'Code':'AccessDenied'}},'GetObject')
                 return {'Body':io.BytesIO(test.objects[values['Key']])}
+            def get_paginator(self,op):
+                class Paginator:
+                    def paginate(self_p,Bucket=None,Prefix=''):
+                        if test.deny:raise ClientError({'Error':{'Code':'AccessDenied'}},'ListObjectsV2')
+                        return [{'Contents':[{'Key':k} for k in sorted(test.objects) if k.startswith(Prefix)]}]
+                return Paginator()
         client=patch.object(self.r2,'r2_client',side_effect=lambda bucket=None:(S3(),bucket))
         client.start();self.addCleanup(client.stop)
         self.draft=self.create()

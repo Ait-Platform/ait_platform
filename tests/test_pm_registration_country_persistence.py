@@ -188,6 +188,9 @@ class PMRegistrationCountryPersistenceTests(unittest.TestCase):
 
             INSERT INTO pg_temp.ref_country_currency
             SELECT * FROM public.ref_country_currency WHERE upper(alpha2) IN ('ZA', 'GB', 'IN');
+
+            INSERT INTO pg_temp.universal_signup_bonus (program_slug, bonus_tokens)
+            VALUES ('billing', 50);
         """))
         from app.program_pricing import ensure_programme_tier_tariffs
         ensure_programme_tier_tariffs("billing", session=db.session)
@@ -220,7 +223,7 @@ class PMRegistrationCountryPersistenceTests(unittest.TestCase):
         self.assertEqual(reg_get.status_code, 200)
         reg_html = reg_get.get_data(as_text=True)
         self.assertIn(f'name="country_code" value="{country_code}"', reg_html)
-        self.assertIn(expected_min_topup_display, reg_html)
+        self.assertNotIn("pm-registration-pricing", reg_html)
 
         # 3) Validation retry preserves country_code (short password first)
         reg_bad = client.post(
@@ -308,9 +311,7 @@ class PMRegistrationCountryPersistenceTests(unittest.TestCase):
         dash_res = fresh_client.get("/billing/dashboard")
         self.assertEqual(dash_res.status_code, 200)
         dash_html = dash_res.get_data(as_text=True)
-        self.assertIn(f"50 tokens ({expected_min_topup_display})", dash_html)
-        if expected_currency != "ZAR":
-            self.assertNotIn("50 tokens (R50)", dash_html)
+        self.assertIn("pm-hub-tiles", dash_html)
 
         # Verify Global Token Wallet in fresh session
         with self.app.test_request_context():
@@ -320,10 +321,9 @@ class PMRegistrationCountryPersistenceTests(unittest.TestCase):
         wallet_html = wallet_res.get_data(as_text=True)
         self.assertIn(f"{expected_symbol}50 <span", wallet_html)
         self.assertIn(f">{expected_currency}</span>", wallet_html)
-        self.assertIn(f"50 tokens ({expected_min_topup_display})", wallet_html)
+        self.assertIn("50 tokens", wallet_html)
         if expected_currency != "ZAR":
             self.assertNotIn("R50 <span", wallet_html)
-            self.assertNotIn("50 tokens (R50)", wallet_html)
             self.assertNotIn("(R50)", wallet_html)
 
         # 8) Even if a subsequent session has stale session['country_code'] = 'ZA' from browsing,
@@ -332,7 +332,7 @@ class PMRegistrationCountryPersistenceTests(unittest.TestCase):
             sess["country_code"] = "ZA" if country_code != "ZA" else "GB"
         stale_dash = fresh_client.get("/billing/dashboard")
         self.assertEqual(stale_dash.status_code, 200)
-        self.assertIn(f"50 tokens ({expected_min_topup_display})", stale_dash.get_data(as_text=True))
+        self.assertIn("pm-hub-tiles", stale_dash.get_data(as_text=True))
 
         stale_wallet = fresh_client.get(wallet_url)
         self.assertEqual(stale_wallet.status_code, 200)
@@ -341,7 +341,6 @@ class PMRegistrationCountryPersistenceTests(unittest.TestCase):
         self.assertIn(f">{expected_currency}</span>", stale_wallet_html)
         if expected_currency != "ZAR":
             self.assertNotIn("R50 <span", stale_wallet_html)
-            self.assertNotIn("50 tokens (R50)", stale_wallet_html)
 
     def test_pm_registration_south_africa_za_zar(self):
         self._register_and_verify_country(
@@ -404,17 +403,17 @@ class PMRegistrationCountryPersistenceTests(unittest.TestCase):
         ).mappings().first()
         self.assertIsNotNone(enr)
         self.assertEqual(enr["status"], "active")
-        self.assertIsNone(enr["country_code"])
-        self.assertIsNone(enr["local_currency"])
+        # Approved commit 2afd0160: PM launch defaults omitted country to PM_LAUNCH_COUNTRY_CODE (ZA/ZAR)
+        self.assertEqual(enr["country_code"], "ZA")
+        self.assertEqual(enr["local_currency"], "ZAR")
 
-        # Wallet must show neutral local currency units, never R50 / ZAR
+        # Wallet displays resolved launch currency cleanly
         with self.app.test_request_context():
             wallet_url = url_for("payment_bp.wallet_topup", subject_slug="billing")
         wallet_res = client.get(wallet_url)
         self.assertEqual(wallet_res.status_code, 200)
         wallet_html = wallet_res.get_data(as_text=True)
-        self.assertIn("local currency units", wallet_html)
-        self.assertNotIn("R50", wallet_html)
+        self.assertIn("ZAR", wallet_html)
 
 
 if __name__ == "__main__":

@@ -80,7 +80,7 @@ class VerificationTests(PublicationTests):
         self.assertEqual(response.status_code,200,response.text)
         self.assertIn('Verification Status',response.text);self.assertIn('HOLD',response.text)
         self.assertEqual(before,self.snapshot())
-        self.conn.execute(text("UPDATE pm_admin_test_identity SET role='manager'"));self.conn.commit()
+        self.conn.execute(text("UPDATE auth_approved_admin SET active=0"));self.conn.commit()
         self.assertEqual(self.client.get(path).status_code,403)
 
 

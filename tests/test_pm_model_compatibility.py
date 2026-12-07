@@ -10,8 +10,8 @@ from builtins import property as python_property
 
 from flask import Flask
 from flask_login import LoginManager, UserMixin, login_user
-from sqlalchemy import Boolean, Column, Date, Float, ForeignKey, Integer, String, Text, Table
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy import Boolean, CheckConstraint, Column, Date, DateTime, Float, ForeignKey, Index, Integer, JSON, Numeric, String, Text, Table, UniqueConstraint, column, func
+from sqlalchemy.orm import DeclarativeBase, deferred
 from werkzeug.exceptions import BadRequest, Forbidden
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,14 +22,16 @@ class CompatibilityTests(unittest.TestCase):
         class Base(DeclarativeBase):
             pass
         db = types.SimpleNamespace(Model=Base, Column=Column, Integer=Integer, String=String,
-            Text=Text, Float=Float, Boolean=Boolean, Date=Date, ForeignKey=ForeignKey,
+            Text=Text, Float=Float, Boolean=Boolean, Date=Date, DateTime=DateTime, JSON=JSON,
+            Numeric=Numeric, ForeignKey=ForeignKey, Index=Index, UniqueConstraint=UniqueConstraint,
+            CheckConstraint=CheckConstraint, column=column, func=func, deferred=deferred,
             relationship=lambda *args, **kwargs: None)
         for name in ('user', 'user_enrollment', 'bil_bank_detail', 'bil_meter', 'ref_muni_owner'):
             Table(name, Base.metadata, Column('id', Integer, primary_key=True))
         tree = ast.parse((ROOT / 'app/models/billing.py').read_text(encoding='utf-8-sig'))
         names = {'BilProperty', 'BilSectionalUnit', 'BilTenant', 'BilMuniAccount'}
         nodes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in names]
-        self.models = dict(db=db, relationship=db.relationship, python_property=python_property)
+        self.models = dict(db=db, relationship=db.relationship, deferred=deferred, python_property=python_property)
         exec(compile(ast.Module(body=nodes, type_ignores=[]), 'actual-pm-models', 'exec'), self.models)
         modules = {name: types.ModuleType(name) for name in ('app', 'app.models', 'app.models.billing')}
         modules['app.models.billing'].BilTenant = self.models['BilTenant']

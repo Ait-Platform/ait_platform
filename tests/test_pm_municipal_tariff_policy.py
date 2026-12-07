@@ -163,7 +163,7 @@ class PolicyTests(VerificationTests):
         response=self.client.post(path,data=values,follow_redirects=True);self.assertEqual(response.status_code,200,response.text)
         self.assertIn('Official download source approved',response.text)
         self.assertIn('/admin/billing/tariffs/',response.text)
-        self.conn.execute(text("UPDATE pm_admin_test_identity SET role='manager'"));self.conn.commit()
+        self.conn.execute(text("UPDATE auth_approved_admin SET active=0"));self.conn.commit()
         self.assertEqual(self.client.post(path,data=values).status_code,403)
 
 

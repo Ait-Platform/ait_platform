@@ -62,7 +62,8 @@ class LeaseKitViewerTests(unittest.TestCase):
         response=self.client.get(self.url(component=component),headers=self.headers)
         self.assertEqual(response.status_code,200)
         self.assertEqual(response.data,self.payload)
-        self.assertEqual(response.headers['Cache-Control'],'private, no-store')
+        cc = response.headers['Cache-Control']
+        self.assertIn('private', cc); self.assertIn('no-store', cc)
         return response.headers['X-Lease-PDF-Token']
 
     def send(self,token,component='core',**changes):
@@ -74,7 +75,8 @@ class LeaseKitViewerTests(unittest.TestCase):
         for component in self.components:
             response=self.send(self.token(component),component)
             self.assertEqual(response.status_code,200)
-            self.assertEqual(response.headers['Cache-Control'],'private, no-store')
+            cc = response.headers['Cache-Control']
+            self.assertIn('private', cc); self.assertIn('no-store', cc)
             values=self.sender.call_args.kwargs
             self.assertEqual(values['pdf_bytes'],self.payload)
             self.assertEqual(values['pdf_url'],'')

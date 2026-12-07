@@ -27,7 +27,6 @@ class ExceptionIdentityUsersTests(HistoricalExceptionTests):
 
 class ArrangementUsersTests(ArrangementTests):
     def test_two_users_with_same_account_and_reference_cannot_access_each_others_arrangements(self):
-        self.conn.execute(text("INSERT INTO pm_admin_test_identity VALUES(8,'Second Manager','manager')"))
         self.conn.execute(text("UPDATE bil_property SET name='Almond' WHERE id=28"))
         self.conn.execute(text("UPDATE bil_muni_account SET account_number='MET-26' WHERE id=3"));self.conn.commit()
         first=self.create(reference='SAME-REFERENCE')

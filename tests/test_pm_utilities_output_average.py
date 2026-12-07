@@ -88,7 +88,7 @@ class OutputAverageTests(unittest.TestCase):
         from flask import render_template
         with self.fx.app.test_request_context():page=render_template('program_billing/utilities_hub.html',selected_property=dict(id=26,name='Almond',address=''),current_month='2026-10',properties=[])
         tree=html.fromstring(page);links=tree.xpath('//nav[@aria-label="Municipal Utilities"]/a[text()="Output"]/@href')
-        self.assertEqual(len(links),1);self.assertIn('/26/output',links[0]);self.assertIn('billing_month=2026-10',links[0])
+        self.assertEqual(len(links),1);self.assertIn('utilities_output/26',links[0]);self.assertIn('billing_month=2026-10',links[0])
     def test_cross_user_meter_and_property_still_rejected(self):
         self.assertEqual(self.fx.preview(item='97').status_code,403)
         self.assertEqual(self.fx.client.get(self.fx.base.replace('/26/','/28/'),headers=self.fx.headers).status_code,403)

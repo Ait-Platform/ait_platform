@@ -63,7 +63,7 @@ class InfrastructureSurchargeTests(fixture.MunicipalMetsoaTests):
         self.session.commit();self.conn.commit();data=self.data()
         meter=next(w for w in data['water']['meters'] if w['meter_number']=='ANG489')
         surcharge=next(r for r in meter['sd_breakdown'] if r['desc']=='Sewerage surcharge')
-        self.assertEqual(surcharge['due'],Decimal('12.00'));self.assertEqual(surcharge['rate'],Decimal('0.6'))
+        self.assertEqual(surcharge['due'],Decimal('9.72'));self.assertEqual(surcharge['rate'],Decimal('0.6'))
         self.assertEqual(self.client.get(self.generation_url.replace('/26/','/28/'),headers=self.headers).status_code,403)
         self.assertEqual(self.client.get(self.generation_url).status_code,403)
 

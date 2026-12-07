@@ -67,7 +67,9 @@ class EndorsementEntryTests(unittest.TestCase):
             posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[]),
             body=fn.body[start:], decorator_list=[])
         module = ast.fix_missing_locations(ast.Module(body=[tail], type_ignores=[]))
+        from flask import session as flask_session
         env = dict(next_url='/sace/claim_code', redirect=redirect, request=request,
+                   session=flask_session, remember_flag=False, rcm_next=None,
                    url_for=lambda endpoint: '/' + endpoint, _is_safe_url=lambda value: True,
                    urlparse=urlparse)
         exec(compile(module, '<login>', 'exec'), env)

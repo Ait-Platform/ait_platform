@@ -19,7 +19,7 @@ class ExplicitSelectionTests(fixture.MunicipalMetsoaTests):
         self.assertTrue(tree.xpath('//a[text()="Back to Utilities"]'))
         options=tree.xpath('//select[@name="recipient_id"]/option')
         choices={o.get('value'):o.text for o in options}
-        self.assertIn('Owner',choices['owner:100']);self.assertIn('Tenant',choices['11'])
+        self.assertIn('Owner',choices['owner:100']);self.assertIn('Natural Lessee',choices['11'])
         self.assertNotIn('owner:101',choices)
         url=self.generation_url.replace('recipient_id=11','recipient_id=owner:100')
         generated=self.client.get(url,headers=self.headers);self.assertEqual(generated.status_code,200,generated.text)

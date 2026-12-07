@@ -253,6 +253,7 @@ class BudgetBridgeAndWalletTests(unittest.TestCase):
 
         replacements['app.models.auth'].User = User
         replacements['app.models.auth'].AuthSubject = AuthSubject
+        replacements['app.models.auth'].AuthPricing = SimpleNamespace(query=SimpleNamespace(filter_by=lambda **kw: SimpleNamespace(first=lambda: None)))
         replacements['app.models.auth'].UserEnrollment = UserEnrollment
         replacements['app.models.auth'].AitTokenWallet = AitTokenWallet
         replacements['app.models.auth'].AitTokenTransaction = AitTokenTransaction

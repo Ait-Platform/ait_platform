@@ -279,7 +279,7 @@ class ActivationTests(AnnualRegisterTests):
         self.conn.execute(text("UPDATE bil_tariff SET unit='kWh' WHERE id=10"));self.conn.commit()
         blocked=self.client.get(self.path('S01'));self.assertEqual(blocked.status_code,400)
         self.assertIn('units are unsupported',blocked.text)
-        self.conn.execute(text("UPDATE pm_admin_test_identity SET role='manager'"));self.conn.commit()
+        self.conn.execute(text("UPDATE auth_approved_admin SET active=0"));self.conn.commit()
         self.assertEqual(self.client.get(self.path('S01')).status_code,403)
         self.assertEqual(self.submit('S01',fields).status_code,403)
         with self.client.session_transaction() as state:state.clear()

@@ -24,8 +24,9 @@ class ProTradePricingTests(unittest.TestCase):
     def prepare(self):
         self.boq,self.account=boq.BoqTradeTests.fixtures(self)
         self.conn.exec_driver_sql('DROP TABLE protrade_pricing_revision')
-        self.conn.exec_driver_sql('CREATE TEMP TABLE "user"(id integer PRIMARY KEY)')
-        self.conn.exec_driver_sql('INSERT INTO "user" VALUES(1),(2)')
+        self.conn.exec_driver_sql('CREATE TEMP TABLE "user"(id integer PRIMARY KEY, email text, is_active integer DEFAULT 1)')
+        self.conn.exec_driver_sql("INSERT INTO \"user\" VALUES(1,'one@example.test',1),(2,'two@example.test',1)")
+        self.conn.exec_driver_sql('CREATE TEMP TABLE IF NOT EXISTS auth_approved_admin(id serial PRIMARY KEY, email text UNIQUE NOT NULL, active integer NOT NULL DEFAULT 1)')
         self.conn.exec_driver_sql('DROP TABLE protrade_document')
         self.conn.exec_driver_sql('ALTER TABLE protrade_boq_quotes DROP COLUMN boq_sections')
         for name in ['protrade_document_tokens_013','protrade_pricing_017']:
@@ -34,6 +35,10 @@ class ProTradePricingTests(unittest.TestCase):
             module.op=Operations(MigrationContext.configure(self.conn));module.upgrade()
         self.db_session.expire_all()
         self.db_session.commit()
+        from unittest.mock import patch
+        from app.admin.user_activity_notifications import is_authorised_platform_admin
+        p = patch.object(pricing, 'is_admin', side_effect=lambda u=None: is_authorised_platform_admin(session=self.db_session))
+        p.start(); self.addCleanup(p.stop)
 
     def approval(self,**changes):
         with self.app.test_request_context():
@@ -47,6 +52,8 @@ class ProTradePricingTests(unittest.TestCase):
         return payload
 
     def admin(self):
+        self.conn.exec_driver_sql("INSERT INTO auth_approved_admin(email, active) VALUES('one@example.test', 1) ON CONFLICT (email) DO UPDATE SET active=1")
+        self.db_session.commit()
         with self.client.session_transaction() as session:session['is_admin']=True
 
     def test_admin_only_prices_history_and_prospective_receipts(self):

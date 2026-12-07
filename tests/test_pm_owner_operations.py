@@ -11,7 +11,9 @@ class OwnerOperationsTests(unittest.TestCase):
     sign_in=property_tests.PropertyManagementTests.sign_in
     def setUp(self):
         property_tests.PropertyManagementTests.setUp(self)
-        migration_root=property_tests.ROOT.parent/'pm-owner-stage2'/'migrations'/'versions'
+        migration_root=property_tests.ROOT/'migrations'/'versions'
+        if not (migration_root/'pm_owner_002.py').exists():
+            migration_root=property_tests.ROOT.parent/'pm-owner-stage2'/'migrations'/'versions'
         if not (migration_root/'pm_owner_002.py').exists():self.skipTest('Prepared migration worktree required for enabled integration tests')
         self.session.rollback()
         with self.conn.begin():

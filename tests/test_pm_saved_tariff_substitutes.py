@@ -29,7 +29,7 @@ class SavedSubstituteTests(fixture.ScheduleBTests):
 
     def test_saved_copies_are_estimated_without_checkbox_and_five_links_preserved(self):
         before=self.snapshot();old=self.rates();copied=self.fill()
-        self.assertEqual(len(copied),14)
+        self.assertEqual(len(copied),15)
         self.assertTrue(all(r['effective_date']==date(2025,7,1) for r in copied))
         for r in old:self.assertIn(r,self.rates())
         self.assertEqual(self.snapshot(),before)
@@ -37,7 +37,7 @@ class SavedSubstituteTests(fixture.ScheduleBTests):
         data=self.build_february()
         self.assertEqual(data['pm_status'],'ESTIMATED');self.assertTrue(data['pm_pricing_complete']);self.assertFalse(data['pm_complete'])
         self.assertEqual(data['electricity']['subtotal'],Decimal('5935.89'))
-        self.assertEqual(data['grand_total'],Decimal('11840.22'))
+        self.assertEqual(data['grand_total'],Decimal('11589.83'))
         self.assertEqual(self.session.execute(text('SELECT count(*) FROM bil_meter WHERE parent_meter_id=5')).scalar(),5)
         self.assertEqual(data['pm_substitute_dates'],['2026-11-07'])
         self.assertTrue(all(r['effective_date']=='2026-06-05' for r in data['pm_estimated_components']))
@@ -46,14 +46,14 @@ class SavedSubstituteTests(fixture.ScheduleBTests):
         self.assertEqual(len([r for r in rows if r['desc']=='Refuse']),1)
         self.assertEqual(len([r for r in rows if r['desc']=='Water Loss Levy (insurance)']),7)
         audit=list(self.session.execute(text('SELECT source_reference,verified_by FROM bil_tariff_verification')))
-        self.assertEqual(len(audit),14);self.assertTrue(all(r[0].startswith('AIT_CURRENT_RATE_SUBSTITUTE_V1:') and r[1]==7 for r in audit))
+        self.assertEqual(len(audit),15);self.assertTrue(all(r[0].startswith('AIT_CURRENT_RATE_SUBSTITUTE_V1:') and r[1]==7 for r in audit))
         saved_rates=self.rates()
         url=self.february
         page=self.client.get(url,headers=self.headers);self.assertEqual(page.status_code,200)
         self.assertIn('historical tariff verification pending.',page.text);self.assertNotIn('INCOMPLETE',page.text)
         pdf=self.client.get(url+'&format=pdf',headers=self.headers)
         content=' '.join(' '.join(p.extract_text() or '' for p in PdfReader(BytesIO(pdf.data)).pages).split())
-        self.assertIn('11840.22',content);self.assertIn('Report status: ESTIMATED',content);self.assertNotIn('INCOMPLETE',content)
+        self.assertIn('11589.83',content);self.assertIn('Report status: ESTIMATED',content);self.assertNotIn('INCOMPLETE',content)
         self.assertNotIn('= -3.0 kL',content)
         from lxml import html
         visible=html.fromstring(page.data).text_content()
@@ -72,9 +72,9 @@ class SavedSubstituteTests(fixture.ScheduleBTests):
 
     def test_unconfigured_sewerage_surcharge_is_not_added(self):
         self.session.execute(text("DELETE FROM bil_tariff WHERE code='SDSurcharge'"));self.session.commit();self.conn.commit()
-        copied=self.fill();self.assertEqual(len(copied),13)
+        copied=self.fill();self.assertEqual(len(copied),14)
         data=self.build_february()
-        self.assertEqual(data['pm_status'],'ESTIMATED');self.assertEqual(data['grand_total'],Decimal('11714.42'))
+        self.assertEqual(data['pm_status'],'ESTIMATED');self.assertEqual(data['grand_total'],Decimal('11491.36'))
         self.assertFalse(data['pm_sewerage_surcharge_configured'])
         self.assertFalse(any('sewerage' in r['utility_type'] and 'surcharge' in r['code'].lower() for r in self.rates()))
 

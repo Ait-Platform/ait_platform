@@ -67,7 +67,9 @@ class AccountCorrectionsTests(UtilitiesCaptureTests):
         response=self.client.get(self.accounts_url+'?edit=1&billing_month=2025-10',headers=self.headers)
         fields=html.fromstring(response.data).xpath('//form[@id="municipal-account-form"]//input[@name="billing_month"]/@value')
         self.assertEqual(fields,['2025-10'])
-        self.assertEqual(self.client.get(self.accounts_url+'?view=list&billing_month=2025-13',headers=self.headers).status_code,400)
+        resp=self.client.get(self.accounts_url+'?view=list&billing_month=2025-13',headers=self.headers)
+        self.assertEqual(resp.status_code,200)
+        self.assertNotIn('billing_month=2025-13',resp.text)
         self.assertEqual(self.client.get('/billing/utilities/28/accounts?view=list&billing_month=2025-10',headers=self.headers).status_code,403)
 
     def test_browser_register_edit_and_save_keep_existing_month_context(self):

@@ -24,7 +24,7 @@ class OverviewTests(VerificationTests):
         self.assertEqual(doc.xpath('//form[@id="annual-tariff-hub"]//button/text()'),['Download New Tariffs','Review Exceptions'])
         self.assertFalse(doc.xpath('//section[@id="annual-tariff-workspace"]'))
         self.assertNotIn('NOT APPROVED',page.text);self.assertNotIn('Approve and Activate',page.text)
-        self.assertTrue(all(sql.lstrip().upper().startswith('SELECT') for sql in queries),queries)
+        self.assertTrue(all(sql.lstrip().upper().startswith(('SELECT','SAVEPOINT ','RELEASE SAVEPOINT ')) for sql in queries),queries)
         self.assertEqual(before,self.snapshot())
 
     def test_extracted_counts_use_actual_pdf_not_candidate_worksheet_and_deduplicate(self):

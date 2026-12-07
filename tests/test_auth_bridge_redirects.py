@@ -68,8 +68,13 @@ class AuthBridgeTests(unittest.TestCase):
         crm = Mock()
         crm.filter_by.return_value.first.return_value = None
         modules = {name: types.ModuleType(name) for name in (
-            'app', 'app.auth', 'app.auth.routes', 'app.program_sace', 'app.program_sace.access',
+            'app', 'app.auth', 'app.auth.routes', 'app.auth.rcm_context', 'app.franchisees',
+            'app.program_sace', 'app.program_sace.access',
             'app.sace_activity', 'app.models', 'app.models.practice_crm')}
+        modules['app.auth'].__path__ = [str(ROOT / 'app/auth')]
+        modules['app.auth.rcm_context'].rcm_auth_destination = lambda *a, **kw: None
+        modules['app.auth.rcm_context'].rcm_payment_snapshot = lambda *a, **kw: None
+        modules['app.franchisees'].should_show_franchise_bridge_tile = lambda *a, **kw: False
         modules['app.program_sace.access'].prepare_provisioning_auth = Mock()
         self.activity = Mock(return_value=None)
         modules['app.sace_activity'].resolve_response = self.activity
@@ -99,6 +104,13 @@ class AuthBridgeTests(unittest.TestCase):
             get_all_subjects=lambda:self.subjects, get_user_enrollment=lambda user_id:self.enrollments,
             ensure_free_enrollment=Mock())
         auth_tree = ast.parse((ROOT / 'app/auth/routes.py').read_text(encoding='utf-8-sig'))
+        from urllib.parse import urlparse
+        ns['urlparse'] = urlparse
+        def _clear_auth_session_privileges(sess=None):
+            target = session if sess is None else sess
+            for k in ('is_admin', 'role', 'admin_verified', 'access_level', 'admin_email'):
+                target.pop(k, None)
+        ns['clear_auth_session_privileges'] = _clear_auth_session_privileges
         functions = [n for n in auth_tree.body if isinstance(n, ast.FunctionDef) and n.name in ('login','logout','bridge_dashboard','protect_login_response')]
         exec(compile(ast.Module(body=functions, type_ignores=[]), 'actual-auth-functions', 'exec'), ns)
         bridge_tree = ast.parse((ROOT / 'app/bridge/routes.py').read_text(encoding='utf-8-sig'))

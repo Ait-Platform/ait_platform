@@ -4,16 +4,27 @@ const path=require('node:path');
 const vm=require('node:vm');
 const group=fs.readFileSync(path.join(__dirname,'../templates/program_billing/lease_particular_group.html'),'utf8')+fs.readFileSync(path.join(__dirname,'../templates/program_billing/lease_parties_structured.html'),'utf8');
 const workspace=fs.readFileSync(path.join(__dirname,'../templates/program_billing/lease_management.html'),'utf8');
-let opened=0,closed=0,submitted=0;
-const context={document:{getElementById:id=>{assert.equal(id,'lessee-dialog');return {showModal:()=>opened++,close:()=>closed++};}}};
-for(const action of ['showModal','close']) {
- const handler=[...group.matchAll(/onclick="([^"]+)"/g)].map(match=>match[1]).find(code=>code.includes('.'+action+'('));
- assert.ok(handler);vm.runInNewContext(handler,context);
-}
-assert.equal(opened,1);assert.equal(closed,1);
-const select=workspace.match(/id="lease-property" onchange="([^"]+)"/)[1];
-vm.runInNewContext('(function(){'+select+'}).call(control)',{control:{form:{requestSubmit:()=>submitted++}}});
-assert.equal(submitted,1);
-assert.equal((group.match(/<dialog /g)||[]).length,1);
+let submitted=0;
+// Tenant registration and selection use dedicated pages (commits fd395ddb / 480904ff), not an inline modal dialog.
+assert.ok(group.includes("billing_bp.lease_tenants"));
+assert.ok(group.includes("billing_bp.lease_select_tenants"));
+assert.ok(group.includes("js/pm_lease_parties.js"));
+assert.equal((group.match(/<dialog /g)||[]).length,0);
+// Verify Lease Hub collective-owner modal script opens and cancels cleanly.
+const hubScript = workspace.split('<script>')[1].split('</script>')[0];
+const hubListeners = {};
+let opened = 0, closed = 0, focused = 0, selected = 0;
+const modal = { open: false, showModal: () => { modal.open = true; opened++; }, close: () => { modal.open = false; closed++; }, addEventListener: (e, fn) => (hubListeners['modal:' + e] = fn) };
+const input = { value: '', dataset: { savedValue: 'Nanhoo Family' }, focus: () => focused++, select: () => selected++ };
+const openBtn = { addEventListener: (e, fn) => (hubListeners['open:' + e] = fn) };
+const cancelBtn = { addEventListener: (e, fn) => (hubListeners['cancel:' + e] = fn) };
+const details = { hidden: false };
+const byId = { 'open-collective-owner-modal': openBtn, 'collective-owner-modal': modal, 'cancel-collective-owner-modal': cancelBtn, 'collective-owner-name': input, 'property-details': details };
+vm.runInNewContext(hubScript, { document: { getElementById: id => byId[id] || null } });
+hubListeners['open:click']();
+assert.equal(opened, 1); assert.equal(focused, 1); assert.equal(selected, 1); assert.equal(input.value, 'Nanhoo Family');
+input.value = 'Unsaved Edit';
+hubListeners['cancel:click']();
+assert.equal(closed, 1); assert.equal(input.value, 'Nanhoo Family'); assert.equal(details.hidden, false);
 assert.ok(group.includes('name="draft_id"'));assert.ok(group.includes('name="version"'));
-console.log('Lease property-selection and single lessee-modal event handlers passed.');
+console.log('Lease hub collective-owner modal and dedicated tenant workflow checks passed.');

@@ -128,7 +128,6 @@ class ArrangementTests(fixture.AdminLandingTests):
         self.assertEqual(self.post(self.url,self.form(account_id='2')).status_code,403)
         target=self.create();self.assertEqual(self.client.get(target.replace('/26/','/27/')).status_code,404)
         self.assertEqual(self.client.post(self.url,data=self.form()).status_code,400)
-        self.conn.execute(text("UPDATE pm_admin_test_identity SET role='manager'"))
         self.conn.execute(text('UPDATE auth_approved_admin SET active=false'))
         self.conn.execute(text('UPDATE "user" SET is_active=0 WHERE id=7'));self.conn.commit()
         self.assertEqual(self.client.get(self.url).status_code,403)
@@ -315,8 +314,8 @@ class ArrangementTests(fixture.AdminLandingTests):
         self.assertEqual(self.conn.execute(text('SELECT count(*) FROM '+tables['bil_municipal_arrangement_payment'])).scalar(),2)
     def test_utilities_landing_menu_matches_access_and_preserves_property_month(self):
         hub=self.targets['billing_bp.utilities_hub']
-        # Portfolio authority works independently of role labels.
-        self.conn.execute(text("UPDATE pm_admin_test_identity SET role='user'"));self.conn.commit()
+        # Portfolio authority works independently of admin grants.
+        self.conn.execute(text("UPDATE auth_approved_admin SET active=false"));self.conn.commit()
         page=self.client.get(hub+'?billing_month=2026-10');self.assertEqual(page.status_code,200,page.text)
         tree=html.fromstring(page.data)
         self.assertEqual(tree.xpath('//button[@name="action"][@value="arrangements"]/text()'),['Payment Arrangements'])
@@ -331,7 +330,6 @@ class ArrangementTests(fixture.AdminLandingTests):
         self.assertEqual(len(link),1)
         self.assertIn(self.url,link[0].get('href'));self.assertIn('billing_month=2026-10',link[0].get('href'))
         self.assertEqual(self.client.get(link[0].get('href')).status_code,200)
-        self.conn.execute(text("UPDATE pm_admin_test_identity SET role='manager'"))
         self.conn.execute(text('UPDATE auth_approved_admin SET active=false'))
         self.conn.execute(text('UPDATE "user" SET is_active=0 WHERE id=7'));self.conn.commit()
         self.assertNotIn('Payment Arrangements',self.client.get(hub).text)
@@ -361,8 +359,7 @@ class ArrangementTests(fixture.AdminLandingTests):
         from flask import Blueprint,render_template
         from jinja2 import ChoiceLoader,FileSystemLoader
         # Production: Bill (644), active user, owns Almond (26), no active grant.
-        self.conn.execute(text("UPDATE pm_admin_test_identity SET id=644,name='Bill',role='user' WHERE id=7"))
-        self.conn.execute(text('UPDATE "user" SET id=644 WHERE id=7'))
+        self.conn.execute(text('UPDATE "user" SET id=644,name=\'Bill\' WHERE id=7'))
         self.conn.execute(text('UPDATE bil_property SET manager_id=644 WHERE manager_id=7'))
         self.conn.execute(text('ALTER TABLE auth_approved_admin ALTER COLUMN active TYPE integer USING active::integer'))
         # No admin registry is needed for this ordinary portfolio function.
@@ -376,7 +373,7 @@ class ArrangementTests(fixture.AdminLandingTests):
         blueprint.context_processor(fixture.function('app/program_billing/routes.py','municipal_arrangement_navigation',dict(__package__='app.program_billing')))
         self.app.register_blueprint(blueprint)
         self.app.jinja_loader=ChoiceLoader([self.app.jinja_loader,FileSystemLoader(str(ROOT/'templates'))])
-        self.app.view_functions['billing_bp.utilities_hub']=fixture.function('app/program_billing/routes.py','utilities_hub',dict(__package__='app.program_billing',request=request,current_user=current_user,abort=abort,flash=__import__('flask').flash,redirect=__import__('flask').redirect,url_for=__import__('flask').url_for,render_template=render_template))
+        self.app.view_functions['billing_bp.utilities_hub']=fixture.function('app/program_billing/routes.py','utilities_hub',dict(__package__='app.program_billing',db=self.db,request=request,current_user=current_user,abort=abort,flash=__import__('flask').flash,redirect=__import__('flask').redirect,url_for=__import__('flask').url_for,render_template=render_template))
         url=self.targets['billing_bp.utilities_hub']+'?property_id=26'
         page=self.client.get(url);self.assertEqual(page.status_code,200)
         tree=html.fromstring(page.data)

@@ -112,8 +112,8 @@ class MunicipalAccountsTests(fixture.UtilitiesConfigurationTests):
                     with self.app.test_request_context():
                         utilities_readings.save(dict(meter_id=meter_id,property_id=26,reading_month='2026-10',date='2026-10-28',reading=str(float(value)+10)))
                         self.session.commit()
-                    consumption=self.session.execute(text('SELECT * FROM bil_consumption WHERE meter_id=:m'),dict(m=meter_id)).mappings().one()
-                    self.assertEqual(consumption['last_read'],float(value));self.assertEqual(consumption['last_date'].isoformat(),day);self.assertEqual(consumption['consumption'],10)
+                    latest=self.session.execute(text("SELECT reading_value,reading_date FROM bil_meter_reading WHERE meter_id=:m AND reading_date='2026-10-28'"),dict(m=meter_id)).mappings().one()
+                    self.assertEqual(float(latest['reading_value'])-float(value),10)
         for row in before['bil_meter_reading']:self.assertIn(row,self.snapshot()['bil_meter_reading'])
         page=self.client.get(self.accounts_url,headers=self.headers);tree=html.fromstring(page.data)
         self.assertFalse(tree.xpath('//nav[@aria-label="Utilities"]'))

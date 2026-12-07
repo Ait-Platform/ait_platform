@@ -50,15 +50,28 @@ class MemorySession:
 def startup_context():
     module = ast.parse((ROOT / "app/__init__.py").read_text(encoding="utf-8-sig"))
     factory = next(n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == "create_app")
-    return next(n for n in factory.body if isinstance(n, ast.With))
+    def _find_with(stmts):
+        for n in stmts:
+            if isinstance(n, ast.With):
+                return n
+            if isinstance(n, ast.If):
+                found = _find_with(n.body)
+                if found is not None:
+                    return found
+        return None
+    return _find_with(factory.body)
 
 
 def execute_startup(session):
     block = deepcopy(startup_context())
     code = compile(ast.fix_missing_locations(ast.Module(body=[block], type_ignores=[])),
                    "isolated-startup-context", "exec")
-    exec(code, {"app": SimpleNamespace(app_context=nullcontext),
-                "db": SimpleNamespace(session=session), "text": lambda value: value,
+    exec(code, {"app": SimpleNamespace(app_context=nullcontext, jinja_env=SimpleNamespace(globals={}),
+                                       static_folder="static", static_url_path="/static", root_path=str(ROOT),
+                                       logger=SimpleNamespace(error=lambda *a, **kw: None)),
+                "db": SimpleNamespace(session=session, engine=SimpleNamespace(name="postgresql")),
+                "text": lambda value: value, "sa_text": lambda value: value,
+                "operator_mode": False, "datetime": datetime,
                 "os": SimpleNamespace(getenv=lambda key, default=None: "1" if key == "SKIP_AUTO_MIGRATE" else default)})
 
 

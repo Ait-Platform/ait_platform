@@ -133,4 +133,4 @@ class LinkedMetersTests(unittest.TestCase):
             destination=next(r for r in reports.report_destinations() if r['code']=='future_report')
             self.assertEqual(destination['directories'],['Future Category','Future Report'])
             self.assertTrue(destination['create_on_save'])
-        self.assertEqual(len(reports.report_destinations()),8)
+        self.assertEqual(len(reports.report_destinations()),9)

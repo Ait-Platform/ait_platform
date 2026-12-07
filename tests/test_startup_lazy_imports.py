@@ -43,7 +43,17 @@ class StartupImportsTests(unittest.TestCase):
         bp=Blueprint('admin_bp',__name__,url_prefix='/admin')
         query=SimpleNamespace(filter=lambda *args:SimpleNamespace(order_by=lambda *args:SimpleNamespace(all=lambda:[])))
         subject=SimpleNamespace(slug=SimpleNamespace(in_=lambda values:None),name=None,query=query)
-        namespace=dict(admin_bp=bp,request=request,current_user=current_user,is_admin=lambda:current_user.is_authenticated and current_user.role=='admin',
+        auth_mod=ModuleType('app.admin.user_activity_notifications')
+        auth_mod.is_authorised_platform_admin=lambda:current_user.is_authenticated and current_user.role=='admin'
+        audit_mod=ModuleType('app.admin.security_audit')
+        audit_mod.EVENT_ADMIN_API_DENIED='admin_api_denied'
+        audit_mod.EVENT_ADMIN_ACCESS_DENIED='admin_access_denied'
+        audit_mod.EVENT_STALE_ADMIN_PRIVILEGE='stale_admin_privilege_detected'
+        audit_mod._has_stale_admin_session_flag=lambda verified:False
+        audit_mod.mark_security_event=lambda *a,**kw:None
+        from flask import session as flask_session
+        namespace=dict(admin_bp=bp,request=request,session=flask_session,current_user=current_user,current_app=current_app,jsonify=jsonify,
+                       is_admin=lambda:current_user.is_authenticated and current_user.role=='admin',
                        redirect=redirect,url_for=url_for,AuthSubject=subject,render_template=render_template)
         functions(Path('app/admin/__init__.py'),{'_guard'},namespace)
         functions(Path('app/admin/core.py'),{'index'},namespace)
@@ -53,13 +63,14 @@ class StartupImportsTests(unittest.TestCase):
         for endpoint in targets:
             if endpoint not in app.view_functions:app.add_url_rule('/test/'+endpoint.replace('.','/'),endpoint,lambda:'Existing target')
         client=app.test_client()
-        self.assertEqual(client.get('/admin/').status_code,302)
-        with client.session_transaction() as session:session['_user_id']='2'
-        self.assertEqual(client.get('/admin/').status_code,302)
-        with client.session_transaction() as session:session['_user_id']='1'
-        response=client.get('/admin/')
-        self.assertEqual(response.status_code,200)
-        self.assertIn('Admin Hub',response.text);self.assertIn('Franchisee Register',response.text)
+        with patch.dict(sys.modules,{'app.admin.user_activity_notifications':auth_mod,'app.admin.security_audit':audit_mod}):
+            self.assertEqual(client.get('/admin/').status_code,302)
+            with client.session_transaction() as session:session['_user_id']='2'
+            self.assertEqual(client.get('/admin/').status_code,302)
+            with client.session_transaction() as session:session['_user_id']='1'
+            response=client.get('/admin/')
+            self.assertEqual(response.status_code,200)
+            self.assertIn('Admin Hub',response.text);self.assertIn('Franchisee Register',response.text)
 
     def test_scan_cached_validation_and_ondemand_paths(self):
         root=(ROOT/'tmp');root.mkdir(exist_ok=True)

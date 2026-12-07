@@ -68,11 +68,20 @@ def render_pm_template(name, **context):
     if "pm_subscription" not in context and current_user and getattr(current_user, "is_authenticated", False):
         try:
             from app.program_subscriptions import get_pm_subscription_state
-            context["pm_subscription"] = get_pm_subscription_state(
-                int(current_user.id),
-                evaluate_due=False,
-                session=db.session,
-            )
+            begin_nested = getattr(db.session, "begin_nested", None)
+            if callable(begin_nested):
+                with begin_nested():
+                    context["pm_subscription"] = get_pm_subscription_state(
+                        int(current_user.id),
+                        evaluate_due=False,
+                        session=db.session,
+                    )
+            else:
+                context["pm_subscription"] = get_pm_subscription_state(
+                    int(current_user.id),
+                    evaluate_due=False,
+                    session=db.session,
+                )
         except Exception:
             context["pm_subscription"] = None
     environment = current_app.jinja_env.overlay(loader=ChoiceLoader([

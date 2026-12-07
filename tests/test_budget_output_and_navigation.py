@@ -257,7 +257,7 @@ class BudgetOutputAndNavigationTests(unittest.TestCase):
             select=sa.select,
             relationship=sa.orm.relationship,
         )
-        for name in ['Column', 'Integer', 'String', 'Date', 'DateTime', 'ForeignKey', 'UniqueConstraint']:
+        for name in ['Column', 'Integer', 'String', 'Text', 'Boolean', 'Numeric', 'JSON', 'Date', 'DateTime', 'ForeignKey', 'UniqueConstraint', 'CheckConstraint', 'Index']:
             setattr(fake_db, name, getattr(sa, name))
 
         replacements = {}

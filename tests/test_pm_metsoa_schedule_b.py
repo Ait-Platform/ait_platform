@@ -69,13 +69,13 @@ class ScheduleBTests(fixture.BulkMetsoaTests):
         # Historical amounts are calculated, not copied from the previous June-rate estimate.
         self.assertEqual(data['electricity']['subtotal'],Decimal('6470.21'))
         self.assertEqual(data['grand_total'],sum(w['total'] for w in data['water']['meters'])+data['electricity']['subtotal'])
-        self.assertEqual(data['grand_total'],Decimal('12318.97'))
-        self.assertNotEqual(data['grand_total'],Decimal('11714.42'))
+        self.assertEqual(data['grand_total'],Decimal('12068.58'))
+        self.assertNotEqual(data['grand_total'],Decimal('11491.36'))
         page=self.client.get(self.february,headers=self.headers)
         self.assertNotIn('historical tariff verification pending.',page.text);self.assertIn('W_MGT',page.text)
         pdf=self.client.get(self.february+'&format=pdf',headers=self.headers)
         content=' '.join(' '.join(p.extract_text() or '' for p in PdfReader(BytesIO(pdf.data)).pages).split())
-        self.assertIn('12318.97',content);self.assertIn('INCOMPLETE',content)
+        self.assertIn('12068.58',content);self.assertIn('INCOMPLETE',content)
         self.assertNotIn('historical tariff verification pending.',content);self.assertIn('W_MGT',content)
         output=Path('tmp/metsoa-schedule-b-review');output.mkdir(parents=True,exist_ok=True)
         (output/'supported-b-incomplete-fixture.pdf').write_bytes(pdf.data)
@@ -88,7 +88,7 @@ class ScheduleBTests(fixture.BulkMetsoaTests):
         self.portfolio();self.save_supported_fixture_versions();before=self.snapshot()
         data=self.build_february(True)
         self.assertEqual(data['pm_status'],'ESTIMATED');self.assertFalse(data['pm_complete'])
-        self.assertEqual({r['code'] for r in data['pm_estimated_components']},{'W05','W_MGT'})
+        self.assertEqual({r['code'] for r in data['pm_estimated_components']},{'W05','S05','W_MGT'})
         self.assertTrue(all(r.rate==Decimal('3.5747') for r in data['pm_tariff_records'] if r.code=='ELEC01'))
         page=self.client.get(self.february+'&use_current_tariffs=1',headers=self.headers)
         tree=html.fromstring(page.data);self.assertEqual(len(tree.xpath('//*[@id="historical-estimate"]')),1)
@@ -105,7 +105,7 @@ class ScheduleBTests(fixture.BulkMetsoaTests):
         self.assertEqual(data['pm_status'],'INCOMPLETE');self.assertFalse(data['pm_estimated'])
         self.assertIn('Water surcharge',str(data['pm_unpriced_components']))
         self.assertFalse(data['pm_sewerage_surcharge_configured'])
-        self.assertEqual(data['grand_total'],Decimal('12067.37'))
+        self.assertEqual(data['grand_total'],Decimal('11844.31'))
         self.assertTrue(all('surcharge' not in r['desc'].lower() for w in data['water']['meters'] for r in w['ws_breakdown']+w['sd_breakdown']))
 
     def test_actual_local_january_electricity_date_supersedes_november(self):
@@ -121,7 +121,7 @@ class ScheduleBTests(fixture.BulkMetsoaTests):
         self.portfolio();self.save_supported_fixture_versions()
         # Separate synthetic Admin-maintained historical records establish full coverage.
         # These are NOT asserted to be verified recovered Schedule B mappings.
-        for code in ('W_MGT','W05'):
+        for code in ('W_MGT','W05','S05'):
             self.session.execute(text("INSERT INTO bil_tariff(utility_type,code,description,rate,block_start,block_end,reduction_factor,unit,effective_date) SELECT utility_type,code,description,rate,block_start,block_end,reduction_factor,unit,'2025-07-01' FROM bil_tariff WHERE code=:code AND effective_date='2026-06-05'"),dict(code=code))
         self.session.commit();self.conn.commit();before=self.snapshot()
         data=self.build_february(True)

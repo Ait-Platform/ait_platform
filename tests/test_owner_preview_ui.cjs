@@ -18,11 +18,11 @@ class Element {
   appendChild(child) { this.children.push(child); }
   setAttribute(name, value) { this[name] = value; }
 }
-const keys = ['type', 'name', 'identity_number', 'email', 'phone', 'percentage', 'residential_address', 'postal_address'];
+const keys = ['type', 'name', 'identity_number', 'email', 'phone', 'percentage', 'residential_address', 'postal_address', 'short_name'];
 const fields = keys.map(key => new Element({ownerField: key}));
 const ids = {};
 for (const [i, key] of keys.entries()) ids['owner-' + (key === 'type' ? 'kind' : key)] = fields[i];
-for (const id of ['owner-assignment-preview','owner-active','owner-postal-same','owner-property-name','owner-preview-list','owner-preview-message','owner-preview-close','owner-add-preview','owner-save-disabled','owner-existing-selection','owner-existing-percentage','owner-search']) ids[id] = new Element();
+for (const id of ['owner-assignment-preview','owner-active','owner-use-soa-short-name','owner-postal-same','owner-property-name','owner-preview-list','owner-preview-message','owner-preview-close','owner-add-preview','owner-save-disabled','owner-existing-selection','owner-existing-percentage','owner-search']) ids[id] = new Element();
 const opener = new Element({propertyId: '26', propertyName: 'Almond'});
 const tabs = [new Element({ownerTab: 'new'}), new Element({ownerTab: 'existing'})];
 const panels = [new Element({ownerPanel: 'new'}), new Element({ownerPanel: 'existing'})];

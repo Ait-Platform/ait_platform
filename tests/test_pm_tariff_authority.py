@@ -90,8 +90,9 @@ class AuthorityTests(ManagementTests):
     def test_owner_tenant_and_ordinary_users_cannot_read_or_post_tariffs(self):
         before=self.snapshot()
         token=html.fromstring(self.client.get('/admin/billing/tariffs/new').data).xpath('//input[@name="csrf_token"]/@value')[0]
+        self.conn.execute(text('UPDATE auth_approved_admin SET active=0'));self.conn.commit()
         for role in ('owner','tenant','manager','learner'):
-            self.conn.execute(text('UPDATE pm_admin_test_identity SET role=:role'),dict(role=role));self.conn.commit()
+            with self.client.session_transaction() as state:state['role']=role
             for suffix in ('','/new','/1/edit','/1/history'):
                 self.assertEqual(self.client.get('/admin/billing/tariffs'+suffix).status_code,403)
             for suffix in ('/new','/1/edit'):

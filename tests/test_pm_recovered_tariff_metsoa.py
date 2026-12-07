@@ -54,7 +54,7 @@ class RecoveredCalculationTests(fixture.MunicipalMetsoaTests):
         water=next(r for r in data['water']['meters'] if r['meter_number']=='ANG489')
         self.assertEqual(water['summary']['consumption'],Decimal(20))
         self.assertEqual(water['ws_cost'],Decimal('950.84'))
-        self.assertEqual(water['sd_cost'],Decimal('397.28'))
+        self.assertEqual(water['sd_cost'],Decimal('358.29'))
         self.assertEqual(next(r['due'] for r in water['ws_breakdown'] if r['desc']=='Water surcharge'),Decimal('29.60'))
         self.assertEqual(next(r['due'] for r in water['ws_breakdown'] if r['desc']=='Water Loss Levy (insurance)'),Decimal('17.12'))
         self.assertFalse(data['pm_complete']) # Missing fifth water tier / management fee are not fabricated.

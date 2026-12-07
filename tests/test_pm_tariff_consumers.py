@@ -17,7 +17,7 @@ class ConsumerTests(fixture.TariffVersionTests):
           'app/program_billing/routes.py':('_effective_tariff_rows','_effective_electric_tariff','get_tariff_for_ws','get_tariff_for_sd'),
           'app/program_billing/metsoa_tariffs.py':('select',)}
         for file,names in groups.items():
-            scope=dict(common)
+            scope=dict(common,__name__=file.replace('/','.').removesuffix('.py'),__package__=file.rsplit('/',1)[0].replace('/','.'))
             for name in names:scope[name]=function(file,name,scope)
             self.adapters[file]=scope
     def test_electricity_eleC01_current_historical_future_all_active_adapters(self):

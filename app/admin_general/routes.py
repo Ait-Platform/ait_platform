@@ -518,9 +518,10 @@ def api_fx_quote():
     Return local-currency cents for a given country + ZAR base.
     Used by the admin pricing UI to auto-fill local_amount.
     """
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
     from app.payments.country_prices import get_country_price, PricingError
-    from flask import abort, session
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    from flask import abort
+    if not is_authorised_platform_admin():
         abort(403)
     data = request.get_json() or {}
     try:

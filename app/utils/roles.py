@@ -83,27 +83,26 @@ def final_role(base_role: str | None, subject: str | None) -> str:
 
 
 def is_admin(user=None):
+    """Return True strictly for an active, database-verified platform administrator.
+
+    Delegates to the canonical ``auth_approved_admin`` verification introduced
+    in ``app.admin.user_activity_notifications``. Never trusts stale session
+    flags (``session['is_admin']``, ``session['role']``) or unverified user
+    attributes (``user.is_admin``, ``user.role``).
     """
-    True if current user is admin by any of:
-      - user.is_admin (DB)
-      - user.role == 'admin'
-      - session['is_admin'] or session['role'] == 'admin'
-    """
-    if user is not None:
-        if getattr(user, "is_admin", False):
-            return True
-        if (getattr(user, "role", "") or "").lower() == "admin":
-            return True
+    from app.admin.user_activity_notifications import (
+        is_authorised_platform_admin,
+        is_user_authorised_platform_admin,
+    )
+
+    if user is None or user is current_user:
+        return is_authorised_platform_admin()
 
     if current_user and getattr(current_user, "is_authenticated", False):
-        if getattr(current_user, "is_admin", False):
-            return True
-        if (getattr(current_user, "role", "") or "").lower() == "admin":
-            return True
+        try:
+            if int(getattr(user, "id", 0) or 0) == int(getattr(current_user, "id", -1) or -1):
+                return is_authorised_platform_admin()
+        except (TypeError, ValueError):
+            pass
 
-    if session.get("is_admin"):
-        return True
-    if (session.get("role") or "").lower() == "admin":
-        return True
-
-    return False
+    return is_user_authorised_platform_admin(user)

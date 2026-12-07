@@ -22,6 +22,10 @@ BRIDGE_EP = "auth_bp.bridge_dashboard"
 
 @public_bp.route("/fix-sace")
 def fix_sace():
+    from flask import abort
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
+    if not is_authorised_platform_admin():
+        abort(403)
     from app.models.auth import AuthSubject
     
     # 1. Deactivate old ones
@@ -162,7 +166,10 @@ def contact():
 
 @public_bp.route("/_debug/routes")
 def _debug_routes():
-    from flask import current_app
+    from flask import abort, current_app
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
+    if not is_authorised_platform_admin():
+        abort(403)
     lines = [f"{r.endpoint:35s} -> {r.rule}" for r in current_app.url_map.iter_rules()]
     return "<pre>" + "\n".join(sorted(lines)) + "</pre>"
 

@@ -87,6 +87,49 @@ _PROGRAMME_FALLBACK_NAMES = {
 }
 
 
+def is_user_authorised_platform_admin(user, session=None) -> bool:
+    """Return True strictly if ``user`` is an active user with an active ``auth_approved_admin`` row.
+
+    Never trusts ``user.role``, ``user.is_admin``, stale session keys, Franchise
+    registrations, ``auth_subject_admin``, controllers, or auditors.
+    """
+    if user is None:
+        return False
+    if getattr(user, "is_authenticated", True) is False:
+        return False
+    raw_uid = getattr(user, "id", None)
+    try:
+        uid = int(raw_uid)
+    except (TypeError, ValueError):
+        return False
+    if uid <= 0:
+        return False
+
+    sess = session or db.session
+    try:
+        if not _table_exists("auth_approved_admin", sess):
+            return False
+        with sess.begin_nested():
+            row = sess.execute(
+                text(
+                    """
+                    SELECT u.id, u.email
+                      FROM "user" u
+                      JOIN auth_approved_admin aa
+                        ON LOWER(TRIM(aa.email)) = LOWER(TRIM(u.email))
+                     WHERE u.id = :uid
+                       AND LOWER(CAST(u.is_active AS TEXT)) IN ('1', 'true', 't')
+                       AND LOWER(CAST(aa.active AS TEXT)) IN ('1', 'true', 't')
+                     LIMIT 1
+                    """
+                ),
+                {"uid": uid},
+            ).first()
+            return bool(row and row.email)
+    except Exception:
+        return False
+
+
 def is_authorised_platform_admin(session=None) -> bool:
     """Return True strictly for an authenticated, active, approved platform administrator.
 

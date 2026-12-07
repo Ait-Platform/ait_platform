@@ -193,8 +193,9 @@ def enrol_loss():
 # ====================================================
 @loss_bp.route("/dashboard", methods=["GET"])
 def dashboard():
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
     # Admin view stays special
-    if session.get("is_admin"):
+    if is_authorised_platform_admin():
         return render_template("school_loss/admin_dashboard.html")
     # Normal users go straight into the course flow
     return redirect(url_for("loss_bp.course_start"))

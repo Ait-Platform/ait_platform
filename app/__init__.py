@@ -746,10 +746,18 @@ def create_app(test_config=None, *, operator_mode=False):
 
     @app.route("/__routes")
     def __routes():
+        from flask import abort
+        from app.admin.user_activity_notifications import is_authorised_platform_admin
+        if not is_authorised_platform_admin():
+            abort(403)
         return "<br>".join(sorted(f"{r.endpoint} → {r.rule}" for r in app.url_map.iter_rules()))
 
     @app.route("/__blueprints")
     def __blueprints():
+        from flask import abort
+        from app.admin.user_activity_notifications import is_authorised_platform_admin
+        if not is_authorised_platform_admin():
+            abort(403)
         return "<br>".join(sorted(f"{name} → {bp.import_name}" for name, bp in app.blueprints.items()))
 
 

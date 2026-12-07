@@ -3,6 +3,7 @@ from flask_login import login_required
 from sqlalchemy import text
 
 from app.admin import admin_bp
+from app.admin.user_activity_notifications import is_authorised_platform_admin
 from app.extensions import db
 
 
@@ -14,7 +15,7 @@ def security_dashboard():
 @admin_bp.route("/security/communication-logs", endpoint="security_communication_logs")
 @login_required
 def security_communication_logs():
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    if not is_authorised_platform_admin():
         return redirect(url_for("public_bp.welcome"))
 
     from app.models.auth import InviteLog
@@ -24,7 +25,7 @@ def security_communication_logs():
 @admin_bp.route("/security/paystack-logs", endpoint="paystack_payment_logs")
 @login_required
 def paystack_payment_logs():
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    if not is_authorised_platform_admin():
         return redirect(url_for("public_bp.welcome"))
 
     from app.models.payment import PaystackPayment
@@ -34,7 +35,7 @@ def paystack_payment_logs():
 @admin_bp.route("/security/pricing", methods=["GET", "POST"], endpoint="manage_pricing")
 @login_required
 def manage_pricing():
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    if not is_authorised_platform_admin():
         return redirect(url_for("public_bp.welcome"))
 
     from app.models.auth import AuthSubject
@@ -308,7 +309,7 @@ def sace_home_document_preview(version_id):
 @admin_bp.get('/security/sace-engagement/<int:engagement_id>')
 @login_required
 def sace_engagement_history(engagement_id):
-    if not (session.get('is_admin') or session.get('role') == 'admin'):
+    if not is_authorised_platform_admin():
         abort(403)
     from app.program_sace.lifecycle import Engagement, Appointment, AssignmentContext, Interaction
     engagement = db.session.get(Engagement, engagement_id)

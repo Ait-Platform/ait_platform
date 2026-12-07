@@ -3019,7 +3019,8 @@ def seed_export_csv_alt(seed):
 
 @admin_bp.route("/loss/seeds/<seed>/import-from-repo", methods=["GET","POST"], endpoint="seed_import_from_repo")
 def seed_import_from_repo(seed):
-    if not session.get("is_admin"):
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
+    if not is_authorised_platform_admin():
         abort(403)
     seed = canon_seed(seed)
 

@@ -2,11 +2,12 @@ from flask import abort, current_app, flash, jsonify, redirect, render_template,
 from app.models.reading import RdpLesson
 from app.extensions import db
 from app.admin import admin_bp
+from app.admin.user_activity_notifications import is_authorised_platform_admin
 from app.utils import reading_utils
 
 @admin_bp.route("/reading/preview", methods=["GET"], endpoint="reading_preview")
 def admin_reading_preview():
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    if not is_authorised_platform_admin():
         return redirect(url_for("public_bp.welcome"))
 
     email = (request.args.get("as") or session.get("email") or "").strip().lower()
@@ -20,7 +21,7 @@ def admin_reading_preview():
 
 @admin_bp.route("/reading/learners", methods=["GET"])
 def reading_learners():
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    if not is_authorised_platform_admin():
         return redirect(url_for("public_bp.welcome"))
 
     # Fetch all learners who have a reading enrollment
@@ -46,7 +47,7 @@ def reading_learners():
 
 @admin_bp.route("/reading/learners/<int:user_id>/update-email", methods=["POST"])
 def reading_update_email(user_id):
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    if not is_authorised_platform_admin():
         return jsonify({"success": False, "error": "Unauthorized"}), 403
 
     new_email = request.json.get("email", "").strip().lower()
@@ -69,7 +70,7 @@ def reading_update_email(user_id):
 
 @admin_bp.route("/reading/learners/<int:user_id>/resend-certificate", methods=["POST"])
 def reading_resend_certificate(user_id):
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    if not is_authorised_platform_admin():
         return jsonify({"success": False, "error": "Unauthorized"}), 403
 
     from app.models.auth import User
@@ -135,7 +136,7 @@ def reading_resend_certificate(user_id):
 
 @admin_bp.route("/reading/learners/<int:user_id>/preview-certificate", methods=["GET"])
 def reading_preview_certificate(user_id):
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    if not is_authorised_platform_admin():
         abort(403)
 
     from app.models.auth import User

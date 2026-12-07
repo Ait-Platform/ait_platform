@@ -19,7 +19,8 @@ def require_schema():
 @payment_bp.route('/pricing/review',methods=['GET','POST'])
 @login_required
 def pricing_review():
-    if not (session.get('is_admin') or session.get('role')=='admin'):
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
+    if not is_authorised_platform_admin():
         abort(403)
     require_schema()
     if request.method=='POST':

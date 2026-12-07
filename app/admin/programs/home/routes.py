@@ -1,10 +1,11 @@
 from flask import abort, current_app, flash, jsonify, redirect, render_template, request, session, url_for
 from app.extensions import db
 from app.admin import admin_bp
+from app.admin.user_activity_notifications import is_authorised_platform_admin
 
 @admin_bp.route("/home/learners", methods=["GET"])
 def home_learners():
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    if not is_authorised_platform_admin():
         return redirect(url_for("public_bp.welcome"))
 
     # Fetch all learners who have a home enrollment
@@ -29,7 +30,7 @@ def home_learners():
 
 @admin_bp.route("/home/learners/<int:user_id>/update-email", methods=["POST"])
 def home_update_email(user_id):
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    if not is_authorised_platform_admin():
         return jsonify({"success": False, "error": "Unauthorized"}), 403
 
     new_email = request.json.get("email", "").strip().lower()
@@ -52,7 +53,7 @@ def home_update_email(user_id):
 
 @admin_bp.route("/home/learners/<int:user_id>/resend-certificate", methods=["POST"])
 def home_resend_certificate(user_id):
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    if not is_authorised_platform_admin():
         return jsonify({"success": False, "error": "Unauthorized"}), 403
 
     from app.models.auth import User
@@ -92,7 +93,7 @@ def home_resend_certificate(user_id):
 
 @admin_bp.route("/home/learners/<int:user_id>/preview-certificate", methods=["GET"])
 def home_preview_certificate(user_id):
-    if not (session.get("is_admin") or session.get("role") == "admin"):
+    if not is_authorised_platform_admin():
         abort(403)
 
     from app.models.auth import User

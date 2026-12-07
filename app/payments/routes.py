@@ -8,9 +8,9 @@ from . import payment_bp
 
 @payment_bp.get("/pricing/base", endpoint="pricing_base")
 def pricing_base():
-    from flask import abort, session
-    from flask_login import current_user
-    if not current_user.is_authenticated or not (session.get('is_admin') or session.get('role') == 'admin'):
+    from flask import abort
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
+    if not is_authorised_platform_admin():
         abort(403)
     subject = AuthSubject.query.filter_by(slug=request.args.get('subject', 'loss')).first_or_404()
     return redirect(url_for('admin_bp.manage_pricing', subject_id=subject.id))
@@ -19,9 +19,9 @@ def pricing_base():
 @payment_bp.route("/pricing", methods=["GET", "POST"], endpoint="pricing_index")
 def pricing_index():
     # Retire the competing writer; the existing guarded Admin route is canonical.
-    from flask_login import current_user
-    from flask import abort, session
-    if not current_user.is_authenticated or not (session.get('is_admin') or session.get('role') == 'admin'):
+    from flask import abort
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
+    if not is_authorised_platform_admin():
         abort(403)
     subject = AuthSubject.query.filter_by(slug=request.values.get('subject', 'loss')).first_or_404()
     if request.method == 'POST':

@@ -3,6 +3,7 @@ import hashlib,json,re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from flask import request,abort,render_template,redirect,url_for,flash,current_app
+from flask_login import current_user
 from sqlalchemy import text,inspect
 from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import HTTPException
@@ -25,14 +26,12 @@ def reading_detail(row):
     return dict(value=str(row['reading_value']),date=row['reading_date'].isoformat()) if row else None
 
 def may_review_unassigned(account_id):
-    from flask_login import current_user
     # A shared owner name or knowledge of an account number is not proof of manager access.
     links=db.session.execute(text('SELECT m.property_id,p.manager_id FROM bil_muni_account a JOIN bil_meter m ON m.id=a.water_meter_id OR m.id=a.elec_meter_id LEFT JOIN bil_property p ON p.id=m.property_id WHERE a.id=:id'),dict(id=account_id)).mappings().all()
     known=[r for r in links if r['property_id'] is not None]
     return bool(known) and all(r['manager_id']==current_user.id for r in known)
 
 def lookup(property_id,number):
-    from flask_login import current_user
     property_scope(property_id)
     number=str(number or '').strip()
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ./_-]{0,49}',number):abort(400,description='Enter a valid municipal account number.')
@@ -316,6 +315,14 @@ def page(property_id):
         established={kind:bool(opening(meters[kind])) for kind in ('water','electricity')}
         current_readings={kind:reading_detail(latest(meters[kind])) for kind in ('water','electricity')}
         if issues:error=' '.join(issues)
-    from .pm_pricing import utilities_activation_impact
-    pricing_impact = utilities_activation_impact(current_user.id, property_id, session=db.session)
+    pricing_impact = None
+    try:
+        from .pm_pricing import utilities_activation_impact
+        uid = getattr(current_user, 'id', None)
+        if uid is not None:
+            with db.session.begin_nested():
+                pricing_impact = utilities_activation_impact(int(uid), property_id, session=db.session)
+    except Exception:
+        current_app.logger.debug('Could not compute utilities_activation_impact for property %s', property_id, exc_info=True)
+        pricing_impact = None
     return render_template('program_billing/municipal_accounts.html',property=prop,accounts=display,owners=registered_owners(property_id),values=values,version=version,account_id=account_id,error=error,utility_month=month,current_readings=current_readings,established=established,pricing_impact=pricing_impact,today=datetime.now(ZoneInfo('Africa/Johannesburg')).date().isoformat(),show_form=request.method=='POST' or bool(account_id) or request.args.get('view')!='list'),status

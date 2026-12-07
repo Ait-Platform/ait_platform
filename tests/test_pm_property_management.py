@@ -58,7 +58,8 @@ class PropertyManagementTests(unittest.TestCase):
         for name in ('app','app.models','app.program_billing','app.extensions','app.models.billing','app.program_billing.routes','app.program_billing.lease_management','app.program_billing.directory_register'):
             modules[name] = types.ModuleType(name)
             modules[name].__path__ = []
-        # Let current PM helper modules resolve within this isolated package.
+        # Let current PM helper modules and app.geo_service resolve within this isolated package.
+        modules['app'].__path__ = [str(ROOT/'app')]
         modules['app.program_billing'].__path__ = [str(ROOT/'app/program_billing')]
         modules['app.extensions'].db = types.SimpleNamespace(session=self.session)
         modules['app.models.billing'].BilProperty = Property

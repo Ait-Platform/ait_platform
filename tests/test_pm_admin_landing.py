@@ -102,6 +102,7 @@ class AdminLandingTests(unittest.TestCase):
             self.assertIn(label,doc.text_content())
         self.assertTrue((ROOT/'templates/admin/programs/billing/index.html').is_file())
     def test_anonymous_access_remains_redirected_by_existing_guard(self):
+        with self.client.session_transaction() as state:state.clear()
         response=self.client.get('/admin/billing/');self.assertEqual(response.status_code,302);self.assertEqual(response.location,'/')
     def test_ordinary_authenticated_user_cannot_access_admin_billing_landing(self):
         with self.client.session_transaction() as state:state['_user_id']='8';state['_fresh']=True;state['is_admin']=True;state['role']='admin'

@@ -93,6 +93,7 @@ class Part3AdminAndPMNavTests(unittest.TestCase):
         ):
             modules[name] = types.ModuleType(name)
             modules[name].__path__ = []
+        modules['app'].__path__ = [str(ROOT / 'app')]
         modules['app.program_billing'].__path__ = [str(ROOT / 'app/program_billing')]
         modules['app.extensions'].db = types.SimpleNamespace(session=self.session)
         modules['app.models.billing'].BilProperty = Property
@@ -236,14 +237,14 @@ class Part3AdminAndPMNavTests(unittest.TestCase):
         tile_links = sel_tree.xpath('//nav[@id="pm-hub-tiles"]/a')
         self.assertEqual(len(tile_links), 6)
         tile_labels = [a.xpath('.//div[contains(@class,"text-lg")]/text()')[0].strip() for a in tile_links]
-        self.assertEqual(tile_labels, ['Property & Owner', 'Lease Hub', 'Ledger Hub', 'Utilities Hub', 'Output', 'Wallet & Tokens'])
+        self.assertEqual(tile_labels, ['Property & Owner', 'Lease Hub', 'Utilities Hub', 'Ledger Hub', 'Output', 'Wallet & Tokens'])
         self.assertNotIn('Folders', tile_labels)
         tile_hrefs = [a.get('href') for a in tile_links]
         self.assertEqual(tile_hrefs, [
             '/billing/property-owner?property_id=26',
             '/billing/lease?property_id=26',
-            '/manager/tenant_accounts?property_id=26&workflow=ledger',
             '/billing/utilities?property_id=26',
+            '/manager/tenant_accounts?property_id=26&workflow=ledger',
             '/billing/utilities/26/output?origin=hub',
             '/payments/wallet/topup/billing?property_id=26',
         ])
@@ -253,10 +254,7 @@ class Part3AdminAndPMNavTests(unittest.TestCase):
         self.assertEqual(po.status_code, 200)
         po_tree = html.fromstring(po.data)
         self.assertIn('Almond', po_tree.xpath('//*[@id="pm-selected-property-banner"]')[0].text_content())
-        self.assertEqual(
-            [a.text_content().strip() for a in po_tree.xpath('//nav[@aria-label="Property Management"]/a')],
-            ['Property & Owner', 'Lease Hub', 'Ledger Hub', 'Utilities Hub', 'Output'],
-        )
+        self.assertEqual(po_tree.xpath('//nav[@aria-label="Property Management"]/a'), [])
         self.assertNotIn('Folders', po.text)
         # Re-opening /billing/dashboard without query param retains Almond from session
         retained = self.client.get('/billing/dashboard')

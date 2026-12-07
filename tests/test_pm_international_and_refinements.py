@@ -82,6 +82,11 @@ class PMInternationalAndRefinementsTests(unittest.TestCase):
         def _load_user(uid):
             return db.session.get(User, int(uid))
 
+        @app.before_request
+        def _reset_login():
+            from flask import g
+            g.pop("_login_user", None)
+
         app.url_build_error_handlers.append(lambda err, ep, vals: f"/stub/{ep}")
 
         @app.context_processor

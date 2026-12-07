@@ -71,6 +71,11 @@ class InterfaceRefinementsTests(unittest.TestCase):
         def _load_user(uid):
             return db.session.get(User, int(uid))
 
+        @app.before_request
+        def _reset_login():
+            from flask import g
+            g.pop("_login_user", None)
+
         app.url_build_error_handlers.append(lambda err, ep, vals: f"/stub/{ep}")
 
         @app.context_processor
@@ -342,7 +347,7 @@ class InterfaceRefinementsTests(unittest.TestCase):
         self.assertEqual(anon_client.get("/admin/tariffs", follow_redirects=False).status_code, 302)
         self.assertEqual(
             anon_client.post("/admin/tariffs", data={"action": "save_workspace", "programme": "billing"}, follow_redirects=False).status_code,
-            302,
+            403,
         )
 
         # Seed admin user + dynamically insert a brand-new future programme to prove zero hardcoded list

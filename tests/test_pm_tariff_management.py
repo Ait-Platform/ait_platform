@@ -19,8 +19,8 @@ class ManagementTests(AuthenticatedTemplateTests):
         self.tariff_service.today=lambda:date(2026,11,2)
         self.conn.execute(text('SET search_path TO pg_temp,public'))
         self.conn.execute(text('ALTER TABLE bil_tariff ADD PRIMARY KEY(id)'))
-        self.conn.execute(text('CREATE TEMP TABLE "user" (id integer PRIMARY KEY)'))
-        self.conn.execute(text('INSERT INTO "user" VALUES(7)'));self.conn.commit()
+        self.conn.execute(text('CREATE TEMP TABLE IF NOT EXISTS "user" (id integer PRIMARY KEY, name text, email text UNIQUE, is_active integer NOT NULL DEFAULT 1)'))
+        self.conn.execute(text('INSERT INTO "user"(id, name, email, is_active) VALUES(7, \'Synthetic Administrator\', \'admin7@example.com\', 1) ON CONFLICT (id) DO NOTHING'));self.conn.commit()
         spec=importlib.util.spec_from_file_location('tariff_authority_migration',ROOT/'migrations/versions/pm_tariff_authority_001.py')
         migration=importlib.util.module_from_spec(spec);spec.loader.exec_module(migration)
         before=self.snapshot()
@@ -305,7 +305,7 @@ class ManagementTests(AuthenticatedTemplateTests):
             self.assertEqual(self.client.get('/admin/billing/tariffs/'+path).status_code,200)
         self.assertEqual(before,self.snapshot())
     def test_tariff_pages_are_administrator_only(self):
-        self.conn.execute(text("UPDATE pm_admin_test_identity SET role='manager'"));self.conn.commit()
+        self.conn.execute(text("UPDATE auth_approved_admin SET active=0 WHERE email='admin7@example.com'"));self.conn.commit()
         for suffix in ('','/new','/1/edit','/1/history'):
             self.assertEqual(self.client.get('/admin/billing/tariffs'+suffix).status_code,403)
     def test_history_current_scheduled_and_inclusive_end(self):

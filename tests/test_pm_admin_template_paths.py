@@ -62,7 +62,7 @@ class AuthenticatedTemplateTests(fixture.AdminLandingTests):
         resolver=types.ModuleType('isolated_tariff_versions')
         exec(compile((ROOT/'app/utils/tariff_versions.py').read_text(), 'tariff_versions.py','exec'),resolver.__dict__)
         service=types.ModuleType('app.admin.programs.billing.tariff_management')
-        service.__dict__.update(db=env['db'],is_admin=lambda:bool(current_user.is_admin),identity=resolver.identity,resolve=resolver.resolve)
+        service.__dict__.update(db=env['db'],is_admin=sys.modules['app.admin.user_activity_notifications'].is_authorised_platform_admin,identity=resolver.identity,resolve=resolver.resolve)
         parsed=ast.parse((ROOT/'app/admin/programs/billing/tariff_management.py').read_text())
         parsed.body=[n for n in parsed.body if not (isinstance(n,ast.ImportFrom) and (n.module or '').startswith('app.'))]
         exec(compile(parsed,'tariff_management.py','exec'),service.__dict__)
@@ -92,9 +92,10 @@ class AuthenticatedTemplateTests(fixture.AdminLandingTests):
                 response=self.client.get(path);self.assertEqual(response.status_code,200,path)
             tariffs=self.client.get(self.pages['billing_tariffs']);self.assertIn('TEST-E',tariffs.text);self.assertIn('3.2795',tariffs.text)
         finally:event.remove(self.conn,'before_cursor_execute',record)
-        self.assertTrue(all(sql.lstrip().upper().startswith('SELECT') for sql in statements))
+        self.assertTrue(all(sql.lstrip().upper().startswith(('SELECT','SAVEPOINT','RELEASE SAVEPOINT')) for sql in statements))
         self.assertEqual(before,self.snapshot())
     def test_anonymous_affected_routes_still_redirect(self):
+        with self.client.session_transaction() as state:state.clear()
         for path in self.pages.values():
             response=self.client.get(path);self.assertEqual(response.status_code,302,path);self.assertEqual(response.location,'/')
     def test_authenticated_browser_navigation_to_affected_pages(self):

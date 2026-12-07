@@ -22,8 +22,10 @@ class ArrangementTests(fixture.AdminLandingTests):
             self.app.add_url_rule('/billing/utilities/<int:property_id>/output',endpoint='billing_bp.utilities_output',view_func=lambda **kw:'Existing central Utilities Output')
         self.session=Session(self.conn);self.addCleanup(self.session.close);self.db=types.SimpleNamespace(session=self.session)
         self.conn.execute(text('SET search_path TO pg_temp,public'))
-        for sql in ('CREATE TEMP TABLE "user"(id integer PRIMARY KEY,email text,is_active integer)',
-                    'CREATE TEMP TABLE auth_approved_admin(id integer PRIMARY KEY,email text,active boolean)',
+        self.conn.execute(text('DROP TABLE IF EXISTS pg_temp.auth_approved_admin'))
+        self.conn.execute(text('DROP TABLE IF EXISTS pg_temp."user"'))
+        for sql in ('CREATE TEMP TABLE "user"(id integer PRIMARY KEY,name text,email text UNIQUE,is_active integer NOT NULL DEFAULT 1)',
+                    'CREATE TEMP TABLE auth_approved_admin(id integer PRIMARY KEY,email text UNIQUE,active boolean)',
                     'CREATE TEMP TABLE bil_property(id integer PRIMARY KEY,manager_id integer,name text,address text)',
                     'CREATE TEMP TABLE bil_muni_account(id integer PRIMARY KEY,property_id integer,account_number text,ca_contract_number text,ca_agreement_amount double precision,ca_installments_raised double precision,ca_installment_amount double precision,ca_amount_owing double precision,ca_remaining_periods integer)',
                     'CREATE TEMP TABLE bil_muni_payment(id integer PRIMARY KEY,account_id integer,month text,payment_date date,amount double precision,reference text)',
@@ -31,7 +33,7 @@ class ArrangementTests(fixture.AdminLandingTests):
                     'CREATE TEMP TABLE bil_statement(id integer PRIMARY KEY,tenant_id integer)',
                     'CREATE TEMP TABLE bil_metsoa_meter_month(id integer PRIMARY KEY,total_due numeric(18,2))'):
             self.conn.execute(text(sql))
-        self.conn.execute(text("INSERT INTO \"user\" VALUES(7,'admin@example.test',1),(8,'other@example.test',1)"))
+        self.conn.execute(text("INSERT INTO \"user\"(id,name,email,is_active) VALUES(7,'Synthetic Admin','admin@example.test',1),(8,'Other User','other@example.test',1)"))
         self.conn.execute(text("INSERT INTO auth_approved_admin VALUES(1,'admin@example.test',true)"))
         self.conn.execute(text("INSERT INTO bil_property VALUES(26,7,'Almond','Test address'),(27,7,'Dale','Test address'),(28,8,'Private','Private address')"))
         self.conn.execute(text("INSERT INTO bil_muni_account(id,property_id,account_number) VALUES(1,26,'MET-26'),(2,27,'MET-27'),(3,28,'PRIVATE')"))

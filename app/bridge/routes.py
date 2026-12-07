@@ -86,6 +86,11 @@ def bridge_dashboard():
 
     # --- Learner path (includes Cultural Fire via program_type/commercial_mode) ---
     else:
+        session["is_admin"] = False
+        session["role"] = "user"
+        session.pop("access_level", None)
+        session.pop("user_role", None)
+        session.pop("admin_subjects", None)
         enrollment_rows = get_user_enrollment(user.id)
         enrollments = {e.subject_id: e for e in enrollment_rows}
         enrolled_bridge_subjects = [

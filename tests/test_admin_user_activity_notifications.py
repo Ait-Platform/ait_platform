@@ -53,7 +53,10 @@ class GlobalUserActivityNotificationsTests(unittest.TestCase):
         from app.auth.routes import auth_bp
         from app.program_billing.routes import billing_bp
         from app.models.auth import User
-        from app.admin.user_activity_notifications import is_authorised_platform_admin
+        from app.admin.user_activity_notifications import (
+            current_admin_actor_key,
+            is_authorised_platform_admin,
+        )
         import app.admin.general.routes  # noqa: F401
         import app.program_billing.property_management  # noqa: F401
 
@@ -90,6 +93,7 @@ class GlobalUserActivityNotificationsTests(unittest.TestCase):
 
         @app.context_processor
         def _inject_template_helpers():
+            is_pa = is_authorised_platform_admin()
             return {
                 "csrf_token": lambda: "test-csrf",
                 "has_endpoint": lambda ep: ep in app.view_functions,
@@ -97,12 +101,31 @@ class GlobalUserActivityNotificationsTests(unittest.TestCase):
                 "now": lambda: datetime.now(timezone.utc),
                 "nav_live_programs": [],
                 "nav_coming_soon": [],
-                "is_platform_admin": is_authorised_platform_admin(),
+                "is_platform_admin": is_pa,
+                "admin_notif_actor_key": current_admin_actor_key() if is_pa else None,
             }
 
-        @app.route("/welcome", endpoint="public_bp.welcome")
+        @app.after_request
+        def _apply_no_store(resp):
+            from flask import request
+            from flask_login import current_user
+
+            ctype = (resp.mimetype or "").lower()
+            is_authd = bool(getattr(current_user, "is_authenticated", False))
+            if (is_authd or request.endpoint in ("public_bp.welcome", "auth_bp.logout") or request.path.startswith("/admin")) and (
+                ctype in ("text/html", "application/json") or request.endpoint == "auth_bp.logout"
+            ):
+                resp.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
+                resp.headers["Pragma"] = "no-cache"
+                resp.headers["Expires"] = "0"
+                resp.vary.add("Cookie")
+            return resp
+
+        @app.route("/", endpoint="public_bp.welcome")
         def _welcome():
-            return "welcome"
+            from flask import render_template
+
+            return render_template("public/welcome.html", settings={}, subjects=[], staff_subj=None)
 
         @app.route("/contact", endpoint="public_bp.contact")
         def _contact():
@@ -185,7 +208,8 @@ class GlobalUserActivityNotificationsTests(unittest.TestCase):
                 VALUES
                     (1, 'billing', 'Property Management', 1, 'free', 0, 'user'),
                     (2, 'budget', 'BudgetCash', 1, 'free', 0, 'user'),
-                    (3, 'reading', 'Reading', 1, 'free', 0, 'user');
+                    (3, 'reading', 'Reading', 1, 'free', 0, 'user'),
+                    (4, 'mechanic', 'ProTrade', 1, 'free', 0, 'user');
 
                 INSERT INTO universal_signup_bonus (program_slug, bonus_tokens)
                 VALUES ('billing', 50), ('budget', 50);
@@ -210,12 +234,32 @@ class GlobalUserActivityNotificationsTests(unittest.TestCase):
                 VALUES
                     (10, 'admin1@ait.test', 'Platform Admin One', :apw, 1),
                     (11, 'admin2@ait.test', 'Platform Admin Two', :apw, 1),
+                    (12, 'inactive_admin@ait.test', 'Inactive Admin', :apw, 1),
                     (20, 'regular@ait.test', 'Ordinary Member', :upw, 1),
                     (21, 'manager@ait.test', 'Property Manager User', :upw, 1),
-                    (22, 'auditor@ait.test', 'Programme Auditor', :upw, 1);
+                    (22, 'auditor@ait.test', 'Programme Auditor', :upw, 1),
+                    (23, 'bill@example.com', 'Bill', :upw, 1),
+                    (24, 'happiness@ait.test', 'Happiness', :upw, 1),
+                    (25, 'pt_user@ait.test', 'ProTrade Ordinary User', :upw, 1),
+                    (26, 'prog_admin@ait.test', 'Programme Admin Only', :upw, 1),
+                    (27, 'controller@ait.test', 'Programme Controller', :upw, 1);
 
-                INSERT INTO auth_approved_admin (email)
-                VALUES ('admin1@ait.test'), ('admin2@ait.test');
+                INSERT INTO auth_approved_admin (email, active)
+                VALUES
+                    ('admin1@ait.test', 1),
+                    ('admin2@ait.test', 1),
+                    ('inactive_admin@ait.test', 0);
+
+                INSERT INTO auth_subject_admin (email, subject_id)
+                VALUES
+                    ('prog_admin@ait.test', 1),
+                    ('prog_admin@ait.test', 4);
+
+                INSERT INTO user_enrollment (user_id, subject_id, status, country_code, local_currency)
+                VALUES
+                    (23, 1, 'active', 'ZA', 'ZAR'),
+                    (24, 4, 'active', 'ZA', 'ZAR'),
+                    (25, 4, 'active', 'ZA', 'ZAR');
 
                 SELECT setval('pg_temp.tmp_user_id_seq', 100, true);
                 """
@@ -574,6 +618,197 @@ class GlobalUserActivityNotificationsTests(unittest.TestCase):
         # Never steals focus or forces page reload
         self.assertNotIn(".focus(", js_src)
         self.assertNotIn("location.reload", js_src)
+        # Privacy & multi-tab teardown guards
+        self.assertIn("teardownNotifications", js_src)
+        self.assertIn("session_ended", js_src)
+        self.assertIn("data-admin-actor", js_src)
+        self.assertIn('cache: "no-store"', js_src)
+
+    def _assert_no_notification_exposure(self, client, label: str, paths=("/", "/billing/about")):
+        for path in paths:
+            resp = client.get(path)
+            self.assertEqual(resp.status_code, 200, f"{label} GET {path}")
+            html = resp.get_data(as_text=True)
+            for forbidden in (
+                "ait-admin-notif-bell",
+                "ait-admin-notif-badge",
+                "ait-admin-notif-panel",
+                "ait-admin-notif-root",
+                "ait-admin-notif-toasts",
+                "admin_activity_notifications.js",
+                "/admin/api/user-activity",
+                "Recent User Activity",
+            ):
+                self.assertNotIn(forbidden, html, f"{label} leaked {forbidden} on {path}")
+
+        feed_resp = client.get("/admin/api/user-activity?limit=25")
+        self.assertEqual(feed_resp.status_code, 403, f"{label} feed endpoint must 403")
+        self.assertIn("no-store", feed_resp.headers.get("Cache-Control", ""))
+        self.assertNotIn("events", feed_resp.get_json() or {})
+
+        mark_resp = client.post("/admin/api/user-activity/mark-read", json={"up_to_id": 1})
+        self.assertEqual(mark_resp.status_code, 403, f"{label} mark-read must 403")
+
+        settings_get = client.get("/admin/user-activity-notifications")
+        self.assertIn(settings_get.status_code, (302, 403), f"{label} settings GET must block")
+        self.assertNotIn("User Activity Notifications", settings_get.get_data(as_text=True))
+
+        settings_post = client.post(
+            "/admin/user-activity-notifications",
+            data={"registration": "0", "login": "0", "enrolment": "0", "sound": "1"},
+        )
+        self.assertIn(settings_post.status_code, (302, 403), f"{label} settings POST must block")
+
+    def test_08_strict_privacy_for_franchisees_programme_admins_controllers_auditors_and_stale_flags(self):
+        from app.extensions import db
+        from app.admin.user_activity_notifications import record_user_login
+
+        # Create an activity event belonging to another user
+        record_user_login(20, user_name="Sensitive Other User", session=db.session)
+
+        # Create active Franchisee registration rows for Bill (FR-0001, PM) and Happiness (FR-0002, ProTrade)
+        db.session.execute(
+            text(
+                """
+                CREATE TEMP TABLE franchisee_registration (
+                    id SERIAL PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    franchise_code VARCHAR(32) NOT NULL,
+                    status VARCHAR(32) NOT NULL
+                );
+                INSERT INTO franchisee_registration (user_id, franchise_code, status)
+                VALUES
+                    (23, 'FR-0001', 'active'),
+                    (24, 'FR-0002', 'active');
+                """
+            )
+        )
+        db.session.commit()
+
+        # 1. Unauthenticated visitor
+        self._assert_no_notification_exposure(self.app.test_client(), "unauthenticated")
+
+        # 2. All non-platform-admin personas (including PM Franchisee Bill, PT Franchisee Happiness,
+        #    ordinary PM/PT users, programme admins, controllers, auditors, and deactivated platform admin)
+        personas = [
+            ("ordinary_pm_user", 20, "regular@ait.test", "Ordinary Member", "user"),
+            ("pm_franchisee_bill", 23, "bill@example.com", "Bill", "user"),
+            ("pt_franchisee_happiness", 24, "happiness@ait.test", "Happiness", "user"),
+            ("ordinary_pt_user", 25, "pt_user@ait.test", "ProTrade Ordinary User", "user"),
+            ("programme_admin", 26, "prog_admin@ait.test", "Programme Admin Only", "admin"),
+            ("controller", 27, "controller@ait.test", "Programme Controller", "controller"),
+            ("auditor", 22, "auditor@ait.test", "Programme Auditor", "auditor"),
+            ("deactivated_admin", 12, "inactive_admin@ait.test", "Inactive Admin", "admin"),
+        ]
+        for label, uid, email, name, role in personas:
+            c = self.app.test_client()
+            # Real login via /login
+            r = c.post(
+                "/login?next=/",
+                data={"email": email, "password": "AdminPass123!" if uid == 12 else "UserPass123!"},
+                follow_redirects=False,
+            )
+            self.assertIn(r.status_code, (301, 302), f"{label} login failed")
+            with c.session_transaction() as sess:
+                self.assertFalse(sess.get("is_admin"), f"{label} must never receive session is_admin=True")
+                self.assertEqual(sess.get("role"), "user", f"{label} must receive session role='user'")
+            self._assert_no_notification_exposure(c, label)
+
+            # Defense-in-depth: even if stale/forged session['is_admin']=True and session['role']='admin'
+            # exist in the cookie for any of these users, server MUST STILL deny everything!
+            with c.session_transaction() as sess:
+                sess["is_admin"] = True
+                sess["role"] = "admin"
+            self._assert_no_notification_exposure(c, f"{label}_with_stale_admin_flags")
+
+        # 3. Authorised platform admin still works normally on Welcome and API
+        admin_c = self.app.test_client()
+        r_admin = admin_c.post(
+            "/login?next=/",
+            data={"email": "admin1@ait.test", "password": "AdminPass123!"},
+            follow_redirects=False,
+        )
+        self.assertIn(r_admin.status_code, (301, 302))
+        welcome_resp = admin_c.get("/")
+        self.assertEqual(welcome_resp.status_code, 200)
+        self.assertIn("no-store", welcome_resp.headers.get("Cache-Control", ""))
+        welcome_html = welcome_resp.get_data(as_text=True)
+        self.assertIn("ait-admin-notif-bell", welcome_html)
+        self.assertIn('data-admin-actor="10"', welcome_html)
+        self.assertIn("admin_activity_notifications.js", welcome_html)
+        feed_json = admin_c.get("/admin/api/user-activity?limit=25").get_json()
+        self.assertEqual(feed_json["admin_actor"], "10")
+        self.assertTrue(any(ev["user_name"] == "Sensitive Other User" for ev in feed_json["events"]))
+
+    def test_09_admin_logout_and_account_switch_to_bill_via_login_and_register_autologin(self):
+        from app.extensions import db
+        from app.admin.user_activity_notifications import record_user_login
+
+        record_user_login(20, user_name="Private User Event", session=db.session)
+
+        # Single browser client: Admin logs in -> sees notifications -> logs out -> Bill logs in
+        browser = self.app.test_client()
+        r_admin = browser.post(
+            "/login?next=/",
+            data={"email": "admin1@ait.test", "password": "AdminPass123!"},
+            follow_redirects=False,
+        )
+        self.assertIn(r_admin.status_code, (301, 302))
+        self.assertEqual(browser.get("/admin/api/user-activity").status_code, 200)
+        self.assertIn("ait-admin-notif-bell", browser.get("/").get_data(as_text=True))
+
+        # Logout clears session & sends no-store
+        r_out = browser.post("/logout", follow_redirects=False)
+        self.assertIn(r_out.status_code, (301, 302))
+        self.assertIn("no-store", r_out.headers.get("Cache-Control", ""))
+        self._assert_no_notification_exposure(browser, "after_admin_logout")
+
+        # Bill (FR-0001) logs in in the same browser
+        r_bill = browser.post(
+            "/login?next=/",
+            data={"email": "bill@example.com", "password": "UserPass123!"},
+            follow_redirects=False,
+        )
+        self.assertIn(r_bill.status_code, (301, 302))
+        with browser.session_transaction() as sess:
+            self.assertFalse(sess.get("is_admin"))
+            self.assertEqual(sess.get("role"), "user")
+            self.assertEqual(sess.get("email"), "bill@example.com")
+        self._assert_no_notification_exposure(browser, "bill_after_admin_logout_and_login")
+
+        # Now test DIRECT account switch WITHOUT logout via /register existing-user auto-login!
+        # (Previously left stale session['is_admin']=True and session['role']='admin' intact!)
+        r_admin2 = browser.post(
+            "/login?next=/",
+            data={"email": "admin1@ait.test", "password": "AdminPass123!"},
+            follow_redirects=False,
+        )
+        self.assertIn(r_admin2.status_code, (301, 302))
+        self.assertEqual(browser.get("/admin/api/user-activity").status_code, 200)
+
+        # Deliberately retain stale admin keys in cookie before /register existing-user auto-login!
+        with browser.session_transaction() as sess:
+            sess.pop("_user_id", None)
+            sess["is_admin"] = True
+            sess["role"] = "admin"
+        r_reg_autologin = browser.post(
+            "/register",
+            data={
+                "email": "bill@example.com",
+                "full_name": "Bill",
+                "password": "UserPass123!",
+                "subject": "billing",
+                "role": "user",
+                "next": "/",
+            },
+            follow_redirects=False,
+        )
+        self.assertIn(r_reg_autologin.status_code, (301, 302))
+        with browser.session_transaction() as sess:
+            self.assertFalse(sess.get("is_admin"), "/register auto-login must purge stale is_admin")
+            self.assertEqual(sess.get("role"), "user", "/register auto-login must reset stale role")
+            self.assertEqual(sess.get("email"), "bill@example.com")
+        self._assert_no_notification_exposure(browser, "bill_after_register_autologin_switch")
 
 
 if __name__ == "__main__":

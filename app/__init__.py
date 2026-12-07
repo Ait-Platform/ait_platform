@@ -357,10 +357,15 @@ def create_app(test_config=None, *, operator_mode=False):
 
     @app.context_processor
     def _inject_helpers():
-        from app.admin.user_activity_notifications import is_authorised_platform_admin
+        from app.admin.user_activity_notifications import (
+            current_admin_actor_key,
+            is_authorised_platform_admin,
+        )
+        is_pa = is_authorised_platform_admin()
         return dict(
             price_cents_for=price_cents_for,
-            is_platform_admin=is_authorised_platform_admin(),
+            is_platform_admin=is_pa,
+            admin_notif_actor_key=current_admin_actor_key() if is_pa else None,
         )
 
     @login_manager.user_loader
@@ -512,6 +517,23 @@ def create_app(test_config=None, *, operator_mode=False):
             app.logger.info("[%s] ← %s redirect to %s", rid, resp.status, loc)
         else:
             app.logger.info("[%s] ← %s", rid, resp.status)
+        try:
+            ctype = (resp.mimetype or "").lower()
+            is_authd = bool(getattr(current_user, "is_authenticated", False))
+            is_sensitive_page = (
+                request.endpoint in ("public_bp.welcome", "auth_bp.logout", "bridge_bp.bridge")
+                or request.path.startswith("/admin")
+            )
+            if (is_authd or is_sensitive_page) and (
+                ctype in ("text/html", "application/json")
+                or request.endpoint == "auth_bp.logout"
+            ):
+                resp.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
+                resp.headers["Pragma"] = "no-cache"
+                resp.headers["Expires"] = "0"
+                resp.vary.add("Cookie")
+        except Exception:
+            pass
         return resp
 
     @app.before_request

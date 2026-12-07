@@ -43,11 +43,11 @@
       {% if current_user.is_authenticated %}
         <span>Hi, {{ current_user.name or current_user.email }}</span>
 
-        {% if session.get('is_admin') or session.get('role') == 'admin' %}
+        {% if is_platform_admin %}
           <a href="{{ url_for('admin_bp.loss_dashboard') }}" class="hover:underline">Admin</a>
         {% endif %}
 
-        {% if is_platform_admin %}
+        {% if current_user.is_authenticated and is_platform_admin %}
         <div class="relative" id="ait-admin-notif-wrapper">
           <button
             type="button"

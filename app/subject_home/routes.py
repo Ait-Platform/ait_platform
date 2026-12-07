@@ -1125,7 +1125,14 @@ def teacher_register():
             db.session.add(enr)
             db.session.commit()
 
+        from app.auth.session_utils import clear_auth_session_privileges
+        clear_auth_session_privileges(session)
         login_user(new_teacher)
+        session["is_authenticated"] = True
+        session["user_id"] = int(new_teacher.id)
+        session["email"] = (new_teacher.email or "").lower()
+        session["is_admin"] = False
+        session["role"] = "user"
         flash("Teacher account created successfully!", "success")
         return redirect(url_for('home_bp.teacher_dashboard'))
 

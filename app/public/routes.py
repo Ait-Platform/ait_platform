@@ -272,10 +272,19 @@ def refresh_bridge_session(user):
     session["email"] = user.email
 
     is_admin_global = db.session.execute(
-        text("SELECT 1 FROM auth_approved_admin WHERE lower(email)=lower(:e) LIMIT 1"),
+        text(
+            "SELECT 1 FROM auth_approved_admin "
+            "WHERE lower(trim(email))=lower(trim(:e)) "
+            "  AND lower(cast(active as text)) IN ('1', 'true', 't') "
+            "LIMIT 1"
+        ),
         {"e": user.email},
     ).fetchone() is not None
     session["is_admin"] = bool(is_admin_global)
+    session["role"] = "admin" if is_admin_global else "user"
+    if not is_admin_global:
+        session.pop("access_level", None)
+        session.pop("user_role", None)
 
     admin_subject_rows = db.session.execute(text("""
         SELECT s.slug
@@ -367,7 +376,14 @@ def tutor_register():
         
         db.session.commit()
         
+        from app.auth.session_utils import clear_auth_session_privileges
+        clear_auth_session_privileges(session)
         login_user(user)
+        session["is_authenticated"] = True
+        session["user_id"] = int(user.id)
+        session["email"] = (user.email or "").lower()
+        session["is_admin"] = False
+        session["role"] = "user"
         flash("Tutor registration successful! You are now available for learners to select.", "success")
         return redirect(url_for("auth_bp.bridge_dashboard"))
 

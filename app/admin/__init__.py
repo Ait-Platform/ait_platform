@@ -15,7 +15,28 @@ def _guard():
     if request.path.startswith('/admin/api/user-activity'):
         from app.admin.user_activity_notifications import is_authorised_platform_admin
         if not is_authorised_platform_admin():
-            return jsonify({"error": "Forbidden"}), 403
+            resp = jsonify({"error": "Forbidden"})
+            resp.status_code = 403
+            resp.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
+            resp.headers["Pragma"] = "no-cache"
+            resp.vary.add("Cookie")
+            return resp
+        return None
+
+    # Strictly guard global admin activity notification settings page
+    if request.path.startswith('/admin/user-activity-notifications'):
+        from app.admin.user_activity_notifications import is_authorised_platform_admin
+        if not is_authorised_platform_admin():
+            if request.method != "GET":
+                resp = jsonify({"error": "Forbidden"})
+                resp.status_code = 403
+                resp.headers["Cache-Control"] = "private, no-store, max-age=0"
+                resp.vary.add("Cookie")
+                return resp
+            resp = redirect(url_for("public_bp.welcome"))
+            resp.headers["Cache-Control"] = "private, no-store, max-age=0"
+            resp.vary.add("Cookie")
+            return resp
         return None
         
     if not is_admin():

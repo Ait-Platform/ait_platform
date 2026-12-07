@@ -6,6 +6,7 @@
 
   const feedUrl = root.getAttribute("data-feed-url");
   const markReadUrl = root.getAttribute("data-mark-read-url");
+  const adminActor = (root.getAttribute("data-admin-actor") || "").trim();
   const pollIntervalMs = Math.max(
     5000,
     parseInt(root.getAttribute("data-poll-interval") || "30000", 10) || 30000
@@ -24,8 +25,16 @@
   const markReadBtn = document.getElementById("ait-admin-notif-mark-read");
   const closeBtn = document.getElementById("ait-admin-notif-close");
 
-  const LS_ALERTED_KEY = "ait_admin_notif_alerted_id";
-  const LS_LAST_READ_KEY = "ait_admin_notif_last_read_id";
+  const LS_PREFIX = "ait_admin_notif_";
+  const LS_LEGACY_ALERTED_KEY = "ait_admin_notif_alerted_id";
+  const LS_LEGACY_LAST_READ_KEY = "ait_admin_notif_last_read_id";
+  const LS_SESSION_ENDED_KEY = "ait_admin_notif_session_ended";
+  const LS_ALERTED_KEY = adminActor
+    ? "ait_admin_notif_alerted_id:" + adminActor
+    : LS_LEGACY_ALERTED_KEY;
+  const LS_LAST_READ_KEY = adminActor
+    ? "ait_admin_notif_last_read_id:" + adminActor
+    : LS_LEGACY_LAST_READ_KEY;
   const CHANNEL_NAME = "ait_admin_activity_notif";
 
   const STYLE_BY_TYPE = {
@@ -58,6 +67,92 @@
   let audioCtx = null;
   let audioBlocked = false;
   let bc = null;
+  let terminated = false;
+  let activeAbort = null;
+
+  function clearAllNotifStorage(keepCurrentActor) {
+    try {
+      const toRemove = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (!k || !k.startsWith(LS_PREFIX)) continue;
+        if (
+          keepCurrentActor &&
+          adminActor &&
+          (k === LS_ALERTED_KEY || k === LS_LAST_READ_KEY)
+        ) {
+          continue;
+        }
+        toRemove.push(k);
+      }
+      toRemove.forEach(function (k) {
+        window.localStorage.removeItem(k);
+      });
+    } catch (_e) {
+      // Ignore storage access failures
+    }
+  }
+
+  function removeDomNodes() {
+    if (toastHost) toastHost.innerHTML = "";
+    if (listEl) listEl.innerHTML = "";
+    if (badgeEl) {
+      badgeEl.textContent = "0";
+      badgeEl.classList.add("hidden");
+    }
+    if (panelEl) panelEl.classList.add("hidden");
+    if (bellWrapper && bellWrapper.parentNode) {
+      bellWrapper.parentNode.removeChild(bellWrapper);
+    }
+    if (root && root.parentNode) {
+      root.parentNode.removeChild(root);
+    }
+  }
+
+  function teardownNotifications(broadcastEnd) {
+    if (terminated) return;
+    terminated = true;
+    stopPolling();
+    if (activeAbort) {
+      try {
+        activeAbort.abort();
+      } catch (_e) {
+        // Ignore abort errors
+      }
+      activeAbort = null;
+    }
+    inFlight = false;
+    cursorId = 0;
+    latestId = 0;
+    lastReadId = 0;
+    unreadCount = 0;
+    recentEvents = [];
+    clearAllNotifStorage(false);
+    if (broadcastEnd) {
+      broadcast({ type: "session_ended", actor: adminActor });
+      try {
+        window.localStorage.setItem(LS_SESSION_ENDED_KEY, String(Date.now()));
+        window.localStorage.removeItem(LS_SESSION_ENDED_KEY);
+      } catch (_e) {
+        // Ignore storage errors
+      }
+    }
+    if (bc) {
+      try {
+        bc.close();
+      } catch (_e) {
+        // Ignore close errors
+      }
+      bc = null;
+    }
+    removeDomNodes();
+  }
+
+  if (!feedUrl || !adminActor) {
+    teardownNotifications(false);
+    return;
+  }
+  clearAllNotifStorage(true);
 
   function readLsInt(key) {
     try {
@@ -380,22 +475,60 @@
     }
   }
 
+  function isUnauthorizedResponse(resp) {
+    if (!resp) return true;
+    if (resp.type === "opaqueredirect" || resp.redirected) return true;
+    if (resp.status === 401 || resp.status === 403) return true;
+    const ctype = (resp.headers && resp.headers.get("content-type")) || "";
+    if (resp.ok && ctype && ctype.toLowerCase().indexOf("application/json") === -1) {
+      return true;
+    }
+    return false;
+  }
+
+  function makeFetchOptions(extra) {
+    const opts = Object.assign(
+      {
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "manual",
+      },
+      extra || {}
+    );
+    if ("AbortController" in window) {
+      activeAbort = new AbortController();
+      opts.signal = activeAbort.signal;
+    }
+    return opts;
+  }
+
   function fetchInitial(refreshPanel) {
-    if (!feedUrl || inFlight) return Promise.resolve();
+    if (terminated || !feedUrl || inFlight) return Promise.resolve();
     inFlight = true;
     lastPollAt = Date.now();
     return window
-      .fetch(feedUrl + "?limit=25", {
-        method: "GET",
-        credentials: "same-origin",
-        headers: { Accept: "application/json" },
-      })
+      .fetch(
+        feedUrl + "?limit=25",
+        makeFetchOptions({
+          method: "GET",
+          headers: { Accept: "application/json" },
+        })
+      )
       .then(function (resp) {
+        if (terminated) return null;
+        if (isUnauthorizedResponse(resp)) {
+          teardownNotifications(true);
+          return null;
+        }
         if (!resp.ok) return null;
         return resp.json();
       })
       .then(function (data) {
-        if (!data || typeof data !== "object") return;
+        if (terminated || !data || typeof data !== "object") return;
+        if (!data.admin_actor || String(data.admin_actor) !== adminActor) {
+          teardownNotifications(true);
+          return;
+        }
         applySettings(data.settings);
         latestId = Math.max(latestId, parseInt(data.latest_id, 10) || 0);
         lastReadId = Math.max(lastReadId, parseInt(data.last_read_id, 10) || 0);
@@ -417,11 +550,12 @@
       })
       .finally(function () {
         inFlight = false;
+        activeAbort = null;
       });
   }
 
   function pollIncremental() {
-    if (!feedUrl || inFlight || document.hidden) return Promise.resolve();
+    if (terminated || !feedUrl || inFlight || document.hidden) return Promise.resolve();
     if (cursorId === 0 && latestId === 0 && lastPollAt === 0) {
       return fetchInitial(false);
     }
@@ -429,17 +563,28 @@
     lastPollAt = Date.now();
     const url = feedUrl + "?after_id=" + encodeURIComponent(String(cursorId)) + "&limit=25";
     return window
-      .fetch(url, {
-        method: "GET",
-        credentials: "same-origin",
-        headers: { Accept: "application/json" },
-      })
+      .fetch(
+        url,
+        makeFetchOptions({
+          method: "GET",
+          headers: { Accept: "application/json" },
+        })
+      )
       .then(function (resp) {
+        if (terminated) return null;
+        if (isUnauthorizedResponse(resp)) {
+          teardownNotifications(true);
+          return null;
+        }
         if (!resp.ok) return null;
         return resp.json();
       })
       .then(function (data) {
-        if (!data || typeof data !== "object") return;
+        if (terminated || !data || typeof data !== "object") return;
+        if (!data.admin_actor || String(data.admin_actor) !== adminActor) {
+          teardownNotifications(true);
+          return;
+        }
         applySettings(data.settings);
         lastReadId = Math.max(lastReadId, parseInt(data.last_read_id, 10) || 0);
         latestId = Math.max(latestId, parseInt(data.latest_id, 10) || 0);
@@ -474,6 +619,7 @@
 
           broadcast({
             type: "events_synced",
+            actor: adminActor,
             latestId: Math.max(latestId, cursorId),
             unreadCount: data.unread_count,
           });
@@ -490,6 +636,7 @@
       })
       .finally(function () {
         inFlight = false;
+        activeAbort = null;
       });
   }
 
@@ -502,16 +649,16 @@
 
   function startPolling() {
     stopPolling();
-    if (document.hidden) return;
+    if (terminated || document.hidden) return;
     pollTimer = window.setInterval(function () {
-      if (!document.hidden) {
+      if (!terminated && !document.hidden) {
         pollIncremental();
       }
     }, pollIntervalMs);
   }
 
   function openPanel() {
-    if (!panelEl || !bellBtn) return;
+    if (terminated || !panelEl || !bellBtn) return;
     panelEl.classList.remove("hidden");
     bellBtn.setAttribute("aria-expanded", "true");
     renderPanelList();
@@ -525,25 +672,32 @@
   }
 
   function markAllRead() {
-    if (!markReadUrl) return;
+    if (terminated || !markReadUrl) return;
     if (markReadBtn) markReadBtn.disabled = true;
     window
-      .fetch(markReadUrl, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          "X-CSRFToken": csrfToken(),
-        },
-        body: JSON.stringify({ up_to_id: latestId || cursorId || null }),
-      })
+      .fetch(
+        markReadUrl,
+        makeFetchOptions({
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "X-CSRFToken": csrfToken(),
+          },
+          body: JSON.stringify({ up_to_id: latestId || cursorId || null }),
+        })
+      )
       .then(function (resp) {
+        if (terminated) return null;
+        if (isUnauthorizedResponse(resp)) {
+          teardownNotifications(true);
+          return null;
+        }
         if (!resp.ok) return null;
         return resp.json();
       })
       .then(function (data) {
-        if (!data || !data.ok) return;
+        if (terminated || !data || !data.ok) return;
         lastReadId = Math.max(lastReadId, parseInt(data.last_read_id, 10) || 0);
         writeLsInt(LS_LAST_READ_KEY, lastReadId);
         recentEvents = recentEvents.map(function (ev) {
@@ -553,6 +707,7 @@
         renderPanelList();
         broadcast({
           type: "mark_read",
+          actor: adminActor,
           lastReadId: lastReadId,
           unreadCount: data.unread_count || 0,
         });
@@ -562,6 +717,7 @@
       })
       .finally(function () {
         if (markReadBtn) markReadBtn.disabled = false;
+        activeAbort = null;
       });
   }
 
@@ -608,15 +764,42 @@
     }
   });
 
-  // Visibility-aware polling pause/resume
+  // Tear down immediately if user submits Sign Out or switches account via Sign In
+  document.addEventListener("submit", function (e) {
+    const form = e && e.target;
+    if (!form || !form.getAttribute) return;
+    const action = (form.getAttribute("action") || window.location.pathname || "").toLowerCase();
+    if (action.indexOf("/logout") !== -1 || action.indexOf("/login") !== -1) {
+      teardownNotifications(true);
+    }
+  });
+
+  // Visibility-aware polling pause/resume & immediate re-verification on tab switch / bfcache
   document.addEventListener("visibilitychange", function () {
+    if (terminated) return;
     if (document.hidden) {
       stopPolling();
     } else {
       startPolling();
-      if (Date.now() - lastPollAt >= 5000) {
+      if (Date.now() - lastPollAt >= 3000) {
         pollIncremental();
       }
+    }
+  });
+
+  window.addEventListener("focus", function () {
+    if (terminated || document.hidden) return;
+    if (Date.now() - lastPollAt >= 3000) {
+      pollIncremental();
+    }
+  });
+
+  window.addEventListener("pageshow", function (e) {
+    if (terminated) return;
+    if (e && e.persisted) {
+      closePanel();
+      if (toastHost) toastHost.innerHTML = "";
+      fetchInitial(false);
     }
   });
 
@@ -625,8 +808,17 @@
     try {
       bc = new BroadcastChannel(CHANNEL_NAME);
       bc.onmessage = function (msg) {
+        if (terminated) return;
         const payload = msg && msg.data;
         if (!payload || typeof payload !== "object") return;
+        if (payload.type === "session_ended") {
+          teardownNotifications(false);
+          return;
+        }
+        if (payload.actor && String(payload.actor) !== adminActor) {
+          teardownNotifications(false);
+          return;
+        }
         if (payload.type === "mark_read") {
           lastReadId = Math.max(lastReadId, parseInt(payload.lastReadId, 10) || 0);
           recentEvents = recentEvents.map(function (ev) {
@@ -650,6 +842,11 @@
   }
 
   window.addEventListener("storage", function (e) {
+    if (terminated) return;
+    if (e.key === LS_SESSION_ENDED_KEY) {
+      teardownNotifications(false);
+      return;
+    }
     if (e.key === LS_LAST_READ_KEY) {
       const syncedRead = readLsInt(LS_LAST_READ_KEY);
       if (syncedRead > lastReadId) {
@@ -670,10 +867,15 @@
     refresh: function () {
       return fetchInitial(true);
     },
+    teardown: function () {
+      teardownNotifications(false);
+    },
   };
 
   // Boot once and start visibility-aware 30s polling
   fetchInitial(false).finally(function () {
-    startPolling();
+    if (!terminated) {
+      startPolling();
+    }
   });
 })();

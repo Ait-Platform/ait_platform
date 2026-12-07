@@ -45,11 +45,15 @@ def registration():
                     user = None
                     flash("That email is already registered. Please sign in.", "warning")
             if user is not None:
+                from app.auth.session_utils import clear_auth_session_privileges
+                clear_auth_session_privileges(session)
                 login_user(user, fresh=True)
                 session["is_authenticated"] = True
-                session["email"] = user.email
-                session["user_id"] = user.id
+                session["email"] = (user.email or "").lower()
+                session["user_id"] = int(user.id)
                 session["user_name"] = user.name
+                session["is_admin"] = False
+                session["role"] = "user"
                 record_signin()
                 continuation.clear()
                 return redirect(url_for(s.auth_destination()))

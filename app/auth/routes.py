@@ -31,7 +31,7 @@ from urllib.parse import urlparse, urljoin
 from app.models.auth import ApprovedAdmin, AuthSubject, User, UserEnrollment  # <-- make sure you added this model
 from sqlalchemy import text, inspect, update
 from sqlalchemy.exc import OperationalError, ProgrammingError
-from .session_utils import set_identity
+from .session_utils import clear_auth_session_privileges, set_identity
 from flask_wtf.csrf import generate_csrf
 from app.auth.helpers import (
     _ensure_enrollment_status,
@@ -73,8 +73,22 @@ def get_all_subjects():
     return AuthSubject.query.filter_by(is_active=1).all()
 
 def check_admin(email):
-    # Return True if email is in approved admin list
-    return ApprovedAdmin.query.filter_by(email=email.lower()).first() is not None
+    # Return True strictly if email is an active entry in auth_approved_admin
+    norm = (email or "").strip().lower()
+    if not norm:
+        return False
+    return (
+        db.session.execute(
+            text(
+                "SELECT 1 FROM auth_approved_admin "
+                "WHERE lower(trim(email)) = lower(trim(:e)) "
+                "  AND lower(cast(active as text)) IN ('1', 'true', 't') "
+                "LIMIT 1"
+            ),
+            {"e": norm},
+        ).fetchone()
+        is not None
+    )
 
 @auth_bp.app_context_processor
 def inject_has_endpoint():
@@ -470,15 +484,19 @@ def register():
                 is_ok = True
 
         if is_ok:
-            # Password matches, log them in seamlessly
+            # Password matches, log them in seamlessly after purging prior privilege keys
+            clear_auth_session_privileges(session)
             login_user(existing_user, fresh=True)
             flash("Welcome back! We logged you in automatically.", "success")
 
-            # Replicate login session scaffolding
+            # Replicate login session scaffolding with verified admin status
+            is_admin_global = check_admin(email_norm)
             session["is_authenticated"] = True
             session["email"] = email_norm
             session["user_id"] = int(existing_user.id)
             session["user_name"] = existing_user.name or email_norm.split("@")[0]
+            session["is_admin"] = bool(is_admin_global)
+            session["role"] = "admin" if is_admin_global else "user"
             session.pop("just_paid_subject_id", None)
 
             # Global AIT administrator activity notification (fail-safe)
@@ -563,10 +581,14 @@ def register_decision():
         # 1b) Ensure the user is logged in
         user = db.session.get(User, user_id)
         if user:
+            clear_auth_session_privileges(session)
             login_user(user)
+            is_admin_global = check_admin(user.email)
+            session["is_authenticated"] = True
             session["user_id"] = int(user.id)
             session["email"] = (user.email or "").lower()
-            session["role"] = "user"
+            session["is_admin"] = bool(is_admin_global)
+            session["role"] = "admin" if is_admin_global else "user"
             session["user_name"] = user.name or session["email"].split("@", 1)[0]
             session.modified = True
 
@@ -1207,16 +1229,8 @@ def login():
         return render_template("auth/login.html", form=form,next_url=rcm_next or request.args.get("next")), 200
 
     # ── Auth success ─────────────────────────────────────────
-    # purge old session keys to avoid stale state bleed
-    for k in (
-        "is_authenticated", "email", "is_admin",
-        "admin_subjects", "enrolled_subjects",
-        "subjects_access", "user_id", "user_name",
-        "just_paid_subject_id", "payment_banner",
-        "pending_email", "pending_subject", "pending_session_ref",
-        "role",
-    ):
-        session.pop(k, None)
+    # purge old session keys to avoid stale state bleed across account switches
+    clear_auth_session_privileges(session)
 
     # remember_me checkbox name fix:
     # template uses form.remember → so use that safely
@@ -1260,12 +1274,17 @@ def login():
     def _exists(*names: str) -> bool:
         return all(n in tables for n in names)
 
-    # 1) global admin?
+    # 1) global admin? (strictly active entries in auth_approved_admin)
     is_admin_global = False
     if _exists("auth_approved_admin"):
         try:
             is_admin_global = db.session.execute(
-                text("SELECT 1 FROM auth_approved_admin WHERE lower(email)=lower(:e) LIMIT 1"),
+                text(
+                    "SELECT 1 FROM auth_approved_admin "
+                    "WHERE lower(trim(email))=lower(trim(:e)) "
+                    "  AND lower(cast(active as text)) IN ('1', 'true', 't') "
+                    "LIMIT 1"
+                ),
                 {"e": email}
             ).fetchone() is not None
         except (OperationalError, ProgrammingError):
@@ -1391,11 +1410,19 @@ def login():
     from app.sace_activity import resolve_response
     activity_response = resolve_response(next_url, request.values.get('subject'))
     if activity_response is not None:
-        return activity_response
-    if next_url and _is_safe_url(next_url) and urlparse(next_url).path != "/sace/provisioning":
+        resp = activity_response
+    elif next_url and _is_safe_url(next_url) and urlparse(next_url).path != "/sace/provisioning":
         if rcm_next:current_app.logger.info('RCM shared Sign In succeeded; continuation=%s',rcm_next)
-        return redirect(next_url)
-    return redirect(url_for("auth_bp.bridge_dashboard"))
+        resp = redirect(next_url)
+    else:
+        resp = redirect(url_for("auth_bp.bridge_dashboard"))
+
+    if not remember_flag:
+        try:
+            resp.delete_cookie("remember_token")
+        except Exception:
+            pass
+    return resp
 
 
 @auth_bp.route("/logout", methods=["GET", "POST"])
@@ -1409,6 +1436,10 @@ def logout():
         resp.delete_cookie("remember_token")
     except Exception:
         pass
+    resp.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    resp.vary.add("Cookie")
 
     #flash("Logged out.", "info")
     return resp
@@ -1870,10 +1901,14 @@ def reenrol_existing_user():
         ).order_by(User.id.asc()).first()
 
     if u:
+        clear_auth_session_privileges(session)
         login_user(u, remember=True)          # <-- pass the instance
+        is_admin_global = check_admin(u.email)
+        session["is_authenticated"] = True
         session["user_id"]   = int(u.id)
         session["email"]     = (u.email or "").lower()
-        session["role"]      = "user"
+        session["is_admin"]  = bool(is_admin_global)
+        session["role"]      = "admin" if is_admin_global else "user"
         session["user_name"] = u.name or session["email"].split("@", 1)[0]
 
     sid = subject_id_from_slug(subject)
@@ -2238,15 +2273,7 @@ def _finalize_user_after_payment():
     login_user(user, remember=True, fresh=True)
 
     # purge then repopulate session keys exactly the same shape as login() builds
-    for k in (
-        "is_authenticated", "email", "is_admin",
-        "admin_subjects", "enrolled_subjects",
-        "subjects_access", "user_id", "user_name",
-        "just_paid_subject_id", "payment_banner",
-        "pending_email", "pending_subject", "pending_session_ref",
-        "role",
-    ):
-        session.pop(k, None)
+    clear_auth_session_privileges(session)
 
     session["is_authenticated"] = True
     session["email"] = email_norm

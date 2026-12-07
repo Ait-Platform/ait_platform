@@ -25,7 +25,6 @@ from flask_login import current_user
 from sqlalchemy import text
 
 from app.extensions import db
-from app.utils.roles import is_admin
 
 logger = logging.getLogger(__name__)
 
@@ -88,41 +87,76 @@ _PROGRAMME_FALLBACK_NAMES = {
 }
 
 
-def is_authorised_platform_admin() -> bool:
-    """Return True strictly for authenticated platform administrators.
+def is_authorised_platform_admin(session=None) -> bool:
+    """Return True strictly for an authenticated, active, approved platform administrator.
 
-    Ordinary users, programme managers, franchise operators, subject admins,
-    auditors, and anonymous visitors are excluded.
+    Re-verifies the authenticated Flask-Login user directly against the active
+    ``user`` record and the active ``auth_approved_admin`` allowlist on every
+    check. Never trusts stale session flags (``session['is_admin']``,
+    ``session['role']``), ``user.role``, ``auth_subject_admin``, Franchise
+    registrations, controllers, auditors, or programme-level roles.
     """
-    has_identity = bool(
-        (current_user and getattr(current_user, "is_authenticated", False))
-        or flask_session.get("user_id")
-    )
-    if not has_identity:
+    if not (current_user and getattr(current_user, "is_authenticated", False)):
         return False
-    return bool(is_admin())
+
+    raw_uid = getattr(current_user, "id", None)
+    try:
+        uid = int(raw_uid)
+    except (TypeError, ValueError):
+        return False
+    if uid <= 0:
+        return False
+
+    # Reject desynchronised/stale session cookies whose user_id disagrees with current_user
+    sess_uid = flask_session.get("user_id")
+    if sess_uid is not None:
+        try:
+            if int(sess_uid) != uid:
+                return False
+        except (TypeError, ValueError):
+            return False
+
+    sess = session or db.session
+    try:
+        if not _table_exists("auth_approved_admin", sess):
+            return False
+        with sess.begin_nested():
+            row = sess.execute(
+                text(
+                    """
+                    SELECT u.id, u.email
+                      FROM "user" u
+                      JOIN auth_approved_admin aa
+                        ON LOWER(TRIM(aa.email)) = LOWER(TRIM(u.email))
+                     WHERE u.id = :uid
+                       AND LOWER(CAST(u.is_active AS TEXT)) IN ('1', 'true', 't')
+                       AND LOWER(CAST(aa.active AS TEXT)) IN ('1', 'true', 't')
+                     LIMIT 1
+                    """
+                ),
+                {"uid": uid},
+            ).first()
+            if not row or not row.email:
+                return False
+            auth_email = str(row.email).strip().lower()
+            sess_email = (flask_session.get("email") or "").strip().lower()
+            if sess_email and sess_email != auth_email:
+                return False
+            return True
+    except Exception:
+        return False
 
 
-def current_admin_actor_key() -> str | None:
-    """Stable short key identifying the currently signed-in administrator."""
-    if not is_authorised_platform_admin():
+def current_admin_actor_key(session=None) -> str | None:
+    """Stable short key identifying the currently verified platform administrator."""
+    if not is_authorised_platform_admin(session=session):
         return None
-    if current_user and getattr(current_user, "is_authenticated", False):
-        uid = getattr(current_user, "id", None)
-        if uid is not None:
-            try:
-                return str(int(uid))
-            except (TypeError, ValueError):
-                pass
-    uid = flask_session.get("user_id")
+    uid = getattr(current_user, "id", None)
     if uid is not None:
         try:
             return str(int(uid))
         except (TypeError, ValueError):
-            pass
-    email = (flask_session.get("email") or "").strip().lower()
-    if email:
-        return hashlib.sha256(email.encode("utf-8")).hexdigest()[:16]
+            return None
     return None
 
 
@@ -803,6 +837,7 @@ def fetch_activity_feed(
 
     if not _table_exists("core_audit_event", sess):
         return {
+            "admin_actor": str(admin_actor_key) if admin_actor_key else None,
             "events": [],
             "latest_id": 0,
             "last_read_id": last_read_id,
@@ -906,6 +941,7 @@ def fetch_activity_feed(
         logger.exception("fetch_activity_feed failed")
 
     return {
+        "admin_actor": str(admin_actor_key) if admin_actor_key else None,
         "events": events,
         "latest_id": latest_id,
         "last_read_id": last_read_id,

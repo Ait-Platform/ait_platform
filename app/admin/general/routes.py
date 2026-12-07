@@ -299,6 +299,7 @@ AIT Admin Team"""
 
 @admin_bp.route('/user-activity-notifications', methods=['GET', 'POST'], endpoint='user_activity_notifications')
 def user_activity_notifications_settings():
+    from flask import jsonify
     from app.admin.user_activity_notifications import (
         get_notification_settings,
         is_authorised_platform_admin,
@@ -306,6 +307,12 @@ def user_activity_notifications_settings():
     )
 
     if not is_authorised_platform_admin():
+        if request.method != 'GET':
+            resp = jsonify({'error': 'Forbidden'})
+            resp.status_code = 403
+            resp.headers['Cache-Control'] = 'private, no-store, max-age=0'
+            resp.vary.add('Cookie')
+            return resp
         return redirect(url_for('public_bp.welcome'))
 
     if request.method == 'POST':
@@ -333,7 +340,12 @@ def api_user_activity():
     )
 
     if not is_authorised_platform_admin():
-        return jsonify({'error': 'Forbidden'}), 403
+        resp = jsonify({'error': 'Forbidden'})
+        resp.status_code = 403
+        resp.headers['Cache-Control'] = 'private, no-store, no-cache, must-revalidate, max-age=0'
+        resp.headers['Pragma'] = 'no-cache'
+        resp.vary.add('Cookie')
+        return resp
 
     after_id = request.args.get('after_id', type=int)
     limit = request.args.get('limit', default=25, type=int)
@@ -344,7 +356,9 @@ def api_user_activity():
         session=db.session,
     )
     resp = jsonify(payload)
-    resp.headers['Cache-Control'] = 'no-store'
+    resp.headers['Cache-Control'] = 'private, no-store, no-cache, must-revalidate, max-age=0'
+    resp.headers['Pragma'] = 'no-cache'
+    resp.vary.add('Cookie')
     return resp
 
 
@@ -358,7 +372,12 @@ def api_user_activity_mark_read():
     )
 
     if not is_authorised_platform_admin():
-        return jsonify({'error': 'Forbidden'}), 403
+        resp = jsonify({'error': 'Forbidden'})
+        resp.status_code = 403
+        resp.headers['Cache-Control'] = 'private, no-store, no-cache, must-revalidate, max-age=0'
+        resp.headers['Pragma'] = 'no-cache'
+        resp.vary.add('Cookie')
+        return resp
 
     data = request.get_json(silent=True) or {}
     up_to_id = data.get('up_to_id')
@@ -368,7 +387,9 @@ def api_user_activity_mark_read():
         session=db.session,
     )
     resp = jsonify({'ok': True, **result})
-    resp.headers['Cache-Control'] = 'no-store'
+    resp.headers['Cache-Control'] = 'private, no-store, no-cache, must-revalidate, max-age=0'
+    resp.headers['Pragma'] = 'no-cache'
+    resp.vary.add('Cookie')
     return resp
 
 

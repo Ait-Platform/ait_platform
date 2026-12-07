@@ -168,7 +168,7 @@
     }
   </style>
 
-  {% if is_platform_admin %}
+  {% if current_user.is_authenticated and is_platform_admin %}
     {% include "partials/admin_activity_notifications.html" %}
   {% endif %}
 

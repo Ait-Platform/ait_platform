@@ -139,7 +139,14 @@ def register():
             db.session.add(user)
             db.session.commit()
         
+        from app.auth.session_utils import clear_auth_session_privileges
+        clear_auth_session_privileges(session)
         login_user(user)
+        session["is_authenticated"] = True
+        session["user_id"] = int(user.id)
+        session["email"] = (user.email or "").lower()
+        session["is_admin"] = False
+        session["role"] = "user"
         return redirect(url_for("adv_math_bp.payflow"))
 
     return render_template("program_adv_math/register.html")

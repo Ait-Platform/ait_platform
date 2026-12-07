@@ -395,9 +395,11 @@ def api_user_activity_mark_read():
 
 @admin_bp.route('/pm-subscriptions', methods=['GET', 'POST'], endpoint='pm_subscription_control')
 def pm_subscription_control():
+    from flask import current_app
     from flask_login import current_user
     from app.admin.user_activity_notifications import is_authorised_platform_admin
     from app.program_subscriptions import (
+        get_pm_scheduling_status,
         preview_pm_subscription_activation,
         run_pm_monthly_subscription_sweep,
         set_pm_monthly_billing_enabled,
@@ -426,20 +428,45 @@ def pm_subscription_control():
                 'Property Management monthly subscriptions deactivated. No live deductions or read-only restrictions will apply while OFF.',
                 'info',
             )
+        elif action == 'dry_run':
+            summary = run_pm_monthly_subscription_sweep(trigger='manual', dry_run=True, session=db.session)
+            if summary.get('skipped_due_to_lock'):
+                flash('Another subscription sweep is currently running. Dry-run preview skipped safely.', 'warning')
+            elif not summary.get('enabled'):
+                flash(
+                    f"Dry Run complete ({summary['as_of_date']}): Monthly billing is OFF — 0 live deductions. "
+                    f"Preview shows {summary.get('preview_eligible_count', 0)} eligible portfolio(s) "
+                    f"({summary.get('preview_sufficient_count', 0)} sufficient, {summary.get('preview_shortfall_count', 0)} shortfall).",
+                    'info',
+                )
+            else:
+                flash(
+                    f"Dry Run preview ({summary['as_of_date']} — no financial changes): "
+                    f"{summary['examined']} examined, {summary['paid']} would renew, "
+                    f"{summary['insufficient_balance']} insufficient balance "
+                    f"({summary['grace_period']} grace, {summary['suspended']} suspended).",
+                    'info',
+                )
         elif action == 'run_sweep':
-            summary = run_pm_monthly_subscription_sweep(session=db.session)
-            if not summary.get('enabled'):
+            summary = run_pm_monthly_subscription_sweep(trigger='manual', session=db.session)
+            if summary.get('skipped_due_to_lock'):
+                flash('Another subscription sweep is already running. Duplicate execution prevented.', 'warning')
+            elif not summary.get('enabled'):
                 flash('Monthly billing is currently OFF. Activate it before running renewals.', 'warning')
             else:
                 flash(
                     f"Renewal sweep complete ({summary['as_of_date']}): "
-                    f"{summary['paid']} paid, {summary['grace_period']} grace period, "
-                    f"{summary['suspended']} suspended, {summary['skipped']} skipped.",
-                    'success',
+                    f"{summary['examined']} examined, {summary['paid']} paid, "
+                    f"{summary['insufficient_balance']} insufficient balance "
+                    f"({summary['grace_period']} grace period, {summary['suspended']} suspended), "
+                    f"{summary['franchise_charges_reconciled']} Franchisee client charge(s) reconciled, "
+                    f"{summary['errors']} error(s).",
+                    'warning' if summary.get('errors') else 'success',
                 )
         return redirect(url_for('admin_bp.pm_subscription_control'))
 
     preview = preview_pm_subscription_activation(session=db.session)
+    scheduling = get_pm_scheduling_status(app_config=current_app.config, session=db.session)
     selected_uid = request.args.get('user_id', type=int)
     valid_uids = {int(r['user_id']) for r in preview['rows']}
     from app.program_billing.pm_pricing import get_pm_user_tariff_breakdown
@@ -451,6 +478,7 @@ def pm_subscription_control():
     return render_template(
         'admin/pm_subscription_control.html',
         preview=preview,
+        scheduling=scheduling,
         selected_user_id=selected_breakdown['user_id'] if selected_breakdown else None,
         selected_breakdown=selected_breakdown,
         breakdown_close_url=url_for('admin_bp.pm_subscription_control'),

@@ -389,15 +389,31 @@ def cron_pm_subscriptions():
         or ""
     ).strip()
     if len(configured) < 16:
-        return jsonify({"error": "disabled", "message": "Scheduled cron endpoint is not configured."}), 503
+        resp = jsonify({"error": "disabled", "message": "Scheduled cron endpoint is not configured."})
+        resp.status_code = 503
+        resp.headers["Cache-Control"] = "private, no-store, max-age=0"
+        return resp
 
     provided = (request.headers.get("X-AIT-Cron-Secret") or "").strip()
     if not provided or not hmac.compare_digest(provided, configured):
-        return jsonify({"error": "forbidden"}), 403
+        resp = jsonify({"error": "forbidden"})
+        resp.status_code = 403
+        resp.headers["Cache-Control"] = "private, no-store, max-age=0"
+        return resp
+
+    body = request.get_json(silent=True) if request.is_json else None
+    raw_dry = request.args.get("dry_run")
+    if raw_dry is None and isinstance(body, dict):
+        raw_dry = body.get("dry_run")
+    dry_run = str(raw_dry).strip().lower() in ("1", "true", "yes") if raw_dry is not None else False
 
     from app.program_subscriptions import run_pm_monthly_subscription_sweep
-    summary = run_pm_monthly_subscription_sweep(session=db.session)
+    summary = run_pm_monthly_subscription_sweep(
+        trigger="scheduled",
+        dry_run=dry_run,
+        session=db.session,
+    )
     resp = jsonify({"ok": True, **summary})
-    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Cache-Control"] = "private, no-store, max-age=0"
     return resp
 

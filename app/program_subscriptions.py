@@ -31,6 +31,8 @@ import calendar
 import io
 import json
 import logging
+import os
+import threading
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
@@ -61,6 +63,13 @@ GRACE_PERIOD_DAYS = 7
 REMINDER_LEAD_DAYS = 7
 
 CONTROL_SETTINGS_KEY = "pm_monthly_subscription_control"
+SCHEDULE_STATUS_SETTINGS_KEY = "pm_monthly_subscription_schedule_status"
+SWEEP_ADVISORY_LOCK_KEY = "ait_pm_monthly_subscription_sweep"
+SCHEDULE_UTC_CRON = "15 22 * * *"
+SCHEDULE_SAST_DISPLAY = "00:15 SAST (daily)"
+SCHEDULE_UTC_DISPLAY = "22:15 UTC (preceding day)"
+
+_SWEEP_THREAD_LOCK = threading.Lock()
 
 ACTIVE_SUBSCRIPTION_PROGRAMMES = frozenset({PM_PROGRAM_SLUG})
 
@@ -843,7 +852,9 @@ def _try_post_franchise_client_charges(res: dict, session) -> None:
         return
     try:
         from app.franchise_client_billing import post_franchise_client_charges_for_period
-        post_franchise_client_charges_for_period(int(spid), session=session)
+        fc_res = post_franchise_client_charges_for_period(int(spid), session=session)
+        if isinstance(fc_res, dict):
+            res["franchise_charges_posted"] = int(fc_res.get("posted", 0))
     except Exception:
         logger.exception("Post-commit Franchisee client charge posting failed for period_id=%s", spid)
         try:
@@ -1298,76 +1309,446 @@ def try_restore_pm_subscription_after_topup(
         return None
 
 
+def _acquire_sweep_lock(session) -> tuple[bool, str]:
+    """Acquire non-blocking sweep lock to prevent overlapping scheduled/manual runs."""
+    dialect = ""
+    try:
+        bind = session.get_bind()
+        dialect = getattr(getattr(bind, "dialect", None), "name", "") or ""
+    except Exception:
+        dialect = ""
+
+    if dialect == "postgresql":
+        acquired = bool(
+            session.execute(
+                text("SELECT pg_try_advisory_lock(hashtextextended(:k, 0))"),
+                {"k": SWEEP_ADVISORY_LOCK_KEY},
+            ).scalar()
+        )
+        return acquired, "pg"
+
+    acquired = _SWEEP_THREAD_LOCK.acquire(blocking=False)
+    return acquired, "thread"
+
+
+def _release_sweep_lock(session, mode: str) -> None:
+    try:
+        if mode == "pg":
+            session.execute(
+                text("SELECT pg_advisory_unlock(hashtextextended(:k, 0))"),
+                {"k": SWEEP_ADVISORY_LOCK_KEY},
+            )
+            session.commit()
+        elif mode == "thread":
+            _SWEEP_THREAD_LOCK.release()
+    except Exception:
+        logger.debug("Sweep lock release warning", exc_info=True)
+        try:
+            if mode == "pg":
+                session.rollback()
+        except Exception:
+            pass
+
+
+def _save_sweep_schedule_status(summary: Dict[str, Any], session) -> None:
+    """Persist compact latest sweep execution summary in system_settings (<= 255 chars)."""
+    if not _table_exists("system_settings", session):
+        return
+    msg = str(summary.get("error_summary") or "").strip()[:48]
+    compact = {
+        "at": str(summary.get("executed_at_utc") or "")[:24],
+        "as": str(summary.get("as_of_date") or "")[:10],
+        "tr": str(summary.get("trigger") or "manual")[:12],
+        "out": str(summary.get("outcome") or "completed")[:24],
+        "ex": int(summary.get("examined", 0)),
+        "pd": int(summary.get("paid", 0)),
+        "ins": int(summary.get("insufficient_balance", 0)),
+        "gr": int(summary.get("grace_period", 0)),
+        "su": int(summary.get("suspended", 0)),
+        "sk": int(summary.get("skipped", 0)),
+        "fc": int(summary.get("franchise_charges_reconciled", 0)),
+        "er": int(summary.get("errors", 0)),
+        "dry": 1 if summary.get("dry_run") else 0,
+        "msg": msg,
+    }
+    encoded = json.dumps(compact, separators=(",", ":"))
+    if len(encoded) > 250:
+        compact["msg"] = ""
+        encoded = json.dumps(compact, separators=(",", ":"))[:250]
+    try:
+        with session.begin_nested():
+            updated = session.execute(
+                text(
+                    "UPDATE system_settings SET value = :v, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE key = :k"
+                ),
+                {"k": SCHEDULE_STATUS_SETTINGS_KEY, "v": encoded},
+            ).rowcount
+            if not updated:
+                session.execute(
+                    text(
+                        "INSERT INTO system_settings (key, value, updated_at) "
+                        "VALUES (:k, :v, CURRENT_TIMESTAMP)"
+                    ),
+                    {"k": SCHEDULE_STATUS_SETTINGS_KEY, "v": encoded},
+                )
+        session.commit()
+    except Exception:
+        logger.debug("Could not persist PM subscription schedule status", exc_info=True)
+        try:
+            session.rollback()
+        except Exception:
+            pass
+
+
+def get_pm_scheduling_status(*, app_config: Optional[Dict[str, Any]] = None, session=None) -> Dict[str, Any]:
+    """Return verifiable scheduling configuration and last recorded execution status."""
+    sess = session or db.session
+    pm_ctrl = get_pm_subscription_control(session=sess)
+
+    franchise_enabled = False
+    franchise_schema_ready = False
+    try:
+        from app.franchise_client_billing import get_franchise_client_billing_control
+        fc_ctrl = get_franchise_client_billing_control(session=sess)
+        franchise_enabled = bool(fc_ctrl.get("enabled"))
+        franchise_schema_ready = bool(fc_ctrl.get("schema_ready"))
+    except Exception:
+        franchise_enabled = False
+
+    secret = ""
+    if app_config:
+        secret = str(app_config.get("AIT_SUBSCRIPTION_CRON_SECRET") or "").strip()
+    if not secret:
+        secret = (os.environ.get("AIT_SUBSCRIPTION_CRON_SECRET") or "").strip()
+    cron_secret_configured = len(secret) >= 16
+
+    last_run: Optional[Dict[str, Any]] = None
+    if _table_exists("system_settings", sess):
+        try:
+            with sess.begin_nested():
+                raw = sess.execute(
+                    text("SELECT value FROM system_settings WHERE key = :k LIMIT 1"),
+                    {"k": SCHEDULE_STATUS_SETTINGS_KEY},
+                ).scalar()
+            if raw:
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    at_utc_str = str(data.get("at") or "")
+                    at_sast_display = at_utc_str
+                    try:
+                        dt_utc = datetime.fromisoformat(at_utc_str.replace("Z", "+00:00"))
+                        dt_sast = dt_utc.astimezone(billing_tz())
+                        at_sast_display = dt_sast.strftime("%d %b %Y, %H:%M SAST")
+                    except Exception:
+                        pass
+                    outcome_code = str(data.get("out") or "unknown")
+                    outcome_labels = {
+                        "completed": "Completed",
+                        "completed_with_errors": "Completed with Errors",
+                        "disabled": "Skipped — Activation OFF",
+                        "dry_run": "Dry Run Preview (No Changes)",
+                        "dry_run_disabled": "Dry Run — Activation OFF",
+                        "already_running": "Skipped — Already Running",
+                    }
+                    trigger_code = str(data.get("tr") or "manual")
+                    trigger_labels = {
+                        "scheduled": "Scheduled Cron",
+                        "manual": "Manual (Admin)",
+                        "cli": "CLI Command",
+                    }
+                    last_run = {
+                        "executed_at_utc": at_utc_str,
+                        "executed_at_sast": at_sast_display,
+                        "as_of_date": str(data.get("as") or ""),
+                        "trigger": trigger_code,
+                        "trigger_label": trigger_labels.get(trigger_code, trigger_code.title()),
+                        "outcome": outcome_code,
+                        "outcome_label": outcome_labels.get(outcome_code, outcome_code.replace("_", " ").title()),
+                        "examined": int(data.get("ex", 0)),
+                        "paid": int(data.get("pd", 0)),
+                        "insufficient_balance": int(data.get("ins", 0)),
+                        "grace_period": int(data.get("gr", 0)),
+                        "suspended": int(data.get("su", 0)),
+                        "skipped": int(data.get("sk", 0)),
+                        "franchise_charges_reconciled": int(data.get("fc", 0)),
+                        "errors": int(data.get("er", 0)),
+                        "dry_run": bool(data.get("dry", 0)),
+                        "error_summary": str(data.get("msg") or ""),
+                    }
+        except Exception:
+            last_run = None
+
+    return {
+        "cron_secret_configured": cron_secret_configured,
+        "schedule_sast": SCHEDULE_SAST_DISPLAY,
+        "schedule_utc": SCHEDULE_UTC_DISPLAY,
+        "schedule_utc_cron": SCHEDULE_UTC_CRON,
+        "billing_timezone": BILLING_TIMEZONE_NAME,
+        "pm_billing_enabled": bool(pm_ctrl.get("enabled")),
+        "pm_schema_ready": bool(pm_ctrl.get("schema_ready")),
+        "franchise_billing_enabled": franchise_enabled,
+        "franchise_schema_ready": franchise_schema_ready,
+        "last_run": last_run,
+    }
+
+
+def _evaluate_due_sweep_dry_run(
+    *,
+    today: date,
+    candidate_rows: List[Dict[str, Any]],
+    session,
+) -> Dict[str, Any]:
+    """Read-only simulation of due renewals/grace/suspension without any DB mutations."""
+    examined = 0
+    paid = 0
+    insufficient = 0
+    grace = 0
+    suspended = 0
+    skipped = 0
+    errors = 0
+
+    for sub in candidate_rows:
+        examined += 1
+        uid = int(sub["user_id"])
+        try:
+            summary = classify_manager_portfolio(uid, session=session)
+            if int(summary.get("property_count") or 0) <= 0:
+                skipped += 1
+                continue
+            req = q2(summary["monthly_tariff"])
+            bal = session.execute(
+                text("SELECT balance FROM ait_token_wallet WHERE user_id = :uid LIMIT 1"),
+                {"uid": uid},
+            ).scalar()
+            avail = q2(bal) if bal is not None else Decimal("0.00")
+            status = str(sub.get("status") or "not_commenced")
+            due_date = sub.get("next_renewal_date") or today
+            g_until = sub.get("grace_until") or (due_date + timedelta(days=GRACE_PERIOD_DAYS))
+
+            if avail >= req:
+                paid += 1
+            else:
+                insufficient += 1
+                if status == "suspended" or today > g_until:
+                    suspended += 1
+                else:
+                    grace += 1
+        except Exception:
+            errors += 1
+            logger.exception("Dry-run sweep simulation error for user_id=%s", uid)
+
+    return {
+        "examined": examined,
+        "processed": examined,
+        "paid": paid,
+        "insufficient_balance": insufficient,
+        "grace_period": grace,
+        "suspended": suspended,
+        "skipped": skipped,
+        "errors": errors,
+    }
+
+
 def run_pm_monthly_subscription_sweep(
     *,
     as_of_date: Optional[date] = None,
     now_utc: Optional[datetime] = None,
+    trigger: str = "manual",
+    dry_run: bool = False,
+    record_status: bool = True,
     session=None,
 ) -> Dict[str, Any]:
-    """Idempotent daily renewal/grace/suspension sweep for all due PM subscriptions."""
+    """Idempotent daily renewal/grace/suspension & Franchisee reconciliation sweep.
+
+    Shared by scheduled cron execution, ``flask run-pm-subscriptions``, and the
+    manual Admin **Run Due Renewals Now** button.
+
+    Safeguards:
+    - Session-level advisory lock prevents overlapping scheduled/manual executions.
+    - Respects both ``pm_monthly_subscription_control`` and
+      ``franchise_client_billing_control`` switches (no-op when OFF).
+    - ``dry_run=True`` performs zero wallet, subscription, period, or client-ledger mutations.
+    - Reconciles any missing post-activation paid-period Franchisee client charges
+      after processing due subscriptions so interrupted runs recover safely.
+    """
     sess = session or db.session
     utc_now = now_utc or datetime.now(timezone.utc)
+    if utc_now.tzinfo is None:
+        utc_now = utc_now.replace(tzinfo=timezone.utc)
     today = as_of_date or billing_today(utc_now)
+    clean_trigger = (trigger or "manual").strip().lower()
+    if clean_trigger not in ("scheduled", "manual", "cli"):
+        clean_trigger = "manual"
 
-    if not is_pm_monthly_billing_enabled(session=sess):
+    billing_enabled = is_pm_monthly_billing_enabled(session=sess)
+
+    acquired, lock_mode = _acquire_sweep_lock(sess)
+    if not acquired:
         return {
-            "enabled": False,
+            "enabled": billing_enabled,
+            "dry_run": bool(dry_run),
+            "trigger": clean_trigger,
+            "outcome": "already_running",
+            "skipped_due_to_lock": True,
             "as_of_date": today.isoformat(),
+            "executed_at_utc": utc_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "examined": 0,
             "processed": 0,
             "paid": 0,
+            "insufficient_balance": 0,
             "grace_period": 0,
             "suspended": 0,
             "skipped": 0,
+            "franchise_charges_reconciled": 0,
             "errors": 0,
+            "error_summary": "",
         }
 
-    candidate_uids = sess.execute(
-        text("""
-            SELECT user_id
-              FROM ait_program_subscription
-             WHERE program_slug = :slug
-               AND (
-                    (status IN ('not_commenced', 'active') AND next_renewal_date IS NOT NULL AND next_renewal_date <= :today)
-                 OR status IN ('grace_period', 'suspended')
-               )
-             ORDER BY id ASC
-        """),
-        {"slug": PM_PROGRAM_SLUG, "today": today},
-    ).scalars().all()
+    try:
+        if not billing_enabled:
+            summary: Dict[str, Any] = {
+                "enabled": False,
+                "dry_run": bool(dry_run),
+                "trigger": clean_trigger,
+                "outcome": "dry_run_disabled" if dry_run else "disabled",
+                "skipped_due_to_lock": False,
+                "as_of_date": today.isoformat(),
+                "executed_at_utc": utc_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "examined": 0,
+                "processed": 0,
+                "paid": 0,
+                "insufficient_balance": 0,
+                "grace_period": 0,
+                "suspended": 0,
+                "skipped": 0,
+                "franchise_charges_reconciled": 0,
+                "errors": 0,
+                "error_summary": "",
+            }
+            if dry_run:
+                prev = preview_pm_subscription_activation(as_of_date=today, session=sess)
+                summary["preview_eligible_count"] = int(prev.get("eligible_count", 0))
+                summary["preview_sufficient_count"] = int(prev.get("sufficient_count", 0))
+                summary["preview_shortfall_count"] = int(prev.get("shortfall_count", 0))
+            if record_status:
+                _save_sweep_schedule_status(summary, sess)
+            return summary
 
-    counts = {
-        "enabled": True,
-        "as_of_date": today.isoformat(),
-        "processed": 0,
-        "paid": 0,
-        "grace_period": 0,
-        "suspended": 0,
-        "skipped": 0,
-        "errors": 0,
-    }
-    for uid in candidate_uids:
-        try:
-            res = process_user_subscription(
-                int(uid),
-                program_slug=PM_PROGRAM_SLUG,
-                as_of_date=today,
-                now_utc=utc_now,
+        candidate_rows = sess.execute(
+            text("""
+                SELECT id, user_id, status, next_renewal_date, grace_until
+                  FROM ait_program_subscription
+                 WHERE program_slug = :slug
+                   AND (
+                        (status IN ('not_commenced', 'active') AND next_renewal_date IS NOT NULL AND next_renewal_date <= :today)
+                     OR status IN ('grace_period', 'suspended')
+                   )
+                 ORDER BY id ASC
+            """),
+            {"slug": PM_PROGRAM_SLUG, "today": today},
+        ).mappings().all()
+
+        if dry_run:
+            sim = _evaluate_due_sweep_dry_run(
+                today=today,
+                candidate_rows=[dict(r) for r in candidate_rows],
                 session=sess,
             )
-            counts["processed"] += 1
-            outcome = res.get("outcome")
-            if outcome == "paid":
-                counts["paid"] += 1
-            elif outcome == "grace_period":
-                counts["grace_period"] += 1
-            elif outcome in ("suspended", "still_suspended"):
-                counts["suspended"] += 1
-            else:
-                counts["skipped"] += 1
-        except Exception:
+            summary = {
+                "enabled": True,
+                "dry_run": True,
+                "trigger": clean_trigger,
+                "outcome": "dry_run",
+                "skipped_due_to_lock": False,
+                "as_of_date": today.isoformat(),
+                "executed_at_utc": utc_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "franchise_charges_reconciled": 0,
+                "error_summary": "",
+                **sim,
+            }
+            if record_status:
+                _save_sweep_schedule_status(summary, sess)
+            return summary
+
+        counts: Dict[str, Any] = {
+            "enabled": True,
+            "dry_run": False,
+            "trigger": clean_trigger,
+            "outcome": "completed",
+            "skipped_due_to_lock": False,
+            "as_of_date": today.isoformat(),
+            "executed_at_utc": utc_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "examined": len(candidate_rows),
+            "processed": 0,
+            "paid": 0,
+            "insufficient_balance": 0,
+            "grace_period": 0,
+            "suspended": 0,
+            "skipped": 0,
+            "franchise_charges_reconciled": 0,
+            "errors": 0,
+            "error_summary": "",
+        }
+        error_notes: List[str] = []
+
+        for row in candidate_rows:
+            uid = int(row["user_id"])
+            try:
+                res = process_user_subscription(
+                    uid,
+                    program_slug=PM_PROGRAM_SLUG,
+                    as_of_date=today,
+                    now_utc=utc_now,
+                    session=sess,
+                )
+                counts["processed"] += 1
+                counts["franchise_charges_reconciled"] += int(res.get("franchise_charges_posted", 0))
+                outcome = res.get("outcome")
+                if outcome == "paid":
+                    counts["paid"] += 1
+                elif outcome == "grace_period":
+                    counts["grace_period"] += 1
+                    counts["insufficient_balance"] += 1
+                elif outcome in ("suspended", "still_suspended"):
+                    counts["suspended"] += 1
+                    counts["insufficient_balance"] += 1
+                else:
+                    counts["skipped"] += 1
+            except Exception as exc:
+                counts["errors"] += 1
+                if len(error_notes) < 2:
+                    error_notes.append(f"user#{uid}:{type(exc).__name__}")
+                logger.exception("Sweep error for user_id=%s", uid)
+
+        # Idempotently reconcile any missing post-activation paid-period Franchisee client charges
+        # (respects franchise_client_billing_control OFF switch; safe recovery after interrupted runs)
+        try:
+            from app.franchise_client_billing import reconcile_missing_franchise_client_charges
+            rec = reconcile_missing_franchise_client_charges(
+                program_slug=PM_PROGRAM_SLUG,
+                session=sess,
+            )
+            counts["franchise_charges_reconciled"] += int(rec.get("charges_posted", 0))
+            counts["franchise_reconciliation_enabled"] = bool(rec.get("enabled", False))
+        except Exception as exc:
             counts["errors"] += 1
-            logger.exception("Sweep error for user_id=%s", uid)
-    return counts
+            error_notes.append(f"fc_reconcile:{type(exc).__name__}")
+            logger.exception("Franchisee client charge reconciliation failed during PM sweep")
+            try:
+                sess.rollback()
+            except Exception:
+                pass
+
+        if counts["errors"] > 0:
+            counts["outcome"] = "completed_with_errors"
+            counts["error_summary"] = "; ".join(error_notes)[:48]
+
+        if record_status:
+            _save_sweep_schedule_status(counts, sess)
+        return counts
+    finally:
+        _release_sweep_lock(sess, lock_mode)
 
 
 # ---------------------------------------------------------------------------

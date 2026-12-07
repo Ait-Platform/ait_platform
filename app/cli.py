@@ -15,10 +15,11 @@ def run_debtors_billing_cmd():
     run_debtors_billing_job()
 
 @click.command("run-pm-subscriptions")
+@click.option("--dry-run", is_flag=True, default=False, help="Preview due PM renewals without performing financial mutations.")
 @with_appcontext
-def run_pm_subscriptions_cmd():
+def run_pm_subscriptions_cmd(dry_run):
     from app.program_subscriptions import run_pm_monthly_subscription_sweep
-    summary = run_pm_monthly_subscription_sweep()
+    summary = run_pm_monthly_subscription_sweep(trigger="cli", dry_run=bool(dry_run))
     click.echo(f"OK: run-pm-subscriptions {summary}")
 
 def register_cli(app):

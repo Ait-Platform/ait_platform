@@ -51,6 +51,14 @@
         {% endif %}
       </form>
 
+      <form method="POST" action="{{ url_for('admin_bp.pm_subscription_control') }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="dry_run">
+        <button type="submit" class="rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100 transition">
+          Dry Run Preview
+        </button>
+      </form>
+
       {% if preview.control.enabled %}
       <form method="POST" action="{{ url_for('admin_bp.pm_subscription_control') }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -66,6 +74,83 @@
       </a>
     </div>
   </div>
+
+  <!-- Automatic Scheduling & Execution Monitoring Card -->
+  {% if scheduling %}
+  <div id="pm-sub-scheduling-status" class="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+      <div>
+        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-800">Automatic Daily Scheduling &amp; Execution Status</h2>
+        <p class="text-xs text-slate-600 mt-0.5">
+          Target schedule: <strong>{{ scheduling.schedule_sast }}</strong> ({{ scheduling.schedule_utc }}, cron <code>{{ scheduling.schedule_utc_cron }}</code>).
+          Manual and scheduled runs share the same idempotent engine and advisory lock.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
+        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 border
+          {% if scheduling.cron_secret_configured %}bg-emerald-50 border-emerald-200 text-emerald-900{% else %}bg-amber-50 border-amber-200 text-amber-900{% endif %}">
+          Cron Endpoint Secret: {{ 'Configured' if scheduling.cron_secret_configured else 'Not Configured' }}
+        </span>
+        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 border
+          {% if scheduling.franchise_billing_enabled %}bg-emerald-50 border-emerald-200 text-emerald-900{% else %}bg-slate-100 border-slate-300 text-slate-800{% endif %}">
+          Franchisee Client Billing: {{ 'ON' if scheduling.franchise_billing_enabled else 'OFF' }}
+        </span>
+      </div>
+    </div>
+
+    {% set lr = scheduling.last_run %}
+    {% if lr %}
+    <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 text-sm">
+      <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 col-span-2">
+        <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Last Execution ({{ lr.trigger_label }})</div>
+        <div class="mt-1 font-bold text-slate-900">{{ lr.executed_at_sast }}</div>
+        <div class="text-[11px] text-slate-500 font-mono">{{ lr.executed_at_utc }}</div>
+      </div>
+      <div class="rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Outcome</div>
+        <div class="mt-1">
+          <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-bold
+            {% if lr.outcome == 'completed' %}bg-emerald-100 text-emerald-900
+            {% elif lr.outcome == 'completed_with_errors' %}bg-rose-100 text-rose-900
+            {% elif lr.outcome in ('dry_run', 'dry_run_disabled') %}bg-blue-100 text-blue-900
+            {% else %}bg-slate-200 text-slate-800{% endif %}">
+            {{ lr.outcome_label }}
+          </span>
+        </div>
+      </div>
+      <div class="rounded-lg border border-slate-200 bg-white p-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Examined</div>
+        <div class="mt-1 text-lg font-bold text-slate-950">{{ lr.examined }}</div>
+      </div>
+      <div class="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">Renewed</div>
+        <div class="mt-1 text-lg font-bold text-emerald-950">{{ lr.paid }}</div>
+      </div>
+      <div class="rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wide text-amber-800">Insufficient / Grace / Susp.</div>
+        <div class="mt-1 text-sm font-bold text-amber-950">{{ lr.insufficient_balance }} / {{ lr.grace_period }} / {{ lr.suspended }}</div>
+      </div>
+      <div class="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wide text-indigo-800">Franchisee Reconciled</div>
+        <div class="mt-1 text-lg font-bold text-indigo-950">{{ lr.franchise_charges_reconciled }}</div>
+      </div>
+      <div class="rounded-lg border {% if lr.errors > 0 %}border-rose-300 bg-rose-50{% else %}border-slate-200 bg-white{% endif %} p-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wide {% if lr.errors > 0 %}text-rose-800{% else %}text-slate-600{% endif %}">Errors</div>
+        <div class="mt-1 text-lg font-bold {% if lr.errors > 0 %}text-rose-900{% else %}text-slate-900{% endif %}">{{ lr.errors }}</div>
+      </div>
+    </div>
+    {% if lr.errors > 0 and lr.error_summary %}
+    <div class="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-900">
+      <strong>Administrator attention required:</strong> <code>{{ lr.error_summary }}</code>
+    </div>
+    {% endif %}
+    {% else %}
+    <p class="text-sm text-slate-600">
+      No scheduled or manual renewal execution has been recorded yet. Use <strong>Dry Run Preview</strong> to verify safely while activation remains OFF.
+    </p>
+    {% endif %}
+  </div>
+  {% endif %}
 
   <!-- Pre-Activation Preview Summary (Pastel Blocks Retained) -->
   <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">

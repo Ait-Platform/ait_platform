@@ -809,10 +809,11 @@ def create_app(test_config=None, *, operator_mode=False):
         click.echo("OK: debtors billing sweep complete")
 
     @app.cli.command("run-pm-subscriptions")
-    def pm_subscriptions_sweep():
+    @click.option("--dry-run", is_flag=True, default=False, help="Preview due PM renewals without performing financial mutations.")
+    def pm_subscriptions_sweep(dry_run):
         """Run idempotent daily Property Management monthly subscription renewal sweep."""
         from app.program_subscriptions import run_pm_monthly_subscription_sweep
-        summary = run_pm_monthly_subscription_sweep()
+        summary = run_pm_monthly_subscription_sweep(trigger="cli", dry_run=bool(dry_run))
         click.echo(f"OK: pm-subscriptions sweep {summary}")
                         
     return app

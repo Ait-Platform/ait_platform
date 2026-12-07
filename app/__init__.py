@@ -534,6 +534,11 @@ def create_app(test_config=None, *, operator_mode=False):
                 resp.vary.add("Cookie")
         except Exception:
             pass
+        try:
+            from app.admin.security_audit import record_security_audit_after_request
+            record_security_audit_after_request(resp)
+        except Exception:
+            pass
         return resp
 
     @app.before_request

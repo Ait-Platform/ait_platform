@@ -11,6 +11,13 @@ def _guard():
     # Strictly guard all admin JSON API endpoints with 403 JSON + no-store
     if request.path.startswith('/admin/api/'):
         if not is_authorised_platform_admin():
+            from app.admin.security_audit import EVENT_ADMIN_API_DENIED, mark_security_event
+            mark_security_event(
+                EVENT_ADMIN_API_DENIED,
+                auth_outcome="denied",
+                verified_admin=False,
+                summary="Unauthorised admin API request blocked",
+            )
             resp = jsonify({"error": "Forbidden"})
             resp.status_code = 403
             resp.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
@@ -21,6 +28,20 @@ def _guard():
 
     # Every route under /admin/* requires an active, DB-verified platform administrator.
     if not is_authorised_platform_admin():
+        from app.admin.security_audit import (
+            EVENT_ADMIN_ACCESS_DENIED,
+            EVENT_STALE_ADMIN_PRIVILEGE,
+            _has_stale_admin_session_flag,
+            mark_security_event,
+        )
+        stale_flag = _has_stale_admin_session_flag(False)
+        mark_security_event(
+            EVENT_STALE_ADMIN_PRIVILEGE if stale_flag else EVENT_ADMIN_ACCESS_DENIED,
+            auth_outcome="denied",
+            verified_admin=False,
+            stale_admin_flag=stale_flag,
+            summary="Denied protected admin route with stale admin flag" if stale_flag else "Denied protected admin route",
+        )
         if request.method != "GET" or (
             getattr(current_user, "is_authenticated", False)
             and request.path.startswith('/admin/billing/tariffs')

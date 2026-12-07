@@ -322,3 +322,117 @@ def sace_engagement_history(engagement_id):
     events = Interaction.query.filter(db.or_(Interaction.workshop_session_id.in_(rooms), Interaction.id.in_(ids))).order_by(Interaction.id).all()
     return render_template('admin/security/sace_engagement_history.html', engagement=engagement,
         appointments=appointments, links=links, events=events)
+
+
+def _extract_security_audit_filters() -> dict:
+    raw_uid = (request.args.get('user_id') or '').strip()
+    uid = int(raw_uid) if raw_uid.isdigit() else None
+    raw_status = (request.args.get('http_status') or '').strip()
+    http_status = int(raw_status) if raw_status.isdigit() else None
+    return {
+        'date_from': (request.args.get('date_from') or '').strip() or None,
+        'date_to': (request.args.get('date_to') or '').strip() or None,
+        'user_id': uid,
+        'programme': (request.args.get('programme') or '').strip().lower() or None,
+        'event_category': (request.args.get('event_category') or '').strip() or None,
+        'auth_outcome': (request.args.get('auth_outcome') or '').strip().lower() or None,
+        'http_status': http_status,
+    }
+
+
+@admin_bp.get('/security/audit-log', endpoint='security_audit_log')
+@login_required
+def security_audit_log():
+    if not is_authorised_platform_admin():
+        abort(403)
+    from app.admin.security_audit import (
+        PROGRAMME_LABELS,
+        SECURITY_EVENT_LABELS,
+        query_security_audit_log,
+    )
+
+    filters = _extract_security_audit_filters()
+    page = request.args.get('page', default=1, type=int) or 1
+    result = query_security_audit_log(
+        **filters,
+        page=page,
+        per_page=50,
+        session=db.session,
+    )
+    resp = current_app.make_response(
+        render_template(
+            'admin/security/audit_log.html',
+            result=result,
+            filters=filters,
+            programme_labels=PROGRAMME_LABELS,
+            event_labels=SECURITY_EVENT_LABELS,
+        )
+    )
+    resp.headers['Cache-Control'] = 'private, no-store, no-cache, must-revalidate, max-age=0'
+    resp.vary.add('Cookie')
+    return resp
+
+
+@admin_bp.get('/security/audit-log/preview', endpoint='security_audit_log_preview')
+@login_required
+def security_audit_log_preview():
+    if not is_authorised_platform_admin():
+        abort(403)
+    from datetime import datetime, timezone
+    from app.admin.security_audit import (
+        PROGRAMME_LABELS,
+        SECURITY_EVENT_LABELS,
+        query_security_audit_log,
+    )
+
+    filters = _extract_security_audit_filters()
+    result = query_security_audit_log(
+        **filters,
+        max_rows=500,
+        session=db.session,
+    )
+    resp = current_app.make_response(
+        render_template(
+            'admin/security/audit_log_preview.html',
+            result=result,
+            filters=filters,
+            programme_labels=PROGRAMME_LABELS,
+            event_labels=SECURITY_EVENT_LABELS,
+            generated_at=datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'),
+        )
+    )
+    resp.headers['Cache-Control'] = 'private, no-store, no-cache, must-revalidate, max-age=0'
+    resp.vary.add('Cookie')
+    return resp
+
+
+@admin_bp.get('/security/audit-log/pdf', endpoint='security_audit_log_pdf')
+@login_required
+def security_audit_log_pdf():
+    if not is_authorised_platform_admin():
+        abort(403)
+    from datetime import datetime, timezone
+    from flask import Response
+    from app.admin.security_audit import (
+        query_security_audit_log,
+        render_security_audit_pdf,
+    )
+
+    filters = _extract_security_audit_filters()
+    result = query_security_audit_log(
+        **filters,
+        max_rows=500,
+        session=db.session,
+    )
+    pdf_bytes = render_security_audit_pdf(result, filters=filters)
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%d')
+    resp = Response(
+        pdf_bytes,
+        mimetype='application/pdf',
+        headers={
+            'Content-Disposition': f'attachment; filename="security-audit-log-{stamp}.pdf"',
+            'Cache-Control': 'private, no-store, max-age=0',
+        },
+    )
+    resp.vary.add('Cookie')
+    return resp

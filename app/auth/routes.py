@@ -1173,6 +1173,11 @@ def login():
     user = (User.query.filter(db.func.lower(User.email)==email).first() if rcm_next
             else User.query.filter_by(email=email).first())
     if not user:
+        try:
+            from app.admin.security_audit import EVENT_AUTH_LOGIN_FAILED, mark_security_event
+            mark_security_event(EVENT_AUTH_LOGIN_FAILED, auth_outcome="denied", programme="auth", verified_admin=False, summary="Invalid login credentials")
+        except Exception:
+            pass
         flash("Invalid email or password.", "danger")
         return render_template("auth/login.html", form=form,next_url=rcm_next or request.args.get("next")), 200
 
@@ -1225,6 +1230,11 @@ def login():
             is_ok = _check_hash(user.password_hash, password_attempt)
 
     if not is_ok:
+        try:
+            from app.admin.security_audit import EVENT_AUTH_LOGIN_FAILED, mark_security_event
+            mark_security_event(EVENT_AUTH_LOGIN_FAILED, auth_outcome="denied", programme="auth", verified_admin=False, user_id=int(user.id), summary="Invalid password on sign-in")
+        except Exception:
+            pass
         flash("Invalid email or password.", "danger")
         return render_template("auth/login.html", form=form,next_url=rcm_next or request.args.get("next")), 200
 
@@ -1427,6 +1437,20 @@ def login():
 
 @auth_bp.route("/logout", methods=["GET", "POST"])
 def logout():
+    departing_uid = getattr(current_user, "id", None) if getattr(current_user, "is_authenticated", False) else None
+    try:
+        from app.admin.security_audit import EVENT_AUTH_LOGOUT, mark_security_event
+        from app.admin.user_activity_notifications import is_authorised_platform_admin
+        mark_security_event(
+            EVENT_AUTH_LOGOUT,
+            auth_outcome="allowed",
+            programme="auth",
+            verified_admin=is_authorised_platform_admin(),
+            user_id=int(departing_uid) if departing_uid is not None else None,
+            summary="User signed out",
+        )
+    except Exception:
+        pass
     logout_user()      # clears Flask-Login session + remember data
     session.clear()    # wipe our own keys
 

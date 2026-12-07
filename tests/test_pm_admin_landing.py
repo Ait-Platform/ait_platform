@@ -5,7 +5,7 @@ from unittest.mock import patch
 from dotenv import dotenv_values
 from sqlalchemy import create_engine,text,event
 from sqlalchemy.engine import make_url
-from flask import Flask,Blueprint,request,redirect,url_for,session,current_app,render_template,abort
+from flask import Flask,Blueprint,request,redirect,url_for,session,current_app,render_template,abort,jsonify
 from flask_login import LoginManager,UserMixin,current_user
 from jinja2 import ChoiceLoader,DictLoader,FileSystemLoader
 from lxml import html
@@ -29,30 +29,44 @@ def declared_route(file,name,blueprint,prefix=''):
 
 class AdminLandingTests(unittest.TestCase):
     def setUp(self):
-        raw=os.environ.get('PM_LEASE_TEST_DATABASE_URL') or dotenv_values(ROOT.parents[1]/'.env').get('DATABASE_URL','')
+        raw=os.environ.get('PM_LEASE_TEST_DATABASE_URL') or dotenv_values(ROOT/'.env').get('DATABASE_URL','') or dotenv_values(ROOT.parents[1]/'.env').get('DATABASE_URL','')
         if not raw:self.skipTest('Verified local PostgreSQL required')
         target=make_url(raw.replace('postgres://','postgresql://',1));self.assertEqual(target.database,'ait_local_db');self.assertIn(target.host,('localhost','127.0.0.1','::1'))
         engine=create_engine(target,connect_args={'connect_timeout':5});self.addCleanup(engine.dispose)
         self.conn=engine.connect();self.addCleanup(self.conn.close)
         self.assertEqual(self.conn.execute(text('SELECT current_database()')).scalar(),'ait_local_db')
-        self.conn.execute(text('CREATE TEMP TABLE pm_admin_test_identity(id integer PRIMARY KEY,name text,role text)'))
-        self.conn.execute(text("INSERT INTO pm_admin_test_identity VALUES(7,'Synthetic Administrator','admin')"));self.conn.commit()
+        self.conn.execute(text('SET search_path TO pg_temp, public'))
+        self.conn.execute(text('CREATE TEMP TABLE "user"(id integer PRIMARY KEY,name text,email text UNIQUE NOT NULL,is_active integer NOT NULL DEFAULT 1)'))
+        self.conn.execute(text('CREATE TEMP TABLE auth_approved_admin(id serial PRIMARY KEY,email text UNIQUE NOT NULL,active integer NOT NULL DEFAULT 1)'))
+        self.conn.execute(text("INSERT INTO \"user\" VALUES(7,'Synthetic Administrator','admin7@example.com',1)"))
+        self.conn.execute(text("INSERT INTO auth_approved_admin(email,active) VALUES('admin7@example.com',1)"))
+        self.conn.execute(text("INSERT INTO \"user\" VALUES(8,'Ordinary PM User','user8@example.com',1)"))
+        self.conn.commit()
         app=Flask('isolated-pm-admin-landing',root_path=str(ROOT/'app'));app.secret_key='isolated-test-only';app.config['TESTING']=True
         # The root PM helper must find the tracked template even with an app/templates-only loader.
         app.jinja_loader=DictLoader({'layout.html':'{% block content %}{% endblock %}'})
         self.app=app;manager=LoginManager(app);conn=self.conn
         class Identity(UserMixin):
-            def __init__(self,row):self.id=row['id'];self.name=row['name'];self.role=row['role'];self.is_admin=row['role']=='admin'
+            def __init__(self,row):self.id=row['id'];self.name=row['name'];self.email=row['email']
         @manager.user_loader
         def load_user(identifier):
-            row=conn.execute(text('SELECT * FROM pm_admin_test_identity WHERE id=:id'),dict(id=int(identifier))).mappings().first()
+            row=conn.execute(text('SELECT * FROM "user" WHERE id=:id'),dict(id=int(identifier))).mappings().first()
             return Identity(row) if row else None
-        env=dict(current_user=current_user,session=session,request=request,redirect=redirect,url_for=url_for)
-        env['is_admin']=function('app/utils/roles.py','is_admin',env)
+        # Bind real DB-verified is_authorised_platform_admin against this isolated pg_temp connection.
+        from app.admin import user_activity_notifications as uan
+        auth_mod=types.ModuleType('app.admin.user_activity_notifications')
+        auth_mod.is_authorised_platform_admin=lambda:uan.is_authorised_platform_admin(session=conn)
+        audit_mod=types.ModuleType('app.admin.security_audit')
+        audit_mod.EVENT_ADMIN_API_DENIED='admin_api_denied'
+        audit_mod.EVENT_ADMIN_ACCESS_DENIED='admin_access_denied'
+        audit_mod.EVENT_STALE_ADMIN_PRIVILEGE='stale_admin_privilege_detected'
+        audit_mod._has_stale_admin_session_flag=lambda verified:False
+        audit_mod.mark_security_event=lambda *a,**kw:None
+        env=dict(current_user=current_user,session=session,request=request,redirect=redirect,url_for=url_for,current_app=current_app,jsonify=jsonify)
         guard=function('app/admin/__init__.py','_guard',env)
-        helper=function('app/program_billing/lease_management.py','render_pm_template',dict(Path=Path,current_app=current_app,ChoiceLoader=ChoiceLoader,FileSystemLoader=FileSystemLoader,render_template=render_template))
+        helper=function('app/program_billing/lease_management.py','render_pm_template',dict(Path=Path,current_app=current_app,current_user=None,ChoiceLoader=ChoiceLoader,FileSystemLoader=FileSystemLoader,render_template=render_template))
         module=types.ModuleType('app.program_billing.lease_management');module.render_pm_template=helper
-        modules=patch.dict(sys.modules,{'app.program_billing.lease_management':module});modules.start();self.addCleanup(modules.stop)
+        modules=patch.dict(sys.modules,{'app.program_billing.lease_management':module,'app.admin.user_activity_notifications':auth_mod,'app.admin.security_audit':audit_mod});modules.start();self.addCleanup(modules.stop)
         view=function('app/admin/programs/billing/routes.py','billing_home',dict(render_template=render_template))
         admin=Blueprint('admin_bp',__name__,url_prefix='/admin');admin.before_request(guard)
         admin.add_url_rule('/billing/',endpoint='billing_home',view_func=view)
@@ -78,7 +92,7 @@ class AdminLandingTests(unittest.TestCase):
         try:response=self.client.get('/admin/billing/')
         finally:event.remove(self.conn,'before_cursor_execute',record)
         self.assertEqual(response.status_code,200,response.text)
-        self.assertTrue(all(s.lstrip().upper().startswith('SELECT') for s in statements))
+        self.assertTrue(all(s.lstrip().upper().startswith(('SELECT','SAVEPOINT','RELEASE SAVEPOINT')) for s in statements), statements)
         self.assertFalse(any('bil_' in s.lower() for s in statements))
         doc=html.fromstring(response.data);links=doc.xpath('//a/@href')
         self.assertEqual(len(links),10);self.assertEqual(len(links),len(set(links)))
@@ -88,6 +102,9 @@ class AdminLandingTests(unittest.TestCase):
             self.assertIn(label,doc.text_content())
         self.assertTrue((ROOT/'templates/admin/programs/billing/index.html').is_file())
     def test_anonymous_access_remains_redirected_by_existing_guard(self):
+        response=self.client.get('/admin/billing/');self.assertEqual(response.status_code,302);self.assertEqual(response.location,'/')
+    def test_ordinary_authenticated_user_cannot_access_admin_billing_landing(self):
+        with self.client.session_transaction() as state:state['_user_id']='8';state['_fresh']=True;state['is_admin']=True;state['role']='admin'
         response=self.client.get('/admin/billing/');self.assertEqual(response.status_code,302);self.assertEqual(response.location,'/')
     def test_browser_original_navigation_has_no_duplicate_tiles(self):
         self.sign_in();response=self.client.get('/admin/billing/');self.assertEqual(response.status_code,200)

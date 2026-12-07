@@ -4142,3 +4142,35 @@ Completed automatic daily scheduling preparation for Property Management monthly
   - Extended `/admin/pm-subscriptions` with the concise **Automatic Daily Scheduling & Execution Status** card (verifiable cron secret status, SAST/UTC schedule, Franchisee client billing switch status, last execution timestamp/trigger/outcome, examined, renewed, insufficient/grace/suspended counts, Franchisee charges reconciled, and error indicator) plus a safe **Dry Run Preview** button alongside **Run Due Renewals Now**.
 - **Focused Verification:** `git diff --check` clean + **25/25 focused tests passed** (`tests/test_pm_subscription_scheduling.py` 6/6, `tests/test_pm_monthly_subscription.py` 9/9, `tests/test_pm_commercial_growth_incentive.py` 6/6, `tests/test_franchise_client_management.py` 4/4).
 **Preserved on HOLD:** Live monthly subscription activation (OFF), live Franchisee client billing activation (OFF), paid Render Cron Job provisioning (pending platform owner choice between \$0 scheduled HTTPS trigger vs ~\$1/mo Render Cron Job), ProTrade pricing, Folder Management, BOQ, RCM, and Paystack settlement.
+
+
+## Native Render Cron Job & Approved Infrastructure Architecture - 7 December 2026
+
+Recorded approved production infrastructure decisions and finalized native Render Cron Job readiness starting from `dd454a46` (**zero database migrations; both `pm_monthly_subscription_control` and `franchise_client_billing_control` remain OFF**):
+- **Approved Production Infrastructure Stack:**
+  - **Render Web Service** — application processing.
+  - **Render PostgreSQL** — structured data and financial records.
+  - **Render Cron Job (`ait-subscription-scheduler`)** — automatic subscription processing (approved; do NOT introduce GitHub Actions or external scheduling providers for subscription processing).
+  - **Cloudflare R2** — preferred long-term document and file storage architecture.
+  - **GitHub** — source code and version control.
+  - **Paystack** — payment processing.
+  - **Zoho** — email delivery.
+- **Native Render Cron Job (`ait-subscription-scheduler`):**
+  - Service type: Render Native Python **Cron Job** (Starter instance, `512 MB RAM / 0.5 CPU`, minimum **USD \$1.00/month**).
+  - Repository / Branch: `Ait-Platform/ait_platform`, branch `main`.
+  - Build command: `pip install -r requirements.txt` (Playwright/Chromium and persistent disk NOT required).
+  - Execution command: `flask run-pm-subscriptions` (currently executes PM processing only; exits `0` cleanly when disabled/completed and exits `1` if `errors > 0` so Render alerts on failures).
+  - Schedule: `15 22 * * *` (daily **22:15 UTC** = **00:15 SAST**).
+  - Minimum required environment variables: `DATABASE_URL` (Render PostgreSQL Internal Database URL), `FLASK_APP=wsgi:app` (enforces `create_app(operator_mode=True)` so zero boot-time migrations or DDL repairs run), `FLASK_DEBUG=0` (overrides repo `.flaskenv`), `SECRET_KEY` (shared with Web Service), and `PYTHON_VERSION` (matching Web Service). `AIT_SUBSCRIPTION_CRON_SECRET`, Paystack, R2, Zoho, and Playwright env vars are NOT required.
+  - Multi-programme extensibility: `app/program_subscriptions.py` is already structured per-`(user_id, program_slug)` with `ACTIVE_SUBSCRIPTION_PROGRAMMES`; when ProTrade or other programmes are later authorised, the same single `ait-subscription-scheduler` Cron Job can orchestrate all authorised programmes with zero additional paid Render Cron Job services.
+  - Admin monitoring (`templates/admin/pm_subscription_control.html`, `app/program_subscriptions.py`): displays `Native Render Cron (ait-subscription-scheduler): flask run-pm-subscriptions`, renders CLI runs as **Native CLI (Render Cron)**, and displays `HTTP Cron Endpoint: Disabled (Native CLI)` cleanly when `AIT_SUBSCRIPTION_CRON_SECRET` is omitted.
+- **Cloudflare R2 & Render Persistent Disk (Approved Long-Term Policy — ON HOLD):**
+  - **Cloudflare R2** is the preferred long-term document and file storage architecture for AIT.
+  - The remaining Render persistent disk will ONLY be removed after a separate dedicated review confirms that:
+    1. All required files have been migrated.
+    2. Existing documents remain accessible.
+    3. File privacy and access controls are preserved.
+    4. No active application functionality depends on the persistent disk.
+    5. Necessary backups and recovery procedures are available.
+  - R2 migration and persistent disk removal remain strictly **ON HOLD**; no files were migrated or deleted.
+**Preserved on HOLD:** Live PM monthly subscription activation (OFF), live Franchisee client billing activation (OFF), comprehensive PM regression (awaits production scheduler setup & verification), R2 migration & persistent disk removal, ProTrade pricing, Folder Management, BOQ, RCM, and Paystack settlement.

@@ -21,6 +21,8 @@ def run_pm_subscriptions_cmd(dry_run):
     from app.program_subscriptions import run_pm_monthly_subscription_sweep
     summary = run_pm_monthly_subscription_sweep(trigger="cli", dry_run=bool(dry_run))
     click.echo(f"OK: run-pm-subscriptions {summary}")
+    if int(summary.get("errors", 0)) > 0:
+        raise SystemExit(1)
 
 def register_cli(app):
     app.cli.add_command(send_visitors_report_cmd)

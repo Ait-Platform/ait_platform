@@ -1453,9 +1453,9 @@ def get_pm_scheduling_status(*, app_config: Optional[Dict[str, Any]] = None, ses
                     }
                     trigger_code = str(data.get("tr") or "manual")
                     trigger_labels = {
-                        "scheduled": "Scheduled Cron",
+                        "scheduled": "Scheduled HTTP Cron",
                         "manual": "Manual (Admin)",
-                        "cli": "CLI Command",
+                        "cli": "Native CLI (Render Cron)",
                     }
                     last_run = {
                         "executed_at_utc": at_utc_str,

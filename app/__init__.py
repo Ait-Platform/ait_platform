@@ -815,6 +815,8 @@ def create_app(test_config=None, *, operator_mode=False):
         from app.program_subscriptions import run_pm_monthly_subscription_sweep
         summary = run_pm_monthly_subscription_sweep(trigger="cli", dry_run=bool(dry_run))
         click.echo(f"OK: pm-subscriptions sweep {summary}")
+        if int(summary.get("errors", 0)) > 0:
+            raise SystemExit(1)
                         
     return app
 

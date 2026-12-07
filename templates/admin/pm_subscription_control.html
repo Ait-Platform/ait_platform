@@ -82,14 +82,15 @@
       <div>
         <h2 class="text-sm font-bold uppercase tracking-wider text-slate-800">Automatic Daily Scheduling &amp; Execution Status</h2>
         <p class="text-xs text-slate-600 mt-0.5">
-          Target schedule: <strong>{{ scheduling.schedule_sast }}</strong> ({{ scheduling.schedule_utc }}, cron <code>{{ scheduling.schedule_utc_cron }}</code>).
+          Native Render Cron (<code>ait-subscription-scheduler</code>): <code>flask run-pm-subscriptions</code> at
+          <strong>{{ scheduling.schedule_sast }}</strong> ({{ scheduling.schedule_utc }}, cron <code>{{ scheduling.schedule_utc_cron }}</code>).
           Manual and scheduled runs share the same idempotent engine and advisory lock.
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
         <span class="inline-flex items-center rounded-full px-2.5 py-0.5 border
-          {% if scheduling.cron_secret_configured %}bg-emerald-50 border-emerald-200 text-emerald-900{% else %}bg-amber-50 border-amber-200 text-amber-900{% endif %}">
-          Cron Endpoint Secret: {{ 'Configured' if scheduling.cron_secret_configured else 'Not Configured' }}
+          {% if scheduling.cron_secret_configured %}bg-emerald-50 border-emerald-200 text-emerald-900{% else %}bg-slate-100 border-slate-300 text-slate-800{% endif %}">
+          {% if scheduling.cron_secret_configured %}Cron Endpoint Secret: Configured{% else %}HTTP Cron Endpoint: Disabled (Native CLI){% endif %}
         </span>
         <span class="inline-flex items-center rounded-full px-2.5 py-0.5 border
           {% if scheduling.franchise_billing_enabled %}bg-emerald-50 border-emerald-200 text-emerald-900{% else %}bg-slate-100 border-slate-300 text-slate-800{% endif %}">

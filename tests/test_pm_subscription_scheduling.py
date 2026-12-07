@@ -795,6 +795,24 @@ class PMSubscriptionSchedulingTests(unittest.TestCase):
         self.assertIn("Dry Run — Activation OFF", dry_html)
         self.assertEqual(self._wallet_balance(10), Decimal("100.00"))
 
+        # Verify native Render Cron CLI execution (without HTTP cron secret) reflects cleanly in Admin monitoring
+        with patch.dict(os.environ, {"AIT_SUBSCRIPTION_CRON_SECRET": ""}, clear=False):
+            self.app.config.pop("AIT_SUBSCRIPTION_CRON_SECRET", None)
+            runner = self.app.test_cli_runner()
+            cli_live_off = runner.invoke(args=["run-pm-subscriptions"])
+            self.assertEqual(cli_live_off.exit_code, 0, cli_live_off.output)
+            self.assertIn("'outcome': 'disabled'", cli_live_off.output)
+
+            r_after_cli = self.client.get("/admin/pm-subscriptions")
+            self.assertEqual(r_after_cli.status_code, 200)
+            cli_html = r_after_cli.get_data(as_text=True)
+            self.assertIn("ait-subscription-scheduler", cli_html)
+            self.assertIn("flask run-pm-subscriptions", cli_html)
+            self.assertIn("HTTP Cron Endpoint: Disabled (Native CLI)", cli_html)
+            self.assertIn("Last Execution (Native CLI (Render Cron))", cli_html)
+            self.assertIn("Skipped — Activation OFF", cli_html)
+            self.assertEqual(self._wallet_balance(10), Decimal("100.00"))
+
 
 if __name__ == "__main__":
     unittest.main()

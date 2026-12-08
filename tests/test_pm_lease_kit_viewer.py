@@ -20,10 +20,11 @@ class LeaseKitViewerTests(unittest.TestCase):
         self.available=True
         self.components=('cover','certificate','core','special_conditions','signature','lease')
         self.sender=Mock(return_value=True)
-        modules={name:types.ModuleType(name) for name in ('app','app.program_billing','app.utils','app.program_billing.lease_kit','app.program_billing.lease_kit_pdf','app.utils.mailer')}
+        modules={name:types.ModuleType(name) for name in ('app','app.program_billing','app.utils','app.program_billing.lease_kit','app.program_billing.lease_kit_pdf','app.program_billing.lease_clause_index','app.utils.mailer')}
         for name in ('app','app.program_billing','app.utils'):modules[name].__path__=[]
         modules['app.program_billing.lease_kit'].preview_context=self.context
         modules['app.program_billing.lease_kit_pdf'].build_pdf=lambda component,context:self.payload
+        modules['app.program_billing.lease_clause_index'].assembled=lambda context:None
         modules['app.utils.mailer'].send_standard_report_email=self.sender
         self.mods=patch.dict(sys.modules,modules);self.mods.start();self.addCleanup(self.mods.stop)
         self.app=Flask('lease-kit-routes');self.app.secret_key='synthetic-test-key'

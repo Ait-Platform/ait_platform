@@ -82,6 +82,7 @@ class AccountsHubTests(fixture.MunicipalAccountsTests):
                 self.assertEqual(page.locator('#account_number').input_value(),'')
                 page.locator('#account_number').fill('INVALID-HUB-26');page.locator('#account_number').press('Tab');expect(page.get_by_role('button',name='Save',exact=True)).to_be_enabled()
                 page.locator('#owner_name').select_option('Hub Owner')
+                page.locator('#water_number').fill('SAME-M');page.locator('#electricity_number').fill('SAME-M')
                 page.get_by_role('button',name='Save',exact=True).click()
                 self.assertTrue(page.locator('#account-form-area').is_visible())
                 self.assertEqual(page.locator('#account_number').input_value(),'INVALID-HUB-26')

@@ -42,9 +42,13 @@ class AllocationTests(fixture.BulkMetsoaTests):
         self.assertEqual(data['grand_total'],Decimal('11491.36'))
         self.assertEqual(Decimal('13600.18')-data['grand_total'],6*(Decimal('144.54')+Decimal('206.93')))
         self.assertIn('= -3.0 kL',str(data['pm_bulk_notes']))
+        # HTTP override checkbox was retired in 44948560; verify both template rendering from build() and HTTP ignore.
+        with self.app.test_request_context():
+            rendered=__import__('flask').render_template('program_billing/metsoa.html',**data)
+        self.assertIn('11491.36',rendered);self.assertIn('historical tariff verification pending.',rendered)
+        self.assertEqual(rendered.count('>Management Fee<'),1);self.assertEqual(rendered.count('>Refuse<'),1)
         page=self.client.get(self.generation_url.replace('2026-10','2026-02')+'&use_current_tariffs=1',headers=self.headers)
-        self.assertIn('11491.36',page.text);self.assertIn('historical tariff verification pending.',page.text)
-        self.assertEqual(page.text.count('>Management Fee<'),1);self.assertEqual(page.text.count('>Refuse<'),1)
+        self.assertEqual(page.status_code,200);self.assertNotIn('historical tariff verification pending.',page.text)
         self.assertEqual(before,self.snapshot());self.assertEqual(rates,list(self.session.execute(text('SELECT * FROM bil_tariff ORDER BY id'))))
         self.assertEqual(self.client.get(self.generation_url.replace('/26/','/28/'),headers=self.headers).status_code,403)
 

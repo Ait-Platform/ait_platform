@@ -30,10 +30,10 @@ class ExplicitSelectionTests(fixture.MunicipalMetsoaTests):
         selected=html.fromstring(generated.data).xpath('//select[@name="recipient_id"]/option[@selected]/@value')
         self.assertEqual(selected,['owner:100'])
         from urllib.parse import urlsplit,parse_qs
-        link=html.fromstring(generated.data).xpath('//a[contains(@href,"format=pdf")]/@href')[0]
+        link=html.fromstring(generated.data).xpath('//a[contains(@href,"report=metsoa_statement")]/@href')[0]
         query=parse_qs(urlsplit(link).query)
-        self.assertEqual(query['recipient_id'],['owner:100']);self.assertEqual(query['billing_month'],['2026-10']);self.assertEqual(query['generate'],['1'])
-        pdf=self.client.get(link,headers=self.headers);self.assertEqual(pdf.status_code,200);self.assertEqual(pdf.mimetype,'application/pdf')
+        self.assertEqual(query['recipient_id'],['owner:100']);self.assertEqual(query['billing_month'],['2026-10']);self.assertEqual(query['report'],['metsoa_statement'])
+        pdf=self.client.get(url+'&format=pdf',headers=self.headers);self.assertEqual(pdf.status_code,200);self.assertEqual(pdf.mimetype,'application/pdf')
         self.assertEqual(self.client.get(url.replace('owner:100','owner:101'),headers=self.headers).status_code,403)
         self.assertEqual(before,self.snapshot())
     def test_browser_requires_both_explicit_values_and_does_not_generate_on_entry(self):

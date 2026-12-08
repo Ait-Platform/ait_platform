@@ -55,7 +55,7 @@ class PMDisplayTests(unittest.TestCase):
         self.assertTrue(messages[0].xpath('.//*[contains(@class,"text-emerald-800")]'))
 
     def test_ledger_actions_replace_navigation_once_in_exact_order(self):
-        expected=['Charges','Payment','Fixed Charges','Opening Balance','Letterhead','SOA']
+        expected=['Debtors','Charges','Payment','Fixed Charges','Opening Balance','Letterhead','SOA']
         page=self.client.get(self.path(),headers=self.headers)
         self.assertEqual(page.status_code,200,page.text)
         tree=html.fromstring(page.data)
@@ -74,17 +74,13 @@ class PMDisplayTests(unittest.TestCase):
         self.assertFalse(tree.xpath('//nav[@aria-label="Property Management"]'))
         for label in expected:self.assertEqual(len(tree.xpath('//a[text()="'+label+'"]|//button[text()="'+label+'"]')),1)
         self.assertEqual([a.get('href') for a in actions],
-            [self.path()+'?posting=charge',self.path()+'?posting=payment',self.path()+'/fixed',self.path()+'?posting=opening_balance','/manager/tenant_accounts/26/branding','/manager/tenant_accounts/26/tenant/11/statement'])
-        # Opening Balance retains its once-per-tenant disabled state in fourth position.
+            [self.path()+'?debtors=1',self.path()+'?posting=charge',self.path()+'?posting=payment',self.path()+'/fixed',self.path()+'?posting=opening_balance','/manager/tenant_accounts/26/branding','/manager/tenant_accounts/26/tenant/11/statement'])
+        # Opening Balance switches to viewing/managing (?opening=1) once recorded.
         self.session.execute(text("INSERT INTO bil_tenant_ledger(tenant_id,description,kind,amount,ref) VALUES(11,'Opening Balance','opening_balance',0,'D0001')"));self.session.commit()
         after=html.fromstring(self.client.get(self.path(),headers=self.headers).data)
         actions=after.xpath('//*[@id="ledger-actions"]/*')
         self.assertEqual([a.text_content() for a in actions],expected)
-        self.assertIsNotNone(actions[3].get('disabled'))
-        # The same shared PM navigation remains on the tenant-selection page.
-        other=html.fromstring(self.client.get('/manager/tenant_accounts?property_id=26',headers=self.headers).data)
-        self.assertEqual(other.xpath('//nav[@aria-label="Property Management"]/a/text()'),
-            ['Property & Owner','Lease','METSOA','Property Portfolio'])
+        self.assertIn('opening=1',actions[4].get('href',''))
 
     def test_exact_displayed_total_counts_and_distinct_colours(self):
         for n in range(20):

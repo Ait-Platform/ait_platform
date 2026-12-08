@@ -47,7 +47,7 @@ class OutputSavePeriodTests(unittest.TestCase):
             browser,page=open_browser(runtime,markup=self.page().text)
             try:
                 page.clock.install(time=datetime(2026,11,9,12,0))
-                page.evaluate("""()=>{window.calls=0;AITDirectories.save=()=>{calls++;return new Promise((resolve,reject)=>{window.finish=resolve;window.fail=reject;});};}""")
+                page.evaluate("""()=>{window.calls=0;AITDirectories.get=async()=>({handle:{name:'Reports',queryPermission:async()=>'granted'}});AITDirectories.save=()=>{calls++;return new Promise((resolve,reject)=>{window.finish=resolve;window.fail=reject;});};}""")
                 page.locator('#output-save').click();self.assertTrue(page.locator('#output-save').is_disabled())
                 page.evaluate("document.getElementById('output-save').dispatchEvent(new MouseEvent('click'))")
                 page.clock.fast_forward(15000);self.assertEqual(page.evaluate('calls'),1)
@@ -70,7 +70,7 @@ class OutputSavePeriodTests(unittest.TestCase):
             browser,page=open_browser(runtime,markup=self.page('history').text)
             try:
                 page.clock.install()
-                page.evaluate("()=>{window.calls=0;AITDirectories.save=async()=>{calls++;return '311026_Reading_History.pdf';};}")
+                page.evaluate("()=>{window.calls=0;AITDirectories.get=async()=>({handle:{name:'Reports',queryPermission:async()=>'granted'}});AITDirectories.save=async()=>{calls++;return '311026_Reading_History.pdf';};}")
                 for _ in range(2):
                     page.locator('#output-save').click();page.wait_for_function("!document.getElementById('output-save').disabled")
                 self.assertEqual(page.evaluate('calls'),2)

@@ -74,7 +74,7 @@ class ArrangementTests(fixture.AdminLandingTests):
         scoped_module=types.ModuleType('app.program_billing.metsoa_setup_safety');scoped_module.property_scope=self.service.property_scope
         role_module=types.ModuleType('app.utils.roles');role_module.is_admin=self.service.is_admin
         mock=patch.dict(sys.modules,{'app.program_billing.metsoa_setup_safety':scoped_module,'app.utils.roles':role_module});mock.start();self.addCleanup(mock.stop)
-        self.app.view_functions['billing_bp.utilities_hub']=fixture.function('app/program_billing/routes.py','utilities_hub',dict(__package__='app.program_billing',request=request,current_user=current_user,abort=abort,flash=flash,redirect=redirect,url_for=url_for,render_template=lambda name,**context:sys.modules['app.program_billing.lease_management'].render_pm_template(name,**context)))
+        self.app.view_functions['billing_bp.utilities_hub']=fixture.function('app/program_billing/routes.py','utilities_hub',dict(__package__='app.program_billing',db=self.db,request=request,current_user=current_user,abort=abort,flash=flash,redirect=redirect,url_for=url_for,render_template=lambda name,**context:sys.modules['app.program_billing.lease_management'].render_pm_template(name,**context)))
         for rule in self.app.url_map.iter_rules():
             if rule.endpoint=='billing_bp.utilities_hub':rule.methods.add('POST')
         @self.app.after_request

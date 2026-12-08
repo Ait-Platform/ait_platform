@@ -61,19 +61,41 @@ GROUP_LABELS = {
     "F": "F — Other Programmes",
 }
 
-# Formally superseded suites whose underlying functionality was intentionally retired
-# and replaced by current approved architecture tests.
-SUPERSEDED_SUITES: Dict[str, Dict[str, str]] = {
-    "tests/test_part4a_pm_wallet_and_utilities_tokens.py": {
-        "group": "B",
-        "reason": "Legacy per-action PM utilities token deductions retired in favour of monthly subscriptions.",
-        "replacement": "tests/test_pm_monthly_subscription.py, tests/test_pm_subscription_scheduling.py, tests/test_pm_commercial_growth_incentive.py",
-    },
-    "tests/test_part4b_lease_and_soa_tokens.py": {
-        "group": "B",
-        "reason": "Legacy per-action PM lease/SOA token deductions retired in favour of monthly subscriptions.",
-        "replacement": "tests/test_pm_monthly_subscription.py, tests/test_pm_subscription_scheduling.py",
-    },
+# Formally superseded suites (retired suites are removed from the active tree via
+# git rm and documented in AGENT.md; Git history provides full recovery).
+SUPERSEDED_SUITES: Dict[str, Dict[str, str]] = {}
+
+# Suites that invoke Playwright Chromium PDF rendering under the global single-slot
+# metsoa_pdf_capacity.browser_slot() lock; run sequentially even when --workers > 1
+# so concurrent workers never contend for the single browser slot.
+SERIAL_PDF_SUITES = {
+    "tests/test_pm_municipal_metsoa.py",
+    "tests/test_pm_metsoa_admin_selection.py",
+    "tests/test_pm_metsoa_bulk.py",
+    "tests/test_pm_metsoa_allocation.py",
+    "tests/test_pm_metsoa_schedule_b.py",
+    "tests/test_pm_metsoa_estimate_policy.py",
+    "tests/test_pm_metsoa_explicit_selection.py",
+    "tests/test_pm_metsoa_historical_reports.py",
+    "tests/test_pm_metsoa_intervals.py",
+    "tests/test_pm_metsoa_report_status.py",
+    "tests/test_pm_metsoa_no_override_control.py",
+    "tests/test_pm_metsoa_pdf_capacity.py",
+    "tests/test_pm_metsoa_register_and_workflow.py",
+    "tests/test_pm_infrastructure_surcharge.py",
+    "tests/test_pm_recovered_tariff_metsoa.py",
+    "tests/test_pm_saved_tariff_substitutes.py",
+    "tests/test_pm_sewerage_discharge.py",
+    "tests/test_pm_mar_bulk_review.py",
+    "tests/test_pm_central_utilities_output.py",
+    "tests/test_pm_linked_meters_output.py",
+    "tests/test_pm_output_formatting.py",
+    "tests/test_pm_output_register_refinements.py",
+    "tests/test_pm_output_save_period.py",
+    "tests/test_pm_pdf_deployment.py",
+    "tests/test_pm_utilities_output.py",
+    "tests/test_pm_utilities_output_average.py",
+    "tests/test_pm_municipal_readings_pdf.py",
 }
 
 GROUP_B_FILES = [
@@ -475,13 +497,20 @@ def run_group(
     t0 = time.perf_counter()
     print(f"\n=== Running {GROUP_LABELS.get(group_key, group_key)} ({len(files)} files, workers={workers}) ===", flush=True)
     if workers > 1 and len(files) > 1:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            results = list(
-                pool.map(
+        parallel_files = [f for f in files if f not in SERIAL_PDF_SUITES]
+        serial_files = [f for f in files if f in SERIAL_PDF_SUITES]
+        by_file: Dict[str, Dict[str, Any]] = {}
+        if parallel_files:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for res in pool.map(
                     lambda f: _run_file_subprocess(f, db_url=db_url, node_bin=node_bin),
-                    files,
-                )
-            )
+                    parallel_files,
+                ):
+                    by_file[res["file"]] = res
+        for f in serial_files:
+            res = _run_file_subprocess(f, db_url=db_url, node_bin=node_bin)
+            by_file[res["file"]] = res
+        results = [by_file[f] for f in files]
     else:
         results = [
             _run_file_subprocess(f, db_url=db_url, node_bin=node_bin)

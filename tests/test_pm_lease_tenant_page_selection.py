@@ -1,28 +1,89 @@
 """Selections are written only by the existing tenant page; Part A displays snapshots."""
-import copy,io,json,unittest,uuid
+import copy,importlib.util,io,json,unittest,uuid
+from pathlib import Path
 from urllib.parse import parse_qs,urlparse
 from zipfile import ZipFile
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from lxml import etree,html
-import test_pm_lease_multiple_tenants as fixture
+import test_pm_lease_snapshot as snapshot_fixture
+import test_pm_lease_premises_offline as premises_fixture
+import test_pm_lease_period_offline as period_fixture
+import test_pm_lease_amounts_offline as amounts_fixture
 
 class TenantPageSelectionTests(unittest.TestCase):
     load_lease_workspace=True
-    setUp=fixture.MultipleTenantsTests.setUp
-    sign_in=fixture.MultipleTenantsTests.sign_in
-    sql=fixture.MultipleTenantsTests.sql
-    payload=fixture.MultipleTenantsTests.payload
-    assign=fixture.MultipleTenantsTests.assign
-    create=fixture.MultipleTenantsTests.create
-    stored=fixture.MultipleTenantsTests.stored
-    route=fixture.MultipleTenantsTests.route
-    post=fixture.MultipleTenantsTests.post
-    generate=fixture.MultipleTenantsTests.generate
-    owners=fixture.MultipleTenantsTests.owners
-    schema=fixture.MultipleTenantsTests.schema
-    form=fixture.MultipleTenantsTests.form
-    register=fixture.MultipleTenantsTests.register
-    prepare=fixture.MultipleTenantsTests.prepare
-    complete_other_parts=fixture.MultipleTenantsTests.complete_other_parts
+    setUp=snapshot_fixture.LeaseSnapshotTests.setUp
+    sign_in=snapshot_fixture.LeaseSnapshotTests.sign_in
+    sql=snapshot_fixture.LeaseSnapshotTests.sql
+    payload=snapshot_fixture.LeaseSnapshotTests.payload
+    assign=snapshot_fixture.LeaseSnapshotTests.assign
+    create=snapshot_fixture.LeaseSnapshotTests.create
+
+    def stored(self):
+        return self.sql('SELECT items FROM bil_lease_draft').scalar()
+
+    def route(self,section):
+        return f'/billing/leases/property/26/{section}?draft_id={self.draft}'
+
+    def post(self,section,data):
+        data=dict(data,draft_id=str(self.draft),version=str(self.sql("SELECT version FROM bil_lease_draft WHERE id='"+str(self.draft)+"'").scalar()))
+        return self.client.post('/billing/leases/property/26/particulars/'+section,data=data)
+
+    def generate(self,**extra):
+        version=self.sql("SELECT version FROM bil_lease_draft WHERE id='"+str(self.draft)+"'").scalar()
+        data=dict(draft_id=str(self.draft),version=str(version),review_draft_confirmation='on');data.update(extra)
+        return self.client.post('/billing/leases/property/26/generate',data=data)
+
+    def owners(self,missing_address=False,mixed=False):
+        output=[]
+        for i,name in enumerate(('Alexandra Jane Example','Benjamin Mark Example','Charlotte Ruth Example'),1):
+            result=self.assign(name=name,identity_number=f'SYNTHETIC-OWNER-{i}',type=('company' if i==2 else 'trust' if i==3 else 'individual') if mixed else 'individual',
+                residential_address='' if missing_address and i==1 else f'{i} Synthetic Residential Road',postal_address=f'PO BOX {i}',email=f'owner{i}@example.com')
+            self.assertEqual(result.status_code,200)
+            output.append(next(o for o in result.get_json()['owners'] if o['name']==name))
+        return output
+
+    def schema(self,local=False):
+        spec=importlib.util.spec_from_file_location('tenant_migration',Path('docs/proposed_migrations/pm_tenant_001.py'))
+        migration=importlib.util.module_from_spec(spec);spec.loader.exec_module(migration)
+        migration.op=Operations(MigrationContext.configure(self.session.connection()));migration.upgrade();self.session.commit()
+        self.sql("INSERT INTO alembic_version VALUES ('pm_tenant_001')")
+        linkage="property_id integer REFERENCES bil_property(id)" if local else "sectional_unit_id integer NOT NULL REFERENCES bil_sectional_unit(id)"
+        self.sql('CREATE TEMP TABLE bil_sectional_unit(id integer PRIMARY KEY,name varchar(120),property_id integer REFERENCES bil_property(id))')
+        self.sql('CREATE TEMP TABLE bil_tenant (id serial PRIMARY KEY,name varchar(200) NOT NULL,'+linkage+",email varchar(255),phone varchar(50),address varchar(500),metro_account_no varchar(64),rent_includes_metro integer NOT NULL,email_statements boolean NOT NULL,is_active boolean,notes text)")
+        self.session.commit()
+        spec=importlib.util.spec_from_file_location('tenant_compatibility',Path('docs/proposed_migrations/pm_tenant_002.py'))
+        compatibility=importlib.util.module_from_spec(spec);spec.loader.exec_module(compatibility)
+        compatibility.op=Operations(MigrationContext.configure(self.session.connection()));compatibility.upgrade()
+        sql=Path('docs/sql/pm_tenant_002.pgadmin.sql').read_text(encoding='utf-8')
+        history=sql.split('-- END MIGRATION DDL',1)[1].rsplit('COMMIT;',1)[0]
+        self.session.connection().exec_driver_sql(history);self.session.commit()
+        return compatibility
+
+    def form(self,**changes):
+        values=dict(party_type='natural_person',legal_name='Synthetic Test Tenant',identity_number='TEST-TENANT-1',
+            address='1 Synthetic Street',email='test@example.com',phone='0100000000')
+        values.update(changes);return values
+
+    def register(self,**changes):
+        return self.client.post(self.route('tenants'),data=self.form(**changes))
+
+    def prepare(self):
+        self.schema();owners=self.owners()
+        for values in [dict(legal_name='First Natural Tenant',identity_number='FIRST-ID'),dict(legal_name='Second Natural Tenant',identity_number='SECOND-ID'),dict(party_type='juristic_person',legal_name='Contracting Company',identity_number='COMPANY-REG',representative_name='Company Representative',representative_identity_number='REP-ID',representative_phone='0100000099',representative_email='rep@example.com')]:
+            self.assertEqual(self.register(**values).status_code,302)
+        return owners,[r[0] for r in self.sql('SELECT id FROM bil_tenant ORDER BY id')]
+
+    def complete_other_parts(self):
+        banking={'workspace_section':'banking_utilities','part5_form_version':'1','draft_id':'synthetic-draft','version':'1',
+            'part5_utility_allocation_method':'Synthetic allocation by verified leased-portion sub-meter readings against supplier invoices.',
+            'part5_utility_reference_mode':'provided','part5_utility_references':'TEST-METER-001 / TEST-ACCOUNT-001 (synthetic)',
+            'part5_utility_no_references_reason':'','part5_utilities_confirmed':'on','part5_bank_name':'Synthetic Test Bank - NOT FOR PAYMENT',
+            'part5_branch_name':'Synthetic Test Branch','part5_branch_code':'000000','part5_account_holder':'SYNTHETIC TEST LANDLORD - DO NOT PAY',
+            'part5_account_type':'current','part5_account_type_other':'','part5_account_number':'0000000000','part5_swift':'','part5_banking_confirmed':'on'}
+        for group,data in [('premises',premises_fixture.PremisesOfflineTests.form(self)),('period',period_fixture.PeriodOfflineTests.form(self)),('amounts',amounts_fixture.AmountsOfflineTests.form(self)),('amounts',banking)]:
+            self.assertEqual(self.post(group,data).status_code,302)
 
     def select_form(self,ids,draft=True):
         url=self.route('tenants/select') if draft else '/billing/leases/property/26/tenants/select'

@@ -57,12 +57,20 @@ class ReportStatusTests(fixture.BulkMetsoaTests):
         data=self.data();self.assertEqual(data['pm_status'],'INCOMPLETE');self.assertFalse(data['pm_complete'])
         page,pdf=self.assert_screen_pdf_status('INCOMPLETE')
         self.assertIn('No reading captured',page);self.assertIn('NOT A FINAL AMOUNT DUE',pdf)
+    def assert_rendered_status(self,data,status):
+        with self.app.test_request_context():
+            rendered=__import__('flask').render_template('program_billing/metsoa.html',**data)
+        self.assertEqual(html.fromstring(rendered).get_element_by_id('metsoa-report-status').text_content(),'(Report status: '+status+')')
+        pdf_raw=self.metsoa.pdf_bytes(rendered,test_mode=False)
+        content=' '.join(' '.join(p.extract_text() or '' for p in PdfReader(BytesIO(pdf_raw)).pages).split())
+        self.assertIn('Report status: '+status,content)
+        return rendered,content
     def test_estimate_with_negative_difference_is_estimated_not_verified(self):
         self.negative_difference()
         self.session.execute(text("UPDATE bil_tariff SET effective_date='2026-11-01'"));self.session.commit();self.conn.commit()
         with self.app.test_request_context():data=self.metsoa.build(26,'2026-10',recipient_id=11,use_current_tariffs=True)
         self.assertEqual(data['pm_status'],'ESTIMATED');self.assertTrue(data['pm_pricing_complete']);self.assertFalse(data['pm_complete'])
-        page,pdf=self.assert_screen_pdf_status('ESTIMATED',True)
+        page,pdf=self.assert_rendered_status(data,'ESTIMATED')
         self.assertIn('historical tariff verification pending.',pdf);self.assertNotIn('CURRENT TARIFFS APPLIED',pdf)
         self.assertNotIn('Amount Due R',page);self.assertNotIn('INCOMPLETE',page)
         self.assertNotIn('-3.0 kL',pdf)
@@ -72,7 +80,7 @@ class ReportStatusTests(fixture.BulkMetsoaTests):
         self.session.execute(text("DELETE FROM bil_tariff WHERE code='WSSurcharge'"));self.session.commit();self.conn.commit()
         with self.app.test_request_context():data=self.metsoa.build(26,'2026-10',recipient_id=11,use_current_tariffs=True)
         self.assertEqual(data['pm_status'],'ESTIMATED (INCOMPLETE)');self.assertFalse(data['pm_complete'])
-        page,pdf=self.assert_screen_pdf_status('ESTIMATED (INCOMPLETE)',True)
+        page,pdf=self.assert_rendered_status(data,'ESTIMATED (INCOMPLETE)')
         self.assertIn('Rate unavailable',page);self.assertIn('historical tariff verification pending.',pdf)
         self.assertNotIn('Amount Due R',page)
 

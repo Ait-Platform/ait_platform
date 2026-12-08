@@ -99,8 +99,11 @@ class MunicipalMetsoaTests(fixture.UtilitiesCaptureTests):
         tiers=[dict(multiplier=999.0,rate=39.39,label='test band')]
         lines,total=self.original_env['build_ws_breakdown'](1.0,30,'2026-10',1,tiers=tiers)
         self.assertEqual(total,40.87);self.assertEqual(lines[-1]['rate'],1.48)
-        lines,total=self.original_env['build_sd_breakdown'](1.0,30,'2026-10',1,tiers=[dict(multiplier=999.0,rate=5.45,label='test band')])
-        self.assertEqual(total,6.93);self.assertEqual(lines[-1]['rate'],1.48)
+        # Sewerage never guesses unverified category/exemption; verified calls price domestic discharge (95%).
+        unverified_lines,unverified_total=self.original_env['build_sd_breakdown'](1.0,30,'2026-10',1,tiers=[dict(code='S01',multiplier=999.0,rate=5.45,label='test band')])
+        self.assertEqual((unverified_lines,unverified_total),([],Decimal('0.00')))
+        lines,total=self.original_env['build_sd_breakdown'](1.0,30,'2026-10',1,tiers=[dict(code='S01',rate=5.45,label='test band')],surcharge_rate=Decimal('1.48'),verification=dict(test_mode=True,first_band_exempt=False))
+        self.assertEqual(total,Decimal('6.59'));self.assertEqual(lines[-1]['rate'],Decimal('1.48'))
     def test_mid_period_tariff_changes_and_invalid_band_metadata_are_not_guessed(self):
         self.session.execute(text("INSERT INTO bil_tariff(utility_type,code,rate,effective_date) VALUES('electricity','ELEC01',8,'2026-10-01')"));self.session.commit();self.conn.commit()
         with self.app.test_request_context():data=self.metsoa.build(26,'2026-10',recipient_id=11)
@@ -146,6 +149,8 @@ class MunicipalMetsoaTests(fixture.UtilitiesCaptureTests):
             self.assertFalse(any(r['desc']=='Water Loss Levy (insurance)' for r in water['ws_breakdown']))
 
     def test_ang489_184_kl_has_both_272_32_surcharges_and_fixed_insurance(self):
+        self.session.execute(text("UPDATE bil_tariff SET block_end=1500,reduction_factor=.5 WHERE code='S04'"))
+        self.session.execute(text("INSERT INTO bil_tariff(utility_type,code,description,rate,block_start,block_end,reduction_factor,unit,effective_date) VALUES('sewerage','S05','S05',34.78,1501,NULL,999,'kL/day','2026-06-05')"))
         self.session.execute(text("UPDATE bil_meter_reading SET reading_value=184 WHERE meter_id=5"))
         self.session.execute(text("INSERT INTO bil_meter_reading(meter_id,reading_date,reading_value) VALUES(5,'2026-09-25',0)"));self.session.commit();self.conn.commit()
         before=self.snapshot()
@@ -207,7 +212,7 @@ class MunicipalMetsoaTests(fixture.UtilitiesCaptureTests):
         self.assertIn('Natural Lessee',page.text);self.assertIn('tenant@example.test',page.text);self.assertNotIn('S. Nanhoo',page.text)
         tree=html.fromstring(page.data)
         self.assertEqual(tree.xpath('//select[@name="recipient_id"]/option[@selected]/@value'),['11'])
-        self.assertIn('recipient_id=11',tree.xpath('//a[contains(@href,"format=pdf")]/@href')[0])
+        self.assertIn('recipient_id=11',tree.xpath('//a[contains(@href,"report=metsoa_statement")]/@href')[0])
         self.assertEqual(before,self.snapshot());self.assertEqual(self.session.execute(text('SELECT owner_id FROM bil_muni_account WHERE id=1')).scalar(),777)
     def test_multiple_tenants_require_selection_and_cross_property_recipient_is_denied(self):
         self.session.execute(text('UPDATE bil_tenant SET property_id=26 WHERE id=44'));self.session.commit();self.conn.commit()

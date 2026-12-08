@@ -90,11 +90,14 @@ class ScheduleBTests(fixture.BulkMetsoaTests):
         self.assertEqual(data['pm_status'],'ESTIMATED');self.assertFalse(data['pm_complete'])
         self.assertEqual({r['code'] for r in data['pm_estimated_components']},{'W05','S05','W_MGT'})
         self.assertTrue(all(r.rate==Decimal('3.5747') for r in data['pm_tariff_records'] if r.code=='ELEC01'))
+        with self.app.test_request_context():
+            rendered=__import__('flask').render_template('program_billing/metsoa.html',**data)
+        tree=html.fromstring(rendered);self.assertEqual(len(tree.xpath('//*[@id="historical-estimate"]')),1)
+        self.assertNotIn('The user must verify the calculations.',rendered)
+        self.assertEqual(rendered.count('historical tariff verification pending.'),1)
+        self.assertEqual(rendered.count('>Management Fee<'),1);self.assertEqual(rendered.count('>Refuse<'),1)
         page=self.client.get(self.february+'&use_current_tariffs=1',headers=self.headers)
-        tree=html.fromstring(page.data);self.assertEqual(len(tree.xpath('//*[@id="historical-estimate"]')),1)
-        self.assertNotIn('The user must verify the calculations.',page.text)
-        self.assertEqual(page.text.count('historical tariff verification pending.'),1)
-        self.assertEqual(page.text.count('>Management Fee<'),1);self.assertEqual(page.text.count('>Refuse<'),1)
+        self.assertEqual(page.status_code,200);self.assertNotIn('historical tariff verification pending.',page.text)
         self.assertEqual(before,self.snapshot())
 
     def test_actual_local_missing_surcharge_families_are_not_invented(self):

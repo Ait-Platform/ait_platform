@@ -38,6 +38,10 @@ class PropertyPaymentsTests(unittest.TestCase):
 
     def test_property_accounts_utilities_reuse_snapshot_and_signed_changes_require_addendum(self):
         self.migrate()
+        spec2=importlib.util.spec_from_file_location('test_bank_register_migration',Path('migrations/versions/pm_bank_register_002.py'))
+        module2=importlib.util.module_from_spec(spec2);spec2.loader.exec_module(module2)
+        module2.op=Operations(MigrationContext.configure(self.session.connection()));module2.upgrade()
+        self.sql("INSERT INTO alembic_version VALUES('pm_bank_register_002')");self.session.commit()
         original={'_banking_utilities':{'utility_allocation_method':'Existing Almond allocation - keep exactly','utility_reference_mode':'provided','utility_references':'METER-A\nMETER-B','utility_no_references_reason':'','bank_name':'Legacy Bank','account_holder':'Existing holder','account_number':'0007654321','account_type':'savings','branch_code':'654321','utilities_confirmed':False,'banking_confirmed':False},'sc-01':{'value':'Existing condition'},'_parties':{'saved':'unchanged'},'_premises':{'saved':'unchanged'}}
         self.session.execute(text('UPDATE bil_lease_draft SET items=CAST(:i AS jsonb)'),{'i':json.dumps(original)});self.session.commit()
         self.assertEqual(self.account().status_code,302);self.assertEqual(self.account().status_code,302)
@@ -48,6 +52,10 @@ class PropertyPaymentsTests(unittest.TestCase):
         self.assertEqual(existing['details']['utility_references'],'METER-A\nMETER-B')
         self.assertEqual(self.sql('SELECT items FROM bil_lease_draft').scalar(),original)
         ids=[str(r[0]) for r in self.sql('SELECT id FROM bil_property_payment_account ORDER BY created_at,id')]
+        # Current bank register links unallocated accounts; grant historical allocation flags for apply_selection test.
+        self.session.execute(text('UPDATE bil_property_payment_account SET for_rental=true,for_utilities=true WHERE id=:id'),{'id':ids[0]})
+        self.session.execute(text('UPDATE bil_property_payment_account SET for_utilities=true WHERE id=:id'),{'id':ids[1]})
+        self.session.commit()
         data={'action':'apply','rental_account_id':ids[0],'utilities_account_id':ids[1],'utility_arrangement_id':str(existing['id']),'version':self.version()}
         self.assertEqual(self.client.post(self.url(),data=data).status_code,302)
         saved=copy.deepcopy(self.sql('SELECT items FROM bil_lease_draft').scalar())

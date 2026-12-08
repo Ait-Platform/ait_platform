@@ -78,7 +78,7 @@ class RecentSOATests(unittest.TestCase):
         items=copy.deepcopy(self.initial);items['_parties']['lessees']=[]
         self.session.execute(text('UPDATE bil_lease_draft SET items=CAST(:items AS jsonb)'),dict(items=json.dumps(items)))
         self.session.execute(text('UPDATE bil_tenant SET property_id=NULL WHERE id=44'));self.session.commit()
-        empty=self.client.get(self.url+'?property_id=26',headers=self.headers);self.assertIn('No lease tenants found for this property.',empty.text)
+        empty=self.client.get(self.url+'?property_id=26',headers=self.headers);self.assertIn('No tenant registered for ',empty.text)
         self.user.id=8
         page=self.client.get(self.url,headers=self.headers);self.assertEqual(html.fromstring(page.data).xpath('//*[@id="soa-property"]/option/@value'),['','28'])
         self.assertEqual(self.client.get(self.url+'?property_id=26',headers=self.headers).status_code,404)

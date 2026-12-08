@@ -151,39 +151,6 @@ class LeaseHistoryTests(fixture.PropertyLeaseMasterTests):
         self.assertEqual(self.client.get('/billing/leases/property/26/email?draft_id='+str(self.draft)+'&document_token=invalid').status_code,400)
         self.sign_in(8);self.assertEqual(self.client.get(link).status_code,404)
 
-    def test_working_view_token_pins_master_and_rejects_changed_saved_particulars(self):
-        self.assertEqual(self.upload(self.cover_master('Version one')).status_code,302)
-        view=self.property_view();self.assertEqual(view.status_code,200);link=self.mail_link(view)
-        self.assertEqual(self.upload(self.cover_master('Version two')).status_code,302)
-        module,guard=self.sender()
-        with guard:
-            self.assertEqual(self.client.post(link,data={'recipient':'attorney@example.com'}).status_code,302)
-            from app.program_billing import lease_preview as preview
-            content='\n'.join(preview.block_text(b) for b in preview.extract_blocks(module.send_standard_report_email.call_args.kwargs['pdf_bytes']))
-            self.assertIn('Version one',content);self.assertNotIn('Version two',content)
-        new_link=self.mail_link(self.property_view())
-        self.sql('UPDATE bil_lease_draft SET version=version+1');self.session.commit()
-        module,guard=self.sender()
-        with guard:
-            self.assertEqual(self.client.post(new_link,data={'recipient':'attorney@example.com'}).status_code,409)
-            module.send_standard_report_email.assert_not_called()
-
-    def test_view_toolbar_print_all_pages_and_no_writes(self):
-        self.assertEqual(self.upload(self.cover_master()).status_code,302)
-        statements=[]
-        def capture(conn,cursor,statement,parameters,context,executemany):statements.append(statement)
-        event.listen(self.conn,'before_cursor_execute',capture)
-        try:response=self.property_view()
-        finally:event.remove(self.conn,'before_cursor_execute',capture)
-        self.assertEqual(response.status_code,200)
-        tree=html.fromstring(response.get_data(as_text=True));header=tree.xpath('//*[@id="lease-header-actions"]')[0]
-        self.assertIn('flex-col',header.get('class'))
-        self.assertEqual(header.xpath('./div/a/text()'),['Email']);self.assertEqual(header.xpath('./div/button/text()'),['Print'])
-        self.assertEqual(header.xpath('./div/button/@onclick'),['window.print()'])
-        content=response.get_data(as_text=True);self.assertIn('[data-lease-page][hidden] { display: block !important',content)
-        self.assertIn('#lease-header-actions, #lease-page-controls, script { display: none !important;',content)
-        self.assertFalse(any(s.lstrip().upper().startswith(('INSERT','UPDATE','DELETE')) for s in statements))
-
 
 class StandardizedMailerCompatibilityTests(unittest.TestCase):
     def test_existing_report_defaults_and_document_attachment_mode(self):

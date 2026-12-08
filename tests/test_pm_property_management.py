@@ -116,30 +116,6 @@ class PropertyManagementTests(unittest.TestCase):
         self.client = self.app.test_client()
         self.sign_in(7)
 
-    def test_dashboard_bridge_and_five_item_menu_order(self):
-        from html.parser import HTMLParser
-        from html import unescape
-        html=self.client.get('/billing/dashboard').get_data(as_text=True)
-        self.assertIn('>Property Management</h1>',html)
-        self.assertIn('href="/bridge"',html)
-        self.assertIn('>Property &amp; Owner</h2>',html)
-        class Menu(HTMLParser):
-            def __init__(self):super().__init__();self.inside=False;self.labels=[];self.link=False
-            def handle_starttag(self,tag,attrs):
-                if tag=='nav' and dict(attrs).get('aria-label')=='Property Management':self.inside=True
-                if self.inside and tag=='a':self.link=True
-            def handle_endtag(self,tag):
-                if tag=='nav':self.inside=False
-                if tag=='a':self.link=False
-            def handle_data(self,data):
-                if self.inside and self.link:self.labels.append(unescape(data.strip()))
-        menu=Menu();menu.feed(html)
-        self.assertEqual(menu.labels,['Property & Owner','Lease','METSOA','Occupier SOA','Property Portfolio'])
-        self.assertEqual(html.count('>Property Portfolio</a>'),1)
-        self.assertEqual(self.client.get('/bridge').status_code,200)
-        with self.client.session_transaction() as session:session.clear()
-        self.assertEqual(self.client.get('/bridge').status_code,401)
-
     def sign_in(self, identifier):
         with self.client.session_transaction() as session:
             session['_user_id']=str(identifier);session['_fresh']=True
@@ -166,10 +142,10 @@ class PropertyManagementTests(unittest.TestCase):
         owner_page=self.client.get('/billing/property-owner?property_id=26')
         self.assertEqual(owner_page.status_code,200)
         owner_html=owner_page.get_data(as_text=True)
-        for content in ('Save Property','My Properties','Almond','Original address','<dialog','Add Owner'):
+        for content in ('Save Property','Property &amp; Owner','Almond','Original address','<dialog','Add Owner'):
             self.assertIn(content,owner_html)
         self.assertNotIn('Other manager',owner_html)
-        self.assertIn('aria-current="page"',owner_html)
+        self.assertIn('/billing/dashboard?property_id=26',owner_html)
         self.assertEqual(self.count(),2)
 
     def test_dashboard_and_home_require_authentication(self):

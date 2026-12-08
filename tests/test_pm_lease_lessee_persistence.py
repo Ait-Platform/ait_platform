@@ -88,7 +88,7 @@ class LesseePersistenceTests(unittest.TestCase):
         pdf_env={'__name__':'app.program_billing.lease_preview','__package__':'app.program_billing','billing_bp':bp,'snapshot':snap,'BytesIO':__import__('io').BytesIO,'abort':abort,'request':request}
         functions('app/program_billing/lease_preview.py',{'kit_pdf','kit_email_signer','kit_email_selection','sc_word','sc_filed_pdf'},pdf_env)
         bp.add_url_rule('/particulars/<int:property_id>/<group>',endpoint='lease_particular_group',view_func=lambda **kw:'')
-        for endpoint in ('pm_lease_management','lease_property_banking','lease_addendum','lease_history','lease_signed_copy'):
+        for endpoint in ('pm_lease_management','lease_property_banking','lease_property_units','lease_addendum','lease_history','lease_signed_copy'):
             bp.add_url_rule('/stub/'+endpoint+'/<int:property_id>',endpoint=endpoint,view_func=lambda **kw:'')
         app.register_blueprint(bp);app.add_url_rule('/csrf',view_func=generate_csrf)
         self.client=app.test_client();self.csrf=self.client.get('/csrf').text
@@ -399,11 +399,12 @@ class LesseePersistenceTests(unittest.TestCase):
             notes=self.session.execute(text('SELECT notes FROM bil_tenant WHERE id=:t'),{'t':tenant_id}).scalar();self.assertTrue(notes.startswith('Existing free-form note'))
         self.assertNotEqual(refs[11],refs[22]);self.assertEqual(self.autosave(11).json['tenant']['tenant_reference'],refs[11])
         with self.app.test_request_context('/'):self.assertEqual(self.tenant.selected(11)['tenant_reference'],refs[11])
-        self.assertIn(refs[11],self.client.get(self.url,headers={'X-Test-Owner':'yes'}).text)
+        debtor_code = self.tenant.selected(11)['debtor_code']
+        self.assertIn(debtor_code,self.client.get(self.url,headers={'X-Test-Owner':'yes'}).text)
         register=self.client.get('/billing/leases/property/26/tenants?draft_id='+str(self.identifier),headers={'X-Test-Owner':'yes'})
-        self.assertIn(refs[11],register.text);self.assertIn(refs[22],register.text)
+        self.assertIn(debtor_code,register.text);self.assertIn(self.tenant.selected(22)['debtor_code'],register.text)
         certificate=self.client.get('/view/26?draft_id='+str(self.identifier)+'&component=certificate',headers={'X-Test-Owner':'yes'})
-        self.assertIn(refs[11],certificate.text);self.assertIn('Tenant Reference',certificate.text);self.assertNotIn('Lease reference',certificate.text)
+        self.assertIn(debtor_code,certificate.text);self.assertNotIn('Lease reference',certificate.text)
         self.assertNotIn('HISTORICAL-LEASE-REFERENCE',certificate.text)
         self.assertEqual(self.stored()['items']['s1-01']['value'],'HISTORICAL-LEASE-REFERENCE')
         model=ast.parse((ROOT/'app/models/billing.py').read_text(encoding='utf-8-sig'))

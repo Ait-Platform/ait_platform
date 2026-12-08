@@ -41,7 +41,7 @@ class LeaseDocumentsActionsTests(unittest.TestCase):
             'emails':[{'at':'2026-10-02','recipient':'owner@example.com','filename':'signed-original.pdf','status':'submitted'}]}}}
         self.original=copy.deepcopy(self.draft)
         legacy={'id':'22222222-2222-2222-2222-222222222222','filename':'legacy-upload.pdf','state':'available','created_at':datetime(2026,10,3,tzinfo=timezone.utc),'sha256':'legacy-synthetic-hash'}
-        self.db=types.SimpleNamespace(session=types.SimpleNamespace(execute=Mock(return_value=types.SimpleNamespace(mappings=lambda:[legacy])),commit=Mock(),rollback=Mock()))
+        self.db=types.SimpleNamespace(session=types.SimpleNamespace(execute=Mock(return_value=types.SimpleNamespace(mappings=lambda:[legacy],scalar=lambda:None)),commit=Mock(),rollback=Mock()))
         def require_user():
             if request.headers.get('X-Test-Owner')!='yes':abort(403)
         snap=ast.parse((ROOT/'app/program_billing/lease_snapshot.py').read_text(encoding='utf-8-sig'))
@@ -69,7 +69,7 @@ class LeaseDocumentsActionsTests(unittest.TestCase):
         bank=next(n for n in bank_tree.body if isinstance(n,ast.FunctionDef) and n.name=='workspace')
         self.bank_render=Mock(return_value='Existing banking page')
         self.bank_add=Mock()
-        bank_env=dict(env,readiness=lambda:None,association_readiness=lambda:None,register_accounts=lambda:[],accounts=lambda p:[],arrangements=lambda p:[],signed=lambda d:False,render_pm_template=self.bank_render,add_account=self.bank_add,IntegrityError=IntegrityError,NotFound=NotFound)
+        bank_env=dict(env,readiness=lambda:None,association_readiness=lambda:None,register_accounts=lambda:[],accounts=lambda p:[],existing_property_accounts=lambda p:[],arrangements=lambda p:[],signed=lambda d:False,render_pm_template=self.bank_render,add_account=self.bank_add,IntegrityError=IntegrityError,NotFound=NotFound)
         exec(compile(ast.Module(body=[bank],type_ignores=[]),'unchanged-bank-route','exec'),bank_env)
         self.app.register_blueprint(bp);self.app.add_url_rule('/csrf',view_func=generate_csrf)
         self.client=self.app.test_client();self.csrf=self.client.get('/csrf').text

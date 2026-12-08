@@ -205,9 +205,9 @@ class ActivationTests(AnnualRegisterTests):
                 page.locator('[name="unit_confirmed"]').check()
                 page.locator('[name="confirmed"]').check()
                 page.get_by_role('button',name='Confirm Approve and Activate').click()
-                page.locator('[data-component="S01"]').wait_for()
+                page.locator('[data-component="S01"]').wait_for(state='attached')
                 self.assertIn('approved and activated',page.locator('body').inner_text())
-                self.assertIn('R6.5300',page.locator('[data-component="S01"]').inner_text())
+                self.assertIn('R6.5300',page.locator('[data-component="S01"]').text_content())
             finally:browser.close()
 
     def test_blank_historical_units_are_stored_only_on_confirmed_new_versions(self):

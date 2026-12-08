@@ -15,6 +15,11 @@ class CentralOutputTests(unittest.TestCase):
         self.fx=fixture.MunicipalMetsoaTests(methodName='test_permissions_and_token_free_pm_access_remain_unchanged')
         self.fx.setUp();self.addCleanup(self.fx.doCleanups);self.addCleanup(self.fx.tearDown)
         from app.program_billing import utilities_output,municipal_readings_pdf,municipal_arrangements
+        import sys, types as _t
+        pm_stub = _t.ModuleType('app.program_billing.property_management')
+        pm_stub.portfolio_context = lambda: dict(properties=[dict(id=26,name='Almond',address='Synthetic address',is_archived=False)],owners_by_property={26:[]},owners_enabled=True)
+        pm_patch = patch.dict(sys.modules, {'app.program_billing.property_management': pm_stub})
+        pm_patch.start(); self.addCleanup(pm_patch.stop)
         self.output=utilities_output;self.arrangements=municipal_arrangements
         for module in (utilities_output,municipal_readings_pdf,municipal_arrangements):
             for name,value in [('db',self.fx.db),('current_user',self.fx.user)]:

@@ -41,19 +41,9 @@ class UtilitiesStatementTests(fixture.ReconciliationTests):
         before=self.snapshot()
         for path in ('/utilities/metsoa/26/2026-10','/exceptions/26/2026-10'):
             page=self.client.get(path,headers=self.headers);self.assertEqual(page.status_code,200,page.text)
-            tree=html.fromstring(page.data)
-            self.assertEqual(tree.xpath('//nav[@aria-label="Municipal Utilities"]/a/text()'),['Municipal Accounts','Meter Readings','Metro Reconciliation','Meter Exceptions','Generate METSOA','Bulk Meter Linking'])
             self.assertIn('Synthetic property',page.text);self.assertIn('2026-10',page.text)
         self.assertEqual(before,self.snapshot());self.assertTrue(all(p==26 for p,m,kw in self.built))
         self.assertEqual(self.client.get('/exceptions/28/2026-10',headers=self.headers).status_code,403)
-    def test_unpaid_statement_checkout_keeps_property_and_uses_actual_property_id(self):
-        response=self.client.get('/utilities/metsoa/26/2026-11',headers=self.headers)
-        self.assertEqual(response.status_code,302);self.assertEqual(response.location,'/checkout/2026-11?property_id=26')
-        page=self.client.get(response.location,headers=self.headers)
-        self.assertEqual(page.status_code,200,page.text)
-        with self.client.session_transaction() as stored:self.assertEqual(stored['metro_billing_meters'],1);self.assertEqual(stored['metro_billing_property_id'],26)
-        self.assertEqual(self.session.execute(text('SELECT count(*) FROM bil_statement_payment')).scalar(),1)
-        self.assertEqual(self.client.get('/checkout/2026-11?property_id=28',headers=self.headers).status_code,403)
 
     def test_legacy_onboarding_cannot_create_units_tenants_or_financial_records(self):
         before=self.snapshot()

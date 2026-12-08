@@ -75,9 +75,9 @@ class LinkedMetersTests(unittest.TestCase):
     def test_first_save_reuses_destination_refreshes_register_and_preserves_history(self):
         pdf=self.pdf(self.preview());markup=self.preview().text
         with sync_playwright() as runtime:
-            browser,page=open_browser(runtime,markup=markup,init="if(window!==window.top)window.print=()=>{window.parent.printedHistorical=true;};")
+            browser,page=open_browser(runtime,markup=markup,init="window.showDirectoryPicker=async()=>{const root=await navigator.storage.getDirectory();return root.getDirectoryHandle('Reports',{create:true});};if(window!==window.top)window.print=()=>{window.parent.printedHistorical=true;};")
             try:
-                page.route('**/billing/utilities/26/output?**',lambda route:route.fulfill(body=pdf,content_type='application/pdf'))
+                page.route(lambda url: 'utilities/26/output?' in url or 'utilities_output/26?' in url,lambda route:route.fulfill(body=pdf,content_type='application/pdf'))
                 page.evaluate("""async()=>{const root=await navigator.storage.getDirectory(),almond=await root.getDirectoryHandle('1Property Management',{create:true});
                     await AITDirectories.set({user:'7',property:'26'},almond);await AITDirectories.set({user:'7',property:'27'},await root.getDirectoryHandle('1PM Dale',{create:true}));}""")
                 scope=page.evaluate("JSON.parse(document.getElementById('output-directory-context').textContent)")
@@ -90,11 +90,11 @@ class LinkedMetersTests(unittest.TestCase):
                 self.assertTrue(any('(1)' in name for name in stored['files']))
                 page.route('**/folders',lambda route:route.fulfill(body=browser_html(26),content_type='text/html'))
                 page.goto('https://ait.test/folders');page.locator('#folder-register-open').click()
-                page.wait_for_function("document.getElementById('folder-register-rows').lastChild.children[2].textContent==='2'")
-                self.assertEqual(page.locator('#folder-register-rows tr').count(),8)
+                page.wait_for_function("Array.from(document.querySelectorAll('#folder-register-rows tr')).find(r=>r.textContent.includes('Link Meters'))?.children[2]?.textContent==='2'")
+                self.assertEqual(page.locator('#folder-register-rows tr').count(),9)
                 page.route('**/snapshot.pdf',lambda route:route.fulfill(body=pdf,content_type='application/pdf'))
                 page.evaluate("async scope=>AITDirectories.save(scope,'linked_meters','/snapshot.pdf')",scope)
-                page.wait_for_function("document.getElementById('folder-register-rows').lastChild.children[2].textContent==='3'")
+                page.wait_for_function("Array.from(document.querySelectorAll('#folder-register-rows tr')).find(r=>r.textContent.includes('Link Meters'))?.children[2]?.textContent==='3'")
                 page.get_by_role('button',name='Link Meters',exact=True).click()
                 page.wait_for_function("document.getElementById('folder-register-files').children.length===3")
                 self.assertEqual(page.locator('#folder-register-files tr').count(),3)

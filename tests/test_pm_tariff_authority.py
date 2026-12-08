@@ -109,8 +109,8 @@ class AuthorityTests(ManagementTests):
         self.assertEqual(self.snapshot(),before)
         self.assertEqual(self.client.get('/admin/billing/tariffs').status_code,200)
     def test_failed_evidence_insert_rolls_back_tariff_insert_atomically(self):
-        # The authenticated fixture identity remains; only its temporary FK target is absent.
-        self.conn.execute(text('DELETE FROM "user" WHERE id=7'));self.conn.commit()
+        # Force a DB constraint failure on bil_tariff_verification while keeping active admin auth.
+        self.conn.execute(text('ALTER TABLE bil_tariff_verification ADD CONSTRAINT fail_evidence_check CHECK (false)'));self.conn.commit()
         before=self.snapshot()
         response=self.post('/admin/billing/tariffs/new',self.base())
         self.assertEqual(response.status_code,503,response.text)

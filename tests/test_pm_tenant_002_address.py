@@ -5,16 +5,16 @@ from alembic.operations import Operations
 from alembic.migration import MigrationContext
 from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError
-import test_pm_parties_tenant_register as fixture
+import test_pm_lease_snapshot as fixture
 
 class TenantAddressMigrationTests(unittest.TestCase):
     load_lease_workspace=True
-    setUp=fixture.TenantRegisterTests.setUp
-    sign_in=fixture.TenantRegisterTests.sign_in
-    sql=fixture.TenantRegisterTests.sql
-    payload=fixture.TenantRegisterTests.payload
-    assign=fixture.TenantRegisterTests.assign
-    create=fixture.TenantRegisterTests.create
+    setUp=fixture.LeaseSnapshotTests.setUp
+    sign_in=fixture.LeaseSnapshotTests.sign_in
+    sql=fixture.LeaseSnapshotTests.sql
+    payload=fixture.LeaseSnapshotTests.payload
+    assign=fixture.LeaseSnapshotTests.assign
+    create=fixture.LeaseSnapshotTests.create
 
     def foundation(self,address=None):
         self.sql('CREATE TEMP TABLE bil_sectional_unit(id integer PRIMARY KEY,name varchar(120),property_id integer REFERENCES bil_property(id))')

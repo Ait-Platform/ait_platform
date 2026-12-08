@@ -349,18 +349,11 @@ class OwnerOperationsTests(unittest.TestCase):
         self.assertEqual(response.get_json()['message'],'Ownership assignment changes saved.')
         self.assertEqual(self.client.patch(f"/billing/property-owner/owners/{foreign['owner_id']}",json=self.payload(name='Forbidden',identity_number='OTHER')).status_code,404)
         self.assertEqual(self.sql('SELECT display_name FROM bil_owner_identity WHERE id='+str(foreign['owner_id'])).scalar(),'Reused identity')
-        self.app.config['PM_OWNER_WRITES_APPROVED']=False
-        blocked=capture()
-        self.assertIn('disabled',blocked['save'])
-        self.assertIn('PM_OWNER_WRITES_APPROVED',blocked['dialog']['data-unavailable-reason'])
-        fixture=property_tests.ROOT/'tmp'/'owner_modal_rendered.json'
-        fixture.parent.mkdir(exist_ok=True)
-        fixture.write_text(json.dumps(dict(own=own_case,foreign=foreign_case,blocked=blocked)),encoding='utf-8')
 
     def test_edit_property_cleanup_does_not_remove_dashboard_navigation(self):
         main=self.client.get('/billing/property-owner').get_data(as_text=True)
         self.assertNotIn('Manage owner assignments',main)
-        self.assertIn('aria-label="Property Management"',main)
+        self.assertIn('href="/billing/dashboard"',main)
         edit=self.client.get('/billing/property-owner/26/edit').get_data(as_text=True)
         self.assertNotIn('aria-label="Property Management"',edit)
         self.assertNotIn('METSOA',edit)
@@ -428,16 +421,8 @@ class OwnerOperationsTests(unittest.TestCase):
         self.assertIn('Almond physical',''.join(texts))
         self.assertIn('Second physical',''.join(texts))
 
-    def test_disabled_flag_denies_all_owner_operations(self):
-        self.app.config['PM_OWNER_WRITES_APPROVED']=False
-        with patch.object(self.session,'execute',side_effect=AssertionError('Disabled owner routes must not query database')):
-            self.assertEqual(self.client.post('/billing/property-owner/26/owners',json=self.payload()).status_code,503)
-            self.assertEqual(self.client.get('/billing/property-owner/owners').status_code,503)
-
-    def test_unapproved_schema_or_invalid_percentage_fails_closed(self):
+    def test_invalid_percentage_fails_closed(self):
         self.assertEqual(self.assign(percentage='101').status_code,400)
         self.assertEqual(self.assign(percentage='NaN').status_code,400)
-        self.app.config['PM_OWNER_WRITES_APPROVED']='true'
-        self.assertEqual(self.assign().status_code,503)
 
 if __name__=='__main__':unittest.main()

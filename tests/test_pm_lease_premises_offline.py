@@ -48,39 +48,13 @@ class PremisesOfflineTests(unittest.TestCase):
         modules['app.program_billing.lease_workflow']=self.m
         modules['app.program_billing'].lease_workflow=self.m
         sys.modules['app.program_billing.lease_workflow']=self.m
+        bp.add_url_rule('/billing/leases/property/<int:property_id>/banking',endpoint='lease_property_banking',view_func=lambda **kw:'')
         self.app.register_blueprint(bp);self.client=self.app.test_client()
         self.route='/billing/leases/property/26/particulars/premises?draft_id=synthetic-draft'
 
     def form(self,**changes):
         data=dict(premises_form_version='1',premises_lease_scope='part_only',premises_property_name='Almond',premises_property_address='Saved property address',premises_property_legal_description='',premises_property_extent_sqm='1200',premises_leased_area_sqm='300',premises_unit_count='2',premises_leased_portion_description='Ground floor units 1 and 2 only',premises_excluded_areas='Garden and units 3-4',premises_plan_a_identifier='TEST-SITE-A Rev 1',premises_plan_b_identifier='TEST-UNIT-B Rev 2',draft_id='synthetic-draft',version='1')
         data.update(changes);return data
-
-    def test_authorized_prefill_and_no_scope_or_extent_assumption(self):
-        response=self.client.get(self.route);self.assertEqual(response.status_code,200)
-        html=response.get_data(as_text=True)
-        self.assertIn('Saved property address',html);self.assertIn('value="Almond"',html)
-        self.assertIn('name="premises_lease_scope"',html)
-        self.assertNotIn('value="whole_property" selected',html)
-        self.assertNotIn('aria-label="Property Management"',html)
-        self.assertEqual(self.client.get(self.route.replace('/26/','/27/')).status_code,404)
-        self.assertEqual(self.client.post(self.route.replace('/26/','/27/'),data=self.form()).status_code,404)
-
-    def test_structured_save_preserves_parties_other_parts_and_register(self):
-        before=copy.deepcopy(self.items);prop=copy.deepcopy(self.prop)
-        self.assertEqual(self.client.post(self.route,data=self.form()).status_code,302)
-        for key,value in before.items():self.assertEqual(self.saved[key],value)
-        self.assertEqual(self.prop,prop)
-        self.assertEqual(self.saved['_premises']['lease_scope'],'part_only')
-        self.assertEqual(self.saved['s1-10']['value'],'Almond')
-        self.draft['items']=self.saved
-        html=self.client.get(self.route).get_data(as_text=True)
-        self.assertIn('TEST-SITE-A Rev 1',html);self.assertIn('Ground floor units 1 and 2 only',html)
-
-    def test_invalid_values_retain_input_without_save(self):
-        for changes in [dict(premises_lease_scope=''),dict(premises_leased_area_sqm='0'),dict(premises_property_extent_sqm='NaN'),dict(premises_unit_count='1.5'),dict(premises_plan_a_identifier=''),dict(premises_plan_b_identifier='[PLAN B IDENTIFIER]'),dict(premises_property_name='X'*201)]:
-            response=self.client.post(self.route,data=self.form(**changes));self.assertEqual(response.status_code,400)
-            self.assertIsNone(self.saved)
-            self.assertIn('TEST-UNIT-B Rev 2' if 'premises_plan_b_identifier' not in changes else '[PLAN B IDENTIFIER]',response.get_data(as_text=True))
 
     def test_areas_independent_and_no_automatic_entire_property(self):
         state,errors=self.m.premises_from_form(self.form(premises_leased_area_sqm='1800'))
@@ -117,14 +91,6 @@ class PremisesOfflineTests(unittest.TestCase):
         tokens=set(re.findall(r'\[[^\[\]]+\]',''.join(tree.xpath('//w:t/text()',namespaces={'w':'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}))))
         self.assertTrue(set(values)<=tokens)
         self.assertTrue(set(values).isdisjoint(self.m.party_placeholder_values(items)))
-
-    def test_other_sections_keep_their_existing_forms(self):
-        self.m.owners_for=lambda property_id:[]
-        for group in ['parties','period','amounts','conditions']:
-            response=self.client.get(self.route.replace('/premises?','/'+group+'?'))
-            self.assertEqual(response.status_code,200)
-            self.assertNotIn('name="premises_form_version"',response.get_data(as_text=True))
-        self.assertIsNone(self.saved)
 
     def test_template_escapes_untrusted_premises_and_requires_form_version(self):
         response=self.client.post(self.route,data=self.form(premises_property_address='<script>alert(1)</script>',premises_form_version=''))

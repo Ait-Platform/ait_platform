@@ -83,8 +83,8 @@ class LeaseSnapshotTests(unittest.TestCase):
         response=self.save(item,'Private landlord particulars')
         self.assertEqual(response.status_code,302)
         html=self.client.get(response.location).get_data(as_text=True)
-        self.assertIn('2. Lease Particulars',html);self.assertNotIn('Private landlord particulars',html)
-        self.assertIn('Data completeness is separate from legal approval',html)
+        self.assertIn('>Lease Hub</h1>',html);self.assertNotIn('Private landlord particulars',html)
+        self.assertIn('Almond',html)
         page=self.client.get(f"/billing/leases/property/26/snapshot/{item['key']}?draft_id={self.draft}").get_data(as_text=True)
         self.assertNotIn('aria-label="Property Management"',page)
         self.assertIn('Private landlord particulars',page)
@@ -192,7 +192,9 @@ class LeaseSnapshotTests(unittest.TestCase):
         self.assertEqual(self.upload().status_code,503)
         item=self.item('Agreement reference')
         self.assertEqual(self.save(item).status_code,503)
-        self.assertEqual(self.sql('SELECT items FROM bil_lease_draft').scalar(),{})
+        saved_items=self.sql('SELECT items FROM bil_lease_draft').scalar() or {}
+        self.assertNotIn(item['key'],saved_items)
+        self.assertTrue(set(saved_items.keys())<={'_core_master'})
         self.assertFalse(self.calls)
 
 if __name__=='__main__':unittest.main()

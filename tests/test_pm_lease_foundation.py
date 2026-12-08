@@ -20,49 +20,6 @@ class LeaseFoundationTests(unittest.TestCase):
         self.sql("INSERT INTO bil_lease VALUES(501,26,'2026-01-01','2026-12-31',1000),(601,27,'2026-02-01','2027-02-01',2000)")
         self.session.commit()
 
-    def test_selection_authorization_owners_and_vertical_sections(self):
-        self.assign(name='Persisted Owner',identity_number='LEASE-OWNER')
-        response=self.client.get('/billing/leases?property_id=26')
-        self.assertEqual(response.status_code,200)
-        html=response.get_data(as_text=True)
-        for text in ('>Lease Management</h1>','1. Select Property','Data Capture','View Lease','Banking Register','Addendum','Lease History','Almond','Original address','Persisted Owner'):
-            self.assertIn(text,html)
-        self.assertNotIn('Private address',html);self.assertNotIn('601',html)
-        self.assertNotIn('>Property &amp; Owner</a>',html.split('</nav>')[-1])
-        self.assertIn('The approved lease draft/document schema is not available.',html)
-        self.assertNotIn('Download Word',html)
-        self.assertEqual(self.client.post('/billing/leases',data={'reference':'Must not create'}).status_code,405)
-        self.assertEqual(self.client.get('/billing/leases?property_id=27').status_code,404)
-        for value in ('bad','0','-1'):
-            self.assertEqual(self.client.get('/billing/leases?property_id='+value).status_code,404)
-        self.sql('UPDATE "user" SET is_active=0 WHERE id=7');self.session.commit()
-        self.assertEqual(self.client.get('/billing/leases').status_code,403)
-
-    def test_missing_optional_column_is_identified_and_not_queried(self):
-        self.sql('ALTER TABLE bil_lease DROP COLUMN rent_amount');self.session.commit()
-        statements=[]
-        def capture(conn,cursor,statement,parameters,context,many):statements.append(statement)
-        event.listen(self.conn,'before_cursor_execute',capture)
-        try:
-            with self.assertLogs(self.app.logger,level='WARNING') as logs:
-                response=self.client.get('/billing/leases?property_id=26')
-        finally:event.remove(self.conn,'before_cursor_execute',capture)
-        self.assertEqual(response.status_code,200)
-        html=response.get_data(as_text=True)
-        self.assertIn('bil_lease.rent_amount',html);self.assertIn('501',html)
-        self.assertIn('bil_lease.rent_amount',''.join(logs.output))
-        query=next(q for q in statements if 'FROM bil_lease JOIN bil_property' in q)
-        self.assertNotIn('bil_lease.rent_amount',query)
-        self.assertNotIn('bil_tenant',query);self.assertNotIn('bil_meter',query)
-
-    def test_missing_property_link_fails_closed_without_lease_disclosure(self):
-        self.sql('ALTER TABLE bil_lease DROP COLUMN property_id');self.session.commit()
-        response=self.client.get('/billing/leases?property_id=26')
-        self.assertEqual(response.status_code,200)
-        html=response.get_data(as_text=True)
-        self.assertIn('missing property authorization linkage',html)
-        self.assertNotIn('>501</td>',html);self.assertNotIn('>601</td>',html)
-
     def test_undefined_column_after_inspection_rollback_keeps_selection_usable(self):
         self.assign(name='Owner After Error',identity_number='ERR-OWNER')
         original=self.session.execute

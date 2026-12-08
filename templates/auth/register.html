@@ -17,7 +17,7 @@
     <section class="w-full max-w-md bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 p-6">
       <h1 class="text-2xl font-semibold tracking-tight">Register</h1>
       <p class="mt-1 text-slate-600 text-sm mb-4">
-        {% if subject == 'billing' %}Property Management{% else %}{{ display_subject|capitalize }} • {{ display_role|capitalize }}{% endif %}
+        {% if subject == 'billing' %}Property Management{% elif subject == 'mechanic' %}ProTrade{% else %}{{ display_subject|capitalize }} • {{ display_role|capitalize }}{% endif %}
       </p>
 
       <div class="mb-4 p-3 bg-blue-50 rounded-lg border border-blue-100 flex items-start">
@@ -55,7 +55,9 @@
         <input type="hidden" name="role" value="{{ role or '' }}">
         <input type="hidden" name="next" value="{{ next_url or '/' }}">
         <input type="hidden" name="price_id" value="{{ price_id or '' }}">
+        {% if subject != 'mechanic' or not countries %}
         <input type="hidden" name="country_code" value="{{ country_code or request.form.get('country_code', '') or request.args.get('country_code', '') }}">
+        {% endif %}
 
         <div>
           <label for="full_name" class="block text-sm font-medium text-slate-700">Full name</label>
@@ -70,6 +72,19 @@
                 value="{{ request.form.email or values.get('email','') }}"
                 class="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-sky-500 focus:ring-2 focus:ring-sky-200" />
         </div>
+
+        {% if subject == 'mechanic' and countries %}
+        <div>
+          <label for="country_code" class="block text-sm font-medium text-slate-700">Country</label>
+          {% set selected_cc = (country_code or request.form.get('country_code', '') or request.args.get('country_code', '') or 'ZA')|upper %}
+          <select id="country_code" name="country_code" required
+                  class="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-sky-500 focus:ring-2 focus:ring-sky-200">
+            {% for c in countries %}
+              <option value="{{ c.alpha2 }}" {% if c.alpha2 == selected_cc %}selected{% endif %}>{{ c.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
 
         <div>
           <label for="password" class="block text-sm font-medium text-slate-700">Password</label>

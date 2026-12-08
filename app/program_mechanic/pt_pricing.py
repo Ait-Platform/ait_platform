@@ -30,22 +30,17 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import text
 
 from app.program_pricing import (
+    PT_CENTRAL_TIER_TARIFFS,
     TierTariffConfig,
+    currency_symbol_for,
+    ensure_programme_tier_tariffs,
     format_tokens,
-    get_global_complimentary_tokens,
+    load_programme_tier_config,
     q2,
 )
 
 PT_PROGRAM_SLUG = "mechanic"
 PT_PROGRAM_LABEL = "ProTrade"
-
-PT_CENTRAL_TIER_TARIFFS: Tuple[Tuple[str, int, str], ...] = (
-    ("pt_basic_monthly_tokens", 50, "Basic monthly tariff"),
-    ("pt_comprehensive_monthly_tokens", 75, "Comprehensive monthly tariff"),
-    ("pt_commercial_qualifying_clients", 3, "Franchisee qualifying clients"),
-    ("pt_commercial_discount_pct", 50, "Franchisee commercial discount"),
-    ("pt_minimum_topup_tokens", 50, "Minimum token purchase"),
-)
 
 PT_TARIFF_DEFAULTS: Dict[str, int] = {action: val for action, val, _ in PT_CENTRAL_TIER_TARIFFS}
 
@@ -88,60 +83,110 @@ def business_identity_schema_ready(session=None) -> bool:
     return "business_id" in _table_columns("mech_shops", session)
 
 
-def pt_pricing_config(session=None) -> TierTariffConfig:
-    """Read live ProTrade tariff configuration (read-only; exact Decimal).
+def pt_pricing_config(session=None, *, seed: bool = False) -> TierTariffConfig:
+    """Read live ProTrade tariff configuration from central Admin Tariffs (exact Decimal)."""
+    return load_programme_tier_config(PT_PROGRAM_SLUG, session=session, seed=seed)
 
-    Reads from ``universal_token_tariff`` (``program_slug='mechanic'``) and
-    ``universal_signup_bonus`` (``program_slug='mechanic'``), falling back to the
-    approved initial values when rows have not yet been seeded.
+
+def ensure_pt_pricing_tariffs(session=None) -> bool:
+    """Seed missing ProTrade central tariff and signup bonus rows without overwriting values."""
+    return ensure_programme_tier_tariffs(PT_PROGRAM_SLUG, session=session)
+
+
+def resolve_pt_local_currency(
+    *,
+    user_id: Optional[int] = None,
+    country_code: Optional[str] = None,
+    explicit_currency: Optional[str] = None,
+    prefer_enrollment: bool = False,
+    session=None,
+) -> dict:
+    """Resolve the user's local currency for ProTrade 1:1 display without subject_country_price.
+
+    Mirrors ``resolve_pm_local_currency`` for canonical slug ``mechanic``:
+    never hardcodes ZAR when no country or currency is known.
     """
     if session is None:
-        try:
-            from app.extensions import db
-            session = db.session
-        except Exception:
-            session = None
+        from app.extensions import db
+        session = db.session
 
-    values = dict(PT_TARIFF_DEFAULTS)
-    if session is not None and _table_exists("universal_token_tariff", session):
+    def _lookup_currency_for_country(code: Optional[str]) -> Optional[str]:
+        if not code or not _table_exists("ref_country_currency", session):
+            return None
         try:
             with session.begin_nested():
-                rows = session.execute(
+                found = session.execute(
+                    text("SELECT upper(currency) FROM ref_country_currency WHERE upper(alpha2) = :cc LIMIT 1"),
+                    {"cc": code},
+                ).scalar()
+            if found and len(str(found).strip()) == 3:
+                return str(found).strip().upper()
+        except Exception:
+            return None
+        return None
+
+    def _load_enrollment_country_currency(uid: Optional[int]) -> Tuple[Optional[str], Optional[str]]:
+        if uid is None or not (_table_exists("user_enrollment", session) and _table_exists("auth_subject", session)):
+            return None, None
+        try:
+            with session.begin_nested():
+                enr = session.execute(
                     text(
                         """
-                        SELECT action_name, base_token_cost
-                          FROM universal_token_tariff
-                         WHERE lower(program_slug) = :slug
-                           AND action_name = ANY(:actions)
+                        SELECT ue.country_code, ue.local_currency
+                          FROM user_enrollment ue
+                          JOIN auth_subject s ON s.id = ue.subject_id
+                         WHERE ue.user_id = :uid AND lower(s.slug) = 'mechanic'
+                         ORDER BY ue.id DESC
+                         LIMIT 1
                         """
                     ),
-                    {"slug": PT_PROGRAM_SLUG, "actions": list(PT_TARIFF_DEFAULTS.keys())},
-                ).mappings().all()
-            for row in rows:
-                if row["base_token_cost"] is not None:
-                    values[str(row["action_name"])] = max(0, int(row["base_token_cost"]))
+                    {"uid": int(uid)},
+                ).mappings().first()
+            if not enr:
+                return None, None
+            enr_cc = str(enr["country_code"]).strip().upper() if enr.get("country_code") else None
+            if enr_cc and (len(enr_cc) != 2 or not enr_cc.isalpha()):
+                enr_cc = None
+            enr_cur = str(enr["local_currency"]).strip().upper() if enr.get("local_currency") else None
+            if enr_cur and (len(enr_cur) != 3 or not enr_cur.isalpha()):
+                enr_cur = None
+            if not enr_cur and enr_cc:
+                enr_cur = _lookup_currency_for_country(enr_cc)
+            return enr_cc, enr_cur
         except Exception:
-            pass
+            return None, None
 
-    global_bonus = get_global_complimentary_tokens(PT_PROGRAM_SLUG, session=session)
-    complimentary_configured = global_bonus is not None
-    complimentary_tokens = int(global_bonus) if global_bonus is not None else 50
+    cc = (country_code or "").strip().upper() or None
+    if cc and (len(cc) != 2 or not cc.isalpha()):
+        cc = None
+    cur = (explicit_currency or "").strip().upper() or None
+    if cur and (len(cur) != 3 or not cur.isalpha()):
+        cur = None
 
-    qualifying_clients = max(2, int(values["pt_commercial_qualifying_clients"]))
-    discount_pct = min(100, max(0, int(values["pt_commercial_discount_pct"])))
-    min_topup = max(1, int(values["pt_minimum_topup_tokens"]))
+    if prefer_enrollment and user_id is not None:
+        enr_cc, enr_cur = _load_enrollment_country_currency(user_id)
+        if enr_cc or enr_cur:
+            cc = enr_cc or cc
+            cur = enr_cur or cur
+        if not cur and cc:
+            cur = _lookup_currency_for_country(cc)
+    else:
+        if not cur and cc:
+            cur = _lookup_currency_for_country(cc)
+        if not cur and user_id is not None:
+            enr_cc, enr_cur = _load_enrollment_country_currency(user_id)
+            if not cc and enr_cc:
+                cc = enr_cc
+            if enr_cur:
+                cur = enr_cur
 
-    return TierTariffConfig(
-        program_slug=PT_PROGRAM_SLUG,
-        program_label=PT_PROGRAM_LABEL,
-        complimentary_tokens=complimentary_tokens,
-        complimentary_tokens_configured=complimentary_configured,
-        basic_monthly_tokens=q2(values["pt_basic_monthly_tokens"]),
-        comprehensive_monthly_tokens=q2(values["pt_comprehensive_monthly_tokens"]),
-        commercial_qualifying_clients=qualifying_clients,
-        commercial_discount_pct=discount_pct,
-        minimum_topup_tokens=min_topup,
-    )
+    return {
+        "country_code": cc,
+        "currency_code": cur,
+        "currency_symbol": currency_symbol_for(cur),
+        "has_currency": bool(cur),
+    }
 
 
 def list_user_businesses(user_id: int, *, include_archived: bool = False, session=None) -> List[dict]:

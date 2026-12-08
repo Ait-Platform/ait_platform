@@ -147,7 +147,7 @@
                     <div class="mt-6 pt-4 border-t border-emerald-200 text-sm text-slate-800 space-y-1.5">
                         {% if subject_slug == 'mechanic' %}
                         <p class="font-semibold text-slate-900">ProTrade Token Wallet</p>
-                        <p class="text-xs text-slate-700">Tokens are deducted only when generating quotes, invoices or schedules according to your platform tariff.</p>
+                        <p class="text-xs text-slate-700">Your global AIT Token Wallet balance applies across ProTrade. While monthly subscription billing remains inactive, standard per-transaction token charges apply.</p>
                         {% elif subject_slug == 'budget' %}
                         <p class="font-semibold text-slate-900">BudgetCash Prepaid Tokens</p>
                         <p class="text-xs text-slate-700">Pay-as-you-go tokens for cashbook entries. Reports, statements and accounts remain free.</p>
@@ -164,7 +164,7 @@
                     <div>
                         <h2 class="text-xs font-bold uppercase tracking-wider text-purple-900">Purchase Tokens</h2>
 
-                        {% if subject_slug == 'billing' %}
+                        {% if subject_slug in ('billing', 'mechanic') %}
                         <div class="mt-3 space-y-2 text-sm text-slate-800">
                             <div class="flex items-center justify-between gap-3">
                                 <span class="font-medium text-slate-800">Minimum Wallet Top-Up</span>
@@ -186,9 +186,9 @@
                         <div class="mt-4 rounded-lg bg-white border border-purple-200 px-4 py-3">
                             <div class="text-xs font-semibold uppercase tracking-wide text-slate-700">Amount Payable</div>
                             <div id="wallet-amount-payable" class="mt-1 text-2xl font-black text-slate-900">
-                                {% if subject_slug == 'billing' and not currency %}
+                                {% if subject_slug in ('billing', 'mechanic') and not currency %}
                                 {{ tokens }} <span class="text-sm font-semibold text-slate-700">local currency units</span>
-                                {% elif subject_slug == 'billing' %}
+                                {% elif subject_slug in ('billing', 'mechanic') %}
                                 {{ currency_symbol }}{{ tokens }} <span class="text-sm font-semibold text-slate-700">{{ currency }}</span>
                                 {% else %}
                                 {{ currency_symbol }}{{ price_display }} <span class="text-sm font-semibold text-slate-700">{{ currency }}</span>
@@ -204,7 +204,7 @@
 
                     <form action="{{ url_for('payment_bp.wallet_checkout') }}" method="POST" class="mt-5 space-y-4">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                        {% if subject_slug == 'billing' %}
+                        {% if subject_slug in ('billing', 'mechanic') %}
                         <div>
                             <label for="billing-topup-tokens" class="block text-sm font-semibold text-slate-900 mb-1.5">Number of Tokens to Purchase</label>
                             <input id="billing-topup-tokens"
@@ -330,7 +330,7 @@
     </div>
 </div>
 
-{% if subject_slug == 'billing' %}
+{% if subject_slug in ('billing', 'mechanic') %}
 <script id="wallet-purchase-config" type="application/json">{{ {
   "baseTokens": tokens,
   "minTokens": min_tokens,

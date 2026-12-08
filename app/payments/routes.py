@@ -44,10 +44,14 @@ def wallet_topup(subject_slug):
         return redirect("/")
         
     min_tokens = 50 if subject_slug == "budget" else 100
-    if subject_slug == "billing":
-        from app.program_billing.pm_pricing import pm_pricing_config
-        pm_cfg = pm_pricing_config(session=db.session)
-        min_tokens = int(pm_cfg.minimum_topup_tokens)
+    if subject_slug in ("billing", "mechanic"):
+        if subject_slug == "billing":
+            from app.program_billing.pm_pricing import pm_pricing_config
+            tier_cfg = pm_pricing_config(session=db.session)
+        else:
+            from app.program_mechanic.pt_pricing import pt_pricing_config
+            tier_cfg = pt_pricing_config(session=db.session)
+        min_tokens = int(tier_cfg.minimum_topup_tokens)
         raw_req_tokens = request.args.get("tokens")
         if raw_req_tokens is not None and str(raw_req_tokens).strip():
             try:
@@ -104,8 +108,8 @@ def wallet_topup(subject_slug):
     central = enabled_product_quote(subject_slug, 'wallet_topup', country)
     if central:
         currency = central['local_currency']
-        if subject_slug == 'billing' and central['local_amount_cents'] > 0:
-            # Preserve 1 token = 1 local currency unit with minimum 50 tokens, scaling ZAR settlement proportionally.
+        if subject_slug in ('billing', 'mechanic') and central['local_amount_cents'] > 0:
+            # Preserve 1 token = 1 local currency unit with minimum top-up, scaling ZAR settlement proportionally.
             price_cents = bundle_tokens * 100
             zar_price_cents = max(
                 2000,
@@ -125,13 +129,17 @@ def wallet_topup(subject_slug):
     elif currency == "RWF": currency_symbol = "FRw "
     elif currency != "ZAR": currency_symbol = f"{currency} " if currency else ""
 
-    # For Property Management ('billing'), local display currency & 1:1 local amount are independent
-    # of subject_country_price (1 token = 1 local currency unit). Paystack ZAR settlement remains separate.
+    # For Property Management ('billing') and ProTrade ('mechanic'), local display currency & 1:1
+    # local amount are independent of subject_country_price (1 token = 1 local currency unit).
+    # Paystack ZAR settlement remains separate and unchanged.
     pm_display_currency = None
     pm_display_symbol = ""
-    if subject_slug == "billing":
-        from app.program_billing.pm_pricing import resolve_pm_local_currency
-        pm_cur = resolve_pm_local_currency(
+    if subject_slug in ("billing", "mechanic"):
+        if subject_slug == "billing":
+            from app.program_billing.pm_pricing import resolve_pm_local_currency as _resolve_cur
+        else:
+            from app.program_mechanic.pt_pricing import resolve_pt_local_currency as _resolve_cur
+        local_cur = _resolve_cur(
             user_id=current_user.id,
             country_code=(enrollment.country_code if enrollment and enrollment.country_code else None)
             or (session.get("country_code") or "").strip().upper() or None,
@@ -139,8 +147,8 @@ def wallet_topup(subject_slug):
             prefer_enrollment=True,
             session=db.session,
         )
-        pm_display_currency = pm_cur["currency_code"]
-        pm_display_symbol = pm_cur["currency_symbol"]
+        pm_display_currency = local_cur["currency_code"]
+        pm_display_symbol = local_cur["currency_symbol"]
         if pm_display_currency:
             currency = pm_display_currency
             currency_symbol = pm_display_symbol
@@ -152,6 +160,7 @@ def wallet_topup(subject_slug):
     
     wallet_quotes = dict(session.get('wallet_quotes', {}))
     wallet_quotes[subject_slug] = dict(user_id=current_user.id, tokens=bundle_tokens, min_tokens=min_tokens,
+        allow_custom_tokens=(subject_slug in ('billing', 'mechanic')),
         local_amount_cents=price_cents,
         amount_cents=zar_price_cents, currency='ZAR', country=country,
         price_id=central['id'] if central else None, price_version=central['price_version'] if central else None)
@@ -243,9 +252,13 @@ def wallet_checkout():
         return redirect(url_for('payment_bp.wallet_topup', subject_slug=subject_slug))
     tokens = int(quote['tokens'])
     zar_price_cents = int(quote['amount_cents'])
-    if subject_slug == 'billing':
-        from app.program_billing.pm_pricing import pm_pricing_config
-        min_tokens = int(pm_pricing_config(session=db.session).minimum_topup_tokens)
+    if subject_slug == 'billing' or (subject_slug == 'mechanic' and quote.get('allow_custom_tokens')):
+        if subject_slug == 'billing':
+            from app.program_billing.pm_pricing import pm_pricing_config
+            min_tokens = int(pm_pricing_config(session=db.session).minimum_topup_tokens)
+        else:
+            from app.program_mechanic.pt_pricing import pt_pricing_config
+            min_tokens = int(pt_pricing_config(session=db.session).minimum_topup_tokens)
         raw_posted = request.form.get('tokens')
         if raw_posted is not None and str(raw_posted).strip():
             try:
@@ -262,7 +275,7 @@ def wallet_checkout():
     if quote.get('price_id'):
         from app.payments.country_prices import programme_product_quote
         latest = programme_product_quote(subject_slug, 'wallet_topup', quote.get('country'))
-        if subject_slug == 'billing':
+        if subject_slug == 'billing' or (subject_slug == 'mechanic' and quote.get('allow_custom_tokens')):
             if (latest['id'], latest['price_version']) != (quote['price_id'], quote['price_version']):
                 flash('Country pricing changed. Review the current amount before paying.', 'warning')
                 return redirect(url_for('payment_bp.wallet_topup', subject_slug=subject_slug))
@@ -317,7 +330,10 @@ def wallet_ledger_preview(subject_slug):
         date_to=date_to,
         session=db.session,
     )
-    programme_label = "Property Management" if subject_slug == "billing" else (auth_subject.name or "AIT Token Wallet")
+    programme_label = (
+        "Property Management" if subject_slug == "billing"
+        else ("ProTrade" if subject_slug == "mechanic" else (auth_subject.name or "AIT Token Wallet"))
+    )
     return render_template(
         "wallet_ledger_preview.html",
         subject_slug=subject_slug,
@@ -350,7 +366,10 @@ def wallet_ledger_pdf(subject_slug):
         date_to=date_to,
         session=db.session,
     )
-    programme_label = "Property Management" if subject_slug == "billing" else (auth_subject.name or "AIT Token Wallet")
+    programme_label = (
+        "Property Management" if subject_slug == "billing"
+        else ("ProTrade" if subject_slug == "mechanic" else (auth_subject.name or "AIT Token Wallet"))
+    )
     pdf_bytes = render_wallet_ledger_pdf(
         statement,
         user_name=getattr(current_user, "name", None) or getattr(current_user, "email", "AIT User"),

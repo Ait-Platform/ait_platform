@@ -1,84 +1,86 @@
 {% extends "layout.html" %}
+{% block title %}About ProTrade{% endblock %}
 
 {% block content %}
-<div class="min-h-screen bg-slate-50 flex flex-col items-center py-10 px-4">
-  
+<div class="min-h-screen bg-slate-50 flex flex-col items-center py-6 sm:py-10 px-0 sm:px-4">
+
   <!-- Unified Tile with Color Strip -->
   <div class="w-full max-w-4xl bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
-    
+
     <!-- Top Color Strip -->
-    <div class="h-2 w-full bg-slate-700"></div>
-    
-    <div class="p-8">
-      
-      <!-- Row 1: Title & Back Button -->
-      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 pb-4 border-b border-slate-100 gap-4">
-        <h1 class="text-2xl md:text-3xl font-bold text-slate-800 flex items-center">
-          <span class="mr-2"></span> ProTrade (Mechanic)
-        </h1>
-        <a href="{{ url_for('public_bp.welcome') }}" class="inline-flex items-center text-sm font-medium text-slate-700 hover:text-slate-900 transition bg-slate-100 hover:bg-slate-200 px-4 py-2 rounded-lg border border-slate-300 shadow-sm">
-          <span>&larr;</span><span class="ml-1">Back</span>
-        </a>
-      </div>
-      
-      <!-- Content -->
-      <div class="prose max-w-none text-slate-700 space-y-6">
-        <p class="text-lg leading-relaxed">
-          <strong class="text-indigo-700">ProTrade</strong> is a powerful, AI-driven platform designed specifically for mechanics and tradesmen to automate their workshop, from the moment a car pulls in, to the final invoice.
-        </p>
+    <div class="h-2 bg-indigo-600"></div>
 
-        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
-          <h3 class="text-xl font-bold text-slate-800 mb-4 border-b pb-2">The ProTrade Advantage</h3>
-          
-          <div class="flex items-start">
-            <div class="flex-shrink-0 mt-1">
-              <i class="fas fa-robot text-indigo-500 text-lg w-6 text-center"></i>
-            </div>
-            <div class="ml-3">
-              <h4 class="font-bold text-slate-800 text-lg">AI-Powered Intake</h4>
-              <p class="text-sm mt-1">Skip the manual data entry. Simply scan a customer's business card or snap a photo of a vehicle's license disk, and our AI instantly extracts the VIN, Registration, Make, and contact details to build their profile in seconds.</p>
-            </div>
-          </div>
-          
-          <div class="flex items-start pt-3">
-            <div class="flex-shrink-0 mt-1">
-              <i class="fas fa-file-invoice text-rose-500 text-lg w-6 text-center"></i>
-            </div>
-            <div class="ml-3">
-              <h4 class="font-bold text-slate-800 text-lg">Automated Legal Compliance</h4>
-              <p class="text-sm mt-1">Generate beautiful digital Quotes that legally transform into Tax Invoices the second a client accepts. The system automatically emails the Tax Invoice to the client as a formal demand for deposit, with built-in toggles for Cash, eWallet, or EFT payments.</p>
-            </div>
-          </div>
+    <div class="p-4 sm:p-6 md:p-8 space-y-6">
 
-          <div class="flex items-start pt-3">
-            <div class="flex-shrink-0 mt-1">
-              <i class="fas fa-chart-line text-emerald-500 text-lg w-6 text-center"></i>
-            </div>
-            <div class="ml-3">
-              <h4 class="font-bold text-slate-800 text-lg">The Repair Tracker</h4>
-              <p class="text-sm mt-1">Keep your receptionists and customers perfectly in sync. As you add parts, generate quotes, and log payments, ProTrade automatically constructs a real-time, chronological Repair Timeline for every vehicle in your shop.</p>
-            </div>
-          </div>
-
-          <div class="flex items-start pt-3">
-            <div class="flex-shrink-0 mt-1">
-              <i class="fas fa-coins text-amber-500 text-lg w-6 text-center"></i>
-            </div>
-            <div class="ml-3">
-              <h4 class="font-bold text-slate-800 text-lg">Integrated Debtor Ledgers</h4>
-              <p class="text-sm mt-1">Unlike standard quoting apps, ProTrade is built on top of an enterprise ledger. Recording a deposit automatically syncs to the client's financial profile, allowing you to instantly generate Statements of Account (SOAs) and track installments flawlessly.</p>
-            </div>
-          </div>
+      <!-- Row 1: Title & Stacked Top-Right Actions (Back + See Pricing & Enrol) -->
+      <div class="flex flex-col sm:flex-row justify-between items-start pb-4 border-b border-slate-100 gap-4">
+        <h1 class="text-2xl md:text-3xl font-bold text-slate-900">ProTrade</h1>
+        <div class="flex flex-col items-end gap-2 self-end sm:self-auto">
+          <a href="{{ url_for('public_bp.welcome') }}"
+             class="inline-flex items-center text-sm font-medium text-slate-800 hover:text-slate-950 transition bg-slate-100 hover:bg-slate-200 px-4 py-2 rounded-lg border border-slate-300 shadow-sm">
+            <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
+            </svg>
+            Back
+          </a>
+          <a id="about-pricing-cta"
+             href="{{ url_for('mechanic_bp.price_page') }}"
+             class="rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 shadow-sm transition-colors">
+            See Pricing &amp; Enrol
+          </a>
         </div>
       </div>
 
-    </div>
-    
-    <!-- Footer Section inside tile (Right aligned enroll button) -->
-    <div class="bg-slate-50 p-6 border-t border-slate-100 flex justify-end">
-      <a href="{{ url_for('mechanic_bp.price_page') }}" class="rounded bg-indigo-600 px-6 py-2 text-sm font-semibold text-white hover:bg-indigo-700 shadow-sm transition-colors">
-        View Pricing & Register
-      </a>
+      <!-- Introductory Content -->
+      <div class="space-y-4 text-slate-800 leading-relaxed">
+        <h2 class="text-xl font-semibold text-slate-900 border-b border-slate-100 pb-2">Why Choose ProTrade?</h2>
+
+        <p>
+          AIT ProTrade provides an integrated business and trade management workspace for tradespeople, contractors and multi-trade businesses internationally.
+        </p>
+
+        <p>
+          Manage your businesses, trade shops, debtor registers, unified Price Lists, quotations, tax invoices, statements of account and multi-trade Bills of Quantities (BOQ) from one central workspace &mdash; supporting Carpentry, Painting, Plumbing, Mechanic, Auto Electrician, General Works and related trades.
+        </p>
+
+        <p>
+          Preview, print, export to PDF and email professional client documents directly from your business profile while keeping your debtor ledgers and payment records accurate and auditable.
+        </p>
+      </div>
+
+      <!-- Four Pastel-Coloured Functional Sections -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
+
+        <div id="pt-about-tile-business" class="bg-blue-50 p-5 rounded-xl border border-blue-200">
+          <h3 class="font-semibold text-slate-900 mb-2">Business and Shop Management</h3>
+          <p class="text-sm text-slate-800 leading-relaxed">
+            Configure your independent business identity, trade shop profiles, branding, banking details, tax settings and debtor registers in one structured workspace.
+          </p>
+        </div>
+
+        <div id="pt-about-tile-pricing-quotes" class="bg-emerald-50 p-5 rounded-xl border border-emerald-200">
+          <h3 class="font-semibold text-slate-900 mb-2">Trade-specific Price Lists and Quotations</h3>
+          <p class="text-sm text-slate-800 leading-relaxed">
+            Maintain unified, trade-specific Price Lists and catalogues across Carpentry, Painting, Plumbing, Mechanic, Auto Electrician and General Works to prepare clear client quotations quickly.
+          </p>
+        </div>
+
+        <div id="pt-about-tile-invoices-soa" class="bg-amber-50 p-5 rounded-xl border border-amber-200">
+          <h3 class="font-semibold text-slate-900 mb-2">Invoices and Statements of Account</h3>
+          <p class="text-sm text-slate-800 leading-relaxed">
+            Convert accepted quotations into tax invoices, record client payments against integrated debtor ledgers, and issue Statements of Account via preview, print, PDF and email.
+          </p>
+        </div>
+
+        <div id="pt-about-tile-boq" class="bg-purple-50 p-5 rounded-xl border border-purple-200">
+          <h3 class="font-semibold text-slate-900 mb-2">Multi-trade Bill of Quantities (BOQ)</h3>
+          <p class="text-sm text-slate-800 leading-relaxed">
+            Build structured multi-trade Bills of Quantities with material, labour and combined rate schedules, section subtotals and clean client-ready schedules.
+          </p>
+        </div>
+
+      </div>
+
     </div>
 
   </div>

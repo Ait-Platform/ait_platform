@@ -61,6 +61,7 @@ from werkzeug.security import generate_password_hash
 import os
 from app.auth.pricing_helpers import (
     activate_pm_enrollment,
+    activate_pt_enrollment,
     mark_loss_enrollment_free,
     get_sms_base_price_cents,
 )
@@ -228,6 +229,8 @@ def register():
             return "cultural_fire"
         if "/budget" in n_url_lower:
             return "budget"
+        if "/mechanic" in n_url_lower:
+            return "mechanic"
         if "/tpx" in n_url_lower:
             return "tpx"
         return subj or "loss"
@@ -252,13 +255,16 @@ def register():
         if subject in ("billing", "metro_billing") and not country_code:
             from app.program_billing.pm_municipality import PM_LAUNCH_COUNTRY_CODE
             country_code = PM_LAUNCH_COUNTRY_CODE
+        elif subject == "mechanic" and not country_code:
+            from app.geo_service import DEFAULT_COUNTRY_CODE
+            country_code = DEFAULT_COUNTRY_CODE
         if country_code:
             session["country_code"] = country_code
             session.modified = True
         _save_reg_ctx(role, subject, "", "", next_url, country_code=country_code)
         
-        # Pull quote baton from session if it matches this subject (PM pricing is independent of subject_country_price)
-        if subject not in ("billing", "metro_billing") and session.get("subject_slug") == subject and session.get("zar_amount_cents"):
+        # Pull quote baton from session if it matches this subject (PM and ProTrade pricing are independent of subject_country_price)
+        if subject not in ("billing", "metro_billing", "mechanic") and session.get("subject_slug") == subject and session.get("zar_amount_cents"):
             ctx = session.get("reg_ctx", {})
             ctx["quote"] = {
                 "country_code": session.get("country_code"),
@@ -280,6 +286,11 @@ def register():
                 return resolve_response(next_url, subject) or redirect(url_for("auth_bp.bridge_dashboard"))
             return redirect(url_for("auth_bp.dashboard_info", subject=subject))
 
+        reg_countries = []
+        if subject == "mechanic":
+            from app.geo_service import list_active_countries
+            reg_countries = list_active_countries(db_session=db.session)
+
         return render_template(
             "auth/register.html",
             role=role,
@@ -287,6 +298,7 @@ def register():
             next_url=next_url,
             price_id=request.args.get("price_id") or session.get("price_id"),
             country_code=country_code,
+            countries=reg_countries,
             values={},
         )
 
@@ -316,9 +328,17 @@ def register():
     if subject in ("billing", "metro_billing") and not posted_cc:
         from app.program_billing.pm_municipality import PM_LAUNCH_COUNTRY_CODE
         posted_cc = PM_LAUNCH_COUNTRY_CODE
+    elif subject == "mechanic" and not posted_cc:
+        from app.geo_service import DEFAULT_COUNTRY_CODE
+        posted_cc = DEFAULT_COUNTRY_CODE
     if posted_cc:
         session["country_code"] = posted_cc
         session.modified = True
+
+    reg_countries = []
+    if subject == "mechanic":
+        from app.geo_service import list_active_countries
+        reg_countries = list_active_countries(db_session=db.session)
 
     values = {"email": email_in, "full_name": full_name}
 
@@ -335,6 +355,7 @@ def register():
             subject=subject,
             next_url=next_url,
             country_code=posted_cc,
+            countries=reg_countries,
             values=values,
         ), 400
 
@@ -349,6 +370,7 @@ def register():
             subject=subject,
             next_url=next_url,
             country_code=posted_cc,
+            countries=reg_countries,
             values=values,
         ), 400
 
@@ -360,6 +382,7 @@ def register():
             subject=subject,
             next_url=next_url,
             country_code=posted_cc,
+            countries=reg_countries,
             values=values,
         )
 
@@ -416,6 +439,14 @@ def register():
         from app.program_billing.pm_pricing import resolve_pm_local_currency
         cc = posted_cc
         cur = resolve_pm_local_currency(country_code=cc, session=db.session)["currency_code"]
+        local_cents = est_zar_cents = 0
+        price_id = None
+    elif subject == "mechanic":
+        # ProTrade registration is free and independent of subject_country_price:
+        # preserve selected country and resolve currency strictly from ref_country_currency.
+        from app.program_mechanic.pt_pricing import resolve_pt_local_currency
+        cc = posted_cc
+        cur = resolve_pt_local_currency(country_code=cc, session=db.session)["currency_code"]
         local_cents = est_zar_cents = 0
         price_id = None
     else:
@@ -522,6 +553,13 @@ def register():
                 ensure_endorsement_enrollment(existing_user.id)
                 return resolve_response(next_url, subject) or redirect(url_for("auth_bp.bridge_dashboard"))
 
+            if subject == "mechanic":
+                eid = _ensure_enrollment_row(user_id=existing_user.id, subject_slug="mechanic")
+                activate_pt_enrollment(eid, country_code=cc, local_currency=cur)
+                if cc:
+                    session["country_code"] = cc
+                return redirect(url_for("auth_bp.bridge_dashboard"))
+
             # Respect next_url if it exists, otherwise fallback to dashboard_info
             if next_url and next_url != "/" and next_url.startswith("/") and not next_url.startswith("//"):
                 return redirect(next_url)
@@ -534,6 +572,7 @@ def register():
                 subject=subject,
                 next_url=next_url,
                 country_code=posted_cc,
+                countries=reg_countries,
                 values=values,
             )
 
@@ -546,7 +585,7 @@ def register():
 
     # go to decision screen
     decision_params = {"email": email_in, "subject": subject}
-    if subject in ("billing", "metro_billing") and cc:
+    if subject in ("billing", "metro_billing", "mechanic") and cc:
         decision_params["country_code"] = cc
     return redirect(url_for("auth_bp.register_decision", **decision_params))
 
@@ -659,7 +698,7 @@ def register_decision():
     voucher = request.values.get("voucher") or ctx.get("voucher") or session.pop("pending_voucher", None)
     if voucher:
         voucher = voucher.strip()
-    if subject in ("billing", "metro_billing") or (subject in ("cultural_fire", "culturalfire", "tpx", "debtors") and voucher):
+    if subject in ("billing", "metro_billing", "mechanic") or (subject in ("cultural_fire", "culturalfire", "tpx", "debtors") and voucher):
         # Check for voucher bypass
         if voucher:
             from app.models.payment import VoucherToken
@@ -762,10 +801,30 @@ def register_decision():
             session.pop("reg_ctx", None)
             session.pop("just_paid_subject_id", None)
             return redirect(url_for("auth_bp.bridge_dashboard"))
+
+        if subject == "mechanic":
+            pt_cc = (
+                (request.values.get("country_code") or "").strip().upper()
+                or (ctx.get("country_code") or "").strip().upper()
+                or ((ctx.get("quote") or {}).get("country_code") or "").strip().upper()
+                or (session.get("country_code") or "").strip().upper()
+                or None
+            )
+            pt_cur = ((ctx.get("quote") or {}).get("currency") or "").strip().upper() or None
+            activate_pt_enrollment(
+                enrollment_id,
+                country_code=pt_cc,
+                local_currency=pt_cur,
+            )
+            if pt_cc:
+                session["country_code"] = pt_cc
+            session.pop("reg_ctx", None)
+            session.pop("just_paid_subject_id", None)
+            return redirect(url_for("auth_bp.bridge_dashboard"))
     # ---------- END FREE SPECIAL CASE ----------
 
     # ---------- WALLET TOKEN SUBJECTS (NO REGISTRATION FEE, USES WALLET BALANCE) ----------
-    if subject in ("cultural_fire", "culturalfire", "debtors", "mechanic", "cptd", "sace_endorsement", "sace_hub", "sace", "budget"):
+    if subject in ("cultural_fire", "culturalfire", "debtors", "cptd", "sace_endorsement", "sace_hub", "sace", "budget"):
         mark_loss_enrollment_free(enrollment_id)
         session.pop("reg_ctx", None)
         session.pop("just_paid_subject_id", None)
@@ -777,8 +836,6 @@ def register_decision():
             return redirect(url_for("debtors_bp.debtors_router"))
         elif subject == "budget":
             return redirect(url_for("budget_bp.dashboard"))
-        elif subject == "mechanic":
-            return redirect(url_for("mechanic_bp.mechanic_dashboard"))
         elif subject == "cptd":
             return redirect(url_for("sace_bp.catalog"))
         elif subject in ("sace", "sace_hub", "sace_endorsement"):
@@ -788,32 +845,6 @@ def register_decision():
         elif subject.startswith("sace_"):
             activity = subject.replace("sace_", "")
             return redirect(url_for("sace_bp.selection_hub", activity_slug=activity))
-
-    # ---------- SPECIAL CASE: MECHANIC FLAT ZAR REGISTRATION ----------
-    if subject == "mechanic":
-        # BYPASS Paystack ON INITIAL REGISTRATION (30-DAY TRIAL SHADOW BILLING)
-        existing_q = ctx.get("quote", {})
-        ctx["quote"] = {
-            "country_code": existing_q.get("country_code", "ZA"),
-            "currency": existing_q.get("currency", "ZAR"),
-            "amount_cents": 0,
-            "zar_amount_cents": 0,
-            "est_zar_cents": 0,
-            "version": "2026-mechanic-trial",
-        }
-        
-    if subject == "mechanic_registration":
-        # POST-TRIAL REGISTRATION FEE
-        existing_q = ctx.get("quote", {})
-        ctx["quote"] = {
-            "country_code": existing_q.get("country_code", "ZA"),
-            "currency": existing_q.get("currency", "ZAR"),
-            "amount_cents": 10000,
-            "zar_amount_cents": 10000,
-            "est_zar_cents": 10000,
-            "version": "2026-mechanic-reg",
-        }
-    # ---------- END MECHANIC SPECIAL CASE ----------
 
     # ---------- SPECIAL CASE: PRACTICE (HEALTHCARE) ----------
     if subject == "practice":
@@ -1530,6 +1561,8 @@ def learner_subject_dashboard(subject):
         return redirect(url_for("retire_bp.entry"))
     if subj_key == "billing":
         return redirect(url_for("billing_bp.learner_dashboard"))
+    if subj_key == "mechanic":
+        return redirect(url_for("mechanic_bp.mechanic_dashboard"))
     if subj_key in {"sace", "sace_hub", "sace_endorsement"}:
         return redirect(url_for("auth_bp.dashboard_info", subject=subj_key))
 

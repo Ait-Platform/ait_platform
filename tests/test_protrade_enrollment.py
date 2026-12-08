@@ -167,7 +167,7 @@ class ProTradeEnrollmentTests(unittest.TestCase):
             self.assertEqual(tile["name"], "ProTrade")
             self.assertEqual(tile["access_level"], "enrolled")
             self.assertEqual(tile["message"], "Your paid program is active.")
-            self.assertEqual(tile["href"], "/mode/mechanic")
+            self.assertEqual(tile["href"], "/mechanic/dashboard")
 
             # Ensure free enrollment was NOT auto-granted (user_enrollment is source of truth)
             self.ensure_free_mock.assert_not_called()

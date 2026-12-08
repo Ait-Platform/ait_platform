@@ -17,11 +17,21 @@ SUGGESTIONS = dict(quote_electronic='Electronic quotation / invoice', quote_prin
 
 
 def current_prices():
-    revision = ProTradePricingRevision.query.order_by(ProTradePricingRevision.id.desc()).first()
+    revision = None
+    try:
+        with db.session.begin_nested():
+            revision = ProTradePricingRevision.query.order_by(ProTradePricingRevision.id.desc()).first()
+    except Exception:
+        revision = None
     values = deepcopy(revision.values if revision else DEFAULTS)
-    for tariff in TokenTariff.query.filter_by(program_slug='protrade').all():
-        if tariff.action_name in LABELS:
-            values['tokens'][tariff.action_name] = tariff.base_token_cost
+    try:
+        with db.session.begin_nested():
+            tariffs = TokenTariff.query.filter_by(program_slug='protrade').all()
+        for tariff in tariffs:
+            if tariff.action_name in LABELS:
+                values['tokens'][tariff.action_name] = tariff.base_token_cost
+    except Exception:
+        pass
     return values
 
 

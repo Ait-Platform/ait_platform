@@ -20,8 +20,10 @@ from app.models.billing import SignupBonus, TokenTariff
 from app.program_pricing import (
     PM_RETIRED_TARIFF_ACTIONS,
     PM_TARIFF_ACTION_ORDER,
-    active_programme_pricing_slugs,
+    PT_TARIFF_ACTION_LABELS,
+    PT_TARIFF_ACTION_ORDER,
     get_programme_pricing_definition,
+    registered_programme_pricing_slugs,
 )
 
 GLOBAL_WORKSPACE_KEY = "__global__"
@@ -41,6 +43,11 @@ HUMAN_ACTION_LABELS: Dict[str, str] = {
     "pm_commercial_qualifying_clients": "Commercial qualifying client count",
     "pm_commercial_discount_pct": "Commercial discount percentage",
     "pm_minimum_topup_tokens": "Minimum token top-up",
+    **PT_TARIFF_ACTION_LABELS,
+    "quote": "Quotation",
+    "invoice": "Invoice",
+    "soa": "Statement of Account",
+    "boq_section": "BOQ section",
     "ledger_entry": "Cashbook entry",
     "save_transaction": "Save transaction",
     "enquiry_intake": "Enquiry intake",
@@ -92,8 +99,8 @@ def _subject_name_map(session) -> Dict[str, str]:
             slug = (subj.slug or "").strip().lower()
             if slug and slug not in INTERNAL_ADMIN_SUBJECTS:
                 names[slug] = (subj.name or "").strip() or humanise_slug(slug)
-    # Prefer ProgrammePricingDefinition.program_label for programmes registered there (e.g. billing -> Property Management)
-    for slug in active_programme_pricing_slugs():
+    # Prefer ProgrammePricingDefinition.program_label for registered programmes (e.g. billing -> Property Management, mechanic -> ProTrade)
+    for slug in registered_programme_pricing_slugs():
         defn = get_programme_pricing_definition(slug)
         if defn and defn.program_label:
             names[slug] = defn.program_label
@@ -103,23 +110,36 @@ def _subject_name_map(session) -> Dict[str, str]:
 def _tariff_unit_and_bounds(tariff: TokenTariff) -> Tuple[str, int, Optional[int]]:
     slug = (tariff.program_slug or "").strip().lower()
     action = (tariff.action_name or "").strip()
-    if slug == "billing" and action == "pm_commercial_qualifying_clients":
+    if (slug == "billing" and action == "pm_commercial_qualifying_clients") or (
+        slug == "mechanic" and action == "pt_commercial_qualifying_clients"
+    ):
         return "Clients", 2, None
-    if slug == "billing" and action == "pm_commercial_discount_pct":
+    if (slug == "billing" and action == "pm_commercial_discount_pct") or (
+        slug == "mechanic" and action == "pt_commercial_discount_pct"
+    ):
         return "%", 0, 100
-    if slug == "billing" and action == "pm_minimum_topup_tokens":
+    if (slug == "billing" and action == "pm_minimum_topup_tokens") or (
+        slug == "mechanic" and action == "pt_minimum_topup_tokens"
+    ):
         return "Tokens", 1, None
     return "Tokens", 0, None
 
 
 def _tariff_sort_key(canonical_slug: str, tariff: TokenTariff):
     action = (tariff.action_name or "").strip()
+    raw_slug = (tariff.program_slug or "").strip().lower()
     if canonical_slug == "billing":
         try:
             idx = PM_TARIFF_ACTION_ORDER.index(action)
         except ValueError:
             idx = len(PM_TARIFF_ACTION_ORDER)
         return (0, idx, humanise_action_name(action).lower())
+    if canonical_slug == "mechanic":
+        if raw_slug == "mechanic" and action in PT_TARIFF_ACTION_ORDER:
+            return (0, PT_TARIFF_ACTION_ORDER.index(action), humanise_action_name(action).lower())
+        if raw_slug == "protrade":
+            return (2, 0, humanise_action_name(action).lower())
+        return (1, 0, humanise_action_name(action).lower())
     return (1, 0, humanise_action_name(action).lower())
 
 
@@ -148,8 +168,8 @@ def discover_tariff_workspaces(session) -> Dict[str, dict]:
             }
         return buckets[key]
 
-    # Include active registered pricing programmes (e.g. Property Management)
-    for slug in active_programme_pricing_slugs():
+    # Include registered pricing programmes (e.g. Property Management, ProTrade)
+    for slug in registered_programme_pricing_slugs():
         _ensure_bucket(_canonical_key(slug))
 
     # Populate signup bonuses (universal_signup_bonus)

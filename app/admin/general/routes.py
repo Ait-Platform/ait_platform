@@ -49,6 +49,7 @@ def global_tariffs():
     from app.program_pricing import (
         PM_RETIRED_TARIFF_ACTIONS,
         PM_TARIFF_ACTION_LABELS,
+        PT_TARIFF_ACTION_LABELS,
         ensure_programme_tier_tariffs,
     )
     from app.admin.tariff_workspace import (
@@ -56,9 +57,10 @@ def global_tariffs():
         save_programme_workspace,
     )
 
-    # Ensure active Property Management tariff rows exist without modifying any existing values
-    # and without reintroducing retired legacy registration fee/complimentary keys.
+    # Ensure active Property Management and ProTrade tariff rows exist without modifying any
+    # existing values and without reintroducing retired legacy PM registration keys.
     ensure_programme_tier_tariffs('billing', db.session)
+    ensure_programme_tier_tariffs('mechanic', db.session)
     db.session.commit()
 
     if request.method == 'POST':
@@ -84,18 +86,30 @@ def global_tariffs():
                 flash('This legacy Property Management tariff key has been retired. Manage complimentary registration tokens under Property Management.', 'info')
                 return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme or 'billing'))
             if tariff and new_cost is not None and new_cost >= 0:
-                if tariff.program_slug == 'billing' and tariff.action_name == 'pm_commercial_qualifying_clients' and new_cost < 2:
+                if (
+                    (tariff.program_slug == 'billing' and tariff.action_name == 'pm_commercial_qualifying_clients')
+                    or (tariff.program_slug == 'mechanic' and tariff.action_name == 'pt_commercial_qualifying_clients')
+                ) and new_cost < 2:
                     flash('Commercial qualifying client count must be at least 2.', 'danger')
                     return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme or None))
-                if tariff.program_slug == 'billing' and tariff.action_name == 'pm_commercial_discount_pct' and new_cost > 100:
+                if (
+                    (tariff.program_slug == 'billing' and tariff.action_name == 'pm_commercial_discount_pct')
+                    or (tariff.program_slug == 'mechanic' and tariff.action_name == 'pt_commercial_discount_pct')
+                ) and new_cost > 100:
                     flash('Commercial discount percentage must be between 0% and 100%.', 'danger')
                     return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme or None))
-                if tariff.program_slug == 'billing' and tariff.action_name == 'pm_minimum_topup_tokens' and new_cost < 1:
+                if (
+                    (tariff.program_slug == 'billing' and tariff.action_name == 'pm_minimum_topup_tokens')
+                    or (tariff.program_slug == 'mechanic' and tariff.action_name == 'pt_minimum_topup_tokens')
+                ) and new_cost < 1:
                     flash('Minimum token top-up must be at least 1 token.', 'danger')
                     return redirect(url_for('admin_bp.global_tariffs', programme=selected_programme or None))
                 tariff.base_token_cost = new_cost
                 db.session.commit()
-                label = PM_TARIFF_ACTION_LABELS.get(tariff.action_name, tariff.action_name)
+                label = PM_TARIFF_ACTION_LABELS.get(
+                    tariff.action_name,
+                    PT_TARIFF_ACTION_LABELS.get(tariff.action_name, tariff.action_name),
+                )
                 flash(f'Updated tariff for {label} to {new_cost}.', 'success')
 
         bonus_id = request.form.get('bonus_id')

@@ -152,6 +152,33 @@ def bridge_dashboard():
                 })
                 continue
 
+            if subj.slug == 'mechanic':
+                if getattr(enrollment, "status", None) in ("active", "completed", "paid"):
+                    if getattr(enrollment, "country_code", None):
+                        session["country_code"] = str(enrollment.country_code).strip().upper()
+                    try:
+                        pt_href = url_for("mechanic_bp.mechanic_dashboard")
+                    except Exception:
+                        pt_href = url_for("modes_bp.modes_checkpoint_route", subject_slug=subj.slug)
+                    tiles.append({
+                        "subject": subj,
+                        "slug": subj.slug,
+                        "name": subj.name,
+                        "access_level": "enrolled",
+                        "enrollment_id": enrollment.id,
+                        "message": "Your paid program is active.",
+                        "href": pt_href,
+                    })
+                else:
+                    tiles.append({
+                        "subject": subj,
+                        "slug": subj.slug,
+                        "name": subj.name,
+                        "access_level": "locked",
+                        "href": url_for("payment_bp.pricing_base", subject=subj.slug),
+                    })
+                continue
+
             # Branch by program_type + commercial_mode
 
             match (subj.program_type, subj.commercial_mode):

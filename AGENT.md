@@ -4350,3 +4350,51 @@ Completed starting from `2a039af5` (**no production migrations executed; both PT
 - **Approved for Stage 3 (not yet implemented):** `protrade_subscription_documents_024.py` (widening `protrade_document` for `tokens = 0, token_transaction_id = NULL` subscription-mode SOAs and BOQ sections).
 - **Focused Stage 1 Verification (`19/19 PASS` via `scripts/run_regression.py`):**
   - `tests/test_protrade_business_identity.py` (`8/8 PASS`), `tests/test_protrade_shop_register.py` (`5/5 PASS`), `tests/test_pm_commercial_growth_incentive.py` (`6/6 PASS`).
+
+
+## ProTrade Monthly Subscriptions & Franchisee Integration — Stage 2 Complete - 8 December 2026
+
+Completed starting from `d1b50002` (**no production migrations executed; both PT billing activation switches remain OFF; PM remains closed and unchanged; Paystack settlement unchanged**):
+
+### 1. Stage 1 Hardening & Production Migration Procedure (`migrations/versions/protrade_business_identity_023.py`, `app/models/mechanic.py`)
+- Added database-level enforcement preventing cross-user business linking:
+  - Composite unique constraint `uq_protrade_business_id_user` on `protrade_business(id, user_id)`.
+  - Composite foreign key `fk_mech_shops_business_same_user` on `mech_shops(business_id, user_id) -> protrade_business(id, user_id) ON DELETE RESTRICT` (blocks cross-user SQL `UPDATE`/`INSERT` and referenced business deletes with PostgreSQL `IntegrityError`, while permitting nullable `business_id`).
+- Verified in isolated PostgreSQL tests (`tests/test_protrade_business_identity.py` `11/11 PASS`): full `upgrade -> guarded downgrade -> re-upgrade` cycle, database-level `IntegrityError` blocking cross-user linking, controlled regrouping & ungrouping of existing shops preserving all debtors/quotes, and pre/post-migration zero-downtime compatibility.
+- **Production Migration Command (DO NOT RUN UNTIL AUTHORISED):**
+  - Command: `flask db upgrade protrade_business_identity_023`
+  - Prerequisites:
+    1. Verified PostgreSQL backup/snapshot of production database prior to execution.
+    2. Confirm `flask db current` is at `protrade_output_email_022`.
+    3. Deploy application code containing zero-downtime `business_identity_schema_ready()` guards first.
+    4. Execute online against verified PostgreSQL (migration enforces `SET LOCAL lock_timeout = '5s'` and `SET LOCAL statement_timeout = '30s'`).
+    5. Confirm post-upgrade 1-to-1 backfill parity (`SELECT COUNT(*) FROM mech_shops WHERE business_id IS NULL` = `0`) and zero lost shop/debtor/document records.
+
+### 2. Shared Pricing Registry & Central Admin Tariffs (`app/program_pricing.py`, `app/program_mechanic/pt_pricing.py`, `app/admin/tariff_workspace.py`, `app/admin/general/routes.py`)
+- Generalised `ProgrammePricingDefinition` and `load_programme_tier_config()` to support per-programme action keys while keeping `active_programme_pricing_slugs() == ("billing",)` truthful while PT monthly subscription activation remains OFF.
+- Registered ProTrade (`program_slug='mechanic'`, label `ProTrade`) in `app/program_pricing.py` and connected `pt_pricing.py` directly to `load_programme_tier_config('mechanic')` (single source of truth; added `resolve_pt_local_currency()` using `ref_country_currency` + `user_enrollment` independent of `subject_country_price`).
+- Extended central Admin Tariffs (`/admin/tariffs?programme=mechanic`) displaying **ProTrade** with editable central settings:
+  - Complimentary registration tokens: `50` (`universal_signup_bonus`, `program_slug='mechanic'`)
+  - Basic monthly tariff: `50` (`pt_basic_monthly_tokens`)
+  - Comprehensive monthly tariff: `75` (`pt_comprehensive_monthly_tokens`)
+  - Franchisee qualifying clients: `3` (`pt_commercial_qualifying_clients`, unit `Clients`, min `2`)
+  - Franchisee commercial discount: `50%` (`pt_commercial_discount_pct`, unit `%`, range `0–100`)
+  - Minimum token purchase: `50` (`pt_minimum_topup_tokens`, unit `Tokens`, min `1`)
+- Preserved legacy audited `protrade` transaction tariffs (`quote`, `invoice`, `soa`, `boq_section`) read-only inside the ProTrade Admin Tariffs workspace until authorised commercial activation.
+
+### 3. ProTrade Public Pages, Simplified Registration, Bridge Routing & Wallet
+- **About (`templates/program_mechanic/about.html`, `templates/program_mechanic/help_modal.html`):** Replaced outdated mechanic/vehicle-only and AI license-disk intake descriptions with ProTrade following PM's four pastel-coloured functional sections (**Business and Shop Management**, **Trade-specific Price Lists and Quotations**, **Invoices and Statements of Account**, **Multi-trade Bill of Quantities (BOQ)**).
+- **Pricing (`templates/program_mechanic/price.html`, `app/program_mechanic/routes.py:price_page`, `app/protrade_pricing.py`):** Implemented PM's two-card layout (**Basic — 50 tokens monthly**, **Comprehensive — 75 tokens monthly**) retrieving all prices dynamically from central Admin Tariffs with 1:1 country/local currency switching, zero Franchisee discount disclosure, and a clear pre-activation disclosure distinguishing proposed monthly tariffs from currently applicable transaction charges (`protrade_prices.tokens`) so unlimited usage is never advertised as already active.
+- **Simplified Registration & Direct Bridge Routing (`app/auth/pricing_helpers.py`, `app/services/users.py`, `app/auth/routes.py`, `templates/auth/register.html`, `app/bridge/routes.py`):**
+  - Free ProTrade registration (full name, email, password, country selection persisted via `activate_pt_enrollment()` to `user_enrollment`).
+  - `50` complimentary starting tokens, centrally configurable via Admin Tariffs (`universal_signup_bonus`), granted strictly once via `grant_once_registration_complimentary_tokens()` — existing AIT users receive zero duplicate complimentary tokens.
+  - Removed obsolete once-off registration pricing and hardcoded `100`-token references for ProTrade.
+  - Bridge routes active ProTrade enrollments directly to `/mechanic/dashboard` while preserving pending-enrollment lock protection.
+- **Wallet (`app/payments/routes.py`, `templates/wallet_topup.html`):** Aligned `/payments/wallet/topup/mechanic` and `/payments/wallet/checkout` with PM's Wallet & Tokens design: global `AitTokenWallet`, unified transaction ledger (`build_wallet_ledger_statement()`), 1:1 local currency display (`resolve_pt_local_currency()`), and dynamic minimum top-up validation (`pt_minimum_topup_tokens`, default `50`), with server-side quote scaling and Paystack settlement left untouched.
+
+### 4. Focused Stage 1 & Stage 2 Verification (`70/70 PASS` via `scripts/run_regression.py`)
+- `tests/test_protrade_business_identity.py` (`11/11 PASS`)
+- `tests/test_protrade_stage2_public_tariffs_wallet.py` (`5/5 PASS`, registered in `GROUP_E_FILES`)
+- `tests/test_protrade_shop_register.py` (`5/5 PASS`), `tests/test_protrade_paystack_security.py` (`7/7 PASS`), `tests/test_protrade_enrollment.py` (`3/3 PASS`)
+- Directly affected shared/PM suites: `tests/test_interface_refinements.py` (`3/3`), `tests/test_pm_pricing_redesign_part2.py` (`3/3`), `tests/test_pm_public_pages_and_registration.py` (`5/5`), `tests/test_pm_dynamic_pricing_and_navigation.py` (`3/3`), `tests/test_pm_registration_country_persistence.py` (`4/4`), `tests/test_pm_commercial_growth_incentive.py` (`6/6`), `tests/test_pm_international_and_refinements.py` (`2/2`), `tests/test_auth_bridge_redirects.py` (`13/13`).
+- **HOLD:** Stopping after Stage 2 awaiting platform owner authorisation before Stage 3.

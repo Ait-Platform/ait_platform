@@ -535,6 +535,163 @@ class ProTradeBusinessIdentityAndClassificationTests(unittest.TestCase):
         self.assertEqual(res["total_monthly_tokens"], Decimal("108.00"))
         self.assertEqual(res["commercial_discount_pct"], 40)
 
+    def test_database_level_composite_fk_blocks_cross_user_business_linking(self):
+        from sqlalchemy.exc import IntegrityError
+
+        self._run_upgrade()
+        b_user10 = self._add_business(10, "User 10 Business")
+        b_user11 = self._add_business(11, "User 11 Business")
+        s_user10 = self._add_shop(10, "User 10 Shop", trade="carpentry", business_id=b_user10)
+
+        # Direct SQL cross-user UPDATE must be rejected by PostgreSQL composite FK
+        with self.assertRaises(IntegrityError):
+            self.session.execute(
+                sa.text("UPDATE mech_shops SET business_id = :other_b WHERE id = :sid"),
+                {"other_b": b_user11, "sid": s_user10},
+            )
+            self.session.commit()
+        self.session.rollback()
+
+        # Direct SQL cross-user INSERT must also be rejected by PostgreSQL composite FK
+        with self.assertRaises(IntegrityError):
+            self.session.execute(
+                sa.text(
+                    "INSERT INTO mech_shops(user_id, business_name, trade, onboarding_status, business_id) "
+                    "VALUES (10, 'Cross User Shop', 'plumbing', 'active', :other_b)"
+                ),
+                {"other_b": b_user11},
+            )
+            self.session.commit()
+        self.session.rollback()
+
+        # Deleting a referenced protrade_business must be rejected (ON DELETE RESTRICT)
+        with self.assertRaises(IntegrityError):
+            self.session.execute(
+                sa.text("DELETE FROM protrade_business WHERE id = :b"),
+                {"b": b_user10},
+            )
+            self.session.commit()
+        self.session.rollback()
+
+        # Nullable business_id remains valid under PostgreSQL MATCH SIMPLE
+        null_shop_id = self._add_shop(10, "Unlinked Shop", trade="painting", business_id=None)
+        self.assertIsNone(
+            self.session.execute(
+                sa.text("SELECT business_id FROM mech_shops WHERE id = :sid"),
+                {"sid": null_shop_id},
+            ).scalar()
+        )
+
+    def test_migration_upgrade_guarded_downgrade_and_reupgrade_cycle(self):
+        from app.program_mechanic.pt_pricing import business_identity_schema_ready
+
+        s1 = self._add_shop(10, "Cycle Shop A", trade="mechanic")
+        s2 = self._add_shop(10, "Cycle Shop B", trade="plumbing")
+        self.session.execute(
+            sa.text("INSERT INTO debtor(user_id, shop_id, name) VALUES (10, :s, 'Cycle Debtor')"),
+            {"s": s1},
+        )
+        self.session.commit()
+
+        # 1) Upgrade
+        mod = self._run_upgrade()
+        self.assertTrue(business_identity_schema_ready(self.session))
+        insp = sa.inspect(self.conn)
+        fk_names = {fk["name"] for fk in insp.get_foreign_keys("mech_shops")}
+        uq_names = {uq["name"] for uq in insp.get_unique_constraints("protrade_business")}
+        self.assertIn("fk_mech_shops_business_same_user", fk_names)
+        self.assertIn("uq_protrade_business_id_user", uq_names)
+
+        # 2) Downgrade (1-to-1 ungrouped shops -> allowed)
+        self._run_downgrade(mod)
+        self.assertFalse(business_identity_schema_ready(self.session))
+        self.assertEqual(self.session.execute(sa.text("SELECT COUNT(*) FROM mech_shops")).scalar(), 2)
+        self.assertEqual(self.session.execute(sa.text("SELECT COUNT(*) FROM debtor")).scalar(), 1)
+
+        # 3) Re-upgrade (must cleanly recreate table, composite FK, and 1-to-1 backfill)
+        self._run_upgrade()
+        self.assertTrue(business_identity_schema_ready(self.session))
+        b_rows = self.session.execute(
+            sa.text("SELECT id, business_id FROM mech_shops ORDER BY id")
+        ).all()
+        self.assertEqual(len(b_rows), 2)
+        self.assertNotEqual(b_rows[0].business_id, b_rows[1].business_id)
+        self.assertEqual(self.session.execute(sa.text("SELECT COUNT(*) FROM debtor")).scalar(), 1)
+
+    def test_controlled_regrouping_of_existing_shops_preserves_records_and_updates_client_count(self):
+        from app.program_mechanic.pt_pricing import (
+            classify_pt_operator_portfolio,
+            create_or_link_shop_business,
+        )
+
+        # Seed two existing shops with debtors & quotes before migration
+        s1 = self._add_shop(10, "North Branch Auto", trade="mechanic")
+        s2 = self._add_shop(10, "South Branch Carpentry", trade="carpentry")
+        self.session.execute(
+            sa.text("INSERT INTO debtor(user_id, shop_id, name) VALUES (10, :s1, 'Debtor North'), (10, :s2, 'Debtor South')"),
+            {"s1": s1, "s2": s2},
+        )
+        self.session.execute(
+            sa.text(
+                "INSERT INTO protrade_boq_quotes(user_id, shop_id, trade, quote_number, client_name, grand_total) "
+                "VALUES (10, :s2, 'carpentry', 'Q-REGROUP-1', 'Debtor South', 4200.00)"
+            ),
+            {"s2": s2},
+        )
+        self.session.commit()
+
+        # Pre-migration: 2 standalone clients
+        pre = classify_pt_operator_portfolio(10, session=self.session)
+        self.assertEqual(pre["independent_client_count"], 2)
+        self.session.commit()
+
+        # Post-migration conservative 1-to-1 backfill: still 2 independent clients
+        self._run_upgrade()
+        post_backfill = classify_pt_operator_portfolio(10, session=self.session)
+        self.assertEqual(post_backfill["independent_client_count"], 2)
+
+        b1_id = self.session.execute(
+            sa.text("SELECT business_id FROM mech_shops WHERE id = :s"), {"s": s1}
+        ).scalar_one()
+
+        # Controlled regrouping: explicitly link s2 under s1's independent business
+        linked_id = create_or_link_shop_business(
+            user_id=10,
+            shop_id=s2,
+            business_name="South Branch Carpentry",
+            target_business_id=int(b1_id),
+            session=self.session,
+        )
+        self.session.commit()
+        self.assertEqual(linked_id, int(b1_id))
+
+        grouped = classify_pt_operator_portfolio(10, session=self.session)
+        self.assertEqual(grouped["independent_client_count"], 1)
+        self.assertEqual(grouped["total_monthly_tokens"], Decimal("50.00"))
+        # Debtors and quotes preserved untouched on their shops
+        self.assertEqual(self.session.execute(sa.text("SELECT COUNT(*) FROM debtor")).scalar(), 2)
+        self.assertEqual(
+            self.session.execute(
+                sa.text("SELECT grand_total FROM protrade_boq_quotes WHERE quote_number = 'Q-REGROUP-1'")
+            ).scalar_one(),
+            Decimal("4200.00"),
+        )
+
+        # Controlled ungrouping: split s2 back into its own new independent business
+        split_id = create_or_link_shop_business(
+            user_id=10,
+            shop_id=s2,
+            business_name="Independent South Carpentry",
+            target_business_id=None,
+            create_new_business=True,
+            session=self.session,
+        )
+        self.session.commit()
+        self.assertNotEqual(split_id, int(b1_id))
+        ungrouped = classify_pt_operator_portfolio(10, session=self.session)
+        self.assertEqual(ungrouped["independent_client_count"], 2)
+        self.assertEqual(ungrouped["total_monthly_tokens"], Decimal("100.00"))
+
 
 if __name__ == "__main__":
     unittest.main()

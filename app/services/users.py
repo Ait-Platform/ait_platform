@@ -47,7 +47,8 @@ def _ensure_or_create_user_from_session(ctx: dict, *, award_signup_tokens: bool 
     ).scalar())
 
     # Create AitTokenWallet with welcome tokens for new users:
-    # - Property Management ('billing'): centrally configured Basic complimentary tokens (default 50), granted once.
+    # - Property Management ('billing'): centrally configured complimentary tokens (default 50), granted once.
+    # - ProTrade ('mechanic'): centrally configured complimentary tokens (default 50), granted once.
     # - BudgetCash ('budget'): centrally configured SignupBonus (default 50).
     # - Other non-SACE/UIP subjects: legacy 100-token trial bonus.
     # Exclude SACE Endorsement and UIP users from receiving tokens/wallets.
@@ -56,6 +57,10 @@ def _ensure_or_create_user_from_session(ctx: dict, *, award_signup_tokens: bool 
         if subject in ("billing", "metro_billing"):
             from app.program_pricing import grant_once_registration_complimentary_tokens
             grant_once_registration_complimentary_tokens(new_id, "billing", session=db.session)
+            db.session.flush()
+        elif subject == "mechanic":
+            from app.program_pricing import grant_once_registration_complimentary_tokens
+            grant_once_registration_complimentary_tokens(new_id, "mechanic", session=db.session)
             db.session.flush()
         else:
             if subject == "budget":

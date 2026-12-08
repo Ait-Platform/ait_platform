@@ -1,8 +1,11 @@
 """Introduce explicit independent business identity for ProTrade shops.
 
 Additive, non-destructive PostgreSQL migration:
-- Creates ``protrade_business`` owned strictly per ``user_id``.
-- Adds nullable ``mech_shops.business_id`` FK referencing ``protrade_business.id``.
+- Creates ``protrade_business`` owned strictly per ``user_id`` with composite unique
+  key ``(id, user_id)``.
+- Adds nullable ``mech_shops.business_id`` with composite foreign key
+  ``(business_id, user_id) -> protrade_business(id, user_id) ON DELETE RESTRICT``
+  enforcing same-user ownership at the database level.
 - Conservatively backfills 1 ``protrade_business`` row per existing ``mech_shops`` row
   (never auto-merging shops by name similarity).
 - Preserves every existing shop, debtor, quote, invoice, SOA, and financial record.
@@ -58,12 +61,21 @@ def upgrade():
                 server_default=sa.text("CURRENT_TIMESTAMP"),
             ),
             sa.CheckConstraint("length(trim(business_name)) > 0", name="ck_protrade_business_name"),
+            sa.UniqueConstraint("id", "user_id", name="uq_protrade_business_id_user"),
         )
         op.create_index(
             "ix_protrade_business_user_archived",
             "protrade_business",
             ["user_id", "is_archived"],
         )
+    else:
+        existing_uqs = {u["name"] for u in insp.get_unique_constraints("protrade_business")}
+        if "uq_protrade_business_id_user" not in existing_uqs:
+            op.create_unique_constraint(
+                "uq_protrade_business_id_user",
+                "protrade_business",
+                ["id", "user_id"],
+            )
 
     shop_cols = {c["name"] for c in insp.get_columns("mech_shops")}
     if "business_id" not in shop_cols:
@@ -72,7 +84,6 @@ def upgrade():
             sa.Column(
                 "business_id",
                 sa.Integer(),
-                sa.ForeignKey("protrade_business.id", ondelete="RESTRICT"),
                 nullable=True,
             ),
         )
@@ -80,6 +91,17 @@ def upgrade():
             "ix_mech_shops_user_business",
             "mech_shops",
             ["user_id", "business_id"],
+        )
+
+    existing_fks = {fk["name"] for fk in insp.get_foreign_keys("mech_shops")}
+    if "fk_mech_shops_business_same_user" not in existing_fks:
+        op.create_foreign_key(
+            "fk_mech_shops_business_same_user",
+            "mech_shops",
+            "protrade_business",
+            ["business_id", "user_id"],
+            ["id", "user_id"],
+            ondelete="RESTRICT",
         )
 
     # Conservative 1-to-1 backfill: every existing shop without a business_id gets its own
@@ -153,8 +175,15 @@ def downgrade():
             )
     shop_cols = {c["name"] for c in insp.get_columns("mech_shops")}
     if "business_id" in shop_cols:
-        op.drop_index("ix_mech_shops_user_business", table_name="mech_shops")
+        existing_fks = {fk["name"] for fk in insp.get_foreign_keys("mech_shops")}
+        if "fk_mech_shops_business_same_user" in existing_fks:
+            op.drop_constraint("fk_mech_shops_business_same_user", "mech_shops", type_="foreignkey")
+        existing_ixs = {ix["name"] for ix in insp.get_indexes("mech_shops")}
+        if "ix_mech_shops_user_business" in existing_ixs:
+            op.drop_index("ix_mech_shops_user_business", table_name="mech_shops")
         op.drop_column("mech_shops", "business_id")
     if insp.has_table("protrade_business"):
-        op.drop_index("ix_protrade_business_user_archived", table_name="protrade_business")
+        existing_biz_ixs = {ix["name"] for ix in insp.get_indexes("protrade_business")}
+        if "ix_protrade_business_user_archived" in existing_biz_ixs:
+            op.drop_index("ix_protrade_business_user_archived", table_name="protrade_business")
         op.drop_table("protrade_business")

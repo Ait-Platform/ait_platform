@@ -1,184 +1,250 @@
 {% extends "layout.html" %}
-{% block title %}ProTrade - Pricing{% endblock %}
-
+{% block title %}Pricing &amp; Wallet - ProTrade{% endblock %}
 {% block flashes %}{% endblock %}
 
 {% block content %}
-<div class="min-h-screen bg-slate-50 py-10 px-4 flex flex-col items-center">
-  <div class="w-full max-w-4xl bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+{% set p = pt_pricing %}
+<div class="max-w-5xl mx-auto px-4 py-8">
+
+  <!-- Single Main Tile -->
+  <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
     <!-- Color strip on top -->
     <div class="h-2 bg-indigo-600"></div>
 
     <div class="p-6 md:p-8 space-y-6">
-      <!-- First Row: Title & Back Button -->
-      <div class="flex items-center justify-between border-b border-slate-100 pb-4">
-        <h1 class="text-2xl md:text-3xl font-bold text-slate-900">Pricing & Wallet</h1>
-        <a href="{{ url_for('mechanic_bp.about') }}"
-           class="inline-flex items-center gap-2 rounded border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition">
-          <span>&larr;</span><span>Back to Info</span>
-        </a>
+      {% include "partials/flash_messages.html" %}
+
+      <!-- Row 1: Title & Stacked Top-Right Actions (Back to Info + Register / Wallet CTA) -->
+      <div class="flex flex-col sm:flex-row items-start justify-between border-b border-slate-100 pb-4 gap-4">
+        <h1 class="text-2xl md:text-3xl font-bold text-slate-900">Pricing &amp; Wallet</h1>
+        <div class="flex flex-col items-end gap-2 self-end sm:self-auto">
+          <a href="{{ url_for('mechanic_bp.about') }}"
+             class="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-slate-100 px-3.5 py-2 text-sm font-medium text-slate-800 hover:bg-slate-200 hover:text-slate-950 transition">
+            <span>&larr;</span><span>Back to Info</span>
+          </a>
+          {% if is_enrolled %}
+          <a id="wallet_topup_btn"
+             href="{{ url_for('payment_bp.wallet_topup', subject_slug='mechanic') }}"
+             class="rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 shadow-sm transition-colors">
+            Top Up Wallet
+          </a>
+          {% else %}
+          <a id="register_btn"
+             href="{{ url_for('auth_bp.register', subject='mechanic', next=url_for('mechanic_bp.mechanic_dashboard'), country_code=selected_country_code) }}"
+             data-base-register-url="{{ url_for('auth_bp.register', subject='mechanic', next=url_for('mechanic_bp.mechanic_dashboard')) }}"
+             class="rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 shadow-sm transition-colors">
+            Register &amp; Get Started
+          </a>
+          {% endif %}
+        </div>
       </div>
 
-      <!-- Content Body -->
-      <div>
-        <p class="text-slate-700 leading-relaxed mb-6">
-          ProTrade operates on a transparent, <strong>pay-as-you-go</strong> model. No expensive monthly subscriptions, no hidden fees. You only pay for what you use.
-        </p>
-
-        {% if is_enrolled %}
-        <div class="mb-10 text-center py-10 bg-indigo-50 rounded-2xl border border-indigo-100">
-          <div class="w-16 h-16 bg-white rounded-full flex items-center justify-center text-indigo-600 text-2xl mx-auto shadow-sm mb-4">
-            <i class="fas fa-check-circle"></i>
-          </div>
-          <h3 class="text-xl font-bold text-slate-900 mb-2">You're already enrolled!</h3>
-          <p class="text-slate-700 max-w-md mx-auto">
-            Your ProTrade account is active. You can manage your shop and top up your wallet below.
-          </p>
+      <!-- Country & Currency Selection -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-5 rounded-xl border border-slate-200">
+        <div>
+          <label for="pt-country-select" class="block text-xs font-semibold uppercase tracking-wide text-slate-700">Country</label>
+          <select id="pt-country-select"
+                  name="country_code"
+                  class="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200">
+            {% for c in countries %}
+              <option value="{{ c.alpha2 }}"
+                      data-currency="{{ c.currency }}"
+                      {% if c.alpha2 == selected_country_code %}selected{% endif %}>
+                {{ c.name }}
+              </option>
+            {% endfor %}
+          </select>
         </div>
-        {% else %}
-        <!-- Country Selector -->
-        <div class="mb-8 flex flex-col md:flex-row items-start md:items-center gap-4 bg-slate-50 p-4 rounded-xl border border-slate-100">
-          <label class="text-sm font-semibold text-slate-700 whitespace-nowrap">Select your country for local pricing:</label>
-          {% from 'shared/country_selector.html' import render_country_selector %}
-          {{ render_country_selector(countries, subject_slug='mechanic') }}
+        <div>
+          <span class="block text-xs font-semibold uppercase tracking-wide text-slate-700">Currency</span>
+          <div id="pt-currency-display" class="mt-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900">
+            {{ pt_currency.currency_code or 'Local Currency' }}
+          </div>
+        </div>
+      </div>
+
+      <!-- Registration Offer (Prominent, Once Only) -->
+      <div id="pt-registration-offer" class="rounded-xl border border-indigo-200 bg-indigo-50 px-6 py-4 text-center">
+        <p class="text-lg md:text-xl font-bold tracking-tight text-indigo-900">
+          {% if p.complimentary_tokens > 0 %}
+            FREE REGISTRATION &mdash; {{ p.complimentary_tokens }} complimentary tokens
+          {% else %}
+            FREE REGISTRATION
+          {% endif %}
+        </p>
+      </div>
+
+      {% if not pt_subscription_active %}
+      <!-- Clear Pre-Activation Disclosure: Proposed Monthly Pricing vs Currently Applicable Transaction Charges -->
+      <div id="pt-pre-activation-notice" class="rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-bold text-slate-900">Billing Status: Transaction Charges Currently Applicable</h2>
+          <span class="inline-flex items-center rounded-full bg-white border border-amber-300 px-3 py-0.5 text-xs font-bold text-amber-900">
+            Monthly Subscriptions Proposed &mdash; Not Yet Active
+          </span>
+        </div>
+        <p class="leading-relaxed">
+          ProTrade monthly subscription billing is currently <strong>inactive</strong>. The Basic and Comprehensive monthly plans shown below are <strong>proposed upcoming monthly tariffs</strong>. Unlimited monthly usage is <strong>not yet active</strong>. Until monthly subscriptions are formally activated, ProTrade continues to apply the current per-transaction token charges below.
+        </p>
+        {% if current_transaction_charges %}
+        <div id="pt-current-transaction-charges" class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+          {% for item in current_transaction_charges %}
+          <div class="rounded-lg border border-amber-200 bg-white px-3.5 py-2.5">
+            <div class="text-xs font-medium text-slate-700">{{ item.label }}</div>
+            <div class="mt-0.5 text-sm font-bold text-slate-900">{{ item.tokens }} tokens</div>
+          </div>
+          {% endfor %}
         </div>
         {% endif %}
-
-        <!-- Pricing Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-10">
-          
-          {% if not is_enrolled %}
-          <!-- Registration -->
-          <div class="bg-slate-50 rounded-2xl p-6 border border-slate-100 flex flex-col justify-between h-full">
-            <div>
-              <div class="w-12 h-12 bg-white rounded-xl shadow-sm flex items-center justify-center text-indigo-600 mb-4">
-                <i class="fas fa-store text-xl"></i>
-              </div>
-              <h3 class="text-lg font-bold text-slate-900 mb-2">Once-Off Registration</h3>
-              <p class="text-slate-700 text-sm leading-relaxed">
-                Unlock full access to the ProTrade platform with a single registration fee. This gets your shop set up and ready to service clients immediately.
-              </p>
-            </div>
-            <div class="mt-6">
-              <span id="registration_price" class="text-2xl font-bold text-indigo-600">
-                {% if price.has_quote %}
-                  {% set curr = price.local_currency|upper if price.local_currency else '' %}
-                  {% set sym_map = {'ZAR': 'R ', 'USD': '$ ', 'EUR': '€ ', 'GBP': '£ ', 'AUD': '$ ', 'CAD': '$ '} %}
-                  {% set sym = sym_map.get(curr, '') if curr else '' %}
-                  {{ sym }}{{ "%.2f"|format(price.local_amount / 100) }}
-                {% else %}
-                  <i class="fas fa-spinner fa-spin text-lg"></i>
-                {% endif %}
-              </span>
-              <span id="once_off_label" class="text-slate-600 text-sm ml-1">once-off</span>
-            </div>
-          </div>
-          {% endif %}
-
-          <!-- Micro-transactions -->
-          <div class="bg-slate-50 rounded-2xl p-6 border border-slate-100 flex flex-col justify-between h-full {% if is_enrolled %}md:col-span-2 md:w-1/2 md:mx-auto{% endif %}">
-            <div>
-              <div class="w-12 h-12 bg-white rounded-xl shadow-sm flex items-center justify-center text-indigo-600 mb-4 {% if is_enrolled %}mx-auto{% endif %}">
-                <i class="fas fa-coins text-xl"></i>
-              </div>
-              <h3 class="text-lg font-bold text-slate-900 mb-2 {% if is_enrolled %}text-center{% endif %}">Prepaid Wallet Usage</h3>
-              <p class="text-slate-700 text-sm leading-relaxed {% if is_enrolled %}text-center{% endif %}">
-                Top up your internal wallet. We only deduct tokens when you actively generate value for your shop. 
-              </p>
-
-              <div class="mt-4 p-3 bg-amber-50 rounded-lg border border-amber-200 text-amber-900 text-xs">
-                <div class="font-bold mb-1"><i class="fas fa-info-circle mr-1"></i>Token-Based Billing</div>
-                We operate entirely on a Token System. 1 Token = 1 Local Parity Unit (e.g. 1 Rand, 1 Dollar, 1 Pound, etc.). You top up your internal wallet and we only deduct tokens when you actively generate quotes and invoices. We operate on a 100% parity model, which automatically credits your digital wallet with an initial bundle of <strong>100 Tokens</strong> upon registration!
-              </div>
-            </div>
-            <div class="mt-6 space-y-3">
-               <div class="flex items-center justify-between bg-white px-4 py-3 rounded-xl shadow-sm border border-slate-100">
-                  <span class="text-slate-700 font-medium">Draft Quote</span>
-                  <span id="quote_price" class="font-bold text-indigo-600">{{ quote_cents / 100 }} Tokens</span>
-               </div>
-               <div class="flex items-center justify-between bg-white px-4 py-3 rounded-xl shadow-sm border border-slate-100">
-                  <span class="text-slate-700 font-medium">Finalize Invoice</span>
-                  <span id="invoice_price" class="font-bold text-indigo-600">{{ invoice_cents / 100 }} Tokens</span>
-               </div>
-               <div class="flex items-center justify-between bg-white px-4 py-3 rounded-xl shadow-sm border border-slate-100">
-                  <span class="text-slate-700 font-medium">Debtors Schedule</span>
-                  <span class="font-bold text-indigo-600">{{ schedule_tokens | float }} Tokens</span>
-               </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- CTA -->
-        <div class="border-t border-slate-100 pt-8 text-center">
-          {% if is_enrolled %}
-            <h4 class="text-lg font-bold text-slate-900 mb-4">Manage your ProTrade Wallet</h4>
-            
-            <a href="{{ url_for('payment_bp.wallet_topup', subject_slug='mechanic') }}"
-               class="inline-block bg-teal-600 text-white py-3 px-8 rounded-xl font-bold text-lg hover:bg-teal-700 transition shadow-sm">Top Up Wallet</a>
-            
-            <p class="text-sm text-slate-600 mt-4">
-              Or <a href="{{ url_for('mechanic_bp.mechanic_dashboard') }}" class="text-indigo-600 font-semibold hover:underline">return to your dashboard</a>.
-            </p>
-          {% else %}
-            <h4 class="text-lg font-bold text-slate-900 mb-4">Ready to modernize your shop?</h4>
-            
-            <a id="register_btn" href="{{ url_for('auth_bp.register', subject='mechanic', next=url_for('mechanic_bp.mechanic_dashboard')) }}"
-               class="inline-block bg-indigo-600 text-white py-3 px-8 rounded-xl font-bold text-lg hover:bg-indigo-700 transition shadow-sm">Register & Get Started</a>
-            
-            <p class="text-sm text-slate-600 mt-4">
-              Once registered, simply 
-              <a href="{{ url_for('auth_bp.login', next=url_for('mechanic_bp.mechanic_dashboard')) }}" class="text-indigo-600 font-semibold hover:underline">log in to your dashboard</a>.
-            </p>
-          {% endif %}
-        </div>
-
       </div>
+      {% endif %}
+
+      <!-- Two Clean, Equally Aligned Public Pricing Cards (Basic & Comprehensive Only) -->
+      <div class="space-y-2">
+        {% if not pt_subscription_active %}
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-600 text-center">
+          Proposed Monthly Subscription Plans (Pending Activation)
+        </p>
+        {% endif %}
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+          <!-- Tier 1 — Basic -->
+          <div id="pt-tier-basic-card" class="bg-slate-50 rounded-2xl p-6 border border-slate-200 flex flex-col justify-between text-center">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900">Basic</h2>
+              {% if pt_subscription_active %}
+              <p class="mt-2 text-sm text-slate-800">Unlimited shop management, Price Lists, quotations, invoices, debtor statements and document output.</p>
+              {% else %}
+              <p class="mt-2 text-sm text-slate-800">Proposed monthly plan covering unlimited shop management, Price Lists, quotations, invoices, debtor statements and document output once activated.</p>
+              {% endif %}
+            </div>
+            <div class="mt-6 pt-4 border-t border-slate-200">
+              <div id="pt-basic-price" class="text-2xl font-bold text-indigo-700">{{ p.basic_monthly_local }}/month</div>
+              <p class="mt-1 text-xs text-slate-700">
+                <span id="pt-basic-tokens">{{ p.basic_monthly_display }} tokens monthly</span> &middot; per independent business{% if not pt_subscription_active %} (proposed){% endif %}
+              </p>
+            </div>
+          </div>
+
+          <!-- Tier 2 — Comprehensive -->
+          <div id="pt-tier-comprehensive-card" class="bg-slate-50 rounded-2xl p-6 border border-indigo-200 flex flex-col justify-between text-center">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900">Comprehensive</h2>
+              {% if pt_subscription_active %}
+              <p class="mt-2 text-sm text-slate-800">All Basic functionality plus unlimited multi-trade Bill of Quantities (BOQ).</p>
+              {% else %}
+              <p class="mt-2 text-sm text-slate-800">Proposed monthly plan covering all Basic functionality plus unlimited multi-trade Bill of Quantities (BOQ) once activated.</p>
+              {% endif %}
+            </div>
+            <div class="mt-6 pt-4 border-t border-indigo-200">
+              <div id="pt-comprehensive-price" class="text-2xl font-bold text-indigo-700">{{ p.comprehensive_monthly_local }}/month</div>
+              <p class="mt-1 text-xs text-slate-700">
+                <span id="pt-comprehensive-tokens">{{ p.comprehensive_monthly_display }} tokens monthly</span> &middot; per independent business{% if not pt_subscription_active %} (proposed){% endif %}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unified Tier Note & Token Rate -->
+      <div class="text-center space-y-2 pt-2">
+        <p class="text-sm md:text-base text-slate-800">
+          {% if pt_subscription_active %}
+          AIT automatically determines the applicable pricing tier for each independent business based on active multi-trade BOQ usage.
+          {% else %}
+          Once monthly subscriptions are activated, AIT will automatically determine the applicable pricing tier for each independent business based on active multi-trade BOQ usage.
+          {% endif %}
+        </p>
+        <p id="pt-one-token-rate" class="text-base font-bold text-slate-900">1 token = {{ p.one_token_local }}</p>
+      </div>
+
+      <!-- Existing Login / Dashboard Guidance -->
+      <div class="border-t border-slate-100 pt-4 text-center">
+        {% if is_enrolled %}
+        <p class="text-sm text-slate-700">
+          Your ProTrade account is active.
+          <a href="{{ url_for('mechanic_bp.mechanic_dashboard') }}" class="text-indigo-700 font-semibold hover:underline">Return to your ProTrade dashboard</a>.
+        </p>
+        {% else %}
+        <p class="text-sm text-slate-700">
+          Once registered, simply
+          <a href="{{ url_for('auth_bp.login', next=url_for('mechanic_bp.mechanic_dashboard')) }}" class="text-indigo-700 font-semibold hover:underline">log in to your dashboard</a>.
+        </p>
+        {% endif %}
+      </div>
+
     </div>
   </div>
 
 </div>
-{% endblock %}
 
-{% block scripts %}
+<script id="pt-pricing-client-config" type="application/json">{{ {
+  "basicMonthlyDisplay": p.basic_monthly_display,
+  "comprehensiveMonthlyDisplay": p.comprehensive_monthly_display,
+  "currencySymbols": currency_symbols_map
+}|tojson }}</script>
 <script>
-  document.addEventListener('DOMContentLoaded', function() {
-    const priceDisplay = document.getElementById('registration_price');
-    const registerBtn = document.getElementById('register_btn');
-    const onceOffLabel = document.getElementById('once_off_label');
-    const baseUrl = "{{ url_for('auth_bp.register') }}";
-    const nextUrl = "{{ url_for('mechanic_bp.mechanic_dashboard') }}";
-    
-    document.addEventListener('countryPriceLoading', function(e) {
-      const country = e.detail.country;
-      registerBtn.href = `${baseUrl}?subject=mechanic&next=${encodeURIComponent(nextUrl)}&country_code=${country}`;
-      priceDisplay.innerHTML = '<i class="fas fa-spinner fa-spin text-lg"></i>';
-      if (onceOffLabel) onceOffLabel.style.display = 'inline';
-    });
+(function () {
+  const selectEl = document.getElementById('pt-country-select');
+  const currencyEl = document.getElementById('pt-currency-display');
+  const basicEl = document.getElementById('pt-basic-price');
+  const compEl = document.getElementById('pt-comprehensive-price');
+  const rateEl = document.getElementById('pt-one-token-rate');
+  const registerBtn = document.getElementById('register_btn');
+  const cfgEl = document.getElementById('pt-pricing-client-config');
+  if (!selectEl || !cfgEl) return;
 
-    document.addEventListener('countryPriceSuccess', function(e) {
-      const data = e.detail.data;
-      if(data.error) {
-        priceDisplay.innerHTML = '<span class="text-lg font-medium">Charged once-off if you continue with program</span>';
-        if (onceOffLabel) onceOffLabel.style.display = 'none';
-      } else {
-        priceDisplay.textContent = data.display_price;
-        if (onceOffLabel) onceOffLabel.style.display = 'inline';
-      }
-    });
-    
-    document.addEventListener('countryPriceError', function(e) {
-      priceDisplay.innerHTML = '<span class="text-sm text-red-500">Error loading price</span>';
-    });
+  const cfg = JSON.parse(cfgEl.textContent || '{}');
+  const symbols = cfg.currencySymbols || {};
 
-    registerBtn.addEventListener('click', function(e) {
-      const selector = document.getElementById('uniform_country_selector');
-      if (selector && !selector.value) {
-        e.preventDefault();
-        selector.classList.remove('border-slate-300');
-        selector.classList.add('border-red-500', 'border-2');
-        alert("Please select your country from the dropdown before registering.");
+  function symbolFor(code) {
+    const clean = String(code || '').trim().toUpperCase();
+    if (!clean) return '';
+    return Object.prototype.hasOwnProperty.call(symbols, clean) ? symbols[clean] : (clean + ' ');
+  }
+
+  function formatLocal(numStr, code) {
+    const clean = String(code || '').trim().toUpperCase();
+    if (!clean) return numStr + ' local currency units';
+    return symbolFor(clean) + numStr;
+  }
+
+  function updateDisplay() {
+    const opt = selectEl.options[selectEl.selectedIndex];
+    if (!opt) return;
+    const countryCode = String(opt.value || '').trim().toUpperCase();
+    const currencyCode = String(opt.dataset.currency || '').trim().toUpperCase();
+
+    if (currencyEl) {
+      currencyEl.textContent = currencyCode || 'Local Currency';
+    }
+    if (basicEl) {
+      basicEl.textContent = formatLocal(cfg.basicMonthlyDisplay, currencyCode) + '/month';
+    }
+    if (compEl) {
+      compEl.textContent = formatLocal(cfg.comprehensiveMonthlyDisplay, currencyCode) + '/month';
+    }
+    if (rateEl) {
+      rateEl.textContent = '1 token = ' + formatLocal('1', currencyCode);
+    }
+    if (registerBtn) {
+      const baseHref = registerBtn.dataset.baseRegisterUrl || registerBtn.getAttribute('href') || '';
+      try {
+        const u = new URL(baseHref, window.location.origin);
+        if (countryCode) {
+          u.searchParams.set('country_code', countryCode);
+        } else {
+          u.searchParams.delete('country_code');
+        }
+        registerBtn.setAttribute('href', u.pathname + u.search);
+      } catch (_err) {
+        const sep = baseHref.indexOf('?') >= 0 ? '&' : '?';
+        registerBtn.setAttribute('href', countryCode ? (baseHref + sep + 'country_code=' + encodeURIComponent(countryCode)) : baseHref);
       }
-    });
-  });
+    }
+  }
+
+  selectEl.addEventListener('change', updateDisplay);
+  updateDisplay();
+})();
 </script>
 {% endblock %}

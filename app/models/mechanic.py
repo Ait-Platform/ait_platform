@@ -31,6 +31,7 @@ class ProTradeBusiness(db.Model):
     )
     __table_args__ = (
         db.CheckConstraint('length(trim(business_name)) > 0', name='ck_protrade_business_name'),
+        db.UniqueConstraint('id', 'user_id', name='uq_protrade_business_id_user'),
     )
 
 

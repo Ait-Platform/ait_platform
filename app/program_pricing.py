@@ -230,6 +230,13 @@ class ProgrammePricingDefinition:
     commercial_description: str
     defaults: Tuple[Tuple[str, int, str], ...]
     active: bool = True
+    tariffs_enabled: bool = True
+    default_complimentary_tokens: Optional[int] = None
+    basic_monthly_key: str = "pm_basic_monthly_tokens"
+    comprehensive_monthly_key: str = "pm_comprehensive_monthly_tokens"
+    qualifying_clients_key: str = "pm_commercial_qualifying_clients"
+    discount_pct_key: str = "pm_commercial_discount_pct"
+    minimum_topup_key: str = "pm_minimum_topup_tokens"
 
 
 # Active Property Management tariff settings managed in Admin -> Platform Token Tariffs.
@@ -256,6 +263,17 @@ PM_CENTRAL_TIER_TARIFFS: Tuple[Tuple[str, int, str], ...] = (
 PM_TARIFF_ACTION_LABELS: Dict[str, str] = {action: label for action, _, label in PM_CENTRAL_TIER_TARIFFS}
 PM_TARIFF_ACTION_ORDER: Tuple[str, ...] = tuple(action for action, _, _ in PM_CENTRAL_TIER_TARIFFS)
 
+PT_CENTRAL_TIER_TARIFFS: Tuple[Tuple[str, int, str], ...] = (
+    ("pt_basic_monthly_tokens", 50, "Basic monthly tariff"),
+    ("pt_comprehensive_monthly_tokens", 75, "Comprehensive monthly tariff"),
+    ("pt_commercial_qualifying_clients", 3, "Franchisee qualifying clients"),
+    ("pt_commercial_discount_pct", 50, "Franchisee commercial discount"),
+    ("pt_minimum_topup_tokens", 50, "Minimum token purchase"),
+)
+
+PT_TARIFF_ACTION_LABELS: Dict[str, str] = {action: label for action, _, label in PT_CENTRAL_TIER_TARIFFS}
+PT_TARIFF_ACTION_ORDER: Tuple[str, ...] = tuple(action for action, _, _ in PT_CENTRAL_TIER_TARIFFS)
+
 _REGISTRY: Dict[str, ProgrammePricingDefinition] = {}
 
 
@@ -271,7 +289,11 @@ def active_programme_pricing_slugs() -> Tuple[str, ...]:
     return tuple(slug for slug, defn in _REGISTRY.items() if defn.active)
 
 
-# Register Property Management as the sole active programme under the Commercial Growth Incentive model.
+def registered_programme_pricing_slugs() -> Tuple[str, ...]:
+    return tuple(slug for slug, defn in _REGISTRY.items() if defn.active or defn.tariffs_enabled)
+
+
+# Register Property Management as the sole active monthly-billing programme while PT activation is OFF.
 register_programme_pricing(
     ProgrammePricingDefinition(
         program_slug="billing",
@@ -282,6 +304,29 @@ register_programme_pricing(
         commercial_description="Franchise-gated Commercial Growth Incentive discount on combined client portfolios.",
         defaults=PM_CENTRAL_TIER_TARIFFS,
         active=True,
+        tariffs_enabled=True,
+        default_complimentary_tokens=None,
+    )
+)
+
+# Register ProTrade ('mechanic') for central Admin Tariffs & public pricing (subscription activation OFF).
+register_programme_pricing(
+    ProgrammePricingDefinition(
+        program_slug="mechanic",
+        program_label="ProTrade",
+        comprehensive_feature_name="Multi-trade Bill of Quantities (BOQ)",
+        basic_description="ProTrade shop management, Price Lists, quotations, invoices, statements and document output.",
+        comprehensive_description="All Basic functionality plus multi-trade Bill of Quantities (BOQ).",
+        commercial_description="Franchise-gated Commercial Growth Incentive discount on combined independent businesses.",
+        defaults=PT_CENTRAL_TIER_TARIFFS,
+        active=False,
+        tariffs_enabled=True,
+        default_complimentary_tokens=50,
+        basic_monthly_key="pt_basic_monthly_tokens",
+        comprehensive_monthly_key="pt_comprehensive_monthly_tokens",
+        qualifying_clients_key="pt_commercial_qualifying_clients",
+        discount_pct_key="pt_commercial_discount_pct",
+        minimum_topup_key="pt_minimum_topup_tokens",
     )
 )
 
@@ -328,7 +373,7 @@ def get_global_complimentary_tokens(program_slug: str, session=None) -> Optional
 def ensure_programme_tier_tariffs(program_slug: str, session=None) -> bool:
     """Seed missing active central three-tier tariff rows in universal_token_tariff."""
     defn = get_programme_pricing_definition(program_slug)
-    if defn is None or not defn.active:
+    if defn is None or not (defn.active or defn.tariffs_enabled):
         return False
     if session is None:
         from app.extensions import db
@@ -344,13 +389,30 @@ def ensure_programme_tier_tariffs(program_slug: str, session=None) -> bool:
             """),
             {"slug": defn.program_slug, "action": action_name, "cost": int(default_val)},
         )
+    if defn.default_complimentary_tokens is not None and _table_exists("universal_signup_bonus", session):
+        try:
+            with session.begin_nested():
+                existing_bonus = session.execute(
+                    text("SELECT id FROM universal_signup_bonus WHERE program_slug = :slug LIMIT 1"),
+                    {"slug": defn.program_slug},
+                ).first()
+                if existing_bonus is None:
+                    session.execute(
+                        text("""
+                            INSERT INTO universal_signup_bonus (program_slug, bonus_tokens)
+                            VALUES (:slug, :tokens)
+                        """),
+                        {"slug": defn.program_slug, "tokens": max(0, int(defn.default_complimentary_tokens))},
+                    )
+        except Exception:
+            pass
     return True
 
 
 def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = False) -> TierTariffConfig:
     """Read live central three-tier pricing configuration (read-only by default).
 
-    Monthly tariffs, commercial additional-client %, and minimum top-up come from
+    Monthly tariffs, commercial qualifying count/discount %, and minimum top-up come from
     ``universal_token_tariff``. Complimentary registration tokens come exclusively
     from the global ``universal_signup_bonus`` configuration.
     """
@@ -389,19 +451,24 @@ def load_programme_tier_config(program_slug: str, session=None, *, seed: bool = 
 
     global_bonus = get_global_complimentary_tokens(defn.program_slug, session=session)
     complimentary_configured = global_bonus is not None
-    complimentary_tokens = int(global_bonus) if global_bonus is not None else 0
+    if global_bonus is not None:
+        complimentary_tokens = int(global_bonus)
+    elif defn.default_complimentary_tokens is not None:
+        complimentary_tokens = max(0, int(defn.default_complimentary_tokens))
+    else:
+        complimentary_tokens = 0
 
     # Clamp threshold to >= 2, percentage to [0, 100], and minimum top-up to >= 1.
-    qualifying_clients = max(2, int(values["pm_commercial_qualifying_clients"]))
-    discount_pct = min(100, max(0, int(values["pm_commercial_discount_pct"])))
-    min_topup = max(1, int(values["pm_minimum_topup_tokens"]))
+    qualifying_clients = max(2, int(values[defn.qualifying_clients_key]))
+    discount_pct = min(100, max(0, int(values[defn.discount_pct_key])))
+    min_topup = max(1, int(values[defn.minimum_topup_key]))
     return TierTariffConfig(
         program_slug=defn.program_slug,
         program_label=defn.program_label,
         complimentary_tokens=complimentary_tokens,
         complimentary_tokens_configured=complimentary_configured,
-        basic_monthly_tokens=q2(values["pm_basic_monthly_tokens"]),
-        comprehensive_monthly_tokens=q2(values["pm_comprehensive_monthly_tokens"]),
+        basic_monthly_tokens=q2(values[defn.basic_monthly_key]),
+        comprehensive_monthly_tokens=q2(values[defn.comprehensive_monthly_key]),
         commercial_qualifying_clients=qualifying_clients,
         commercial_discount_pct=discount_pct,
         minimum_topup_tokens=min_topup,
@@ -438,7 +505,12 @@ def grant_once_registration_complimentary_tokens(
         tokens = max(0, int(tokens_override))
     else:
         configured = get_global_complimentary_tokens(slug, session=session)
-        tokens = max(0, int(configured)) if configured is not None else 0
+        if configured is not None:
+            tokens = max(0, int(configured))
+        elif defn is not None and defn.default_complimentary_tokens is not None:
+            tokens = max(0, int(defn.default_complimentary_tokens))
+        else:
+            tokens = 0
     if tokens <= 0:
         return False, 0
 

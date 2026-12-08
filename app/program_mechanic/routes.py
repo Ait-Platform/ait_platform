@@ -247,7 +247,13 @@ def communication_logs():
 @mechanic_bp.route("/mechanic/price")
 def price_page():
     from app.models.auth import AuthSubject
-    from app.enrollment.logic import get_quote_for_subject_country
+    from app.geo_service import DEFAULT_COUNTRY_CODE, list_active_countries
+    from app.program_pricing import CURRENCY_SYMBOLS
+    from app.program_mechanic.pt_pricing import (
+        pt_pricing_config,
+        resolve_pt_local_currency,
+    )
+    from app.protrade_pricing import LABELS as PROTRADE_TX_LABELS, current_prices as protrade_current_prices
 
     subject = AuthSubject.query.filter(
         db.func.lower(AuthSubject.slug) == 'mechanic').first()
@@ -255,65 +261,77 @@ def price_page():
         flash("Subject not found.", "warning")
         return redirect(url_for('public_bp.welcome'))
 
-    is_enrolled = False
-    country_code = (request.args.get("country") or "").strip().upper()
+    countries = list_active_countries(db_session=db.session)
+    valid_codes = {c["alpha2"]: c for c in countries}
 
+    is_enrolled = False
+    enrolled_cc = ""
     if current_user.is_authenticated:
         ent = db.session.execute(text("""
-            SELECT ue.country_code 
+            SELECT ue.country_code
               FROM user_enrollment ue
               JOIN auth_subject s ON s.id = ue.subject_id
              WHERE ue.user_id = :uid AND lower(s.slug) = 'mechanic'
+             ORDER BY ue.id DESC
+             LIMIT 1
         """), {"uid": current_user.id}).mappings().first()
         if ent:
             is_enrolled = True
-            if not country_code and ent["country_code"]:
-                country_code = ent["country_code"]
+            enrolled_cc = (ent["country_code"] or "").strip().upper()
 
-    if not country_code:
-        country_code = session.get("country_code", "")
+    requested_cc = (
+        request.args.get("country_code")
+        or request.args.get("country")
+        or ""
+    ).strip().upper()
+    session_cc = (session.get("country_code") or "").strip().upper()
 
-    if country_code:
-        session["country_code"] = country_code
+    if requested_cc and (not valid_codes or requested_cc in valid_codes):
+        selected_country_code = requested_cc
+    elif enrolled_cc and (not valid_codes or enrolled_cc in valid_codes):
+        selected_country_code = enrolled_cc
+    elif session_cc and (not valid_codes or session_cc in valid_codes):
+        selected_country_code = session_cc
+    else:
+        selected_country_code = DEFAULT_COUNTRY_CODE
 
-    price_ctx = {
-        "has_quote": False,
-        "price_id": None,
-        "country_code": None,
-        "local_amount": None,
-        "local_currency": None,
-        "estimated_zar": None,
-        "fx_rate": None,
-        "is_discount": False,
-    }
+    session["country_code"] = selected_country_code
 
-    if country_code:
-        row = get_quote_for_subject_country(subject.id, country_code)
-        if row:
-            price_ctx.update({
-                "price_id": row.id,
-                "country_code": row.country_code,
-                "local_amount": row.local_amount_cents,
-                "local_currency": row.local_currency,
-                "estimated_zar": row.zar_amount_cents,
-                "fx_rate": getattr(row, "fx_rate", None),
-                "is_discount": getattr(row, "is_discount", False),
-            })
-            price_ctx["has_quote"] = True
-        else:
-            flash("No pricing found for that country yet.", "warning")
+    pt_currency = resolve_pt_local_currency(
+        country_code=selected_country_code,
+        session=db.session,
+    )
+    pt_pricing = pt_pricing_config(session=db.session).to_dict(
+        currency_code=pt_currency["currency_code"]
+    )
 
-    from app.utils.country import get_active_countries
-    countries = get_active_countries()
+    if not countries:
+        countries = [{
+            "alpha2": selected_country_code,
+            "name": "South Africa" if selected_country_code == "ZA" else selected_country_code,
+            "currency": pt_currency["currency_code"] or "ZAR",
+        }]
 
-    quote_cents = 1000
-    invoice_cents = 1000
-    
-    from app.models.billing import TokenTariff
-    schedule_tariff = TokenTariff.query.filter_by(program_slug='mechanic', action_name='generate_schedule').first()
-    schedule_tokens = schedule_tariff.base_token_cost if schedule_tariff else 10
+    # Current transaction tariffs remain applicable while PT monthly subscription activation is OFF.
+    tx_values = protrade_current_prices()
+    current_transaction_charges = [
+        {"key": key, "label": label, "tokens": int(tx_values["tokens"].get(key, 0))}
+        for key, label in PROTRADE_TX_LABELS.items()
+    ]
+    pt_subscription_active = False
 
-    return render_template("program_mechanic/price.html", price=price_ctx, subject=subject, countries=countries, quote_cents=quote_cents, invoice_cents=invoice_cents, is_enrolled=is_enrolled, schedule_tokens=schedule_tokens)
+    return render_template(
+        "program_mechanic/price.html",
+        subject=subject,
+        countries=countries,
+        selected_country_code=selected_country_code,
+        pt_pricing=pt_pricing,
+        pt_currency=pt_currency,
+        currency_symbols_map=CURRENCY_SYMBOLS,
+        is_enrolled=is_enrolled,
+        pt_subscription_active=pt_subscription_active,
+        current_transaction_charges=current_transaction_charges,
+    )
 
 
 @mechanic_bp.route("/mechanic/mock_bill")

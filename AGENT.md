@@ -4328,3 +4328,25 @@ Completed starting from `8438607a` (**zero application feature changes, zero dat
 3. **Never delete valid tests merely because they fail:** Investigate every failure honestly; separate genuine application bugs from stale synthetic stubs or formally retired workflows before making any test edit.
 4. **Preserve shared base fixtures cleanly:** Before deleting any test file, check reverse imports across `tests/` and decouple active subclasses onto a retained base fixture.
 5. **Use `scripts/run_regression.py` as the permanent single runner:** Always run focused suites during development (`--files ...`), programme + shared groups (`--groups A B C D --workers 2`) at programme completion, and keep local PostgreSQL (`localhost/ait_local_db`) strictly isolated via `pg_temp`.
+
+
+## ProTrade Monthly Subscriptions & Franchisee Integration — Stage 1 Complete - 8 December 2026
+
+Completed starting from `2a039af5` (**no production migrations executed; both PT billing activation switches remain OFF; PM remains closed and unchanged**):
+- **Retired Obsolete Unguarded Debug Routes (`app/program_mechanic/routes.py`):**
+  - Permanently removed `/mechanic/debug_graham`, `/mechanic/fix_quotes`, and `/mechanic/fix_wallet`. Verified absent from `mechanic_bp` URL map and returning `404` for both unauthenticated and authenticated requests (GET and POST).
+- **Independent Business Identity Migration (`migrations/versions/protrade_business_identity_023.py`):**
+  - Additive, non-destructive PostgreSQL migration (online guard + lock/statement timeouts; **not executed on production**) creating `protrade_business` (`id`, `user_id`, `business_name`, `registration_number`, `tax_number`, `contact_email`, `contact_phone`, `is_archived`, `created_at`, `updated_at`) and nullable `mech_shops.business_id` FK (`ON DELETE RESTRICT`).
+  - Performs a conservative 1-to-1 backfill for every existing `mech_shops` row without auto-merging similar business names, preserving every existing shop, debtor, quote, invoice, SOA, and financial record untouched.
+  - Guarded `downgrade()` refuses destructive rollback if any `protrade_business` groups multiple shops.
+  - Zero-downtime compatibility: `ProTradeBusiness` added to `app/models/mechanic.py`; `mech_shops.business_id` is read/written only when `business_identity_schema_ready()` detects migration `023`, so existing deployments and pre-migration schemas continue running cleanly without `UndefinedColumn` errors.
+- **Stage 1 Classification & Shop Grouping (`app/program_mechanic/pt_pricing.py`, `app/program_mechanic/routes.py`, `templates/program_mechanic/dashboard.html`):**
+  - Canonical `program_slug = 'mechanic'` (matching `auth_subject`, `franchise_enabled_mechanic`, and `universal_signup_bonus`).
+  - Reuses shared `TierTariffConfig` & `TierTariffConfig.allocate_commercial_charges()` (`app/program_pricing.py`) and `get_user_franchise_eligibility()` (`app/franchisees.py`) — zero duplicate wallet, discount, or Franchisee logic.
+  - Independent business grouping: multiple trades or branches explicitly linked to the same `protrade_business` count as **1 independent client**; unrelated businesses with similar names stay separate; debtors never count as subscription clients; strict `user_id` isolation enforced on shop-to-business linking.
+  - **Active BOQ Comprehensive rule:** Comprehensive (`75` tokens/month default) is determined strictly by **active BOQ functionality** (at least one active shop under the business with `trade == 'boq'`), **not** historical BOQ quotes or documents; non-BOQ businesses classify as Basic (`50` tokens/month default).
+  - Exact Decimal Franchisee Commercial Growth Incentive verified for all 7 approved portfolio examples (`1 Basic -> 50`, `2 Basic -> 100`, `3 Basic -> 75`, `2 Basic + 1 Comprehensive -> 87.50`, `3 Comprehensive -> 112.50`, `4 Basic -> 100`, `100 Basic -> 2,500`), with ordinary users and suspended/disabled Franchisees paying `100%`.
+  - Shop Setup modal (`dashboard.html`) and `onboarding_process()` support explicitly registering a brand-new independent business (even in an already-used trade) or linking an additional trade/branch to an existing owned business without altering legacy shop edit flows.
+- **Approved for Stage 3 (not yet implemented):** `protrade_subscription_documents_024.py` (widening `protrade_document` for `tokens = 0, token_transaction_id = NULL` subscription-mode SOAs and BOQ sections).
+- **Focused Stage 1 Verification (`19/19 PASS` via `scripts/run_regression.py`):**
+  - `tests/test_protrade_business_identity.py` (`8/8 PASS`), `tests/test_protrade_shop_register.py` (`5/5 PASS`), `tests/test_pm_commercial_growth_incentive.py` (`6/6 PASS`).

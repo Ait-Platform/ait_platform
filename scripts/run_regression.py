@@ -145,6 +145,7 @@ GROUP_E_FILES = [
     "tests/test_protrade_mechanic_quotes.py",
     "tests/test_protrade_quote_invoice_register.py",
     "tests/test_protrade_boq_catalogue.py",
+    "tests/test_protrade_business_identity.py",
     "tests/test_protrade_document_tokens.py",
     "tests/test_protrade_pricing.py",
     "tests/test_protrade_output.py",

@@ -103,12 +103,20 @@ def shop_register_rows(user_id):
         MechShop.business_name.isnot(None),
         MechShop.business_name != ''
     ).order_by(MechShop.created_at.desc(), MechShop.id.desc()).all()
+    biz_map = {}
+    try:
+        from app.program_mechanic.pt_pricing import get_shop_business_map
+        biz_map = get_shop_business_map(user_id, session=db.session)
+    except Exception:
+        biz_map = {}
     return [{
         'shop': shop,
         'contact': ' | '.join(p for p in (shop.phone, shop.email) if p),
         'service': dict(AVAILABLE_TRADES).get(shop.trade, shop.trade or 'General Mechanic'),
         'status': 'Saved shop',
         'status_badge_class': 'bg-emerald-100 text-emerald-800',
+        'business_id': biz_map.get(shop.id, {}).get('business_id'),
+        'business_group_name': biz_map.get(shop.id, {}).get('business_name'),
     } for shop in shops if shop.business_name.strip()]
 
 
@@ -197,51 +205,6 @@ def get_active_shop(user_id, trade=None, shop_id=None):
     return MechShop.query.filter_by(user_id=user_id).first()
 
 
-@mechanic_bp.route("/mechanic/debug_graham", methods=["GET"])
-@login_required
-def debug_graham():
-    from app.models.mechanic import MechClient, MechJobCard
-    clients = MechClient.query.all()
-    output = "CLIENTS:<br>"
-    for c in clients:
-        output += f"ID: {c.id}, Name: {c.name}, UserID: {c.user_id}<br>"
-    
-    jobs = MechJobCard.query.all()
-    output += "<br>JOBS:<br>"
-    for j in jobs:
-        output += f"ID: {j.id}, Job#: {j.job_number}, VehicleID: {j.vehicle_id}, Status: {j.status}<br>"
-        
-    return output
-
-
-@mechanic_bp.route("/mechanic/fix_quotes", methods=["GET"])
-@login_required
-def fix_quotes():
-    from app.models.mechanic import MechClient
-    clients = MechClient.query.all()
-    count = 0
-    for c in clients:
-        c.user_id = current_user.id
-        count += 1
-    db.session.commit()
-    flash(f"Successfully recovered and linked {count} clients/quotes to your account!", "success")
-    return redirect(url_for('mechanic_bp.mechanic_dashboard'))
-
-@mechanic_bp.route("/mechanic/fix_wallet", methods=["GET"])
-@login_required
-def fix_wallet():
-    from app.models.auth import AitTokenWallet, AitTokenTransaction
-    wallet = AitTokenWallet.query.filter_by(user_id=current_user.id).first()
-    if not wallet:
-        wallet = AitTokenWallet(user_id=current_user.id, balance=0)
-        db.session.add(wallet)
-        db.session.flush()
-    wallet.balance += 200
-    tx = AitTokenTransaction(wallet_id=wallet.id, amount=200, description="Manual fix for missing Render tokens")
-    db.session.add(tx)
-    db.session.commit()
-    flash("200 Tokens injected successfully into Render DB!", "success")
-    return redirect(url_for('mechanic_bp.mechanic_dashboard'))
 from app.models.mechanic import MechClient, MechVehicle, MechJobCard, MechInvoice
 from datetime import datetime, timedelta
 import os
@@ -579,6 +542,22 @@ def mechanic_dashboard():
     from app.models.auth import AitTokenWallet
     wallet = AitTokenWallet.query.filter_by(user_id=current_user.id).first()
 
+    business_identity_ready = False
+    user_businesses = []
+    shop_business_map = {}
+    try:
+        from app.program_mechanic.pt_pricing import (
+            business_identity_schema_ready,
+            get_shop_business_map,
+            list_user_businesses,
+        )
+        business_identity_ready = business_identity_schema_ready(db.session)
+        if business_identity_ready:
+            user_businesses = list_user_businesses(current_user.id, session=db.session)
+            shop_business_map = get_shop_business_map(current_user.id, session=db.session)
+    except Exception:
+        business_identity_ready = False
+
     return render_template("program_mechanic/dashboard.html",
                            job_cards=job_cards,
                            draft_shop=draft_shop,
@@ -590,7 +569,10 @@ def mechanic_dashboard():
                            current_trade=current_trade,
                            active_trade_name=registered_trade_name(active_shop),
                            shops_by_trade=shops_by_trade,
-                           user_shops=user_shops)
+                           user_shops=user_shops,
+                           business_identity_ready=business_identity_ready,
+                           user_businesses=user_businesses,
+                           shop_business_map=shop_business_map)
 
 
 @mechanic_bp.route("/mechanic/client/<int:client_id>", methods=["GET"])
@@ -660,22 +642,36 @@ def onboarding_start():
 @mechanic_bp.route("/mechanic/onboarding/process", methods=["POST"])
 @login_required
 def onboarding_process():
+    from flask import abort
     trade = (request.form.get("trade") or session.get("active_trade") or "mechanic").strip()
+    business_mode = (request.form.get("business_mode") or "").strip().lower()
+    raw_business_id = (request.form.get("business_id") or "").strip()
+    target_business_id = None
+    if business_mode == "existing" or raw_business_id:
+        if raw_business_id:
+            try:
+                target_business_id = int(raw_business_id)
+            except (TypeError, ValueError):
+                abort(400, description="Select a valid independent business.")
+        elif business_mode == "existing":
+            abort(400, description="Select an existing independent business to link this shop to.")
+    create_new_business = business_mode == "new"
 
-    # An edited register row must keep its identity and owner. Switching trade
-    # in setup retains the existing per-trade creation/selection behavior.
+    # An edited register row keeps its identity and owner. Explicit business_mode='new'
+    # creates a separate independent business/shop even if another business already uses
+    # the same trade. Explicit business_mode='existing' links an additional trade/branch
+    # under an existing owned independent business without creating a duplicate client.
     shop = None
     shop_id = request.form.get("shop_id", type=int)
-    if request.form.get("shop_id"):
-        from flask import abort
+    if request.form.get("shop_id") and not create_new_business:
         selected = MechShop.query.filter_by(id=shop_id, user_id=current_user.id).first()
         if not selected:
             abort(404)
         if (selected.trade or 'mechanic') == trade:
             shop = selected
-    if not shop:
+    if not shop and not create_new_business and target_business_id is None:
         shop = MechShop.query.filter_by(user_id=current_user.id, trade=trade).first()
-    if not shop:
+    if not shop and not create_new_business and target_business_id is None:
         shop = MechShop.query.filter(
             MechShop.user_id == current_user.id,
             (MechShop.trade.is_(None)) | (MechShop.trade == '')
@@ -693,6 +689,8 @@ def onboarding_process():
     shop.address = request.form.get("address")
     shop.phone = request.form.get("phone")
     shop.email = request.form.get("email")
+    if "registration_number" in request.form:
+        shop.registration_number = (request.form.get("registration_number") or "").strip() or None
     shop.tax_number = request.form.get("tax_number")
 
     if request.form.get('vat_registered') in ('yes','no'):
@@ -700,7 +698,6 @@ def onboarding_process():
     from app.protrade_vat import rate_for,vat_number,today
     if shop.vat_registered:
         if not vat_number(shop.tax_number):
-            from flask import abort
             db.session.rollback();abort(400,description='Enter a valid VAT registration number starting with 4 (10 digits).')
         shop.vat_rate=float(rate_for(today()).rate)
     elif shop.vat_registered is False:
@@ -746,6 +743,29 @@ def onboarding_process():
         shop.use_custom_letterhead = True
     else:
         shop.use_custom_letterhead = False
+
+    db.session.flush()
+    try:
+        from app.program_mechanic.pt_pricing import (
+            business_identity_schema_ready,
+            create_or_link_shop_business,
+        )
+        if business_identity_schema_ready(db.session):
+            create_or_link_shop_business(
+                user_id=current_user.id,
+                shop_id=shop.id,
+                business_name=shop.business_name,
+                registration_number=getattr(shop, "registration_number", None),
+                tax_number=shop.tax_number,
+                contact_email=shop.email,
+                contact_phone=shop.phone,
+                target_business_id=target_business_id,
+                create_new_business=create_new_business,
+                session=db.session,
+            )
+    except LookupError as exc:
+        db.session.rollback()
+        abort(404, description=str(exc))
 
     db.session.commit()
 

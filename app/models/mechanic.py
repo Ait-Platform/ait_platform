@@ -1,5 +1,37 @@
 from app.extensions import db
-from datetime import datetime
+from datetime import datetime, timezone
+
+
+class ProTradeBusiness(db.Model):
+    """Explicit independent business client identity for ProTrade.
+
+    One independent business constitutes one subscription client regardless of how many
+    trades or branches (``mech_shops``) are explicitly linked to it.
+    """
+    __tablename__ = 'protrade_business'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='RESTRICT'), nullable=False)
+    business_name = db.Column(db.String(150), nullable=False)
+    registration_number = db.Column(db.String(100), nullable=True)
+    tax_number = db.Column(db.String(100), nullable=True)
+    contact_email = db.Column(db.String(150), nullable=True)
+    contact_phone = db.Column(db.String(50), nullable=True)
+    is_archived = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+    __table_args__ = (
+        db.CheckConstraint('length(trim(business_name)) > 0', name='ck_protrade_business_name'),
+    )
 
 
 class MechShop(db.Model):

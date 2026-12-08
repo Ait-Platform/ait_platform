@@ -125,6 +125,19 @@ class UtilitiesOutputTests(fixture.StatementFilterTests):
         self.assertEqual(tree.xpath('//form[@id="output-filters"]//select/@name'),['source','report','item_id','recipient_id'])
         self.assertEqual(tree.xpath('//form[@id="output-filters"]//input[@type="date"]/@name'),['date_from','date_to'])
 
+    def test_cross_month_corrected_reconciliation_date_reflects_in_output(self):
+        self.assertEqual(self.bill(statement_date='2026-12-07',due_date='2026-12-17',arrears='111.11',balance='222.22',due='333.33').status_code,302)
+        row=self.session.execute(text("SELECT * FROM bil_municipal_statement WHERE account_id=1 AND period='2026-12'")).mappings().one()
+        form=self.capture_form(self.statements_url+'?edit='+str(row['id']));form.pop('csrf_token')
+        form.update(statement_date='2026-11-30')
+        self.assertEqual(self.capture_post(self.statements_url,**form).status_code,302)
+        nov=self.preview('reconciliation','1','2026-11-01','2026-11-30')
+        self.assertEqual(nov.status_code,200,nov.text)
+        self.assertIn('2026-11-30',nov.text);self.assertIn('R222.22',nov.text)
+        dec=self.preview('reconciliation','1','2026-12-01','2026-12-31')
+        self.assertEqual(dec.status_code,200,dec.text)
+        self.assertNotIn('2026-12-07',dec.text);self.assertIn('No records match this report.',dec.text)
+
     def test_browser_print_email_controls_and_dirty_filter_protection(self):
         from playwright.sync_api import sync_playwright
         page=self.preview()

@@ -238,7 +238,6 @@ def save_statement(p,form):
         old=db.session.execute(text('SELECT * FROM bil_municipal_statement WHERE id=:r AND account_id=:a FOR UPDATE'),values).mappings().first()
         if not old:abort(404)
         if str(old['version'])!=form.get('version'):abort(409,description='Statement changed. Reopen Edit; entered values are preserved below.')
-        if old['period']!=values['period']:abort(409,description='Keep this statement in its original billing month. Capture a separate record for another month.')
     duplicate=db.session.execute(text('SELECT * FROM bil_municipal_statement WHERE account_id=:a AND period=:period AND (:r IS NULL OR id<>:r)'),values).mappings().first()
     if duplicate:
         if not record_id and all(duplicate[k]==values[k] for k in ('arrears','balance','due','due_date')) and duplicate['statement_date']==statement_date:return duplicate['id']

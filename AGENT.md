@@ -4260,3 +4260,14 @@ Completed starting from `645b193a` (**zero database migrations; both `pm_monthly
   - **Group E — PT Compatibility:** **88 / 104 PASS**, 16 FAIL, 0 SKIP, 0 BLOCKED (`71.7s`; fixed `test_protrade_pricing.py` admin guard; remaining 16 are 1 Windows WeasyPrint GTK3 blocker in `test_protrade_document_tokens.py` + 15 verified pre-existing PT UI/fixture items — zero PM regressions).
   - **Group F — Other Programmes:** **54 / 68 PASS**, 14 FAIL, 0 SKIP, 0 BLOCKED (`11.8s`; fixed `test_budget_bridge_and_wallet.py` 11/11, `test_budget_output_and_navigation.py` 11/11, `test_sace_entry.py` 4/4, LOSS 28/28; remaining 14 are verified pre-existing Reading viewer CSS border checks in `test_reading_application_viewer.py` — zero PM regressions).
 - **Preserved on HOLD:** Production PM Monthly Billing Activation (**OFF**), Franchisee Client Billing Activation (**OFF**), first unattended overnight `00:15 SAST` Render Cron verification, PT commercial redesign, BOQ, RCM, Folder Management, Cloudflare R2 migration, Render persistent disk removal, and Paystack/Zoho changes.
+
+
+## MAR Edit Reconciliation Cross-Month Statement Date Correction - 8 December 2026
+
+Completed starting from `d78311cd` (**zero database migrations; both billing activation switches remain OFF**):
+- **Cross-Month Statement Date Editing (`app/program_billing/utilities_capture.py`):**
+  - Removed the artificial `old['period'] != values['period']` HTTP `409` block in `save_statement()`, allowing legitimate statement date corrections across billing months in **Edit Reconciliation** (e.g., correcting a mistakenly captured `2026-12-07` statement to `2026-11-30`).
+  - Automatically updates `bil_municipal_statement.period` (`statement_date.strftime('%Y-%m')`) while updating the existing record in place (`WHERE id = :r`), preserving the record ID, `account_id`, amounts (`arrears`, `balance`, `due`), `due_date`, optimistic-lock `version` increment, `bil_utilities_capture_audit` trail, and append-only `bil_muni_payment` payment history.
+  - Retained duplicate `(account_id, period)` validation (`409` on edit conflict plus PostgreSQL unique constraint) and confirmed **View Register** (`statements(p)`) and **Output** (`utilities_output.py` / `metro_reconciliation`) immediately reflect the corrected date and billing month.
+- **Focused MAR Verification (`39/39 PASS` via `scripts/run_regression.py`):**
+  - `tests/test_pm_utilities_capture.py` (`12/12`), `tests/test_pm_reconciliation_payments.py` (`10/10`), `tests/test_pm_mar_layout.py` (`5/5`), `tests/test_pm_mar_bulk_review.py` (`1/1`), `tests/test_pm_utilities_output.py` (`11/11`).

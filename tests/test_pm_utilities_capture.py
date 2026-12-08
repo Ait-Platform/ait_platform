@@ -157,16 +157,56 @@ class UtilitiesCaptureTests(fixture.MunicipalAccountsTests):
         data=dict(csrf_token=self.csrf,account_number='OWNER-TEST',owner_name='Foreign Owner',water_number='OWNER-W',water_opening_reading='0',water_opening_date='2026-01-01')
         self.assertEqual(self.client.post(self.accounts_url,data=data,headers=self.headers).status_code,400)
         data['owner_name']='Almond Owner';self.assertEqual(self.client.post(self.accounts_url,data=data,headers=self.headers).status_code,302)
-    def test_monthly_unique_constraint_and_historical_period_cannot_be_moved(self):
+    def test_cross_month_statement_date_correction_and_duplicate_validation(self):
         from sqlalchemy.exc import IntegrityError
-        self.assertEqual(self.bill().status_code,302)
-        row=self.session.execute(text('SELECT * FROM bil_municipal_statement')).mappings().one()
-        data=self.capture_form(self.statements_url+'?edit='+str(row['id']));data.pop('csrf_token');data.update(statement_date='2026-10-01',due_date='2026-10-07')
-        self.assertEqual(self.capture_post(self.statements_url,**data).status_code,409)
+        self.session.execute(text('CREATE TEMP TABLE bil_muni_payment(id integer PRIMARY KEY,account_id integer,month text,amount numeric(18,2))'))
+        self.session.execute(text("INSERT INTO bil_muni_payment VALUES(1,1,'2026-11',150.00),(2,1,'2026-12',250.00)"));self.session.commit();self.conn.commit()
+        payments_before=list(self.session.execute(text('SELECT * FROM bil_muni_payment ORDER BY id')))
+
+        # Capture statement with mistakenly entered date 7 December 2026
+        self.assertEqual(self.bill(statement_date='2026-12-07',due_date='2026-12-17').status_code,302)
+        original=self.session.execute(text('SELECT * FROM bil_municipal_statement')).mappings().one()
+        self.assertEqual(original['period'],'2026-12')
+
+        # Correct statement date across billing months to 30 November 2026
+        data=self.capture_form(self.statements_url+'?edit='+str(original['id']));data.pop('csrf_token')
+        data.update(statement_date='2026-11-30')
+        response=self.capture_post(self.statements_url,**data)
+        self.assertEqual(response.status_code,302,response.text)
+
+        # Preserve record ID, account, amounts, due date and payment history; update date & period
+        updated=self.session.execute(text('SELECT * FROM bil_municipal_statement')).mappings().one()
+        self.assertEqual(updated['id'],original['id'])
+        self.assertEqual(updated['account_id'],original['account_id'])
+        self.assertEqual(updated['statement_date'].isoformat(),'2026-11-30')
+        self.assertEqual(updated['period'],'2026-11')
+        self.assertEqual(updated['arrears'],original['arrears'])
+        self.assertEqual(updated['balance'],original['balance'])
+        self.assertEqual(updated['due'],original['due'])
+        self.assertEqual(updated['due_date'],original['due_date'])
+        self.assertEqual(updated['version'],original['version']+1)
+        self.assertEqual(list(self.session.execute(text('SELECT * FROM bil_muni_payment ORDER BY id'))),payments_before)
+
+        # View Register reflects the corrected date and November payment allocation
+        register=self.client.get(self.statements_url+'?workspace=register',headers=self.headers)
+        self.assertEqual(register.status_code,200,register.text)
+        self.assertIn('2026-11-30',register.text)
+        self.assertNotIn('2026-12-07',register.text)
+        self.assertIn('R150.00',register.text)
+
+        # Duplicate account/month validation remains enforced on edit and at DB unique constraint level
+        self.assertEqual(self.bill(statement_date='2026-10-28',due_date='2026-11-07').status_code,302)
+        oct_row=self.session.execute(text("SELECT * FROM bil_municipal_statement WHERE period='2026-10'")).mappings().one()
+        conflict_form=self.capture_form(self.statements_url+'?edit='+str(oct_row['id']));conflict_form.pop('csrf_token')
+        conflict_form.update(statement_date='2026-11-15',due_date='2026-11-25')
+        conflict=self.capture_post(self.statements_url,**conflict_form)
+        self.assertEqual(conflict.status_code,409)
+        self.assertIn('already exists for this account and billing month',conflict.text)
+        self.assertEqual(self.session.execute(text('SELECT period FROM bil_municipal_statement WHERE id=:id'),dict(id=oct_row['id'])).scalar(),'2026-10')
         with self.assertRaises(IntegrityError):
             with self.session.begin_nested():
-                self.session.execute(text("INSERT INTO bil_municipal_statement(account_id,period,statement_date,arrears,balance,due,due_date) VALUES(1,'2026-09','2026-09-28',1,1,1,'2026-10-07')"))
-        self.assertEqual(self.session.execute(text('SELECT count(*) FROM bil_municipal_statement')).scalar(),1)
+                self.session.execute(text("INSERT INTO bil_municipal_statement(account_id,period,statement_date,arrears,balance,due,due_date) VALUES(1,'2026-11','2026-11-28',1,1,1,'2026-12-07')"))
+        self.assertEqual(self.session.execute(text('SELECT count(*) FROM bil_municipal_statement')).scalar(),2)
 
     def test_migration_unavailable_message_is_plain_and_save_is_disabled(self):
         with patch.object(self.capture,'available',return_value=False):

@@ -230,6 +230,73 @@ def inject_currency():
     return dict(currency_sym='R ')
 
 
+@mechanic_bp.before_request
+def enforce_pt_subscription_readonly_guard():
+    """Server-side read-only enforcement when a ProTrade subscription is suspended.
+
+    Retains full read access to existing shops, debtors, Price Lists, quotations, invoices,
+    statements, BOQs, Preview, Print, Download, Wallet, and Purchase Tokens.
+    Blocks operational data creation and modification strictly at the server level when
+    status is ``suspended`` and global PT monthly billing is ON.
+    """
+    from flask import jsonify
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    if not current_user or not getattr(current_user, "is_authenticated", False):
+        return None
+
+    ep = request.endpoint or ""
+    if ep in (
+        "mechanic_bp.about",
+        "mechanic_bp.price_page",
+        "mechanic_bp.protrade_pricing",
+        "mechanic_bp.protrade_vat_settings",
+        "mechanic_bp.boq_preparation_report",
+    ):
+        return None
+
+    # Allow strictly read-only preview/print/download paths if ever invoked via POST
+    path_lower = (request.path or "").lower()
+    readonly_segments = ("/preview", "/download", "/pdf", "/print")
+    mutating_segments = ("/save", "/create", "/delete", "/post", "/update", "/edit", "/add", "/remove", "/archive", "/generate", "/invoice")
+    if any(seg in path_lower for seg in readonly_segments) and not any(mut in path_lower for mut in mutating_segments):
+        return None
+
+    try:
+        from app.program_subscriptions import get_pt_subscription_state, is_pt_monthly_billing_enabled
+        if not is_pt_monthly_billing_enabled(session=db.session):
+            return None
+        st = get_pt_subscription_state(int(current_user.id), evaluate_due=True, session=db.session)
+    except Exception:
+        return None
+
+    if not st.get("is_read_only"):
+        return None
+
+    msg = (
+        f"Monthly subscription due — your ProTrade workspace is currently read-only. "
+        f"Required: {st['required_tariff_display']} tokens. "
+        f"Available: {st['available_balance_display']} tokens. "
+        f"Shortfall: {st['shortfall_display']} tokens. "
+        f"Purchase tokens in your Token Wallet to restore full access."
+    )
+    wants_json = request.is_json or (
+        "application/json" in (request.headers.get("Accept") or "")
+        and "text/html" not in (request.headers.get("Accept") or "")
+    )
+    if wants_json:
+        return jsonify({
+            "error": "subscription_suspended_readonly",
+            "message": msg,
+            "required_tokens": str(st["required_tariff"]),
+            "available_tokens": str(st["available_balance"]),
+            "shortfall_tokens": str(st["shortfall"]),
+            "wallet_url": url_for("payment_bp.wallet_topup", subject_slug="mechanic"),
+        }), 402
+    flash(msg, "warning")
+    return redirect(url_for("payment_bp.wallet_topup", subject_slug="mechanic"))
+
+
 @mechanic_bp.route("/mechanic/about")
 def about():
     return render_template("program_mechanic/about.html")
@@ -319,6 +386,11 @@ def price_page():
         for key, label in PROTRADE_TX_LABELS.items()
     ]
     pt_subscription_active = False
+    try:
+        from app.program_subscriptions import is_pt_monthly_billing_enabled
+        pt_subscription_active = bool(is_pt_monthly_billing_enabled(session=db.session))
+    except Exception:
+        pt_subscription_active = False
 
     return render_template(
         "program_mechanic/price.html",
@@ -576,11 +648,28 @@ def mechanic_dashboard():
     except Exception:
         business_identity_ready = False
 
+    pt_subscription = None
+    try:
+        from app.program_subscriptions import get_pt_subscription_state
+        pt_subscription = get_pt_subscription_state(
+            int(current_user.id),
+            evaluate_due=True,
+            session=db.session,
+        )
+        wallet = AitTokenWallet.query.filter_by(user_id=current_user.id).first()
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        pt_subscription = None
+
     return render_template("program_mechanic/dashboard.html",
                            job_cards=job_cards,
                            draft_shop=draft_shop,
                            active_shop=active_shop,
                            wallet=wallet,
+                           pt_subscription=pt_subscription,
                            clients=client_rows,
                            client_rows=client_rows,
                            available_trades=AVAILABLE_TRADES,
@@ -786,6 +875,36 @@ def onboarding_process():
         abort(404, description=str(exc))
 
     db.session.commit()
+
+    # Commence ProTrade monthly subscription on first qualifying independent business
+    # (no-op when global PT monthly billing activation is OFF).
+    try:
+        from app.program_subscriptions import commence_pt_subscription_on_first_business
+        from app.program_pricing import format_tokens
+        sub_res = commence_pt_subscription_on_first_business(int(current_user.id), session=db.session)
+        outcome = (sub_res or {}).get("outcome")
+        if outcome == "paid":
+            flash(
+                f"ProTrade monthly subscription activated ({sub_res['classification_label']}: "
+                f"{format_tokens(sub_res['tariff_tokens'])} tokens deducted; next renewal "
+                f"{sub_res['period_end'].strftime('%d %b %Y')}).",
+                "info",
+            )
+        elif outcome == "grace_period":
+            flash(
+                f"ProTrade monthly subscription due ({format_tokens(sub_res['required_tokens'])} tokens required, "
+                f"{format_tokens(sub_res['available_tokens'])} available). 7-day grace period active until "
+                f"{sub_res['grace_until'].strftime('%d %b %Y')}.",
+                "warning",
+            )
+        elif outcome == "already_commenced" and sub_res.get("tariff_changed"):
+            flash(
+                f"Portfolio update recorded: {sub_res['upcoming_classification_label']} "
+                f"({format_tokens(sub_res['upcoming_tariff'])} tokens/month) will apply at your next renewal.",
+                "info",
+            )
+    except Exception:
+        pass
 
     # Track selected trade & profile in session
     session["active_trade"] = trade
@@ -2816,29 +2935,37 @@ def generate_debtors_schedule():
     from app.models.billing import TokenTariff
     from datetime import datetime
     
-    wallet = AitTokenWallet.query.filter_by(user_id=current_user.id).first()
-    
-    tariff = TokenTariff.query.filter_by(program_slug='mechanic', action_name='generate_schedule').first()
-    if not tariff:
-        tariff = TokenTariff(program_slug='mechanic', action_name='generate_schedule', base_token_cost=10)
-        db.session.add(tariff)
+    covered_by_subscription = False
+    try:
+        from app.program_subscriptions import pt_activity_covered_by_subscription
+        covered_by_subscription = bool(pt_activity_covered_by_subscription(int(current_user.id), session=db.session))
+    except Exception:
+        covered_by_subscription = False
+
+    if not covered_by_subscription:
+        wallet = AitTokenWallet.query.filter_by(user_id=current_user.id).populate_existing().with_for_update().first()
+
+        tariff = TokenTariff.query.filter_by(program_slug='mechanic', action_name='generate_schedule').first()
+        if not tariff:
+            tariff = TokenTariff(program_slug='mechanic', action_name='generate_schedule', base_token_cost=10)
+            db.session.add(tariff)
+            db.session.commit()
+
+        token_cost = tariff.base_token_cost
+
+        if not wallet or wallet.balance < token_cost:
+            flash(f"You need {token_cost} tokens to generate a Debtors Schedule.", "error")
+            return redirect(url_for("payment_bp.wallet_topup", subject_slug="mechanic"))
+
+        # Deduct tokens
+        wallet.balance -= token_cost
+        txn = AitTokenTransaction(
+            wallet_id=wallet.id,
+            amount=-token_cost,
+            description="Generated Debtors Schedule (Balance Sheet)"
+        )
+        db.session.add(txn)
         db.session.commit()
-        
-    token_cost = tariff.base_token_cost
-    
-    if not wallet or wallet.balance < token_cost:
-        flash(f"You need {token_cost} tokens to generate a Debtors Schedule.", "error")
-        return redirect(url_for("payment_bp.wallet_topup", subject_slug="mechanic"))
-        
-    # Deduct tokens
-    wallet.balance -= token_cost
-    txn = AitTokenTransaction(
-        wallet_id=wallet.id,
-        amount=-token_cost,
-        description="Generated Debtors Schedule (Balance Sheet)"
-    )
-    db.session.add(txn)
-    db.session.commit()
     
     start_date_str = request.form.get('start_date', '')
     end_date_str = request.form.get('end_date', '')
@@ -2871,6 +2998,7 @@ def generate_debtors_schedule():
                 total_owed += d.current_balance
                 
     except Exception as e:
+        db.session.rollback()
         debtors = []
         total_owed = 0
         

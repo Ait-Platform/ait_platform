@@ -33,9 +33,10 @@ import json
 import logging
 import os
 import threading
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -46,6 +47,12 @@ from app.program_billing.pm_pricing import (
     classify_manager_portfolio,
     pm_pricing_config,
     wallet_supports_fractional_tokens,
+)
+from app.program_mechanic.pt_pricing import (
+    PT_PROGRAM_LABEL,
+    PT_PROGRAM_SLUG,
+    classify_pt_operator_portfolio,
+    pt_pricing_config,
 )
 from app.program_pricing import format_tokens, q2
 
@@ -65,13 +72,16 @@ REMINDER_LEAD_DAYS = 7
 CONTROL_SETTINGS_KEY = "pm_monthly_subscription_control"
 SCHEDULE_STATUS_SETTINGS_KEY = "pm_monthly_subscription_schedule_status"
 SWEEP_ADVISORY_LOCK_KEY = "ait_pm_monthly_subscription_sweep"
+PT_CONTROL_SETTINGS_KEY = "pt_monthly_subscription_control"
+PT_SCHEDULE_STATUS_SETTINGS_KEY = "pt_monthly_subscription_schedule_status"
+PT_SWEEP_ADVISORY_LOCK_KEY = "ait_pt_monthly_subscription_sweep"
 SCHEDULE_UTC_CRON = "15 22 * * *"
 SCHEDULE_SAST_DISPLAY = "00:15 SAST (daily)"
 SCHEDULE_UTC_DISPLAY = "22:15 UTC (preceding day)"
 
 _SWEEP_THREAD_LOCK = threading.Lock()
 
-ACTIVE_SUBSCRIPTION_PROGRAMMES = frozenset({PM_PROGRAM_SLUG})
+ACTIVE_SUBSCRIPTION_PROGRAMMES = frozenset({PM_PROGRAM_SLUG, PT_PROGRAM_SLUG})
 
 STATUS_LABELS = {
     "not_commenced": "Not Commenced",
@@ -79,6 +89,44 @@ STATUS_LABELS = {
     "grace_period": "Grace Period",
     "suspended": "Suspended (Read-Only)",
 }
+
+
+@dataclass(frozen=True)
+class ProgrammeSubscriptionAdapter:
+    """Programme-specific adapter plugged into the shared AIT monthly subscription engine."""
+
+    program_slug: str
+    program_label: str
+    control_settings_key: str
+    schedule_status_settings_key: str
+    sweep_advisory_lock_key: str
+    qualifying_entity_label: str
+    classify_portfolio: Callable[..., dict]
+    load_pricing_config: Callable[..., Any]
+    active_user_ids: Callable[..., List[int]]
+    has_qualifying_entities: Callable[[dict], bool]
+    schema_ready_check: Callable[[Any], bool]
+    wallet_description_prefix: str = ""
+    post_franchise_charges: bool = False
+
+
+_SUBSCRIPTION_ADAPTERS: Dict[str, ProgrammeSubscriptionAdapter] = {}
+
+
+def register_subscription_adapter(adapter: ProgrammeSubscriptionAdapter) -> None:
+    _SUBSCRIPTION_ADAPTERS[adapter.program_slug] = adapter
+
+
+def get_subscription_adapter(program_slug: str) -> ProgrammeSubscriptionAdapter:
+    slug = (program_slug or "").strip().lower()
+    adapter = _SUBSCRIPTION_ADAPTERS.get(slug)
+    if adapter is None:
+        raise ValueError(f"Unregistered subscription programme: {program_slug}")
+    return adapter
+
+
+def registered_subscription_programmes() -> Tuple[str, ...]:
+    return tuple(_SUBSCRIPTION_ADAPTERS.keys())
 
 
 def billing_tz():
@@ -137,20 +185,175 @@ def subscription_schema_ready(session=None) -> bool:
     )
 
 
+def protrade_document_supports_subscription(session=None) -> bool:
+    """Return True when protrade_document allows NULL token_transaction_id (migration 024)
+    or when protrade_document is absent in an isolated subscription-only schema.
+    """
+    sess = session or db.session
+    if not _table_exists("protrade_document", sess):
+        return True
+    try:
+        with sess.begin_nested():
+            attnotnull = sess.execute(
+                text(
+                    """
+                    SELECT attnotnull
+                      FROM pg_attribute
+                     WHERE attrelid = to_regclass('protrade_document')
+                       AND attname = 'token_transaction_id'
+                       AND NOT attisdropped
+                     LIMIT 1
+                    """
+                )
+            ).scalar()
+        return attnotnull is False
+    except Exception:
+        return False
+
+
+def pt_subscription_schema_ready(session=None) -> bool:
+    sess = session or db.session
+    return subscription_schema_ready(sess) and protrade_document_supports_subscription(sess)
+
+
+def _active_pt_operator_ids(session) -> List[int]:
+    if not _table_exists("mech_shops", session):
+        return []
+    try:
+        from app.program_mechanic.pt_pricing import business_identity_schema_ready
+        if business_identity_schema_ready(session):
+            rows = session.execute(
+                text(
+                    """
+                    SELECT DISTINCT s.user_id
+                      FROM mech_shops s
+                      LEFT JOIN protrade_business b ON b.id = s.business_id
+                     WHERE s.user_id IS NOT NULL
+                       AND COALESCE(s.onboarding_status, 'active') = 'active'
+                       AND (b.id IS NULL OR COALESCE(b.is_archived, false) = false)
+                     ORDER BY s.user_id
+                    """
+                )
+            ).scalars().all()
+        else:
+            rows = session.execute(
+                text(
+                    """
+                    SELECT DISTINCT user_id
+                      FROM mech_shops
+                     WHERE user_id IS NOT NULL
+                       AND COALESCE(onboarding_status, 'active') = 'active'
+                     ORDER BY user_id
+                    """
+                )
+            ).scalars().all()
+        return [int(r) for r in rows if r is not None]
+    except Exception:
+        return []
+
+
+def _classify_pt_portfolio_for_subscription(
+    user_id: int,
+    *,
+    session=None,
+    currency_code: Optional[str] = None,
+) -> dict:
+    """Adapt ``classify_pt_operator_portfolio`` into the shared subscription engine's summary contract."""
+    sess = session or db.session
+    raw = classify_pt_operator_portfolio(int(user_id), session=sess)
+    cfg = raw["config"]
+    franchise = raw.get("franchise") or {}
+    std_tot = q2(raw["combined_standard_tariff"])
+    disc_tot = q2(raw["total_discount"])
+    monthly_tot = q2(raw["total_monthly_tokens"])
+    margin_tot = q2(raw["total_potential_franchisee_margin"])
+
+    clients_norm: List[dict] = []
+    for idx, c in enumerate(raw.get("clients") or [], start=1):
+        clients_norm.append({
+            "index": idx,
+            "client_key": c["client_key"],
+            "business_id": c.get("business_id"),
+            "label": c["label"],
+            "owner_assigned": True,
+            "counts_toward_commercial": True,
+            "property_ids": [],
+            "property_names": [],
+            "property_count": int(c.get("shop_count", 0)),
+            "shop_ids": list(c.get("shop_ids") or []),
+            "shop_names": list(c.get("shop_names") or []),
+            "shop_count": int(c.get("shop_count", 0)),
+            "trades": list(c.get("trades") or []),
+            "has_active_boq": bool(c.get("has_active_boq", False)),
+            "meter_count": 0,
+            "account_count": 0,
+            "uses_utilities": False,
+            "tier": c["tier"],
+            "tier_label": c["tier_label"],
+            "standard_tariff": q2(c["standard_tariff"]),
+            "discount_pct": int(c.get("discount_pct", 0)),
+            "discount_amount": q2(c.get("discount_amount", Decimal("0.00"))),
+            "retained_portion": q2(c.get("discount_amount", Decimal("0.00"))),
+            "ait_charge": q2(c["ait_charge"]),
+            "potential_franchisee_margin": q2(c.get("potential_franchisee_margin", Decimal("0.00"))),
+        })
+
+    return {
+        "program_slug": PT_PROGRAM_SLUG,
+        "program_label": PT_PROGRAM_LABEL,
+        "user_id": int(user_id),
+        "config": cfg.to_dict(currency_code=currency_code),
+        "classification": raw["classification"],
+        "classification_label": raw["classification_label"],
+        "independent_client_count": int(raw["independent_client_count"]),
+        "qualifying_client_count": int(raw["independent_client_count"]),
+        "property_count": int(raw["total_shop_count"]),
+        "business_count": int(raw["independent_client_count"]),
+        "shop_count": int(raw["total_shop_count"]),
+        "basic_client_count": int(raw["basic_client_count"]),
+        "comprehensive_client_count": int(raw["comprehensive_client_count"]),
+        "qualifies_for_commercial": bool(raw["qualifies_for_commercial"]),
+        "commercial_qualifying_clients": int(cfg.commercial_qualifying_clients),
+        "commercial_discount_pct": int(cfg.commercial_discount_pct),
+        "applied_discount_pct": int(raw["commercial_discount_pct"]),
+        "is_active_franchisee": bool(franchise.get("is_active_franchisee", False)),
+        "programme_franchise_enabled": bool(franchise.get("programme_enabled", False)),
+        "is_franchise_eligible": bool(raw["is_eligible_franchisee"]),
+        "franchisee_number": franchise.get("franchisee_number"),
+        "standard_total": std_tot,
+        "standard_total_display": format_tokens(std_tot),
+        "standard_total_2dp": format_decimal_2dp(std_tot),
+        "discount_total": disc_tot,
+        "discount_total_display": format_tokens(disc_tot),
+        "discount_total_2dp": format_decimal_2dp(disc_tot),
+        "retained_total": disc_tot,
+        "potential_franchisee_margin_total": margin_tot,
+        "potential_franchisee_margin_total_display": format_tokens(margin_tot),
+        "potential_franchisee_margin_total_2dp": format_decimal_2dp(margin_tot),
+        "monthly_tariff": monthly_tot,
+        "monthly_tariff_display": format_tokens(monthly_tot),
+        "monthly_tariff_2dp": format_decimal_2dp(monthly_tot),
+        "clients": clients_norm,
+    }
+
+
 # ---------------------------------------------------------------------------
-# Global PM Monthly Subscription Control (default: OFF)
+# Global Monthly Subscription Activation Controls (default: OFF per programme)
 # ---------------------------------------------------------------------------
 
 
-def get_pm_subscription_control(session=None) -> Dict[str, Any]:
-    """Read global PM monthly subscription activation state from system_settings (default OFF)."""
+def get_programme_subscription_control(program_slug: str, *, session=None) -> Dict[str, Any]:
+    """Read global monthly subscription activation state for ``program_slug`` (default OFF)."""
+    adapter = get_subscription_adapter(program_slug)
     sess = session or db.session
     default_state = {
+        "program_slug": adapter.program_slug,
+        "program_label": adapter.program_label,
         "enabled": False,
         "activated_date": None,
         "updated_at": None,
         "updated_by": None,
-        "schema_ready": subscription_schema_ready(sess),
+        "schema_ready": adapter.schema_ready_check(sess),
         "billing_timezone": BILLING_TIMEZONE_NAME,
     }
     if not _table_exists("system_settings", sess):
@@ -159,7 +362,7 @@ def get_pm_subscription_control(session=None) -> Dict[str, Any]:
         with sess.begin_nested():
             raw = sess.execute(
                 text("SELECT value FROM system_settings WHERE key = :k LIMIT 1"),
-                {"k": CONTROL_SETTINGS_KEY},
+                {"k": adapter.control_settings_key},
             ).scalar()
         if raw:
             parsed = json.loads(raw)
@@ -169,14 +372,32 @@ def get_pm_subscription_control(session=None) -> Dict[str, Any]:
                 default_state["updated_at"] = parsed.get("updated_at")
                 default_state["updated_by"] = parsed.get("updated_by")
     except Exception:
-        logger.exception("Failed reading pm_monthly_subscription_control")
+        logger.exception("Failed reading %s", adapter.control_settings_key)
     return default_state
 
 
-def is_pm_monthly_billing_enabled(session=None) -> bool:
+def is_programme_monthly_billing_enabled(program_slug: str, *, session=None) -> bool:
     sess = session or db.session
-    ctrl = get_pm_subscription_control(session=sess)
+    ctrl = get_programme_subscription_control(program_slug, session=sess)
     return bool(ctrl["enabled"] and ctrl["schema_ready"])
+
+
+def get_pm_subscription_control(session=None) -> Dict[str, Any]:
+    """Read global PM monthly subscription activation state from system_settings (default OFF)."""
+    return get_programme_subscription_control(PM_PROGRAM_SLUG, session=session)
+
+
+def is_pm_monthly_billing_enabled(session=None) -> bool:
+    return is_programme_monthly_billing_enabled(PM_PROGRAM_SLUG, session=session)
+
+
+def get_pt_subscription_control(session=None) -> Dict[str, Any]:
+    """Read global ProTrade monthly subscription activation state from system_settings (default OFF)."""
+    return get_programme_subscription_control(PT_PROGRAM_SLUG, session=session)
+
+
+def is_pt_monthly_billing_enabled(session=None) -> bool:
+    return is_programme_monthly_billing_enabled(PT_PROGRAM_SLUG, session=session)
 
 
 def _save_system_setting_json(key: str, payload: dict, session) -> None:
@@ -216,27 +437,28 @@ def _active_property_manager_ids(session) -> List[int]:
     return [int(r) for r in rows if r is not None]
 
 
-def set_pm_monthly_billing_enabled(
+def set_programme_monthly_billing_enabled(
+    program_slug: str,
     enabled: bool,
     *,
     actor_email: Optional[str] = None,
     as_of_date: Optional[date] = None,
     session=None,
 ) -> Dict[str, Any]:
-    """Toggle global Property Management monthly billing ON or OFF.
+    """Toggle global monthly billing ON or OFF for a registered programme.
 
     Safeguards:
-    - Refuses activation if migrations ait_sub_001 & ait_sub_002 are not applied.
+    - Refuses activation if required database migrations are not applied.
     - When activating (or re-enabling after a pause), existing users with active
-      properties receive a prospective commencement / renewal date equal to
-      ``today`` (never backdated to historical property creation dates and never
-      accumulating charges for disabled periods).
+      qualifying entities receive a prospective commencement / renewal date equal to
+      ``today`` (never backdated and never accumulating charges for disabled periods).
     - Preserves all existing wallet balances without deducting during the toggle.
     """
+    adapter = get_subscription_adapter(program_slug)
     sess = session or db.session
-    if enabled and not subscription_schema_ready(sess):
+    if enabled and not adapter.schema_ready_check(sess):
         raise RuntimeError(
-            "Cannot activate PM monthly billing until migrations ait_sub_001 and ait_sub_002 are applied."
+            f"Cannot activate {adapter.program_label} monthly billing until required subscription migrations are applied."
         )
 
     today = as_of_date or billing_today()
@@ -247,16 +469,16 @@ def set_pm_monthly_billing_enabled(
         "updated_at": now_iso,
         "updated_by": (actor_email or "")[:80] or None,
     }
-    _save_system_setting_json(CONTROL_SETTINGS_KEY, payload, sess)
+    _save_system_setting_json(adapter.control_settings_key, payload, sess)
 
     prospective_initialized = 0
     rebased_after_disable = 0
 
     if enabled and _table_exists("ait_program_subscription", sess):
-        # 1. Existing managers with active properties get prospective commencement date = today
-        #    (NEVER historical bil_property.created_at; zero retrospective billing).
-        manager_ids = _active_property_manager_ids(sess)
-        for uid in manager_ids:
+        # Existing users with active qualifying entities get prospective commencement = today
+        # (NEVER backdated; zero retrospective billing).
+        user_ids = adapter.active_user_ids(sess)
+        for uid in user_ids:
             sub = sess.execute(
                 text("""
                     SELECT id, status, commencement_date, next_renewal_date, current_period_end
@@ -264,7 +486,7 @@ def set_pm_monthly_billing_enabled(
                      WHERE user_id = :uid AND program_slug = :slug
                      FOR UPDATE
                 """),
-                {"uid": uid, "slug": PM_PROGRAM_SLUG},
+                {"uid": uid, "slug": adapter.program_slug},
             ).mappings().first()
 
             if sub is None:
@@ -283,15 +505,15 @@ def set_pm_monthly_billing_enabled(
                     """),
                     {
                         "uid": uid,
-                        "slug": PM_PROGRAM_SLUG,
+                        "slug": adapter.program_slug,
                         "today": today,
                         "aday": today.day,
                     },
                 )
                 prospective_initialized += 1
             else:
-                # If billing was previously disabled and re-enabled later, rebase any stale
-                # past-due renewal dates prospectively to `today` so zero retrospective cycles accrue.
+                # Rebase any stale past-due renewal dates prospectively to `today` so zero
+                # retrospective cycles accrue after a pause. Never shorten an active future period.
                 next_ren = sub["next_renewal_date"]
                 if next_ren is not None and next_ren < today:
                     new_status = "not_commenced" if sub["status"] == "not_commenced" else "active"
@@ -313,10 +535,82 @@ def set_pm_monthly_billing_enabled(
                     rebased_after_disable += 1
 
     sess.commit()
-    result = get_pm_subscription_control(session=sess)
+    result = get_programme_subscription_control(adapter.program_slug, session=sess)
     result["prospective_initialized"] = prospective_initialized
     result["rebased_after_disable"] = rebased_after_disable
     return result
+
+
+def set_pm_monthly_billing_enabled(
+    enabled: bool,
+    *,
+    actor_email: Optional[str] = None,
+    as_of_date: Optional[date] = None,
+    session=None,
+) -> Dict[str, Any]:
+    """Toggle global Property Management monthly billing ON or OFF."""
+    return set_programme_monthly_billing_enabled(
+        PM_PROGRAM_SLUG,
+        enabled,
+        actor_email=actor_email,
+        as_of_date=as_of_date,
+        session=session,
+    )
+
+
+def set_pt_monthly_billing_enabled(
+    enabled: bool,
+    *,
+    actor_email: Optional[str] = None,
+    as_of_date: Optional[date] = None,
+    session=None,
+) -> Dict[str, Any]:
+    """Toggle global ProTrade monthly billing ON or OFF."""
+    return set_programme_monthly_billing_enabled(
+        PT_PROGRAM_SLUG,
+        enabled,
+        actor_email=actor_email,
+        as_of_date=as_of_date,
+        session=session,
+    )
+
+
+# Register Property Management and ProTrade adapters on the shared engine.
+register_subscription_adapter(
+    ProgrammeSubscriptionAdapter(
+        program_slug=PM_PROGRAM_SLUG,
+        program_label="Property Management",
+        control_settings_key=CONTROL_SETTINGS_KEY,
+        schedule_status_settings_key=SCHEDULE_STATUS_SETTINGS_KEY,
+        sweep_advisory_lock_key=SWEEP_ADVISORY_LOCK_KEY,
+        qualifying_entity_label="property",
+        classify_portfolio=classify_manager_portfolio,
+        load_pricing_config=pm_pricing_config,
+        active_user_ids=_active_property_manager_ids,
+        has_qualifying_entities=lambda s: int(s.get("property_count") or 0) > 0,
+        schema_ready_check=subscription_schema_ready,
+        wallet_description_prefix="",
+        post_franchise_charges=True,
+    )
+)
+
+register_subscription_adapter(
+    ProgrammeSubscriptionAdapter(
+        program_slug=PT_PROGRAM_SLUG,
+        program_label=PT_PROGRAM_LABEL,
+        control_settings_key=PT_CONTROL_SETTINGS_KEY,
+        schedule_status_settings_key=PT_SCHEDULE_STATUS_SETTINGS_KEY,
+        sweep_advisory_lock_key=PT_SWEEP_ADVISORY_LOCK_KEY,
+        qualifying_entity_label="independent business",
+        classify_portfolio=_classify_pt_portfolio_for_subscription,
+        load_pricing_config=pt_pricing_config,
+        active_user_ids=_active_pt_operator_ids,
+        has_qualifying_entities=lambda s: int(s.get("independent_client_count") or 0) > 0,
+        schema_ready_check=pt_subscription_schema_ready,
+        wallet_description_prefix="ProTrade ",
+        post_franchise_charges=False,
+    )
+)
 
 
 # ---------------------------------------------------------------------------
@@ -343,11 +637,11 @@ def _updated_anchor_history(existing_keys: List[str], current_anchor: Optional[s
     return keys
 
 
-def _serialize_config_snapshot(summary: dict) -> str:
+def _serialize_config_snapshot(summary: dict, *, program_slug: str = PM_PROGRAM_SLUG) -> str:
     cfg = summary.get("config") or {}
     snap = {
         "pricing_policy_version": "commercial-growth-incentive-v2-franchise",
-        "program_slug": PM_PROGRAM_SLUG,
+        "program_slug": str(summary.get("program_slug") or program_slug),
         "basic_monthly_tokens": str(q2(cfg.get("basic_monthly_tokens", 50))),
         "comprehensive_monthly_tokens": str(q2(cfg.get("comprehensive_monthly_tokens", 75))),
         "commercial_qualifying_clients": int(cfg.get("commercial_qualifying_clients", 3)),
@@ -360,11 +654,11 @@ def _serialize_config_snapshot(summary: dict) -> str:
 def _serialize_portfolio_snapshot(summary: dict) -> str:
     """Serialize immutable per-client portfolio breakdown (Franchisee SOA ready)."""
     clients_out = []
-    for c in summary.get("clients") or []:
+    for idx, c in enumerate(summary.get("clients") or [], start=1):
         disc_amt = str(q2(c.get("discount_amount", c.get("retained_portion", Decimal("0.00")))))
         ait_amt = str(q2(c["ait_charge"]))
-        clients_out.append({
-            "index": int(c["index"]),
+        entry = {
+            "index": int(c.get("index", idx)),
             "client_key": c["client_key"],
             "label": c["label"],
             "owner_assigned": bool(c.get("owner_assigned", True)),
@@ -384,12 +678,20 @@ def _serialize_portfolio_snapshot(summary: dict) -> str:
             "ait_deduction": ait_amt,
             "potential_franchisee_margin": disc_amt,
             "franchisee_margin": disc_amt,
-        })
+        }
+        if "business_id" in c or "shop_ids" in c:
+            entry["business_id"] = c.get("business_id")
+            entry["shop_ids"] = [int(sid) for sid in (c.get("shop_ids") or [])]
+            entry["shop_names"] = list(c.get("shop_names") or [])
+            entry["trades"] = list(c.get("trades") or [])
+            entry["has_active_boq"] = bool(c.get("has_active_boq", False))
+        clients_out.append(entry)
     std_tot = str(q2(summary["standard_total"]))
     disc_tot = str(q2(summary.get("discount_total", summary.get("retained_total", Decimal("0.00")))))
     ait_tot = str(q2(summary["monthly_tariff"]))
     payload = {
         "pricing_policy_version": "commercial-growth-incentive-v2-franchise",
+        "program_slug": str(summary.get("program_slug") or PM_PROGRAM_SLUG),
         "classification": summary["classification"],
         "classification_label": summary["classification_label"],
         "independent_client_count": int(summary["independent_client_count"]),
@@ -415,8 +717,8 @@ def _serialize_portfolio_snapshot(summary: dict) -> str:
     return json.dumps(payload, separators=(",", ":"), sort_keys=True)
 
 
-def _subscription_tx_description(classification_label: str) -> str:
-    return f"{classification_label} monthly subscription"
+def _subscription_tx_description(classification_label: str, *, prefix: str = "") -> str:
+    return f"{prefix}{classification_label} monthly subscription"
 
 
 def _ensure_and_lock_wallet(user_id: int, session) -> Tuple[int, Decimal]:
@@ -522,8 +824,9 @@ def _atomic_charge_or_mark_unpaid(
             "wallet_transaction_id": int(existing_period["wallet_transaction_id"]),
         }
 
-    # Compute live portfolio & Franchise-gated Commercial state (no first-client anchor weighting)
-    summary = classify_manager_portfolio(user_id, session=session)
+    # Compute live portfolio & Franchise-gated Commercial state via programme adapter
+    adapter = get_subscription_adapter(program_slug)
+    summary = adapter.classify_portfolio(user_id, session=session)
 
     required_tokens = q2(summary["monthly_tariff"])
     standard_total = q2(summary["standard_total"])
@@ -531,7 +834,7 @@ def _atomic_charge_or_mark_unpaid(
     classification = str(summary["classification"])
     classification_label = str(summary["classification_label"])
     client_count = int(summary["independent_client_count"])
-    cfg_snap = _serialize_config_snapshot(summary)
+    cfg_snap = _serialize_config_snapshot(summary, program_slug=adapter.program_slug)
     port_snap = _serialize_portfolio_snapshot(summary)
 
     wallet_id, available = _ensure_and_lock_wallet(user_id, session)
@@ -560,7 +863,10 @@ def _atomic_charge_or_mark_unpaid(
             )
         else:
             new_balance = q2(updated_bal)
-            tx_desc = _subscription_tx_description(classification_label)
+            tx_desc = _subscription_tx_description(
+                classification_label,
+                prefix=adapter.wallet_description_prefix,
+            )
             tx_id = int(
                 session.execute(
                     text("""
@@ -701,6 +1007,7 @@ def _atomic_charge_or_mark_unpaid(
             )
             return {
                 "outcome": "paid",
+                "program_slug": program_slug,
                 "subscription_id": sub_id,
                 "subscription_period_id": period_id,
                 "period_key": period_key,
@@ -841,11 +1148,20 @@ def _try_post_franchise_client_charges(res: dict, session) -> None:
     """Distinct, fail-safe post-commit hook for Franchisee client charges on paid periods.
 
     - Strictly runs AFTER the AIT Token Wallet deduction has committed.
+    - Respects each programme adapter's ``post_franchise_charges`` flag (enabled for PM;
+      ProTrade Franchisee Client Management integration remains for Stage 4).
     - No-op when global ``franchise_client_billing_control`` is OFF (default).
     - Never affects the AIT wallet if an error occurs; missing client charges are
       recoverable via ``reconcile_missing_franchise_client_charges()``.
     """
     if not isinstance(res, dict) or res.get("outcome") != "paid":
+        return
+    slug = str(res.get("program_slug") or PM_PROGRAM_SLUG)
+    try:
+        adapter = get_subscription_adapter(slug)
+        if not adapter.post_franchise_charges:
+            return
+    except Exception:
         return
     spid = res.get("subscription_period_id")
     if not spid:
@@ -864,34 +1180,41 @@ def _try_post_franchise_client_charges(res: dict, session) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Public Lifecycle Operations
+# Public Lifecycle Operations (Shared Engine + PM / PT Wrappers)
 # ---------------------------------------------------------------------------
 
 
-def commence_pm_subscription_on_first_property(
+def commence_programme_subscription(
     user_id: int,
+    program_slug: str,
     *,
     as_of_date: Optional[date] = None,
     now_utc: Optional[datetime] = None,
     session=None,
 ) -> Dict[str, Any]:
-    """Commence a Property Management monthly subscription when the user creates their first property.
+    """Commence a programme's monthly subscription when the user creates their first qualifying entity.
 
-    - No-op when global PM monthly billing is OFF.
+    - No-op when that programme's global monthly billing switch is OFF.
     - Never resets or double-charges an already commenced subscription.
-    - If a user is already active and just added another property/client portfolio,
-      refreshes anchor history and reports any upcoming tariff change (applied at next renewal).
+    - If a user is already active and just added another qualifying entity,
+      reports any upcoming tariff change (applied prospectively at next renewal).
     """
+    adapter = get_subscription_adapter(program_slug)
     sess = session or db.session
-    if not is_pm_monthly_billing_enabled(session=sess):
+    if not is_programme_monthly_billing_enabled(adapter.program_slug, session=sess):
         return {"outcome": "billing_disabled"}
 
     utc_now = now_utc or datetime.now(timezone.utc)
     today = as_of_date or billing_today(utc_now)
 
     try:
-        sub = _get_or_create_locked_subscription(user_id, PM_PROGRAM_SLUG, sess)
+        sub = _get_or_create_locked_subscription(user_id, adapter.program_slug, sess)
         if sub["status"] == "not_commenced" and sub["last_deduction_at"] is None:
+            summary_check = adapter.classify_portfolio(user_id, session=sess)
+            if not adapter.has_qualifying_entities(summary_check):
+                sess.commit()
+                return {"outcome": "no_qualifying_entities"}
+
             anniversary_day = int(sub["anniversary_day"] or today.day)
             comm_date = sub["commencement_date"] or today
             period_start = today
@@ -901,7 +1224,7 @@ def commence_pm_subscription_on_first_property(
             res = _atomic_charge_or_mark_unpaid(
                 sub=sub,
                 user_id=user_id,
-                program_slug=PM_PROGRAM_SLUG,
+                program_slug=adapter.program_slug,
                 period_start=period_start,
                 period_end=period_end,
                 anniversary_day=anniversary_day,
@@ -918,7 +1241,7 @@ def commence_pm_subscription_on_first_property(
             return res
 
         # Already commenced: detect mid-cycle tariff/qualification change (no immediate charge or refund!)
-        summary = classify_manager_portfolio(user_id, session=sess)
+        summary = adapter.classify_portfolio(user_id, session=sess)
         sess.commit()
 
         upcoming_tariff = q2(summary["monthly_tariff"])
@@ -940,16 +1263,51 @@ def commence_pm_subscription_on_first_property(
         return {"outcome": "concurrent_duplicate_prevented"}
     except Exception:
         sess.rollback()
-        logger.exception("commence_pm_subscription_on_first_property failed for user_id=%s", user_id)
+        logger.exception("commence_programme_subscription(%s) failed for user_id=%s", adapter.program_slug, user_id)
         raise
 
 
-def sync_pm_portfolio_anchor_and_notice(user_id: int, *, session=None) -> Optional[Dict[str, Any]]:
+def commence_pm_subscription_on_first_property(
+    user_id: int,
+    *,
+    as_of_date: Optional[date] = None,
+    now_utc: Optional[datetime] = None,
+    session=None,
+) -> Dict[str, Any]:
+    """Commence a Property Management monthly subscription when the user creates their first property."""
+    return commence_programme_subscription(
+        user_id,
+        PM_PROGRAM_SLUG,
+        as_of_date=as_of_date,
+        now_utc=now_utc,
+        session=session,
+    )
+
+
+def commence_pt_subscription_on_first_business(
+    user_id: int,
+    *,
+    as_of_date: Optional[date] = None,
+    now_utc: Optional[datetime] = None,
+    session=None,
+) -> Dict[str, Any]:
+    """Commence a ProTrade monthly subscription when the user registers their first qualifying independent business."""
+    return commence_programme_subscription(
+        user_id,
+        PT_PROGRAM_SLUG,
+        as_of_date=as_of_date,
+        now_utc=now_utc,
+        session=session,
+    )
+
+
+def sync_programme_portfolio_notice(user_id: int, program_slug: str, *, session=None) -> Optional[Dict[str, Any]]:
     """Evaluate mid-cycle portfolio/Franchise tariff changes and return an upcoming-renewal notice.
 
     Never performs mid-cycle deductions, refunds, or pro-rata adjustments, and never mutates
     historical paid period records.
     """
+    adapter = get_subscription_adapter(program_slug)
     sess = session or db.session
     if not subscription_schema_ready(sess):
         return None
@@ -960,12 +1318,12 @@ def sync_pm_portfolio_anchor_and_notice(user_id: int, *, session=None) -> Option
                  WHERE user_id = :uid AND program_slug = :slug
                  LIMIT 1
             """),
-            {"uid": int(user_id), "slug": PM_PROGRAM_SLUG},
+            {"uid": int(user_id), "slug": adapter.program_slug},
         ).mappings().first()
         if not sub:
             return None
 
-        summary = classify_manager_portfolio(user_id, session=sess)
+        summary = adapter.classify_portfolio(user_id, session=sess)
         upcoming_tariff = q2(summary["monthly_tariff"])
         paid_tariff = q2(sub["last_paid_tariff"]) if sub.get("last_paid_tariff") is not None else None
         if paid_tariff is not None and upcoming_tariff != paid_tariff and sub["status"] == "active":
@@ -1001,6 +1359,14 @@ def sync_pm_portfolio_anchor_and_notice(user_id: int, *, session=None) -> Option
         return None
 
 
+def sync_pm_portfolio_anchor_and_notice(user_id: int, *, session=None) -> Optional[Dict[str, Any]]:
+    return sync_programme_portfolio_notice(user_id, PM_PROGRAM_SLUG, session=session)
+
+
+def sync_pt_portfolio_notice(user_id: int, *, session=None) -> Optional[Dict[str, Any]]:
+    return sync_programme_portfolio_notice(user_id, PT_PROGRAM_SLUG, session=session)
+
+
 def process_user_subscription(
     user_id: int,
     *,
@@ -1012,16 +1378,17 @@ def process_user_subscription(
     """Process one user's subscription lifecycle atomically (renewal, grace transition, or restoration).
 
     Enforces:
-    - No-op when global PM billing is OFF.
-    - No-op for users who have 0 active properties and never commenced.
+    - No-op when that programme's global billing switch is OFF.
+    - No-op for users who have 0 qualifying entities and never commenced.
     - Grace period restoration retains original ``anniversary_day``.
     - Post-suspension restoration charges ONE prospective cycle from ``today`` and
       re-anchors ``anniversary_day = today.day`` (zero arrears accumulation).
     """
     sess = session or db.session
-    if program_slug not in ACTIVE_SUBSCRIPTION_PROGRAMMES:
+    if program_slug not in _SUBSCRIPTION_ADAPTERS:
         return {"outcome": "programme_inactive"}
-    if not is_pm_monthly_billing_enabled(session=sess):
+    adapter = get_subscription_adapter(program_slug)
+    if not is_programme_monthly_billing_enabled(adapter.program_slug, session=sess):
         return {"outcome": "billing_disabled"}
 
     utc_now = now_utc or datetime.now(timezone.utc)
@@ -1034,7 +1401,7 @@ def process_user_subscription(
                  WHERE user_id = :uid AND program_slug = :slug
                  FOR UPDATE
             """),
-            {"uid": int(user_id), "slug": program_slug},
+            {"uid": int(user_id), "slug": adapter.program_slug},
         ).mappings().first()
         if sub is None:
             return {"outcome": "not_commenced"}
@@ -1046,10 +1413,10 @@ def process_user_subscription(
             due_date = sub.get("next_renewal_date")
             if due_date is None or today < due_date:
                 return {"outcome": "not_due_yet"}
-            # Ensure user still has at least one active property
-            props_summary = classify_manager_portfolio(user_id, session=sess)
-            if int(props_summary["property_count"]) <= 0:
-                return {"outcome": "no_active_properties"}
+            # Ensure user still has at least one active qualifying entity
+            entity_summary = adapter.classify_portfolio(user_id, session=sess)
+            if not adapter.has_qualifying_entities(entity_summary):
+                return {"outcome": "no_active_properties" if adapter.program_slug == PM_PROGRAM_SLUG else "no_active_businesses"}
             # Prospective cycle starts today (never backdated)
             p_start = today
             aday = int(sub.get("anniversary_day") or today.day)
@@ -1058,7 +1425,7 @@ def process_user_subscription(
             res = _atomic_charge_or_mark_unpaid(
                 sub=sub,
                 user_id=user_id,
-                program_slug=program_slug,
+                program_slug=adapter.program_slug,
                 period_start=p_start,
                 period_end=p_end,
                 anniversary_day=aday,
@@ -1086,11 +1453,8 @@ def process_user_subscription(
             # check wallet first: if affordable and within grace, keep anchor; if past grace,
             # check whether restoration (prospective) or suspension applies.
             if today > g_until:
-                # Grace window has already passed: if sufficient tokens exist today,
-                # apply prospective restoration (1 cycle from today, never multiple arrears);
-                # otherwise mark suspended.
                 wallet_id, avail = _ensure_and_lock_wallet(user_id, sess)
-                summary = classify_manager_portfolio(user_id, session=sess)
+                summary = adapter.classify_portfolio(user_id, session=sess)
                 req = q2(summary["monthly_tariff"])
                 if avail >= req:
                     p_start = today
@@ -1099,7 +1463,7 @@ def process_user_subscription(
                     res = _atomic_charge_or_mark_unpaid(
                         sub=sub,
                         user_id=user_id,
-                        program_slug=program_slug,
+                        program_slug=adapter.program_slug,
                         period_start=p_start,
                         period_end=p_end,
                         anniversary_day=new_aday,
@@ -1120,7 +1484,7 @@ def process_user_subscription(
             res = _atomic_charge_or_mark_unpaid(
                 sub=sub,
                 user_id=user_id,
-                program_slug=program_slug,
+                program_slug=adapter.program_slug,
                 period_start=p_start,
                 period_end=p_end,
                 anniversary_day=aday,
@@ -1149,7 +1513,7 @@ def process_user_subscription(
                 res = _atomic_charge_or_mark_unpaid(
                     sub=sub,
                     user_id=user_id,
-                    program_slug=program_slug,
+                    program_slug=adapter.program_slug,
                     period_start=p_start,
                     period_end=p_end,
                     anniversary_day=aday,
@@ -1167,7 +1531,7 @@ def process_user_subscription(
 
             # Grace expired (today > g_until): transition to suspended (or restore if tokens now sufficient)
             _wid, avail = _ensure_and_lock_wallet(user_id, sess)
-            summary = classify_manager_portfolio(user_id, session=sess)
+            summary = adapter.classify_portfolio(user_id, session=sess)
             req = q2(summary["monthly_tariff"])
             if avail >= req:
                 # Restore prospectively from today with new anniversary anchor (zero arrears)
@@ -1177,7 +1541,7 @@ def process_user_subscription(
                 res = _atomic_charge_or_mark_unpaid(
                     sub=sub,
                     user_id=user_id,
-                    program_slug=program_slug,
+                    program_slug=adapter.program_slug,
                     period_start=p_start,
                     period_end=p_end,
                     anniversary_day=new_aday,
@@ -1199,7 +1563,7 @@ def process_user_subscription(
             res = _atomic_charge_or_mark_unpaid(
                 sub=sub,
                 user_id=user_id,
-                program_slug=program_slug,
+                program_slug=adapter.program_slug,
                 period_start=p_start,
                 period_end=p_end,
                 anniversary_day=aday,
@@ -1218,7 +1582,7 @@ def process_user_subscription(
         #    re-anchored anniversary_day = today.day, zero accumulated arrears).
         if status == "suspended":
             _wid, avail = _ensure_and_lock_wallet(user_id, sess)
-            summary = classify_manager_portfolio(user_id, session=sess)
+            summary = adapter.classify_portfolio(user_id, session=sess)
             req = q2(summary["monthly_tariff"])
             if avail < req:
                 # Refresh outstanding tariff display without touching historical periods
@@ -1245,7 +1609,7 @@ def process_user_subscription(
             res = _atomic_charge_or_mark_unpaid(
                 sub=sub,
                 user_id=user_id,
-                program_slug=program_slug,
+                program_slug=adapter.program_slug,
                 period_start=p_start,
                 period_end=p_end,
                 anniversary_day=new_aday,
@@ -1267,8 +1631,72 @@ def process_user_subscription(
         return {"outcome": "concurrent_duplicate_prevented"}
     except Exception:
         sess.rollback()
-        logger.exception("process_user_subscription failed for user_id=%s", user_id)
+        logger.exception("process_user_subscription(%s) failed for user_id=%s", program_slug, user_id)
         raise
+
+
+def try_restore_subscription_after_topup(
+    user_id: int,
+    *,
+    program_slug: Optional[str] = None,
+    preferred_program_slug: Optional[str] = None,
+    as_of_date: Optional[date] = None,
+    now_utc: Optional[datetime] = None,
+    session=None,
+) -> Optional[Dict[str, Any]]:
+    """Fail-safe post-credit hook restoring eligible grace_period or suspended subscriptions.
+
+    - When ``program_slug`` is supplied, checks only that programme and returns its result.
+    - When ``program_slug`` is None, checks all enabled registered programmes on the global
+      wallet (starting with ``preferred_program_slug`` if provided) so a verified Paystack
+      top-up restores both PM and PT cleanly without touching Paystack settlement logic.
+    """
+    sess = session or db.session
+    if program_slug is not None:
+        slugs = [program_slug]
+    else:
+        ordered = list(registered_subscription_programmes())
+        if preferred_program_slug and preferred_program_slug in ordered:
+            ordered.remove(preferred_program_slug)
+            ordered.insert(0, preferred_program_slug)
+        slugs = ordered
+
+    results: Dict[str, Dict[str, Any]] = {}
+    for slug in slugs:
+        try:
+            if not is_programme_monthly_billing_enabled(slug, session=sess):
+                continue
+            row = sess.execute(
+                text("""
+                    SELECT status FROM ait_program_subscription
+                     WHERE user_id = :uid AND program_slug = :slug
+                     LIMIT 1
+                """),
+                {"uid": int(user_id), "slug": slug},
+            ).mappings().first()
+            if not row or row["status"] not in ("grace_period", "suspended"):
+                continue
+            res = process_user_subscription(
+                user_id,
+                program_slug=slug,
+                as_of_date=as_of_date,
+                now_utc=now_utc,
+                session=sess,
+            )
+            if res is not None:
+                results[slug] = res
+        except Exception:
+            logger.exception("Post-topup subscription restoration check failed for user_id=%s slug=%s", user_id, slug)
+            try:
+                sess.rollback()
+            except Exception:
+                pass
+
+    if program_slug is not None:
+        return results.get(program_slug)
+    if preferred_program_slug and preferred_program_slug in results:
+        return results[preferred_program_slug]
+    return next(iter(results.values()), None)
 
 
 def try_restore_pm_subscription_after_topup(
@@ -1279,34 +1707,30 @@ def try_restore_pm_subscription_after_topup(
     session=None,
 ) -> Optional[Dict[str, Any]]:
     """Fail-safe post-credit hook: automatically restores grace_period or suspended PM subscriptions."""
-    sess = session or db.session
-    try:
-        if not is_pm_monthly_billing_enabled(session=sess):
-            return None
-        row = sess.execute(
-            text("""
-                SELECT status FROM ait_program_subscription
-                 WHERE user_id = :uid AND program_slug = :slug
-                 LIMIT 1
-            """),
-            {"uid": int(user_id), "slug": PM_PROGRAM_SLUG},
-        ).mappings().first()
-        if not row or row["status"] not in ("grace_period", "suspended"):
-            return None
-        return process_user_subscription(
-            user_id,
-            program_slug=PM_PROGRAM_SLUG,
-            as_of_date=as_of_date,
-            now_utc=now_utc,
-            session=sess,
-        )
-    except Exception:
-        logger.exception("Post-topup PM subscription restoration check failed for user_id=%s", user_id)
-        try:
-            sess.rollback()
-        except Exception:
-            pass
-        return None
+    return try_restore_subscription_after_topup(
+        user_id,
+        program_slug=PM_PROGRAM_SLUG,
+        as_of_date=as_of_date,
+        now_utc=now_utc,
+        session=session,
+    )
+
+
+def try_restore_pt_subscription_after_topup(
+    user_id: int,
+    *,
+    as_of_date: Optional[date] = None,
+    now_utc: Optional[datetime] = None,
+    session=None,
+) -> Optional[Dict[str, Any]]:
+    """Fail-safe post-credit hook: automatically restores grace_period or suspended ProTrade subscriptions."""
+    return try_restore_subscription_after_topup(
+        user_id,
+        program_slug=PT_PROGRAM_SLUG,
+        as_of_date=as_of_date,
+        now_utc=now_utc,
+        session=session,
+    )
 
 
 def _acquire_sweep_lock(session) -> tuple[bool, str]:
@@ -1756,29 +2180,31 @@ def run_pm_monthly_subscription_sweep(
 # ---------------------------------------------------------------------------
 
 
-def get_pm_subscription_state(
+def get_programme_subscription_state(
     user_id: int,
+    program_slug: str,
     *,
     as_of_date: Optional[date] = None,
     currency_code: Optional[str] = None,
     evaluate_due: bool = False,
     session=None,
 ) -> Dict[str, Any]:
-    """Return authoritative PM subscription & access state for a user.
+    """Return authoritative subscription & access state for a user in ``program_slug``.
 
     When ``evaluate_due=True`` and billing is enabled, processes any overdue renewal /
     grace-expiry transition atomically so server-side read-only guards are always exact
     even between daily scheduled sweeps.
     """
+    adapter = get_subscription_adapter(program_slug)
     sess = session or db.session
     today = as_of_date or billing_today()
-    billing_enabled = is_pm_monthly_billing_enabled(session=sess)
+    billing_enabled = is_programme_monthly_billing_enabled(adapter.program_slug, session=sess)
 
     if evaluate_due and billing_enabled:
         try:
-            process_user_subscription(user_id, program_slug=PM_PROGRAM_SLUG, as_of_date=today, session=sess)
+            process_user_subscription(user_id, program_slug=adapter.program_slug, as_of_date=today, session=sess)
         except Exception:
-            logger.exception("On-demand PM subscription evaluation failed for user_id=%s", user_id)
+            logger.exception("On-demand %s subscription evaluation failed for user_id=%s", adapter.program_slug, user_id)
 
     sub = None
     if _table_exists("ait_program_subscription", sess):
@@ -1789,11 +2215,11 @@ def get_pm_subscription_state(
                      WHERE user_id = :uid AND program_slug = :slug
                      LIMIT 1
                 """),
-                {"uid": int(user_id), "slug": PM_PROGRAM_SLUG},
+                {"uid": int(user_id), "slug": adapter.program_slug},
             ).mappings().first()
             sub = dict(row) if row else None
 
-    summary = classify_manager_portfolio(
+    summary = adapter.classify_portfolio(
         user_id,
         session=sess,
         currency_code=currency_code,
@@ -1849,6 +2275,8 @@ def get_pm_subscription_state(
     )
 
     return {
+        "program_slug": adapter.program_slug,
+        "program_label": adapter.program_label,
         "billing_enabled": billing_enabled,
         "billing_timezone": BILLING_TIMEZONE_NAME,
         "status": effective_status,
@@ -1899,27 +2327,152 @@ def get_pm_subscription_state(
     }
 
 
-def preview_pm_subscription_activation(*, as_of_date: Optional[date] = None, session=None) -> Dict[str, Any]:
+def get_pm_subscription_state(
+    user_id: int,
+    *,
+    as_of_date: Optional[date] = None,
+    currency_code: Optional[str] = None,
+    evaluate_due: bool = False,
+    session=None,
+) -> Dict[str, Any]:
+    """Return authoritative PM subscription & access state for a user."""
+    return get_programme_subscription_state(
+        user_id,
+        PM_PROGRAM_SLUG,
+        as_of_date=as_of_date,
+        currency_code=currency_code,
+        evaluate_due=evaluate_due,
+        session=session,
+    )
+
+
+def get_pt_subscription_state(
+    user_id: int,
+    *,
+    as_of_date: Optional[date] = None,
+    currency_code: Optional[str] = None,
+    evaluate_due: bool = False,
+    session=None,
+) -> Dict[str, Any]:
+    """Return authoritative ProTrade subscription & access state for a user."""
+    return get_programme_subscription_state(
+        user_id,
+        PT_PROGRAM_SLUG,
+        as_of_date=as_of_date,
+        currency_code=currency_code,
+        evaluate_due=evaluate_due,
+        session=session,
+    )
+
+
+def has_active_paid_subscription_coverage(
+    user_id: int,
+    program_slug: str,
+    *,
+    as_of_date: Optional[date] = None,
+    session=None,
+) -> bool:
+    """Return True if ``user_id`` has an already-paid subscription period covering ``today``.
+
+    Guarantees zero double-charging during deactivation transitions (ON -> OFF while a user's
+    already-paid monthly period has not yet expired).
+    """
+    sess = session or db.session
+    if not _table_exists("ait_program_subscription_period", sess):
+        return False
+    today = as_of_date or billing_today()
+    try:
+        with sess.begin_nested():
+            covered = sess.execute(
+                text(
+                    """
+                    SELECT 1
+                      FROM ait_program_subscription_period
+                     WHERE user_id = :uid
+                       AND program_slug = :slug
+                       AND is_paid = TRUE
+                       AND period_start <= :today
+                       AND period_end > :today
+                     LIMIT 1
+                    """
+                ),
+                {"uid": int(user_id), "slug": program_slug, "today": today},
+            ).scalar()
+        return covered is not None
+    except Exception:
+        return False
+
+
+def pt_activity_covered_by_subscription(
+    user_id: int,
+    *,
+    as_of_date: Optional[date] = None,
+    session=None,
+) -> bool:
+    """Return True when covered ProTrade activities must NOT incur separate transaction charges.
+
+    Covers BOTH:
+    1. ProTrade monthly subscription billing is currently activated (ON), AND
+    2. Transition safety: user holds an already-paid PT subscription period covering ``today``
+       even if global PT activation was subsequently toggled OFF (preventing double charging).
+    """
+    sess = session or db.session
+    if is_pt_monthly_billing_enabled(session=sess):
+        return True
+    return has_active_paid_subscription_coverage(
+        user_id,
+        PT_PROGRAM_SLUG,
+        as_of_date=as_of_date,
+        session=sess,
+    )
+
+
+def is_pt_user_suspended(
+    user_id: int,
+    *,
+    as_of_date: Optional[date] = None,
+    session=None,
+) -> bool:
+    """Return True only when PT monthly billing is ON and ``user_id`` is read-only suspended."""
+    sess = session or db.session
+    if not is_pt_monthly_billing_enabled(session=sess):
+        return False
+    st = get_pt_subscription_state(
+        user_id,
+        as_of_date=as_of_date,
+        evaluate_due=True,
+        session=sess,
+    )
+    return bool(st.get("is_read_only", False))
+
+
+def preview_programme_subscription_activation(
+    program_slug: str,
+    *,
+    as_of_date: Optional[date] = None,
+    session=None,
+) -> Dict[str, Any]:
     """Read-only administrative preview of expected prospective deductions before activation."""
+    adapter = get_subscription_adapter(program_slug)
     sess = session or db.session
     today = as_of_date or billing_today()
-    cfg = pm_pricing_config(session=sess)
-    ctrl = get_pm_subscription_control(session=sess)
-    manager_ids = _active_property_manager_ids(sess)
+    cfg = adapter.load_pricing_config(session=sess)
+    ctrl = get_programme_subscription_control(adapter.program_slug, session=sess)
+    user_ids = adapter.active_user_ids(sess)
 
     rows: List[dict] = []
     total_expected = Decimal("0.00")
     total_sufficient = 0
     total_shortfall = 0
 
-    if manager_ids:
+    if user_ids:
         users = sess.execute(
             text('SELECT id, name, email FROM "user" WHERE id = ANY(:ids) ORDER BY lower(COALESCE(name, email)), id'),
-            {"ids": manager_ids},
+            {"ids": user_ids},
         ).mappings().all()
         for u in users:
             uid = int(u["id"])
-            st = get_pm_subscription_state(uid, as_of_date=today, evaluate_due=False, session=sess)
+            st = get_programme_subscription_state(uid, adapter.program_slug, as_of_date=today, evaluate_due=False, session=sess)
             tariff = st["upcoming_tariff"]
             avail = st["available_balance"]
             shortfall = q2(max(Decimal("0.00"), tariff - avail))
@@ -1950,6 +2503,8 @@ def preview_pm_subscription_activation(*, as_of_date: Optional[date] = None, ses
             })
 
     return {
+        "program_slug": adapter.program_slug,
+        "program_label": adapter.program_label,
         "as_of_date": today,
         "control": ctrl,
         "config": cfg.to_dict(),
@@ -1960,6 +2515,14 @@ def preview_pm_subscription_activation(*, as_of_date: Optional[date] = None, ses
         "total_expected_tokens": total_expected,
         "total_expected_display": format_tokens(total_expected),
     }
+
+
+def preview_pm_subscription_activation(*, as_of_date: Optional[date] = None, session=None) -> Dict[str, Any]:
+    return preview_programme_subscription_activation(PM_PROGRAM_SLUG, as_of_date=as_of_date, session=session)
+
+
+def preview_pt_subscription_activation(*, as_of_date: Optional[date] = None, session=None) -> Dict[str, Any]:
+    return preview_programme_subscription_activation(PT_PROGRAM_SLUG, as_of_date=as_of_date, session=session)
 
 
 # ---------------------------------------------------------------------------

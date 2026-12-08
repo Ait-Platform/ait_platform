@@ -85,6 +85,15 @@ def statement_page(debtor):
         if values.get('action')!='generate':abort(400)
         if unchanged:document=unchanged
         else:
+            try:
+                from app.program_subscriptions import is_pt_user_suspended
+                from app.protrade_documents import SubscriptionSuspended
+                if is_pt_user_suspended(int(current_user.id), session=db.session):
+                    raise SubscriptionSuspended()
+            except Exception as exc:
+                from werkzeug.exceptions import HTTPException
+                if isinstance(exc, HTTPException):
+                    raise
             state['statement_date']=datetime.now(ZoneInfo('Africa/Johannesburg')).date().isoformat()
             try:pdf=snapshot_pdf(state)
             except Exception:

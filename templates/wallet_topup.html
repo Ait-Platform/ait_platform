@@ -143,6 +143,100 @@
                         {% endif %}
                         {% endif %}
                     </div>
+                    {% elif subject_slug == 'mechanic' and pt_subscription %}
+                    <div id="pt-wallet-status" class="mt-6 pt-4 border-t border-emerald-200 space-y-2.5 text-sm">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-slate-800 font-medium">Current Classification</span>
+                            <span id="pt-wallet-classification-label" class="inline-flex items-center rounded-full bg-white border border-emerald-300 px-3 py-0.5 text-xs font-bold text-slate-900">
+                                {{ pt_subscription.classification_label }}
+                            </span>
+                        </div>
+                        {% if pt_subscription.qualifies_for_commercial %}
+                        <div id="pt-wallet-commercial-breakdown" class="rounded-lg border border-indigo-200 bg-white/90 px-3.5 py-2.5 space-y-1.5 text-xs text-slate-800">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium text-slate-700">Franchise Status</span>
+                                <span class="font-bold text-indigo-900">Active Franchisee{% if pt_subscription.franchisee_number %} ({{ pt_subscription.franchisee_number }}){% endif %}</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium text-slate-700">Independent Businesses</span>
+                                <span id="pt-wallet-independent-clients" class="font-bold text-slate-900">{{ pt_subscription.qualifying_client_count }}</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium text-slate-700">Combined Standard Tariff</span>
+                                <span id="pt-wallet-combined-standard" class="font-semibold text-slate-900">{{ pt_subscription.standard_total_2dp }} tokens</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium text-slate-700">Commercial Discount ({{ pt_subscription.commercial_discount_pct }}%)</span>
+                                <span id="pt-wallet-commercial-discount" class="font-bold text-emerald-800">-{{ pt_subscription.discount_total_2dp }} tokens</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2 border-t border-slate-200 pt-1.5">
+                                <span class="font-semibold text-slate-900">Monthly Subscription</span>
+                                <span id="pt-wallet-monthly-tariff" class="font-bold text-slate-950">{{ pt_subscription.upcoming_tariff_2dp }} tokens</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium text-slate-700">Potential Franchisee Margin</span>
+                                <span id="pt-wallet-franchisee-margin" class="font-semibold text-indigo-900">{{ pt_subscription.potential_franchisee_margin_total_2dp }} tokens</span>
+                            </div>
+                        </div>
+                        {% else %}
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-slate-800 font-medium">Applicable Monthly Tariff</span>
+                            <span id="pt-wallet-monthly-tariff" class="font-bold text-slate-900">
+                                {{ pt_subscription.upcoming_tariff_display }} tokens
+                            </span>
+                        </div>
+                        {% if pt_subscription.is_franchise_eligible %}
+                        <div id="pt-wallet-franchise-progress" class="rounded-lg border border-indigo-200 bg-white/80 px-3 py-2 text-xs text-slate-800">
+                            <span class="font-bold text-indigo-900">Active Franchisee{% if pt_subscription.franchisee_number %} ({{ pt_subscription.franchisee_number }}){% endif %}:</span>
+                            Commercial discount ({{ pt_subscription.commercial_discount_pct }}%) applies from {{ pt_subscription.commercial_qualifying_clients }} registered independent businesses
+                            ({{ pt_subscription.qualifying_client_count }} of {{ pt_subscription.commercial_qualifying_clients }} currently registered).
+                        </div>
+                        {% endif %}
+                        {% endif %}
+                        {% if pt_subscription.tariff_differs %}
+                        <div id="pt-wallet-tariff-revision" class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-950">
+                            Current paid period: <strong>{{ pt_subscription.last_paid_tariff_display }} tokens</strong> &middot;
+                            Next renewal tariff: <strong>{{ pt_subscription.upcoming_tariff_display }} tokens</strong>.
+                        </div>
+                        {% endif %}
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-slate-800 font-medium">Next Subscription Date</span>
+                            <span id="pt-wallet-next-date" class="font-semibold text-slate-900">
+                                {% if pt_subscription.next_renewal_date %}
+                                    {{ pt_subscription.next_renewal_date.strftime('%d %B %Y') }}
+                                {% elif pt_subscription.billing_enabled %}
+                                    On first business
+                                {% else %}
+                                    Not yet active
+                                {% endif %}
+                            </span>
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-slate-800 font-medium">Subscription Status</span>
+                            <span id="pt-wallet-subscription-status" class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold border
+                                {% if pt_subscription.status == 'active' %}bg-emerald-100 text-emerald-900 border-emerald-300
+                                {% elif pt_subscription.status == 'grace_period' %}bg-amber-100 text-amber-900 border-amber-300
+                                {% elif pt_subscription.status == 'suspended' %}bg-rose-100 text-rose-900 border-rose-300
+                                {% else %}bg-white text-slate-800 border-slate-300{% endif %}">
+                                {{ pt_subscription.status_label }}
+                            </span>
+                        </div>
+                        {% if pt_subscription.billing_enabled and pt_subscription.status in ('grace_period', 'suspended') and pt_subscription.shortfall > 0 %}
+                        <div id="pt-wallet-shortfall-box" class="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
+                            <div class="font-bold text-slate-900">Monthly subscription due</div>
+                            <div>Required: <strong>{{ pt_subscription.required_tariff_display }} tokens</strong></div>
+                            <div>Available: <strong>{{ pt_subscription.available_balance_display }} tokens</strong></div>
+                            <div>Shortfall: <strong>{{ pt_subscription.shortfall_display }} tokens</strong></div>
+                            {% if pt_subscription.status == 'grace_period' and pt_subscription.grace_until %}
+                            <div class="pt-0.5 text-amber-900">Grace period ends {{ pt_subscription.grace_until.strftime('%d %B %Y') }}.</div>
+                            {% elif pt_subscription.status == 'suspended' %}
+                            <div class="pt-0.5 text-rose-900">Read-only access active. Purchase tokens to restore full access automatically.</div>
+                            {% endif %}
+                        </div>
+                        {% elif not pt_subscription.billing_enabled %}
+                        <p class="text-xs text-slate-700 pt-1">While monthly subscription billing remains inactive, standard per-transaction token charges apply.</p>
+                        {% endif %}
+                    </div>
                     {% else %}
                     <div class="mt-6 pt-4 border-t border-emerald-200 text-sm text-slate-800 space-y-1.5">
                         {% if subject_slug == 'mechanic' %}

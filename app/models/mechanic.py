@@ -297,13 +297,13 @@ class ProTradeDocument(db.Model):
     debtor_id=db.Column(db.Integer,db.ForeignKey('debtor.id'))
     document_key=db.Column(db.String(120),nullable=False)
     kind=db.Column(db.String(12),nullable=False)
-    token_transaction_id=db.Column(db.Integer,db.ForeignKey('ait_token_transaction.id'),nullable=False,unique=True)
+    token_transaction_id=db.Column(db.Integer,db.ForeignKey('ait_token_transaction.id'),nullable=True,unique=True)
     tokens=db.Column(db.Integer,nullable=False,default=10)
     snapshot=db.Column(db.JSON)
     pdf=db.Column(db.LargeBinary)
     created_at=db.Column(db.DateTime,nullable=False,default=datetime.utcnow)
     __table_args__=(db.UniqueConstraint('user_id','document_key',name='uq_protrade_document_key'),
-        db.CheckConstraint("tokens > 0 AND kind IN ('quote','invoice','soa','boq_section')",name='ck_protrade_document_charge'),
+        db.CheckConstraint("kind IN ('quote','invoice','soa','boq_section') AND ((tokens > 0 AND token_transaction_id IS NOT NULL) OR (tokens = 0 AND token_transaction_id IS NULL))",name='ck_protrade_document_charge'),
         db.CheckConstraint("kind<>'soa' OR (shop_id IS NOT NULL AND debtor_id IS NOT NULL AND snapshot IS NOT NULL AND pdf IS NOT NULL)",name='ck_protrade_soa_snapshot'))
 
 

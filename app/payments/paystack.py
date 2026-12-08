@@ -447,10 +447,15 @@ def fulfill_order(email, subject, transaction=None):
             )
             db.session.add(tx)
             db.session.commit()
-            if subject == "billing_topup":
+            if subject in ("billing_topup", "mechanic_topup"):
                 try:
-                    from app.program_subscriptions import try_restore_pm_subscription_after_topup
-                    try_restore_pm_subscription_after_topup(int(u.id), session=db.session)
+                    from app.program_subscriptions import try_restore_subscription_after_topup
+                    preferred = "billing" if subject == "billing_topup" else "mechanic"
+                    try_restore_subscription_after_topup(
+                        int(u.id),
+                        preferred_program_slug=preferred,
+                        session=db.session,
+                    )
                 except Exception:
                     pass
         return True

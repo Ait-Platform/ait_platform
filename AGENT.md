@@ -4398,3 +4398,63 @@ Completed starting from `d1b50002` (**no production migrations executed; both PT
 - `tests/test_protrade_shop_register.py` (`5/5 PASS`), `tests/test_protrade_paystack_security.py` (`7/7 PASS`), `tests/test_protrade_enrollment.py` (`3/3 PASS`)
 - Directly affected shared/PM suites: `tests/test_interface_refinements.py` (`3/3`), `tests/test_pm_pricing_redesign_part2.py` (`3/3`), `tests/test_pm_public_pages_and_registration.py` (`5/5`), `tests/test_pm_dynamic_pricing_and_navigation.py` (`3/3`), `tests/test_pm_registration_country_persistence.py` (`4/4`), `tests/test_pm_commercial_growth_incentive.py` (`6/6`), `tests/test_pm_international_and_refinements.py` (`2/2`), `tests/test_auth_bridge_redirects.py` (`13/13`).
 - **HOLD:** Stopping after Stage 2 awaiting platform owner authorisation before Stage 3.
+
+
+## ProTrade Monthly Subscriptions & Franchisee Integration — Stage 3 Complete - 8 December 2026
+
+Completed starting from `67b30403` (**no production migrations executed; both PT billing activation switches remain OFF; PM activation settings and functionality unchanged; Paystack gateway & settlement logic unchanged; Franchisee Client Management integration and automatic scheduler dispatch remain for Stages 4 and 5**):
+
+### 1. Generalised Shared Subscription Engine & ProTrade Adapter (`app/program_subscriptions.py`)
+- Generalised the existing shared monthly subscription engine using `ProgrammeSubscriptionAdapter` (`register_subscription_adapter`, `get_subscription_adapter`) with zero parallel subscription engine, reusing global `AitTokenWallet`, `ait_token_transaction`, `ait_program_subscription`, `ait_program_subscription_period`, exact `Decimal` arithmetic, `FOR UPDATE` row locks, and DB uniqueness guards.
+- Registered canonical programme slugs:
+  - `billing` — **Property Management** (`pm_monthly_subscription_control`, 100% preserved behaviour, interfaces, transaction descriptions, and Franchisee post-commit hook).
+  - `mechanic` — **ProTrade** (`pt_monthly_subscription_control`, defaults to **OFF**, independent of PM activation).
+- Implemented full PT subscription lifecycle via the shared engine:
+  - First qualifying independent business triggers commencement when PT activation is ON (`commence_pt_subscription_on_first_business()` wired post-commit in `onboarding_process()`).
+  - Dynamic Admin tariffs (`Basic` 50 / `Comprehensive` 75 tokens monthly; eligible Franchisees with 3+ independent businesses receive configured discount on entire combined tariff; ordinary users pay 100%).
+  - Existing PT operators commence prospectively when activated (never backdated, zero retrospective or pro-rata charges).
+  - Calendar-month anniversary renewals (with 29/30/31 and leap-year clamping preserving `anniversary_day`), 7-day advance renewal reminder, 7-day grace period, server-enforced read-only suspension after grace expiry, and automatic restoration after sufficient verified wallet top-up (1 prospective cycle, re-anchored `anniversary_day`, zero arrears).
+  - Portfolio/classification changes apply prospectively at the next renewal only.
+  - Activation guard (`pt_subscription_schema_ready`) refuses turning PT monthly billing ON unless both shared subscription tables (`ait_sub_001`/`ait_sub_002`) and `protrade_subscription_documents_024` are applied.
+
+### 2. Approved Document Migration (`migrations/versions/protrade_subscription_documents_024.py`, `app/models/mechanic.py`)
+- Additive, non-destructive PostgreSQL migration (`down_revision = 'protrade_business_identity_023'`, online guard + `lock_timeout='5s'` / `statement_timeout='30s'`; **not executed on production**):
+  - Alters `protrade_document.token_transaction_id` to `nullable=True` (retaining `UNIQUE` for non-NULL paid wallet transaction IDs).
+  - Updates `ck_protrade_document_charge` to enforce `kind IN ('quote','invoice','soa','boq_section') AND ((tokens > 0 AND token_transaction_id IS NOT NULL) OR (tokens = 0 AND token_transaction_id IS NULL))`.
+  - Preserves all historical paid documents, wallet transactions, immutable snapshots, PDF records, and the `protrade_document_immutable` trigger untouched.
+  - Guarded `downgrade()` refuses rollback if any subscription-covered (`tokens = 0` or `token_transaction_id IS NULL`) document exists.
+- **Production Migration Commands (DO NOT RUN UNTIL AUTHORISED — IN EXACT ORDER):**
+  1. Confirm verified PostgreSQL production backup/snapshot and deploy Stage 3 application code first.
+  2. Confirm `flask db current` is at `protrade_output_email_022`.
+  3. Run independent business identity migration:
+     `flask db upgrade protrade_business_identity_023`
+  4. Run subscription-covered documents migration:
+     `flask db upgrade protrade_subscription_documents_024`
+  5. Post-upgrade checks:
+     - `SELECT COUNT(*) FROM mech_shops WHERE business_id IS NULL` -> `0`
+     - Confirm `protrade_document.token_transaction_id` is nullable and `ck_protrade_document_charge` permits `(tokens = 0, token_transaction_id IS NULL)` while preserving every historical paid row.
+
+### 3. Retirement of All Six Legacy Transaction Charging Locations & Transition Safety (`app/protrade_documents.py`, `app/program_mechanic/routes.py`, `app/protrade_statements.py`)
+- Gated all six charging sites cleanly behind `pt_activity_covered_by_subscription()`:
+  1. Non-mechanic quotations (`boq-quote:*`, `kind='quote'`)
+  2. Mechanic quotations (`mechanic-quote:*`, `kind='quote'`)
+  3. Invoice conversion (`invoice:*`, `kind='invoice'`)
+  4. Debtor Statements of Account (`soa:*`, `kind='soa'`)
+  5. BOQ sections and complete BOQ output (`boq-section:*`, `kind='boq_section'` — preserving `require_paid_sections` integrity)
+  6. Legacy Debtors Schedule (`POST /mechanic/generate_debtors_schedule`)
+- When PT activation is **ON**: zero separate token deductions (`ProTradeDocument` stored with `tokens = 0, token_transaction_id = NULL`, duplicate key protection and immutable snapshots preserved).
+- When PT activation is **OFF**: retains exact legacy transaction-based charging (`10`/`25`/`generate_schedule` tokens).
+- **No-Double-Charging Transition Guard:** `pt_activity_covered_by_subscription()` also checks `has_active_paid_subscription_coverage()` (`ait_program_subscription_period` with `is_paid = TRUE` covering `today`), ensuring a user who already paid for a monthly subscription period is never double-charged per transaction if PT activation is subsequently toggled OFF before that paid period expires.
+
+### 4. Server-Side Suspension Protection, Wallet & Dashboard Presentation, and Restoration Hook
+- Added `@mechanic_bp.before_request` (`enforce_pt_subscription_readonly_guard()`) in `app/program_mechanic/routes.py` plus `SubscriptionSuspended` (`HTTP 402`) enforcement inside `charge_document()` and `statement_page()` (`app/protrade_statements.py`):
+  - Existing records, document Output previews/PDFs, Wallet, and token purchases remain accessible (`GET`).
+  - Operational data creation and modification (`POST/PUT/PATCH/DELETE`) are strictly blocked server-side during suspension (`402` JSON for API calls; warning flash + redirect to `/payments/wallet/topup/mechanic` for browser forms).
+- Updated `/payments/wallet/topup/mechanic` (`app/payments/routes.py`, `templates/wallet_topup.html`) and `/mechanic/dashboard` (`templates/program_mechanic/dashboard.html`) following PM's Wallet & subscription status presentation (classification, applicable monthly tariff, renewal date, status badge, shortfall/grace/suspended/7-day renewal notices without duplication).
+- Reused the verified post-commit top-up restoration hook (`try_restore_subscription_after_topup` called from `app/payments/paystack.py` for both `billing_topup` and `mechanic_topup`, without modifying Paystack gateway or settlement logic).
+
+### 5. Focused Stage 3 & PM Compatibility Verification (`58/58 PASS` via `scripts/run_regression.py`)
+- `tests/test_protrade_stage3_subscriptions.py` (`5/5 PASS`, registered in `GROUP_E_FILES`)
+- `tests/test_protrade_business_identity.py` (`11/11 PASS`), `tests/test_protrade_stage2_public_tariffs_wallet.py` (`5/5 PASS`), `tests/test_protrade_shop_register.py` (`5/5 PASS`), `tests/test_protrade_paystack_security.py` (`7/7 PASS`)
+- PM & Franchisee compatibility: `tests/test_pm_monthly_subscription.py` (`9/9 PASS`), `tests/test_pm_subscription_scheduling.py` (`6/6 PASS`), `tests/test_pm_commercial_growth_incentive.py` (`6/6 PASS`), `tests/test_franchise_client_management.py` (`4/4 PASS`).
+- **HOLD:** Stopping after Stage 3 awaiting platform owner authorisation before Stage 4 (Franchisee Client Management integration).

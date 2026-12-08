@@ -184,6 +184,7 @@ def wallet_topup(subject_slug):
     price_display = f"{price_cents / 100:.2f}"
     pm_summary = None
     pm_subscription = None
+    pt_subscription = None
     if subject_slug == "billing":
         try:
             from app.program_subscriptions import get_pm_subscription_state
@@ -207,6 +208,18 @@ def wallet_topup(subject_slug):
                     )
             except Exception:
                 pm_summary = None
+    elif subject_slug == "mechanic":
+        try:
+            from app.program_subscriptions import get_pt_subscription_state
+            pt_subscription = get_pt_subscription_state(
+                current_user.id,
+                currency_code=pm_display_currency,
+                evaluate_due=True,
+                session=db.session,
+            )
+            wallet = AitTokenWallet.query.filter_by(user_id=current_user.id).first()
+        except Exception:
+            pt_subscription = None
 
     from app.program_pricing import format_tokens
     from app.program_subscriptions import build_wallet_ledger_statement
@@ -237,6 +250,7 @@ def wallet_topup(subject_slug):
         pm_property_id=pm_property_id,
         pm_summary=pm_summary,
         pm_subscription=pm_subscription,
+        pt_subscription=pt_subscription,
     )
 
 @payment_bp.route("/wallet/checkout", methods=["POST"])

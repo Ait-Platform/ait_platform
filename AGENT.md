@@ -4566,3 +4566,89 @@ Retain the single existing Render Cron Job **`ait-subscription-scheduler`** (no 
 - `tests/test_protrade_stage6_scheduler.py` (`4/4 PASS`, registered in `GROUP_E_FILES`): verifies safe OFF + `--dry-run` via `flask run-programme-subscriptions`, preserved `flask run-pm-subscriptions`, invalid `--programme` rejection, `create_app()` CLI registration, independent PM/PT activation & Franchisee client charge reconciliation, idempotent repeat execution, connected `/admin/pt-subscriptions` monitoring, bi-directional failure & SQL rollback isolation, independent PostgreSQL advisory locks, and missing PT migrations (`023`/`024`) never interfering with PM execution.
 - Shared & compatibility suites: `tests/test_pm_subscription_scheduling.py` (`6/6 PASS`), `tests/test_protrade_stage5_activity_admin.py` (`3/3 PASS`), `tests/test_protrade_stage4_franchisee.py` (`4/4 PASS`), `tests/test_protrade_stage3_subscriptions.py` (`5/5 PASS`), `tests/test_pm_monthly_subscription.py` (`9/9 PASS`), `tests/test_franchise_client_management.py` (`4/4 PASS`), `tests/test_franchisee_registration.py` (`25/25 PASS`), `tests/test_admin_bridge_franchise_control.py` (`4/4 PASS`), `tests/test_startup_lazy_imports.py` (`3/3 PASS`).
 - **HOLD:** Stopping after Stage 6 awaiting platform owner approval before Stage 7 (PT regression and repository cleanup).
+
+
+## ProTrade Monthly Subscriptions & Franchisee Integration — Stage 7 Complete (Final Regression, Cleanup & Production Readiness) - 9 December 2026
+
+Completed starting from `c1727b24` (**no database migrations executed; no production financial mutations; no live Render configuration changes; no additional paid infrastructure; all four PM and PT commercial activation switches remain OFF; Folder Management, R2 migration, persistent disk removal, RCM, and unrelated programme development remain on HOLD**):
+
+### 1. Scheduler Status Correction (`app/program_subscriptions.py`, `templates/admin/pt_subscription_control.html`)
+- Updated `_save_sweep_schedule_status()`, `_parse_last_run_status()`, and `get_pt_scheduling_status()` to persist `sh` (the UTC timestamp of the last clean non-dry-run `trigger="cli"` execution dispatched via `run_all_programme_subscription_sweeps`) and preserve it across subsequent manual Admin or `--dry-run` executions.
+- Accurately distinguishes all three states:
+  1. **Shared scheduler implementation ready** (`automatic_scheduler_implemented = True`).
+  2. **Render configuration / live execution pending** (`render_configuration_pending = True`, `automatic_scheduler_verified = False`, amber badge: **`Implementation Ready — Render Update Pending`** — never displayed as operational before actual shared CLI execution).
+  3. **Live shared scheduler execution verified** (`automatic_scheduler_verified = True`, `render_configuration_pending = False`, emerald badge: **`Verified — Shared Render Cron Active`** with verified SAST timestamp, only after a clean non-dry-run `flask run-programme-subscriptions` execution completes).
+
+### 2. Group E Failure Resolution & PDF Dependency Audit
+- **Resolved all 16 baseline Group E failures + 8 fixture/admin-guard items across the full ProTrade suite (zero genuine application defects; zero assertion weakening; all legacy transaction-pricing tests preserved intact while PT subscription activation remains OFF):**
+  - `tests/test_protrade_price_list.py` (`2` obsolete pre-Unified-Price-List text assertions `'Trade: General Mechanic'` / `'Trade: Panel Beater'` updated to selected `<option>` in the Unified Price List Trade Category selector).
+  - `tests/test_protrade_debtor_foundation.py` (`1` obsolete pre-cleanup menu assertion updated to current `['Tokens', 'Output', 'Help']`).
+  - `tests/test_protrade_debtor_business_scope.py` (`1` outdated template code `WORK-001` updated to Unified Price List `WORK-STD-001`).
+  - `tests/test_protrade_document_tokens.py` (`1` outdated email mock `app.utils.mailer.send_pdf_email` updated to `app.utils.mailer.send_standard_report_email`, verifying exact `pdf_bytes`).
+  - `tests/test_protrade_pricing.py` (`1` obsolete `/mechanic/help` price-table check updated to verify `/mechanic/help` `Admin Hub` notice + updated `12` / `22.50` values on `/mechanic/admin/pricing`).
+  - `tests/test_protrade_boq_time.py`, `tests/test_protrade_vat.py` (added `auth_approved_admin` table/seed for hardened platform-admin checks while preserving `403` non-admin checks).
+  - `tests/test_protrade_number_inputs.py` (supplied `current_user` / `is_platform_admin` in minimal layout fixture).
+  - `tests/test_protrade_debtor_reuse.py` (updated `WORK-001` -> `WORK-STD-001` and added `ProTradeBoqItem` to isolated module stub).
+- **PDF Dependency / Windows WeasyPrint GTK3 Investigation:**
+  - Confirmed **zero ProTrade or PM tests are blocked on Windows** (`Blocked = 0` across all 1,517 tests).
+  - The previously misattributed `test_protrade_document_tokens.py` `503` failure was an outdated email mock target, not PDF generation — `app/utils/pdf_render.py` already routes Windows local execution cleanly through `wkhtmltopdf`, while ProTrade Activity Registers and Franchisee Statements/Registers/Summaries use ReportLab directly and PM METSOA uses Playwright Chromium.
+  - Production PDF architecture (native WeasyPrint on Linux/Render + ReportLab) was **not modified**. Remaining environmental limitation: local Windows hosts lack GTK3/Pango/Cairo DLLs (`WeasyPrint=UNAVAILABLE (Windows GTK3)` in `scripts/run_regression.py`), so the Linux-only `weasyprint` branch in `app/utils/pdf_render.py` / `app/program_billing/lease_kit_pdf.py` is exercised on Linux/Render.
+
+### 3. Repository Cleanup & Retired Suites (Recoverable via Git History)
+- **Retired obsolete ProTrade test suites (`git rm`):**
+  - `tests/test_protrade_dashboard.py` — synthetic SQLite stub asserting retired 6-button pre-redesign menu and pre-shop-first `MechClient` register. Shared ORM stub models extracted cleanly to non-test support module `tests/protrade_test_models.py` (referenced by `tests/test_protrade_shop_register.py`). **Replacement coverage:** `tests/test_protrade_dashboard_cleanup.py`, `tests/test_protrade_shop_register.py`, `tests/test_protrade_debtor_foundation.py`, `tests/test_protrade_business_identity.py`.
+  - `tests/test_protrade_dashboard_support.py` — obsolete pre-cleanup 5-button menu test. **Replacement coverage:** `tests/test_protrade_dashboard_cleanup.py` (`6/6 PASS`).
+- **Removed temporary tracked root dev logs & obsolete one-off PT patch script (`git rm`):** `audit.log`, `error.log`, `out.log`, `update_pt_routes.py`.
+- **Retained ON-HOLD Folder Management suites untouched outside active Group E:** `tests/test_protrade_local_folders.py` (17 skipped) and `tests/test_protrade_main_directory.py` (15 skipped), explicitly `@unittest.skip`-annotated pending future authorised Folder Management work.
+- **Updated `scripts/run_regression.py`:** Relabelled Group E to `E — ProTrade` and registered all **48 active ProTrade test files** (Stages 1–6 plus all operational, trade, price list, debtor, quote, invoice, VAT, BOQ, output, Paystack, and legacy transaction-token suites).
+
+### 4. Comprehensive Final Regression Results (Groups A–E via `scripts/run_regression.py --groups A B C D E --workers 2`)
+| Group | Files | Unique Tests | Passed | Failed | Skipped | Blocked | Duration |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A — PM | 183 | 1,067 | 1,067 | 0 | 0 | 0 | 689.1s |
+| B — Commercial Billing | 7 | 33 | 33 | 0 | 0 | 0 | 39.6s |
+| C — Franchisee | 4 | 39 | 39 | 0 | 0 | 0 | 33.5s |
+| D — Shared Platform | 16 | 114 | 114 | 0 | 0 | 0 | 40.5s |
+| E — ProTrade | 48 | 264 | 264 | 0 | 0 | 0 | 162.8s |
+| **TOTAL (Groups A–E)** | **258** | **1,517** | **1,517** | **0** | **0** | **0** | **965.5s** |
+
+- **PM & Shared Baseline Preserved Exactly:** Groups A + B + C + D = `1,067 + 33 + 39 + 114 = 1,253 / 1,253 PASS` (exact preservation of the closed PM baseline).
+- **Group F — Other Programmes:** Outside Stage 7 scope (6 files untouched).
+
+### 5. Final Production Deployment Checklist (ProTrade Monthly Subscriptions & Shared Scheduler)
+Execute in strict order ONLY when authorised by the platform owner:
+
+1. **Pre-Deployment Backup & Alembic Revision Verification**
+   - Confirm a fresh, verified Render PostgreSQL backup/snapshot exists before any schema DDL.
+   - Deploy the Stage 7 `main` commit to the Render Web Service and confirm healthy startup with all four commercial switches still **OFF**.
+   - In the Render Web Service Shell, inspect current Alembic revision and `alembic_version.version_num` column width:
+     - `flask db current` — confirm ProTrade branch is at `protrade_output_email_022` (and shared heads include `ait_sub_002` and `franchise_client_001`).
+     - Confirm `alembic_version.version_num` is at least `VARCHAR(64)` (since `protrade_subscription_documents_024` is 35 characters); if currently `VARCHAR(32)`, widen once safely via `ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(64);`.
+2. **Ordered ProTrade Production Migrations (Additive, Non-Destructive)**
+   - Step 2a: `flask db upgrade protrade_business_identity_023`
+   - Step 2b: `flask db upgrade protrade_subscription_documents_024`
+3. **Post-Migration Verification**
+   - Verify zero unlinked active shops: `SELECT COUNT(*) FROM mech_shops WHERE business_id IS NULL;` -> `0`.
+   - Verify `protrade_business` populated conservatively (`1` business per existing shop; no unrelated businesses auto-merged) and composite FK `(business_id, user_id) -> protrade_business(id, user_id)` exists.
+   - Verify `protrade_document.token_transaction_id` is nullable, `ck_protrade_document_charge` accepts `(tokens = 0, token_transaction_id IS NULL)`, and all historical paid `protrade_document` rows & wallet balances are unchanged.
+   - Open **Admin Hub → PT Monthly Subscriptions** and confirm zero prerequisite warnings (`prerequisites.ready = True`).
+4. **Existing Business Grouping Review**
+   - Review existing operators' shops (including Happiness's shops) in ProTrade Shop Profile: where multiple shops/trades belong to the **same** independent legal business, intentionally link them to the same `protrade_business` record so they count as one subscription client; keep genuinely independent businesses separate.
+5. **Render Shared Scheduler Command Change (Single Cron Job — No Additional Paid Service)**
+   - In Render Dashboard → **`ait-subscription-scheduler`** → **Settings → Command**:
+     - Change `flask run-pm-subscriptions` -> **`flask run-programme-subscriptions`**
+     - Keep schedule `15 22 * * *` UTC (`00:15 SAST`), branch `main`, Python `3.13.4`, region Oregon, 0.5 CPU / 512 MB RAM, existing environment variables.
+6. **Manual Shared Scheduler Verification (All 4 Billing Switches OFF)**
+   - Trigger one manual run of `ait-subscription-scheduler` with all four activation switches OFF (`pm_monthly_subscription_control`, `franchise_client_billing_control`, `pt_monthly_subscription_control`, `pt_franchise_client_billing_control`).
+   - Confirm exit code `0`, `errors: 0`, `paid: 0`, zero wallet deductions, and zero Franchisee client charges.
+   - Confirm **Admin Hub → PM Monthly Subscriptions** records `Last Execution (Native CLI (Render Cron))` -> `Skipped — Activation OFF`.
+   - Confirm **Admin Hub → PT Monthly Subscriptions** records `Last Execution (Native CLI (Render Cron))` -> `Skipped — Activation OFF` AND badge transitions from **`Implementation Ready — Render Update Pending`** to **`Verified — Shared Render Cron Active`**.
+   - Confirm the first unattended overnight `00:15 SAST` run completes cleanly for both programmes.
+7. **Live Operational Acceptance (Before Any Commercial Activation)**
+   - Verify ProTrade public About, Pricing (dynamic tariffs + local currency + accurate pre-activation notice), and Free Registration (50 complimentary tokens once only, no duplicate grants).
+   - Verify Admin Tariffs (`mechanic` / ProTrade: 50 complimentary, 50 Basic, 75 Comprehensive, 3 qualifying clients, 50% Franchisee discount, 50 minimum top-up).
+   - Verify existing ProTrade operational flows (Shops, Price Lists, Debtors, Quotations, Invoices, SOAs, BOQs, Output Preview/Print/PDF/Email, Wallet & Tokens).
+   - Verify Franchisee 6-tile ProTrade Dashboard (Client Register, Client Accounts, Monthly Activity Register, Financial Summary, Output, Programme Switcher) and Admin PT Activity Register / PT Monthly Subscriptions (including Dry Run Preview).
+8. **Commercial Activation Prerequisites (Separate Explicit Approval Required)**
+   - Do **not** toggle ON any of the four activation switches until Steps 1–7 are signed off and explicit platform owner authorisation is granted for each independent switch (`pm_monthly_subscription_control`, `franchise_client_billing_control`, `pt_monthly_subscription_control`, `pt_franchise_client_billing_control`).
+- **STATUS:** ProTrade Monthly Subscriptions & Franchisee Integration development (Stages 1–7) is **COMPLETE** and clean on `main`. Stopping here pending platform owner deployment & activation decisions.

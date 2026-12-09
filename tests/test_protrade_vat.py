@@ -26,8 +26,9 @@ class ProTradeVatTests(unittest.TestCase):
 
     def prepare(self):
         self.boq,self.account=boq.BoqTradeTests.fixtures(self)
-        self.conn.exec_driver_sql('CREATE TEMP TABLE "user"(id integer PRIMARY KEY)')
-        self.conn.exec_driver_sql('INSERT INTO "user" VALUES(1),(2)')
+        self.conn.exec_driver_sql('CREATE TEMP TABLE "user"(id integer PRIMARY KEY, email text, is_active integer DEFAULT 1)')
+        self.conn.exec_driver_sql("INSERT INTO \"user\" VALUES(1,'one@example.test',1),(2,'two@example.test',1)")
+        self.conn.exec_driver_sql('CREATE TEMP TABLE IF NOT EXISTS auth_approved_admin(id serial PRIMARY KEY, email text UNIQUE NOT NULL, active integer NOT NULL DEFAULT 1)')
         self.conn.exec_driver_sql('DROP TABLE protrade_vat_rate')
         self.conn.exec_driver_sql('ALTER TABLE mech_shops DROP COLUMN vat_registered')
         for table in ('protrade_boq_quotes','mech_job_cards'):
@@ -43,6 +44,9 @@ class ProTradeVatTests(unittest.TestCase):
             names=','.join(self.conn.dialect.identifier_preparer.quote(name) for name in columns[table])
             self.assertEqual(self.conn.exec_driver_sql(f'SELECT {names} FROM {table} ORDER BY id').all(),rows)
         self.db_session.expire_all();self.db_session.commit()
+        from app.admin.user_activity_notifications import is_authorised_platform_admin
+        p = patch.object(vat, 'is_admin', side_effect=lambda u=None: is_authorised_platform_admin(session=self.db_session))
+        p.start(); self.addCleanup(p.stop)
         self.assertIsNone(self.boq.vat_registered)
         self.boq.vat_registered=True;self.boq.tax_number='4123456789';self.account.address='Customer physical address'
         self.db_session.commit()
@@ -89,6 +93,8 @@ class ProTradeVatTests(unittest.TestCase):
             'UPDATE protrade_vat_rate SET rate=99']:
             with self.subTest(sql=sql),self.assertRaises(sa.exc.DBAPIError):
                 with self.conn.begin_nested():self.conn.exec_driver_sql(sql)
+        self.conn.exec_driver_sql("INSERT INTO auth_approved_admin(email, active) VALUES('one@example.test', 1) ON CONFLICT (email) DO UPDATE SET active=1")
+        self.db_session.commit()
         with self.client.session_transaction() as session:session['is_admin']=True
         self.assertEqual(self.client.post('/mechanic/admin/vat',data=dict(rate='16',effective_date=date.today().isoformat(),reason='Statutory change simulation in isolated test')).status_code,302)
         self.account.name='Updated directory name';self.db_session.commit()
@@ -123,6 +129,8 @@ class ProTradeVatTests(unittest.TestCase):
         self.prepare()
         url='/mechanic/admin/vat'
         self.assertEqual(self.client.get(url).status_code,403)
+        self.conn.exec_driver_sql("INSERT INTO auth_approved_admin(email, active) VALUES('one@example.test', 1) ON CONFLICT (email) DO UPDATE SET active=1")
+        self.db_session.commit()
         with self.client.session_transaction() as session:session['is_admin']=True
         tomorrow=date.today()+timedelta(days=1)
         self.assertEqual(self.client.post(url,data=dict(rate='17',effective_date=tomorrow.isoformat(),reason='Future statutory rate test')).status_code,302)

@@ -104,9 +104,9 @@ class DocumentTokenTests(unittest.TestCase):
         fields={node.get('name'):node.get('value','') for node in html.fromstring(preview.data).xpath('//form[@id="output-email-form"]/input')}
         self.assertEqual(self.client.get('/mechanic/output',query_string=dict(fields,format='pdf')).data,pdf)
         self.app.config['MAIL_SUPPRESS_SEND']=False;self.app.extensions['mail']=SimpleNamespace(suppress=False)
-        with patch('app.utils.mailer.send_pdf_email',return_value=True) as sender:
+        with patch('app.utils.mailer.send_standard_report_email',return_value=True) as sender:
             self.assertEqual(self.client.post('/mechanic/output',data=dict(fields,action='email',confirm_email='yes')).status_code,302)
-            self.assertEqual(sender.call_count,1);self.assertEqual(sender.call_args.args[3],pdf)
+            self.assertEqual(sender.call_count,1);self.assertEqual(sender.call_args.kwargs['pdf_bytes'],pdf)
         self.assertEqual(self.wallet.balance,0);self.assertEqual(base.TokenTransaction.query.count(),1)
         self.assertEqual(self.conn.exec_driver_sql('SELECT * FROM debtor_ledger ORDER BY id').all(),ledger_before)
         self.wallet.balance=30;self.db_session.commit()

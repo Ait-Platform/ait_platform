@@ -469,7 +469,21 @@ class ProTradeStage6SchedulerTests(unittest.TestCase):
 
         runner = self.app.test_cli_runner()
 
-        # 1) Unified CLI while ALL switches are OFF -> safe skip, exit 0, zero mutations
+        # 0) Before any shared CLI run: implementation ready, Render update pending, NOT yet verified!
+        pt_pre = get_pt_scheduling_status(app_config=self.app.config, session=db.session)
+        self.assertTrue(pt_pre["automatic_scheduler_implemented"])
+        self.assertTrue(pt_pre["render_configuration_pending"])
+        self.assertFalse(pt_pre["automatic_scheduler_verified"])
+        self.assertEqual(pt_pre["automatic_scheduler_state"], "pending_render_verification")
+        self.assertIn("Render Update Pending", pt_pre["automatic_scheduler_status_label"])
+
+        # 0b) Unified CLI --dry-run while OFF does NOT mark live execution verified!
+        res_dry_pre = runner.invoke(args=["run-programme-subscriptions", "--dry-run"])
+        self.assertEqual(res_dry_pre.exit_code, 0, res_dry_pre.output)
+        self.assertFalse(get_pt_scheduling_status(session=db.session)["automatic_scheduler_verified"])
+        self.assertTrue(get_pt_scheduling_status(session=db.session)["render_configuration_pending"])
+
+        # 1) Unified CLI while ALL switches are OFF -> safe skip, exit 0, zero mutations, AND verifies live shared CLI execution!
         res_off = runner.invoke(args=["run-programme-subscriptions"])
         self.assertEqual(res_off.exit_code, 0, res_off.output)
         self.assertIn("PROGRAMME[billing]:", res_off.output)
@@ -482,19 +496,25 @@ class ProTradeStage6SchedulerTests(unittest.TestCase):
         self.assertFalse(pm_st["franchise_billing_enabled"])
         self.assertFalse(pt_st["pt_billing_enabled"])
         self.assertFalse(pt_st["franchise_billing_enabled"])
+        self.assertTrue(pt_st["automatic_scheduler_implemented"])
+        self.assertFalse(pt_st["render_configuration_pending"])
+        self.assertTrue(pt_st["automatic_scheduler_verified"])
         self.assertTrue(pt_st["automatic_scheduler_connected"])
+        self.assertEqual(pt_st["automatic_scheduler_state"], "verified")
         self.assertEqual(pt_st["scheduler_command"], "flask run-programme-subscriptions")
         self.assertEqual(pm_st["last_run"]["trigger"], "cli")
         self.assertEqual(pm_st["last_run"]["outcome"], "disabled")
         self.assertEqual(pt_st["last_run"]["trigger"], "cli")
         self.assertEqual(pt_st["last_run"]["outcome"], "disabled")
 
-        # 2) Unified CLI --dry-run while OFF -> dry_run_disabled for both, zero mutations
+        # 2) Subsequent CLI --dry-run while OFF preserves verified shared CLI timestamp, zero mutations
         res_dry = runner.invoke(args=["run-programme-subscriptions", "--dry-run"])
         self.assertEqual(res_dry.exit_code, 0, res_dry.output)
         self.assertIn("dry_run_disabled", res_dry.output)
         self.assertEqual(get_pm_scheduling_status(session=db.session)["last_run"]["outcome"], "dry_run_disabled")
-        self.assertEqual(get_pt_scheduling_status(session=db.session)["last_run"]["outcome"], "dry_run_disabled")
+        pt_after_dry = get_pt_scheduling_status(session=db.session)
+        self.assertEqual(pt_after_dry["last_run"]["outcome"], "dry_run_disabled")
+        self.assertTrue(pt_after_dry["automatic_scheduler_verified"])
 
         # 3) Legacy PM CLI preserved 100% — touches ONLY PM status, NOT PT status!
         res_pm = runner.invoke(args=["run-pm-subscriptions"])
@@ -632,7 +652,7 @@ class ProTradeStage6SchedulerTests(unittest.TestCase):
         self.assertIn("pt-sub-scheduling-status", html)
         self.assertIn("ait-subscription-scheduler", html)
         self.assertIn("flask run-programme-subscriptions", html)
-        self.assertIn("Connected — Shared Render Cron", html)
+        self.assertIn("Verified — Shared Render Cron Active", html)
         self.assertIn("00:15 SAST (daily)", html)
         self.assertIn("15 22 * * *", html)
         self.assertIn("Last Execution (Native CLI (Render Cron))", html)
@@ -793,7 +813,9 @@ class ProTradeStage6SchedulerTests(unittest.TestCase):
         db.session.commit()
 
         pt_st = get_pt_scheduling_status(session=db.session)
-        self.assertTrue(pt_st["automatic_scheduler_connected"])
+        self.assertTrue(pt_st["automatic_scheduler_implemented"])
+        self.assertTrue(pt_st["render_configuration_pending"])
+        self.assertFalse(pt_st["automatic_scheduler_verified"])
         self.assertFalse(pt_st["pt_schema_ready"])
         self.assertFalse(pt_st["prerequisites"]["ready"])
         self.assertTrue(any("protrade_business_identity_023" in m for m in pt_st["prerequisites"]["missing"]))

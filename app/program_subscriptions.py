@@ -1908,16 +1908,50 @@ def _save_sweep_schedule_status(
     session,
     *,
     settings_key: str = SCHEDULE_STATUS_SETTINGS_KEY,
+    shared_dispatcher: bool = False,
 ) -> None:
-    """Persist compact latest sweep execution summary in system_settings (<= 255 chars)."""
+    """Persist compact latest sweep execution summary in system_settings (<= 255 chars).
+
+    Preserves ``sh`` (UTC timestamp of the last successful live shared-dispatcher CLI
+    execution) across subsequent manual/dry-run status updates so Admin monitoring
+    accurately distinguishes implementation-ready/Render-pending from live-verified.
+    """
     if not _table_exists("system_settings", session):
         return
+    prior_sh = ""
+    try:
+        with session.begin_nested():
+            raw_prior = session.execute(
+                text("SELECT value FROM system_settings WHERE key = :k LIMIT 1"),
+                {"k": settings_key},
+            ).scalar()
+        if raw_prior:
+            parsed_prior = json.loads(raw_prior)
+            if isinstance(parsed_prior, dict):
+                prior_sh = str(parsed_prior.get("sh") or "")[:24]
+    except Exception:
+        prior_sh = ""
+
+    trigger_code = str(summary.get("trigger") or "manual")[:12]
+    outcome_code = str(summary.get("outcome") or "completed")[:24]
+    errors_count = int(summary.get("errors", 0) or 0)
+    is_dry = bool(summary.get("dry_run"))
+    verified_shared_cli_at = prior_sh
+    if (
+        shared_dispatcher
+        and trigger_code == "cli"
+        and not is_dry
+        and errors_count == 0
+        and outcome_code in ("completed", "disabled", "schema_not_ready")
+    ):
+        verified_shared_cli_at = str(summary.get("executed_at_utc") or "")[:24]
+
     msg = str(summary.get("error_summary") or "").strip()[:48]
-    compact = {
+    compact: Dict[str, Any] = {
         "at": str(summary.get("executed_at_utc") or "")[:24],
         "as": str(summary.get("as_of_date") or "")[:10],
-        "tr": str(summary.get("trigger") or "manual")[:12],
-        "out": str(summary.get("outcome") or "completed")[:24],
+        "tr": trigger_code,
+        "out": outcome_code,
         "ex": int(summary.get("examined", 0)),
         "pd": int(summary.get("paid", 0)),
         "ins": int(summary.get("insufficient_balance", 0)),
@@ -1925,10 +1959,12 @@ def _save_sweep_schedule_status(
         "su": int(summary.get("suspended", 0)),
         "sk": int(summary.get("skipped", 0)),
         "fc": int(summary.get("franchise_charges_reconciled", 0)),
-        "er": int(summary.get("errors", 0)),
-        "dry": 1 if summary.get("dry_run") else 0,
+        "er": errors_count,
+        "dry": 1 if is_dry else 0,
         "msg": msg,
     }
+    if verified_shared_cli_at:
+        compact["sh"] = verified_shared_cli_at
     encoded = json.dumps(compact, separators=(",", ":"))
     if len(encoded) > 250:
         compact["msg"] = ""
@@ -1997,6 +2033,15 @@ def _parse_last_run_status(settings_key: str, session) -> Optional[Dict[str, Any
             "manual": "Manual (Admin)",
             "cli": "Native CLI (Render Cron)",
         }
+        sh_utc_str = str(data.get("sh") or "").strip()
+        sh_sast_display = ""
+        if sh_utc_str:
+            sh_sast_display = sh_utc_str
+            try:
+                sh_dt_utc = datetime.fromisoformat(sh_utc_str.replace("Z", "+00:00"))
+                sh_sast_display = sh_dt_utc.astimezone(billing_tz()).strftime("%d %b %Y, %H:%M SAST")
+            except Exception:
+                pass
         return {
             "executed_at_utc": at_utc_str,
             "executed_at_sast": at_sast_display,
@@ -2015,6 +2060,8 @@ def _parse_last_run_status(settings_key: str, session) -> Optional[Dict[str, Any
             "errors": int(data.get("er", 0)),
             "dry_run": bool(data.get("dry", 0)),
             "error_summary": str(data.get("msg") or ""),
+            "shared_cli_verified_at_utc": sh_utc_str,
+            "shared_cli_verified_at_sast": sh_sast_display,
         }
     except Exception:
         return None
@@ -2061,9 +2108,11 @@ def get_pm_scheduling_status(*, app_config: Optional[Dict[str, Any]] = None, ses
 def get_pt_scheduling_status(*, app_config: Optional[Dict[str, Any]] = None, session=None) -> Dict[str, Any]:
     """Return ProTrade scheduling, prerequisite, and execution status for Admin monitoring.
 
-    Connected to the shared native Render Cron dispatcher (``flask run-programme-subscriptions``
-    on ``ait-subscription-scheduler``) with independent activation switches, advisory locks,
-    and per-programme failure isolation.
+    Distinguishes clearly between:
+    1. Shared scheduler implementation ready (code deployed).
+    2. Render Cron configuration/verification pending (no live shared CLI execution recorded yet).
+    3. Successful live shared scheduler execution verified (``flask run-programme-subscriptions``
+       recorded a clean non-dry-run CLI execution for ProTrade).
     """
     sess = session or db.session
     pt_ctrl = get_pt_subscription_control(session=sess)
@@ -2080,12 +2129,28 @@ def get_pt_scheduling_status(*, app_config: Optional[Dict[str, Any]] = None, ses
         franchise_enabled = False
 
     last_run = _parse_last_run_status(PT_SCHEDULE_STATUS_SETTINGS_KEY, sess)
+    verified_at_utc = str((last_run or {}).get("shared_cli_verified_at_utc") or "").strip()
+    verified_at_sast = str((last_run or {}).get("shared_cli_verified_at_sast") or "").strip()
+    shared_verified = bool(verified_at_utc)
+
+    if shared_verified:
+        sched_state = "verified"
+        sched_label = "Verified — Shared Render Cron Active"
+    else:
+        sched_state = "pending_render_verification"
+        sched_label = "Implementation Ready — Render Update Pending"
 
     return {
         "program_slug": PT_PROGRAM_SLUG,
         "program_label": PT_PROGRAM_LABEL,
-        "automatic_scheduler_connected": True,
-        "automatic_scheduler_status_label": "Connected — Shared Render Cron",
+        "automatic_scheduler_implemented": True,
+        "render_configuration_pending": not shared_verified,
+        "automatic_scheduler_verified": shared_verified,
+        "automatic_scheduler_connected": shared_verified,
+        "automatic_scheduler_state": sched_state,
+        "automatic_scheduler_status_label": sched_label,
+        "last_verified_cli_run_utc": verified_at_utc,
+        "last_verified_cli_run_sast": verified_at_sast,
         "scheduler_service_name": SCHEDULER_SERVICE_NAME,
         "scheduler_command": SHARED_SCHEDULER_CLI_COMMAND,
         "schedule_sast": SCHEDULE_SAST_DISPLAY,
@@ -2169,6 +2234,7 @@ def run_programme_monthly_subscription_sweep(
     trigger: str = "manual",
     dry_run: bool = False,
     record_status: bool = True,
+    shared_dispatcher: bool = False,
     session=None,
 ) -> Dict[str, Any]:
     """Shared idempotent daily/manual renewal, grace, suspension & Franchisee reconciliation sweep.
@@ -2267,7 +2333,12 @@ def run_programme_monthly_subscription_sweep(
                     summary["preview_sufficient_count"] = 0
                     summary["preview_shortfall_count"] = 0
             if record_status:
-                _save_sweep_schedule_status(summary, sess, settings_key=adapter.schedule_status_settings_key)
+                _save_sweep_schedule_status(
+                    summary,
+                    sess,
+                    settings_key=adapter.schedule_status_settings_key,
+                    shared_dispatcher=shared_dispatcher,
+                )
             return summary
 
         candidate_rows = sess.execute(
@@ -2307,7 +2378,12 @@ def run_programme_monthly_subscription_sweep(
                 **sim,
             }
             if record_status:
-                _save_sweep_schedule_status(summary, sess, settings_key=adapter.schedule_status_settings_key)
+                _save_sweep_schedule_status(
+                    summary,
+                    sess,
+                    settings_key=adapter.schedule_status_settings_key,
+                    shared_dispatcher=shared_dispatcher,
+                )
             return summary
 
         counts: Dict[str, Any] = {
@@ -2391,7 +2467,12 @@ def run_programme_monthly_subscription_sweep(
             counts["error_summary"] = "; ".join(error_notes)[:48]
 
         if record_status:
-            _save_sweep_schedule_status(counts, sess, settings_key=adapter.schedule_status_settings_key)
+            _save_sweep_schedule_status(
+                counts,
+                sess,
+                settings_key=adapter.schedule_status_settings_key,
+                shared_dispatcher=shared_dispatcher,
+            )
         return counts
     finally:
         _release_sweep_lock(sess, lock_mode, lock_key=adapter.sweep_advisory_lock_key)
@@ -2504,6 +2585,7 @@ def run_all_programme_subscription_sweeps(
                 trigger=clean_trigger,
                 dry_run=bool(dry_run),
                 record_status=record_status,
+                shared_dispatcher=True,
                 session=sess,
             )
         except Exception as exc:

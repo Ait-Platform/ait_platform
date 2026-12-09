@@ -80,8 +80,11 @@ class ProTradePricingTests(unittest.TestCase):
         self.assertEqual(base.models.AitTokenWallet.query.filter_by(user_id=1).one().balance,978)
         response=self.client.get('/mechanic/help',query_string={'shop_id':self.boq.id})
         self.assertEqual(response.status_code,200)
-        self.assertIn('12 tokens',response.get_data(as_text=True))
-        self.assertIn('R22.50',response.get_data(as_text=True))
+        self.assertIn('Admin Hub',response.get_data(as_text=True))
+        admin_page=self.client.get(url)
+        self.assertEqual(admin_page.status_code,200)
+        self.assertIn('value="12"',admin_page.get_data(as_text=True))
+        self.assertIn('22.50',admin_page.get_data(as_text=True))
         for sql in ["UPDATE protrade_pricing_revision SET reason='tampered'", "DELETE FROM protrade_pricing_revision",
             "UPDATE universal_token_tariff SET base_token_cost=99 WHERE program_slug='protrade' AND action_name='quote'",
             "DELETE FROM universal_token_tariff WHERE program_slug='protrade'",

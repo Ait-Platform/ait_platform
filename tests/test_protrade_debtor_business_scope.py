@@ -151,8 +151,8 @@ class BusinessDebtorTests(unittest.TestCase):
         first, second = self.shared_accounts()
         original=self.conn.exec_driver_sql('SELECT * FROM debtor_ledger ORDER BY id').all()
         first_data={'area':'new','quote_key':uuid4().hex,'item_id[]':[str(self.item.id)],f'quantity_{self.item.id}':'1'}
-        second_data={'area':'new','quote_key':uuid4().hex,'item_id[]':['template:WORK-001'],
-            'quantity_template:WORK-001':'1','material_rate_template:WORK-001':'200','labour_rate_template:WORK-001':'60'}
+        second_data={'area':'new','quote_key':uuid4().hex,'item_id[]':['template:WORK-STD-001'],
+            'quantity_template:WORK-STD-001':'1','material_rate_template:WORK-STD-001':'200','labour_rate_template:WORK-STD-001':'60'}
         for account,data in ((first,first_data),(second,second_data)):
             self.assertEqual(self.client.post(self.quote_url(account),data=data).status_code,302)
         first_quote=base.ProTradeBoqQuote.query.filter_by(debtor_id=first.id).one()

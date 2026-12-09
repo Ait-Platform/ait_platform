@@ -21,7 +21,7 @@ from lxml import html
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-spec = importlib.util.spec_from_file_location('shop_test_models', ROOT / 'tests/test_protrade_dashboard.py')
+spec = importlib.util.spec_from_file_location('shop_test_models', ROOT / 'tests/protrade_test_models.py')
 models = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(models)
 models.MechShop.bank_details = sa.Column(sa.Text)

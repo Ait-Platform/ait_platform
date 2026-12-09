@@ -93,7 +93,7 @@ class DebtorReuseTests(unittest.TestCase):
         self.assertTrue(row.xpath('.//a[text()="Ledger"]'));self.assertFalse(row.xpath('.//*[@disabled]'))
         self.assertEqual(self.client.get(self.quote_url(dick)).status_code,200)
         self.assertIn('0.00',self.client.get(self.ledger_url(dick)).get_data(as_text=True))
-        data={'area':'new','quote_key':uuid4().hex,'item_id[]':['template:WORK-001'],'quantity_template:WORK-001':'2','material_rate_template:WORK-001':'350','labour_rate_template:WORK-001':'250','description_template:WORK-001':'Agreed general services'}
+        data={'area':'new','quote_key':uuid4().hex,'item_id[]':['template:WORK-STD-001'],'quantity_template:WORK-STD-001':'2','material_rate_template:WORK-STD-001':'350','labour_rate_template:WORK-STD-001':'250','description_template:WORK-STD-001':'Agreed general services'}
         saved=self.client.post(self.quote_url(dick),data=data);self.assertEqual(saved.status_code,302)
         self.assertEqual(self.client.get(saved.location).status_code,200)
         self.assertEqual(self.client.post(self.quote_url(dick),data=data).status_code,302)
@@ -129,7 +129,7 @@ class DebtorReuseTests(unittest.TestCase):
         # Keep actual local imports, unlike the older route-isolation harness.
         namespace=dict(self.ns);exec(compile(ast.Module(body=[node],type_ignores=[]),'actual_new_quote','exec'),namespace)
         fake_debtors=ModuleType('app.models.debtors');fake_debtors.Debtor=base.models.Debtor
-        fake_mechanic=ModuleType('app.models.mechanic');fake_mechanic.MechClient=base.models.MechClient
+        fake_mechanic=ModuleType('app.models.mechanic');fake_mechanic.MechClient=base.models.MechClient;fake_mechanic.ProTradeBoqItem=base.ProTradeBoqItem
         with patch.dict(sys.modules,{'app.models.debtors':fake_debtors,'app.models.mechanic':fake_mechanic}):
             with self.app.test_request_context(f'/mechanic/quote/new?shop_id={self.mechanic.id}&debtor_id={debtor.id}'):
                 from flask_login import login_user
@@ -170,10 +170,10 @@ class DebtorReuseTests(unittest.TestCase):
                 self.assertTrue(page.locator('#quote-area-register').is_visible())
                 self.assertEqual(page.locator('input[name=vehicle_reg]').count(),0)
                 page.get_by_role('button',name='New Quote',exact=True).click()
-                page.locator('#quote-work-select').fill('WORK-001')
+                page.locator('#quote-work-select').fill('WORK-STD-001')
                 page.locator('#quote-work-material').fill('350');page.locator('#quote-work-labour').fill('250');page.locator('#quote-work-quantity').fill('2')
                 page.get_by_role('button',name='Add Item',exact=True).click()
-                page.get_by_label('Description WORK-001',exact=True).fill('General business services')
+                page.get_by_label('Description WORK-STD-001',exact=True).fill('General business services')
                 page.get_by_role('button',name='Save Quote',exact=True).click()
                 dick=base.models.Debtor.query.filter_by(shop_id=self.second.id,name='Dick').one()
                 quote=base.ProTradeBoqQuote.query.filter_by(debtor_id=dick.id).one()

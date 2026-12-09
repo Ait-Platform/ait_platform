@@ -114,14 +114,20 @@
       <div>
         <h2 class="text-sm font-bold uppercase tracking-wider text-slate-800">Automatic Daily Scheduling &amp; Execution Status</h2>
         <p class="text-xs text-slate-700 mt-0.5">
+          {% if scheduling.automatic_scheduler_verified %}
           Native Render Cron (<code>{{ scheduling.scheduler_service_name or 'ait-subscription-scheduler' }}</code>): <code>{{ scheduling.scheduler_command or 'flask run-programme-subscriptions' }}</code> at
           <strong>{{ scheduling.schedule_sast }}</strong> ({{ scheduling.schedule_utc }}, cron <code>{{ scheduling.schedule_utc_cron }}</code>).
-          Dispatches registered AIT programmes independently with separate activation controls, advisory locks, and failure isolation.
+          Live shared scheduler execution verified ({{ scheduling.last_verified_cli_run_sast }}). Dispatches registered AIT programmes independently with separate activation controls, advisory locks, and failure isolation.
+          {% else %}
+          Shared scheduler implementation ready for Render Cron (<code>{{ scheduling.scheduler_service_name or 'ait-subscription-scheduler' }}</code>): <code>{{ scheduling.scheduler_command or 'flask run-programme-subscriptions' }}</code> at
+          <strong>{{ scheduling.schedule_sast }}</strong> ({{ scheduling.schedule_utc }}, cron <code>{{ scheduling.schedule_utc_cron }}</code>).
+          <strong>Render configuration &amp; live execution verification pending</strong> — automatic ProTrade scheduling will show as verified once a live shared scheduler execution completes cleanly.
+          {% endif %}
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
         <span id="pt-scheduler-connection-badge" class="inline-flex items-center rounded-full px-2.5 py-0.5 border
-          {% if scheduling.automatic_scheduler_connected %}bg-emerald-50 border-emerald-200 text-emerald-900{% else %}bg-amber-50 border-amber-300 text-amber-900{% endif %}">
+          {% if scheduling.automatic_scheduler_verified %}bg-emerald-50 border-emerald-200 text-emerald-900{% else %}bg-amber-50 border-amber-300 text-amber-900{% endif %}">
           Automatic PT Scheduler: {{ scheduling.automatic_scheduler_status_label }}
         </span>
         <span class="inline-flex items-center rounded-full px-2.5 py-0.5 border

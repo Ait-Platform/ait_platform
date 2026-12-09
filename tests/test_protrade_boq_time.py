@@ -96,9 +96,16 @@ class BoqPreparationTests(unittest.TestCase):
         self.assertEqual(self.row().total_seconds, Decimal(20))
         report_url = '/mechanic/admin/boq-preparation'
         self.assertEqual(self.client.get(report_url).status_code, 403)
+        self.conn.exec_driver_sql('CREATE TEMP TABLE IF NOT EXISTS "user"(id integer PRIMARY KEY, email text, is_active integer DEFAULT 1)')
+        self.conn.exec_driver_sql("INSERT INTO \"user\" VALUES(1,'one@example.test',1) ON CONFLICT (id) DO NOTHING")
+        self.conn.exec_driver_sql('CREATE TEMP TABLE IF NOT EXISTS auth_approved_admin(id serial PRIMARY KEY, email text UNIQUE NOT NULL, active integer NOT NULL DEFAULT 1)')
+        self.conn.exec_driver_sql("INSERT INTO auth_approved_admin(email, active) VALUES('one@example.test', 1) ON CONFLICT (email) DO UPDATE SET active=1")
+        self.db_session.commit()
+        from app.admin.user_activity_notifications import is_authorised_platform_admin
         with self.client.session_transaction() as session:
             session['is_admin'] = True
-        response = self.client.get(report_url)
+        with patch.object(timing, 'is_admin', side_effect=lambda u=None: is_authorised_platform_admin(session=self.db_session)):
+            response = self.client.get(report_url)
         self.assertEqual(response.status_code, 200)
         for value in [quote.display_quote_number, self.boq.business_name, quote.client_name, 'Owner', '00:00:20']:
             self.assertIn(value, response.get_data(as_text=True))

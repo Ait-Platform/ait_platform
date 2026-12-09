@@ -837,8 +837,10 @@ class ProTradeStage5ActivityAdminTests(unittest.TestCase):
         sched_blocked = get_pt_scheduling_status(session=db.session)
         self.assertFalse(sched_blocked["prerequisites"]["ready"])
         self.assertEqual(sched_blocked["prerequisites"]["unlinked_active_shops"], 1)
-        self.assertTrue(sched_blocked["automatic_scheduler_connected"])
-        self.assertIn("Connected", sched_blocked["automatic_scheduler_status_label"])
+        self.assertTrue(sched_blocked["automatic_scheduler_implemented"])
+        self.assertTrue(sched_blocked["render_configuration_pending"])
+        self.assertFalse(sched_blocked["automatic_scheduler_verified"])
+        self.assertIn("Implementation Ready — Render Update Pending", sched_blocked["automatic_scheduler_status_label"])
         self.assertEqual(sched_blocked["scheduler_command"], "flask run-programme-subscriptions")
 
         # Remove the unlinked shop so prerequisites pass cleanly
@@ -907,7 +909,7 @@ class ProTradeStage5ActivityAdminTests(unittest.TestCase):
         self.assertEqual(sub_page.status_code, 200)
         shtml = sub_page.get_data(as_text=True)
         self.assertIn("pt-subscriptions-preview-table", shtml)
-        self.assertIn("Connected — Shared Render Cron", shtml)
+        self.assertIn("Implementation Ready — Render Update Pending", shtml)
         self.assertIn("flask run-programme-subscriptions", shtml)
         self.assertIn("OFF (Default)", shtml)
 

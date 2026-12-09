@@ -93,6 +93,8 @@ class ProTradeNumberInputsTests(unittest.TestCase):
         app = Flask(__name__, template_folder=str(ROOT / 'templates'))
         app.secret_key = 'browser-fixture'
         app.jinja_env.globals['csrf_token'] = lambda: ''
+        app.jinja_env.globals['current_user'] = SimpleNamespace(is_authenticated=False)
+        app.jinja_env.globals['is_platform_admin'] = False
         bp = Blueprint('mechanic_bp', __name__)
         bp.add_url_rule('/protrade', 'fixture', lambda: '')
         app.register_blueprint(bp)

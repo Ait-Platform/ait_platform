@@ -149,6 +149,7 @@ GROUP_E_FILES = [
     "tests/test_protrade_stage2_public_tariffs_wallet.py",
     "tests/test_protrade_stage3_subscriptions.py",
     "tests/test_protrade_stage4_franchisee.py",
+    "tests/test_protrade_stage5_activity_admin.py",
     "tests/test_protrade_document_tokens.py",
     "tests/test_protrade_pricing.py",
     "tests/test_protrade_output.py",

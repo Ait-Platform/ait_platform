@@ -433,19 +433,149 @@
             </tfoot>
           </table>
         </div>
-      {% elif area=='activity' and use_shared_client_workspace and selected_programme=='mechanic' %}
+      {% elif area=='activity' and use_shared_client_workspace and selected_programme=='mechanic' and pt_activity %}
         {% if registration.is_suspended %}
-          <p class="franchisee-error">Your Franchise registration is suspended. Historical statements and financial summaries remain available read-only.</p>
-        {% else %}
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
-            <p style="margin:0;">ProTrade business activity for your client shops. Counts reflect completed document receipts, excluding drafts, previews and reprints.</p>
-            <a class="franchisee-button" style="background:#f0fdfa;border-color:#5eead4;" href="{{ url_for('franchisee_bp.client_output', programme='mechanic', doc_type='activity_register', preview='1') }}">Output (Preview / PDF / Email)</a>
+          <p class="franchisee-error">Your Franchise registration is suspended. Historical monthly activity remains viewable read-only.</p>
+        {% endif %}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+          <form method="get" action="{{ url_for('franchisee_bp.opportunities') }}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input type="hidden" name="area" value="activity">
+            <input type="hidden" name="programme" value="mechanic">
+            <label for="fc-pt-act-month" style="font-weight:700;color:#0f172a;">Reporting Month:</label>
+            <input id="fc-pt-act-month" type="month" name="month" value="{{ reporting_month }}" style="border:1px solid #94a3b8;border-radius:6px;padding:5px 8px;color:#0f172a;">
+            <button type="submit" class="franchisee-button">View</button>
+          </form>
+          <a class="franchisee-button" style="background:#f0fdfa;border-color:#5eead4;" href="{{ url_for('franchisee_bp.client_output', programme='mechanic', doc_type='activity_register', month=reporting_month, preview='1') }}">Output (Preview / Print / PDF / Email)</a>
+        </div>
+        <p style="font-size:13px;color:#334155;margin:0 0 12px;">
+          Completed documents by independent business for <strong>{{ reporting_month }}</strong> (drafts and repeated output actions excluded). Activity counts are for management reporting only and do not incur additional token charges. Click a business name to inspect its shop &amp; trade breakdown.
+        </p>
+
+        {% if selected_pt_business %}
+        <div id="franchise-pt-business-breakdown" style="border:1px solid #a5b4fc;border-radius:10px;padding:14px;background:#eef2ff;margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;font-size:16px;color:#0f172a;">Business Activity Breakdown &mdash; {{ selected_pt_business.business_name }}</h3>
+              <p style="margin:4px 0 0;font-size:13px;color:#334155;">
+                <strong>Classification:</strong> {{ selected_pt_business.classification_label }} &middot;
+                <strong>Month:</strong> {{ reporting_month }} &middot;
+                <strong>Standard Tariff:</strong> {{ selected_pt_business.standard_client_tariff_2dp }} tokens &middot;
+                <strong>AIT Deduction:</strong> {{ selected_pt_business.ait_charge_2dp }} tokens
+                {% if selected_pt_business.draft_quotations or selected_pt_business.draft_boqs %}
+                  &middot; <em>Excluded drafts: {{ selected_pt_business.draft_quotations }} quote(s), {{ selected_pt_business.draft_boqs }} BOQ(s)</em>
+                {% endif %}
+              </p>
+            </div>
+            <a id="franchise-pt-breakdown-close" class="franchisee-button" href="{{ url_for('franchisee_bp.opportunities', area='activity', programme='mechanic', month=reporting_month) }}">Close</a>
           </div>
-          <div class="franchisee-table-scroll"><table id="franchise-activity-table"><thead><tr><th>Client / Shop</th><th>Trade</th><th class="numeric">Quotations</th><th class="numeric">Invoices</th><th class="numeric">SOAs</th><th class="numeric">Tokens Used</th></tr></thead><tbody>
-            {% for row in activity %}<tr><td>{{ row.business_name or 'Business' }}</td><td>{{ (row.trade or 'mechanic')|replace('_',' ')|title }}</td><td class="numeric">{{ row.quotations }}</td><td class="numeric">{{ row.invoices }}</td><td class="numeric">{{ row.soas }}</td><td class="numeric">{{ row.tokens_used }}</td></tr>
-            {% else %}<tr><td colspan="6">No client businesses saved in ProTrade for your AIT account.</td></tr>{% endfor %}
-          </tbody><tfoot><tr style="font-weight:700"><th scope="row" colspan="2" style="font-weight:700">TOTAL</th>{% for key in ['quotations','invoices','soas','tokens_used'] %}<td class="numeric">{{ activity_totals.get(key,0) }}</td>{% endfor %}</tr></tfoot></table></div>
-          {% if activity and not activity_totals.tokens_used %}<p>No completed document activity or token consumption has been recorded for these shops.</p>{% endif %}
+          <div class="franchisee-table-scroll">
+            <table id="franchise-pt-business-breakdown-table">
+              <thead>
+                <tr>
+                  <th>Shop</th>
+                  <th>Trade</th>
+                  <th class="numeric">Completed Quotes</th>
+                  <th class="numeric">Draft Quotes</th>
+                  <th class="numeric">Invoices</th>
+                  <th class="numeric">Debtor SOAs</th>
+                  <th class="numeric">Completed BOQs</th>
+                  <th class="numeric">BOQ Sections</th>
+                  <th class="numeric">Historical Tokens</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for s in selected_pt_business.shop_breakdown %}
+                <tr>
+                  <td><strong>{{ s.shop_name }}</strong></td>
+                  <td>{{ s.trade_label }}</td>
+                  <td class="numeric">{{ s.quotations }}</td>
+                  <td class="numeric">{{ s.draft_quotations }}</td>
+                  <td class="numeric">{{ s.invoices }}</td>
+                  <td class="numeric">{{ s.soas }}</td>
+                  <td class="numeric">{{ s.boqs }}</td>
+                  <td class="numeric">{{ s.boq_sections }}</td>
+                  <td class="numeric">{{ s.historical_tokens_used }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9">No active shops linked to this business.</td></tr>
+                {% endfor %}
+              </tbody>
+              <tfoot>
+                <tr style="font-weight:700;">
+                  <td colspan="2">Total ({{ selected_pt_business.shop_count }} shop{{ '' if selected_pt_business.shop_count == 1 else 's' }})</td>
+                  <td class="numeric">{{ selected_pt_business.quotations }}</td>
+                  <td class="numeric">{{ selected_pt_business.draft_quotations }}</td>
+                  <td class="numeric">{{ selected_pt_business.invoices }}</td>
+                  <td class="numeric">{{ selected_pt_business.soas }}</td>
+                  <td class="numeric">{{ selected_pt_business.boqs }}</td>
+                  <td class="numeric">{{ selected_pt_business.boq_sections }}</td>
+                  <td class="numeric">{{ selected_pt_business.historical_tokens_used }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+        {% endif %}
+
+        <div class="franchisee-table-scroll">
+          <table id="franchise-pt-activity-table">
+            <thead>
+              <tr>
+                <th>Business Name</th>
+                <th>Associated Shops &amp; Trades</th>
+                <th>Classification</th>
+                <th class="numeric">Quotations</th>
+                <th class="numeric">Invoices</th>
+                <th class="numeric">Debtor Statements</th>
+                <th class="numeric">Multi-Trade BOQs</th>
+                <th class="numeric">Standard Monthly Tariff</th>
+                <th class="numeric">AIT Subscription Deduction</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in pt_activity.rows %}
+              <tr>
+                <td>
+                  <a href="{{ url_for('franchisee_bp.opportunities', area='activity', programme='mechanic', month=reporting_month, business_key=row.client_key) }}" style="color:#1d4ed8;font-weight:700;text-decoration:underline;">
+                    {{ row.business_name }}
+                  </a>
+                </td>
+                <td>
+                  {% if row.shop_names %}{{ row.shop_names|join(', ') }}{% else %}&mdash;{% endif %}
+                  {% if row.trades_display %}<br><span style="font-size:12px;color:#334155;">Trades: {{ row.trades_display }}</span>{% endif %}
+                </td>
+                <td>{{ row.classification_label }}</td>
+                <td class="numeric">{{ row.quotations }}</td>
+                <td class="numeric">{{ row.invoices }}</td>
+                <td class="numeric">{{ row.soas }}</td>
+                <td class="numeric">{{ row.boqs }}</td>
+                <td class="numeric">{{ row.standard_client_tariff_2dp }}</td>
+                <td class="numeric"><strong>{{ row.ait_charge_2dp }}</strong></td>
+              </tr>
+              {% else %}
+              <tr><td colspan="9">No registered independent ProTrade businesses found for your account.</td></tr>
+              {% endfor %}
+            </tbody>
+            <tfoot>
+              <tr style="font-weight:700;background:#f1f5f9;">
+                <td>Total</td>
+                <td>{{ pt_activity.totals.business_count }} business{{ '' if pt_activity.totals.business_count == 1 else 'es' }} &middot; {{ pt_activity.totals.shop_count }} shop{{ '' if pt_activity.totals.shop_count == 1 else 's' }}</td>
+                <td></td>
+                <td class="numeric">{{ pt_activity.totals.quotations }}</td>
+                <td class="numeric">{{ pt_activity.totals.invoices }}</td>
+                <td class="numeric">{{ pt_activity.totals.soas }}</td>
+                <td class="numeric">{{ pt_activity.totals.boqs }}</td>
+                <td class="numeric">{{ pt_activity.totals.standard_client_tariff_2dp }}</td>
+                <td class="numeric">{{ pt_activity.totals.ait_charge_2dp }}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        {% if pt_activity.paid_snapshot and pt_activity.paid_snapshot.paid_periods_count > 0 %}
+        <p style="font-size:12.5px;color:#334155;margin-top:8px;">
+          <strong>Actual Paid Subscription Snapshot ({{ reporting_month }}):</strong>
+          {{ pt_activity.paid_snapshot.actual_ait_deducted_2dp }} tokens deducted across {{ pt_activity.paid_snapshot.paid_periods_count }} paid period(s).
+        </p>
         {% endif %}
       {% elif area=='financials' and use_shared_client_workspace and financial_summary %}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">

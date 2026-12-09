@@ -497,3 +497,241 @@ def pm_subscription_control():
         selected_breakdown=selected_breakdown,
         breakdown_close_url=url_for('admin_bp.pm_subscription_control'),
     )
+
+
+@admin_bp.get('/pt-activity-register', endpoint='pt_activity_register')
+def pt_activity_register():
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
+    from app.program_mechanic.pt_activity import (
+        build_pt_admin_activity_register,
+        get_pt_admin_user_breakdown,
+    )
+
+    if not is_authorised_platform_admin():
+        return redirect(url_for('public_bp.welcome'))
+
+    reporting_month = (request.args.get('month') or '').strip() or None
+    register = build_pt_admin_activity_register(reporting_month=reporting_month, session=db.session)
+    selected_uid = request.args.get('user_id', type=int)
+    valid_uids = {int(r['user_id']) for r in register['rows']}
+    selected_breakdown = (
+        get_pt_admin_user_breakdown(selected_uid, reporting_month=register['reporting_month'], session=db.session)
+        if selected_uid and selected_uid in valid_uids
+        else None
+    )
+    return render_template(
+        'admin/pt_activity_register.html',
+        reporting_month=register['reporting_month'],
+        rows=register['rows'],
+        totals=register['totals'],
+        pricing_config=register['config'],
+        selected_user_id=selected_breakdown['user_id'] if selected_breakdown else None,
+        selected_breakdown=selected_breakdown,
+        breakdown_close_url=url_for('admin_bp.pt_activity_register', month=register['reporting_month']),
+    )
+
+
+@admin_bp.get('/pt-activity-register/preview', endpoint='pt_activity_register_preview')
+def pt_activity_register_preview():
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
+    from app.program_mechanic.pt_activity import build_pt_admin_activity_register
+    from app.program_subscriptions import billing_now
+
+    if not is_authorised_platform_admin():
+        return redirect(url_for('public_bp.welcome'))
+
+    reporting_month = (request.args.get('month') or '').strip() or None
+    register = build_pt_admin_activity_register(reporting_month=reporting_month, session=db.session)
+    return render_template(
+        'admin/pt_activity_register_preview.html',
+        reporting_month=register['reporting_month'],
+        rows=register['rows'],
+        totals=register['totals'],
+        generated_at=billing_now(),
+    )
+
+
+@admin_bp.get('/pt-activity-register/pdf', endpoint='pt_activity_register_pdf')
+def pt_activity_register_pdf():
+    from flask import Response
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
+    from app.program_mechanic.pt_activity import (
+        build_pt_admin_activity_register,
+        render_pt_admin_activity_register_pdf,
+    )
+
+    if not is_authorised_platform_admin():
+        return redirect(url_for('public_bp.welcome'))
+
+    reporting_month = (request.args.get('month') or '').strip() or None
+    register = build_pt_admin_activity_register(reporting_month=reporting_month, session=db.session)
+    pdf_bytes = render_pt_admin_activity_register_pdf(register)
+    month = register['reporting_month']
+    return Response(
+        pdf_bytes,
+        mimetype='application/pdf',
+        headers={
+            'Content-Disposition': f'attachment; filename="pt-activity-register-{month}.pdf"',
+            'Cache-Control': 'no-store',
+        },
+    )
+
+
+@admin_bp.post('/pt-activity-register/email', endpoint='pt_activity_register_email')
+def pt_activity_register_email():
+    from flask_login import current_user
+    from email_validator import EmailNotValidError, validate_email
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
+    from app.program_mechanic.pt_activity import (
+        build_pt_admin_activity_register,
+        render_pt_admin_activity_register_pdf,
+    )
+    from app.utils.mailer import send_standard_report_email
+
+    if not is_authorised_platform_admin():
+        return redirect(url_for('public_bp.welcome'))
+
+    reporting_month = (request.form.get('month') or '').strip() or None
+    raw_email = (request.form.get('recipient_email') or '').strip()
+    register = build_pt_admin_activity_register(reporting_month=reporting_month, session=db.session)
+    month = register['reporting_month']
+
+    try:
+        validated = validate_email(raw_email, check_deliverability=False).normalized
+    except (EmailNotValidError, ValueError):
+        flash('Enter a valid recipient email address to send the ProTrade Activity Register.', 'danger')
+        return redirect(url_for('admin_bp.pt_activity_register', month=month))
+
+    pdf_bytes = render_pt_admin_activity_register_pdf(register)
+    pdf_url = url_for('admin_bp.pt_activity_register_pdf', month=month, _external=True)
+    subject = f'AIT ProTrade Activity Register ({month})'
+    filename = f'pt-activity-register-{month}.pdf'
+    try:
+        send_standard_report_email(
+            to_email=validated,
+            subject=subject,
+            pdf_url=pdf_url,
+            pdf_bytes=pdf_bytes,
+            filename=filename,
+            user_name=getattr(current_user, 'name', None) or 'Administrator',
+            document_label=f'ProTrade Activity Register (Reporting Month: {month})',
+            message='Generated from the AIT Administrative ProTrade Activity Register (landscape PDF).',
+        )
+        flash(f'ProTrade Activity Register ({month}) emailed to {validated}.', 'success')
+    except Exception:
+        flash('Email delivery could not be completed. Verify mail server configuration and try again.', 'danger')
+    return redirect(url_for('admin_bp.pt_activity_register', month=month))
+
+
+@admin_bp.route('/pt-subscriptions', methods=['GET', 'POST'], endpoint='pt_subscription_control')
+def pt_subscription_control():
+    from flask import current_app
+    from flask_login import current_user
+    from app.admin.user_activity_notifications import is_authorised_platform_admin
+    from app.franchise_client_billing import (
+        get_pt_franchise_client_billing_control,
+        set_pt_franchise_client_billing_enabled,
+    )
+    from app.program_mechanic.pt_activity import get_pt_admin_user_breakdown
+    from app.program_subscriptions import (
+        get_pt_scheduling_status,
+        preview_pt_subscription_activation,
+        run_pt_monthly_subscription_sweep,
+        set_pt_monthly_billing_enabled,
+    )
+
+    if not is_authorised_platform_admin():
+        return redirect(url_for('public_bp.welcome'))
+
+    if request.method == 'POST':
+        action = (request.form.get('action') or '').strip().lower()
+        actor = getattr(current_user, 'email', None) or ''
+        if action in ('enable', 'enable_sub'):
+            try:
+                res = set_pt_monthly_billing_enabled(True, actor_email=actor, session=db.session)
+                flash(
+                    f"ProTrade monthly subscriptions activated prospectively from "
+                    f"{res.get('activated_date')}. Existing wallet balances preserved "
+                    f"({res.get('prospective_initialized', 0)} existing portfolio(s) scheduled prospectively).",
+                    'success',
+                )
+            except RuntimeError as exc:
+                flash(str(exc), 'danger')
+        elif action in ('disable', 'disable_sub'):
+            set_pt_monthly_billing_enabled(False, actor_email=actor, session=db.session)
+            flash(
+                'ProTrade monthly subscriptions deactivated. No live monthly deductions or read-only restrictions will apply while OFF.',
+                'info',
+            )
+        elif action == 'enable_franchise_billing':
+            try:
+                res = set_pt_franchise_client_billing_enabled(True, actor_email=actor, session=db.session)
+                flash(
+                    f"ProTrade Franchisee Client Billing activated prospectively from {res.get('activated_at')}. "
+                    f"Zero retrospective client charges will be posted.",
+                    'success',
+                )
+            except RuntimeError as exc:
+                flash(str(exc), 'danger')
+        elif action == 'disable_franchise_billing':
+            set_pt_franchise_client_billing_enabled(False, actor_email=actor, session=db.session)
+            flash(
+                'ProTrade Franchisee Client Billing deactivated. Existing client accounts and statements remain preserved.',
+                'info',
+            )
+        elif action == 'dry_run':
+            summary = run_pt_monthly_subscription_sweep(trigger='manual', dry_run=True, session=db.session)
+            if summary.get('skipped_due_to_lock'):
+                flash('Another ProTrade subscription sweep is currently running. Dry-run preview skipped safely.', 'warning')
+            elif not summary.get('enabled'):
+                flash(
+                    f"Dry Run complete ({summary['as_of_date']}): ProTrade Monthly Billing is OFF — 0 live deductions. "
+                    f"Preview shows {summary.get('preview_eligible_count', 0)} eligible portfolio(s) "
+                    f"({summary.get('preview_sufficient_count', 0)} sufficient, {summary.get('preview_shortfall_count', 0)} shortfall).",
+                    'info',
+                )
+            else:
+                flash(
+                    f"Dry Run preview ({summary['as_of_date']} — no financial changes): "
+                    f"{summary['examined']} examined, {summary['paid']} would renew, "
+                    f"{summary['insufficient_balance']} insufficient balance "
+                    f"({summary['grace_period']} grace, {summary['suspended']} suspended).",
+                    'info',
+                )
+        elif action == 'run_sweep':
+            summary = run_pt_monthly_subscription_sweep(trigger='manual', session=db.session)
+            if summary.get('skipped_due_to_lock'):
+                flash('Another ProTrade subscription sweep is already running. Duplicate execution prevented.', 'warning')
+            elif not summary.get('enabled'):
+                flash('ProTrade Monthly Billing is currently OFF. Activate it before running renewals.', 'warning')
+            else:
+                flash(
+                    f"ProTrade renewal sweep complete ({summary['as_of_date']}): "
+                    f"{summary['examined']} examined, {summary['paid']} paid, "
+                    f"{summary['insufficient_balance']} insufficient balance "
+                    f"({summary['grace_period']} grace period, {summary['suspended']} suspended), "
+                    f"{summary['franchise_charges_reconciled']} Franchisee client charge(s) reconciled, "
+                    f"{summary['errors']} error(s).",
+                    'warning' if summary.get('errors') else 'success',
+                )
+        return redirect(url_for('admin_bp.pt_subscription_control'))
+
+    preview = preview_pt_subscription_activation(session=db.session)
+    scheduling = get_pt_scheduling_status(app_config=current_app.config, session=db.session)
+    franchise_control = get_pt_franchise_client_billing_control(session=db.session)
+    selected_uid = request.args.get('user_id', type=int)
+    valid_uids = {int(r['user_id']) for r in preview['rows']}
+    selected_breakdown = (
+        get_pt_admin_user_breakdown(selected_uid, session=db.session)
+        if selected_uid and selected_uid in valid_uids
+        else None
+    )
+    return render_template(
+        'admin/pt_subscription_control.html',
+        preview=preview,
+        scheduling=scheduling,
+        franchise_control=franchise_control,
+        selected_user_id=selected_breakdown['user_id'] if selected_breakdown else None,
+        selected_breakdown=selected_breakdown,
+        breakdown_close_url=url_for('admin_bp.pt_subscription_control'),
+    )

@@ -1,0 +1,147 @@
+{% extends "layout.html" %}
+{% set hide_navbar = true %}
+{% block title %}PT Activity Register Preview ({{ reporting_month }}){% endblock %}
+{% block flashes %}{% endblock %}
+
+{% block content %}
+<style>
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  @media print {
+    .no-print { display: none !important; }
+    body { background: #ffffff !important; }
+    .preview-sheet {
+      box-shadow: none !important;
+      border: none !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      max-width: none !important;
+    }
+  }
+</style>
+
+<div class="mx-auto w-[96%] max-w-[1400px] py-6 space-y-5">
+  <div class="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5 shadow-sm">
+    <div>
+      <div class="text-sm font-bold text-slate-900">ProTrade Activity Register &mdash; Landscape Print Preview</div>
+      <div class="text-xs text-slate-700">Reporting Month: <strong>{{ reporting_month }}</strong></div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="{{ url_for('admin_bp.pt_activity_register', month=reporting_month) }}"
+         class="rounded-lg border border-slate-300 bg-slate-100 px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200 transition">
+        &larr; Back to Register
+      </a>
+      <button type="button"
+              onclick="window.print()"
+              class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition">
+        Print Landscape
+      </button>
+      <a href="{{ url_for('admin_bp.pt_activity_register_pdf', month=reporting_month) }}"
+         class="rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-900 hover:bg-indigo-100 transition">
+        Download PDF
+      </a>
+    </div>
+  </div>
+
+  <div class="preview-sheet rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+    <div class="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
+      <div>
+        <h1 class="text-2xl font-bold text-slate-950">ProTrade Activity Register</h1>
+        <p class="mt-1 text-sm text-slate-700">
+          Reporting Month: <strong>{{ reporting_month }}</strong> &nbsp;&bull;&nbsp;
+          Generated: <strong>{{ generated_at.strftime('%d %b %Y, %H:%M SAST') }}</strong>
+        </p>
+      </div>
+      <div class="text-xs text-slate-600 text-right">
+        Read-only administrative monitoring register &bull; Landscape A4 format
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+        <div class="text-xs font-semibold uppercase tracking-wide text-slate-700">Registered PT Users</div>
+        <div class="mt-1 text-xl font-bold text-slate-950">{{ totals.user_count }}</div>
+      </div>
+      <div class="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3">
+        <div class="text-xs font-semibold uppercase tracking-wide text-blue-900">Independent Businesses</div>
+        <div class="mt-1 text-xl font-bold text-slate-950">{{ totals.independent_business_count }}</div>
+      </div>
+      <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3">
+        <div class="text-xs font-semibold uppercase tracking-wide text-emerald-900">Completed Documents</div>
+        <div class="mt-1 text-xl font-bold text-slate-950">{{ totals.quotations + totals.invoices + totals.soas + totals.boqs }}</div>
+      </div>
+      <div class="rounded-xl border border-purple-200 bg-purple-50/70 px-4 py-3">
+        <div class="text-xs font-semibold uppercase tracking-wide text-purple-900">Combined AIT Monthly Deduction</div>
+        <div class="mt-1 text-xl font-bold text-slate-950">{{ totals.monthly_tariff_2dp }} <span class="text-sm font-semibold text-slate-800">tokens</span></div>
+      </div>
+    </div>
+
+    <div class="overflow-x-auto rounded-xl border border-slate-200">
+      <table id="pt-activity-register-preview-table" class="min-w-full divide-y divide-slate-200 text-xs text-slate-900">
+        <thead class="bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-white">
+          <tr>
+            <th class="px-3 py-2.5 text-left">Registered User</th>
+            <th class="px-3 py-2.5 text-left">Franchisee Status</th>
+            <th class="px-2 py-2.5 text-right">Businesses</th>
+            <th class="px-3 py-2.5 text-left">Shops &amp; Trades</th>
+            <th class="px-2 py-2.5 text-right">Basic</th>
+            <th class="px-2 py-2.5 text-right">Comp</th>
+            <th class="px-2 py-2.5 text-right">Quotes</th>
+            <th class="px-2 py-2.5 text-right">Invoices</th>
+            <th class="px-2 py-2.5 text-right">SOAs</th>
+            <th class="px-2 py-2.5 text-right">BOQs</th>
+            <th class="px-2.5 py-2.5 text-right">Standard</th>
+            <th class="px-2.5 py-2.5 text-right">Discount</th>
+            <th class="px-2.5 py-2.5 text-right">AIT Deduction</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200">
+          {% for row in rows %}
+          <tr class="even:bg-slate-50/70">
+            <td class="px-3 py-2.5">
+              <div class="font-semibold text-slate-950">{{ row.user_name }}</div>
+              {% if row.user_email %}<div class="text-[11px] text-slate-600">{{ row.user_email }}</div>{% endif %}
+            </td>
+            <td class="px-3 py-2.5 whitespace-nowrap">{{ row.franchise_status_label }}</td>
+            <td class="px-2 py-2.5 text-right">{{ row.independent_business_count }}</td>
+            <td class="px-3 py-2.5">{{ row.shop_count }}: {{ row.trades_display }}</td>
+            <td class="px-2 py-2.5 text-right">{{ row.basic_client_count }}</td>
+            <td class="px-2 py-2.5 text-right">{{ row.comprehensive_client_count }}</td>
+            <td class="px-2 py-2.5 text-right">{{ row.quotations }}</td>
+            <td class="px-2 py-2.5 text-right">{{ row.invoices }}</td>
+            <td class="px-2 py-2.5 text-right">{{ row.soas }}</td>
+            <td class="px-2 py-2.5 text-right">{{ row.boqs }}</td>
+            <td class="px-2.5 py-2.5 text-right">{{ row.standard_total_2dp }}</td>
+            <td class="px-2.5 py-2.5 text-right">{{ row.discount_total_2dp }}</td>
+            <td class="px-2.5 py-2.5 text-right font-bold">{{ row.monthly_tariff_2dp }}</td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="13" class="px-4 py-6 text-center text-slate-700">No registered ProTrade users found for this reporting period.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr class="bg-slate-100 font-bold text-slate-950 border-t-2 border-slate-300">
+            <td class="px-3 py-2.5">Total ({{ totals.user_count }})</td>
+            <td class="px-3 py-2.5"></td>
+            <td class="px-2 py-2.5 text-right">{{ totals.independent_business_count }}</td>
+            <td class="px-3 py-2.5">{{ totals.shop_count }} shop(s)</td>
+            <td class="px-2 py-2.5 text-right">{{ totals.basic_client_count }}</td>
+            <td class="px-2 py-2.5 text-right">{{ totals.comprehensive_client_count }}</td>
+            <td class="px-2 py-2.5 text-right">{{ totals.quotations }}</td>
+            <td class="px-2 py-2.5 text-right">{{ totals.invoices }}</td>
+            <td class="px-2 py-2.5 text-right">{{ totals.soas }}</td>
+            <td class="px-2 py-2.5 text-right">{{ totals.boqs }}</td>
+            <td class="px-2.5 py-2.5 text-right">{{ totals.standard_total_2dp }}</td>
+            <td class="px-2.5 py-2.5 text-right">{{ totals.discount_total_2dp }}</td>
+            <td class="px-2.5 py-2.5 text-right">{{ totals.monthly_tariff_2dp }}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

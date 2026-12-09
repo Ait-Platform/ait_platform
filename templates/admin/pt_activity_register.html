@@ -1,0 +1,177 @@
+{% extends "admin/admin_layout.html" %}
+
+{% block admin_page_title %}PT Activity Register{% endblock %}
+{% block admin_title %}ProTrade Activity Register{% endblock %}
+{% block admin_color %}bg-slate-800{% endblock %}
+{% block admin_back_url %}{{ url_for('admin_bp.index') }}{% endblock %}
+{% block admin_back_text %}Back{% endblock %}
+
+{% block outer_container_classes %}mx-auto w-[95%] max-w-[95vw] px-1 sm:px-3{% endblock %}
+{% block page_wrap_classes %}mx-auto w-full max-w-none px-0 py-6{% endblock %}
+{% block admin_outer_classes %}mx-auto w-full max-w-none py-2 px-0{% endblock %}
+
+{% block admin_content %}
+<style>
+  @media print {
+    @page { size: A4 landscape; margin: 10mm; }
+    .no-print { display: none !important; }
+  }
+</style>
+<div class="space-y-6">
+  <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3 no-print">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <p class="text-[15px] text-slate-800 max-w-4xl">
+        Read-only administrative monitoring register for ProTrade users.
+        Quotation, invoice, debtor statement, and multi-trade BOQ counts reflect completed documents only (drafts and repeated outputs excluded) for <strong>management and commercial analysis</strong> and never trigger additional token deductions.
+        Click a registered user's name to inspect their independent business portfolio and historical paid snapshots.
+      </p>
+      <form method="get" action="{{ url_for('admin_bp.pt_activity_register') }}" class="flex flex-wrap items-center gap-2 shrink-0">
+        <label for="pt-reporting-month" class="text-sm font-semibold text-slate-800 whitespace-nowrap">Reporting Month</label>
+        <input id="pt-reporting-month" type="month" name="month" value="{{ reporting_month }}" class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900" style="width: auto;">
+        <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition-colors">
+          View
+        </button>
+      </form>
+    </div>
+
+    <div id="pt-register-output-bar" class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
+      <span class="text-xs font-bold uppercase tracking-wider text-slate-700">Activity Register Output (Landscape)</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <a id="pt-register-preview-btn"
+           href="{{ url_for('admin_bp.pt_activity_register_preview', month=reporting_month) }}"
+           class="inline-flex items-center rounded-lg bg-slate-800 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-slate-900 transition-colors">
+          Preview
+        </a>
+        <button id="pt-register-print-btn"
+                type="button"
+                onclick="window.print()"
+                class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition-colors">
+          Print
+        </button>
+        <a id="pt-register-pdf-btn"
+           href="{{ url_for('admin_bp.pt_activity_register_pdf', month=reporting_month) }}"
+           class="inline-flex items-center rounded-lg border border-indigo-300 bg-indigo-50 px-3.5 py-1.5 text-sm font-semibold text-indigo-900 hover:bg-indigo-100 transition-colors">
+          Download PDF
+        </a>
+        <button id="pt-register-email-toggle"
+                type="button"
+                onclick="var f=document.getElementById('pt-register-email-form'); if(f){f.classList.toggle('hidden');}"
+                class="inline-flex items-center rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-1.5 text-sm font-semibold text-emerald-900 hover:bg-emerald-100 transition-colors">
+          Email
+        </button>
+        <a href="{{ url_for('admin_bp.pt_subscription_control') }}"
+           class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition-colors">
+          PT Monthly Subscriptions
+        </a>
+      </div>
+    </div>
+
+    <form id="pt-register-email-form"
+          method="post"
+          action="{{ url_for('admin_bp.pt_activity_register_email') }}"
+          class="hidden flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="month" value="{{ reporting_month }}">
+      <label for="pt-register-recipient-email" class="text-sm font-semibold text-slate-800">Send Landscape PDF to:</label>
+      <input id="pt-register-recipient-email"
+             type="email"
+             name="recipient_email"
+             required
+             placeholder="admin@example.com"
+             value="{{ current_user.email if current_user and current_user.is_authenticated else '' }}"
+             class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 min-w-[260px]">
+      <button type="submit" class="rounded-lg bg-emerald-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors">
+        Send Email
+      </button>
+    </form>
+  </div>
+
+  {% include "admin/_pt_tariff_breakdown.html" %}
+
+  <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+    <table id="pt-activity-register-table" class="min-w-full divide-y divide-slate-200 text-[15px] text-slate-900">
+      <thead class="bg-slate-100 text-xs font-bold uppercase tracking-wider text-slate-800">
+        <tr>
+          <th scope="col" class="sticky left-0 z-20 bg-slate-100 border-r border-slate-200 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.12)] min-w-[210px] px-4 py-3.5 text-left">Registered User</th>
+          <th scope="col" class="px-4 py-3.5 text-left whitespace-nowrap">Franchisee Status</th>
+          <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Independent Businesses</th>
+          <th scope="col" class="px-4 py-3.5 text-left whitespace-nowrap">Shops &amp; Trades</th>
+          <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Basic Clients</th>
+          <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Comprehensive Clients</th>
+          <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Quotations</th>
+          <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Invoices</th>
+          <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Debtor Statements</th>
+          <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Multi-Trade BOQs</th>
+          <th scope="col" class="px-4 py-3.5 text-right whitespace-nowrap">Standard Monthly Tariff</th>
+          <th scope="col" class="px-4 py-3.5 text-right whitespace-nowrap">Commercial Discount</th>
+          <th scope="col" class="px-4 py-3.5 text-right whitespace-nowrap">AIT Monthly Deduction</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for row in rows %}
+        {% set is_selected = (selected_user_id == row.user_id) %}
+        <tr class="group {{ 'bg-blue-50/50' if is_selected else 'hover:bg-slate-50' }}">
+          <td class="sticky left-0 z-10 border-r border-slate-200 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.10)] min-w-[210px] px-4 py-3.5 {{ 'bg-blue-50' if is_selected else 'bg-white group-hover:bg-slate-50' }}">
+            <a href="{{ url_for('admin_bp.pt_activity_register', month=reporting_month, user_id=row.user_id) }}"
+               class="font-semibold text-blue-800 hover:text-blue-950 hover:underline">
+              {{ row.user_name }}
+            </a>
+            {% if row.user_email %}<div class="text-xs text-slate-700 mt-0.5">{{ row.user_email }}</div>{% endif %}
+          </td>
+          <td class="px-4 py-3.5 whitespace-nowrap">
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold
+              {% if row.is_franchise_eligible %}bg-emerald-100 text-emerald-900
+              {% elif row.is_suspended_franchisee %}bg-rose-100 text-rose-900
+              {% elif row.is_active_franchisee %}bg-amber-100 text-amber-900
+              {% else %}bg-slate-200 text-slate-800{% endif %}">
+              {{ row.franchise_status_label }}
+            </span>
+          </td>
+          <td class="px-3 py-3.5 text-right font-semibold text-slate-900">{{ row.independent_business_count }}</td>
+          <td class="px-4 py-3.5 text-slate-900">
+            <strong>{{ row.shop_count }}</strong> {{ 'shop' if row.shop_count == 1 else 'shops' }}
+            {% if row.trades_display and row.trades_display != '—' %}
+              <div class="text-xs text-slate-700 mt-0.5">{{ row.trades_display }}</div>
+            {% endif %}
+          </td>
+          <td class="px-3 py-3.5 text-right text-slate-900">{{ row.basic_client_count }}</td>
+          <td class="px-3 py-3.5 text-right text-slate-900">{{ row.comprehensive_client_count }}</td>
+          <td class="px-3 py-3.5 text-right text-slate-900">{{ row.quotations }}</td>
+          <td class="px-3 py-3.5 text-right text-slate-900">{{ row.invoices }}</td>
+          <td class="px-3 py-3.5 text-right text-slate-900">{{ row.soas }}</td>
+          <td class="px-3 py-3.5 text-right text-slate-900">{{ row.boqs }}</td>
+          <td class="px-4 py-3.5 text-right font-medium text-slate-900 whitespace-nowrap">{{ row.standard_total_2dp }} tokens</td>
+          <td class="px-4 py-3.5 text-right whitespace-nowrap {% if row.applied_discount_pct > 0 %}font-semibold text-emerald-800{% else %}text-slate-600{% endif %}">
+            {% if row.applied_discount_pct > 0 %}{{ row.discount_total_2dp }} ({{ row.applied_discount_pct }}%){% else %}0.00{% endif %}
+          </td>
+          <td class="px-4 py-3.5 text-right font-bold text-slate-950 whitespace-nowrap">{{ row.monthly_tariff_2dp }} tokens</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="13" class="px-4 py-8 text-center text-slate-700">
+            No registered ProTrade users found for this reporting period.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="bg-slate-100 font-bold text-slate-950 border-t-2 border-slate-300">
+          <td class="sticky left-0 z-10 bg-slate-100 border-r border-slate-200 px-4 py-3.5">Total ({{ totals.user_count }} {{ 'user' if totals.user_count == 1 else 'users' }})</td>
+          <td class="px-4 py-3.5"></td>
+          <td class="px-3 py-3.5 text-right">{{ totals.independent_business_count }}</td>
+          <td class="px-4 py-3.5">{{ totals.shop_count }} {{ 'shop' if totals.shop_count == 1 else 'shops' }}</td>
+          <td class="px-3 py-3.5 text-right">{{ totals.basic_client_count }}</td>
+          <td class="px-3 py-3.5 text-right">{{ totals.comprehensive_client_count }}</td>
+          <td class="px-3 py-3.5 text-right">{{ totals.quotations }}</td>
+          <td class="px-3 py-3.5 text-right">{{ totals.invoices }}</td>
+          <td class="px-3 py-3.5 text-right">{{ totals.soas }}</td>
+          <td class="px-3 py-3.5 text-right">{{ totals.boqs }}</td>
+          <td class="px-4 py-3.5 text-right whitespace-nowrap">{{ totals.standard_total_2dp }} tokens</td>
+          <td class="px-4 py-3.5 text-right whitespace-nowrap text-emerald-900">{{ totals.discount_total_2dp }} tokens</td>
+          <td class="px-4 py-3.5 text-right whitespace-nowrap">{{ totals.monthly_tariff_2dp }} tokens</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endblock %}

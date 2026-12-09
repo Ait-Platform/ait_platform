@@ -1,0 +1,60 @@
+<article id="ait-output-document" style="padding:20px;background:#fff;color:#0f172a;font-size:13.5px;">
+  <div style="border-bottom:2px solid #cbd5e1;padding-bottom:10px;margin-bottom:14px;">
+    <h2 style="margin:0;font-size:20px;">Franchisee Activity Register &mdash; {{ activity.program_label }}</h2>
+    <div style="margin-top:4px;font-size:13px;color:#334155;">
+      <strong>{{ registration.full_name or registration.email }}</strong> ({{ registration.franchisee_number }}) &middot;
+      <strong>Reporting Month:</strong> {{ activity.reporting_month }}
+    </div>
+  </div>
+  <table id="franchise-pt-activity-output-table" style="width:100%;border-collapse:collapse;font-size:12.5px;">
+    <thead>
+      <tr style="background:#1e293b;color:#fff;">
+        <th style="padding:7px 8px;text-align:left;">Business Name</th>
+        <th style="padding:7px 8px;text-align:left;">Associated Shops &amp; Trades</th>
+        <th style="padding:7px 8px;text-align:left;">Classification</th>
+        <th style="padding:7px 8px;text-align:right;">Quotations</th>
+        <th style="padding:7px 8px;text-align:right;">Invoices</th>
+        <th style="padding:7px 8px;text-align:right;">Debtor SOAs</th>
+        <th style="padding:7px 8px;text-align:right;">Multi-Trade BOQs</th>
+        <th style="padding:7px 8px;text-align:right;">Standard Tariff</th>
+        <th style="padding:7px 8px;text-align:right;">AIT Deduction</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in activity.rows %}
+      <tr style="border-bottom:1px solid #e2e8f0;{% if loop.index is even %}background:#f8fafc;{% endif %}">
+        <td style="padding:7px 8px;font-weight:700;">{{ row.business_name }}</td>
+        <td style="padding:7px 8px;">
+          {% if row.shop_names %}{{ row.shop_names|join(', ') }}{% else %}&mdash;{% endif %}
+          {% if row.trades_display %}<br><span style="font-size:11.5px;color:#475569;">Trades: {{ row.trades_display }}</span>{% endif %}
+        </td>
+        <td style="padding:7px 8px;">{{ row.classification_label }}</td>
+        <td style="padding:7px 8px;text-align:right;">{{ row.quotations }}</td>
+        <td style="padding:7px 8px;text-align:right;">{{ row.invoices }}</td>
+        <td style="padding:7px 8px;text-align:right;">{{ row.soas }}</td>
+        <td style="padding:7px 8px;text-align:right;">{{ row.boqs }}</td>
+        <td style="padding:7px 8px;text-align:right;">{{ row.standard_client_tariff_2dp }}</td>
+        <td style="padding:7px 8px;text-align:right;font-weight:700;">{{ row.ait_charge_2dp }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" style="padding:8px;">No registered independent ProTrade client businesses found for this reporting month.</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr style="background:#eff6ff;font-weight:700;border-top:2px solid #0f172a;">
+        <td style="padding:8px;">Total</td>
+        <td style="padding:8px;">{{ activity.totals.business_count }} business{{ '' if activity.totals.business_count == 1 else 'es' }} &middot; {{ activity.totals.shop_count }} shop{{ '' if activity.totals.shop_count == 1 else 's' }}</td>
+        <td style="padding:8px;"></td>
+        <td style="padding:8px;text-align:right;">{{ activity.totals.quotations }}</td>
+        <td style="padding:8px;text-align:right;">{{ activity.totals.invoices }}</td>
+        <td style="padding:8px;text-align:right;">{{ activity.totals.soas }}</td>
+        <td style="padding:8px;text-align:right;">{{ activity.totals.boqs }}</td>
+        <td style="padding:8px;text-align:right;">{{ activity.totals.standard_client_tariff_2dp }}</td>
+        <td style="padding:8px;text-align:right;">{{ activity.totals.ait_charge_2dp }}</td>
+      </tr>
+    </tfoot>
+  </table>
+  <p style="margin-top:10px;font-size:12px;color:#475569;">
+    Completed documents only (drafts and repeated outputs excluded). Activity counts are for management and commercial reporting and do not incur separate token deductions.
+  </p>
+</article>

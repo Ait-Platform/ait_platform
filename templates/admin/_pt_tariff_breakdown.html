@@ -1,0 +1,173 @@
+{% if selected_breakdown %}
+<section id="pt-tariff-breakdown-panel" class="rounded-xl border border-indigo-200 bg-indigo-50/40 p-5 shadow-sm space-y-4">
+  <div class="flex flex-wrap items-start justify-between gap-4 border-b border-indigo-200/80 pb-3">
+    <div class="space-y-1.5">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="text-lg font-bold text-slate-950">ProTrade Portfolio Breakdown &mdash; {{ selected_breakdown.user_name }}</h2>
+        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold
+          {% if selected_breakdown.classification == 'commercial' %}bg-indigo-100 text-indigo-900
+          {% elif selected_breakdown.classification == 'mixed' %}bg-sky-100 text-sky-900
+          {% elif selected_breakdown.classification == 'comprehensive' %}bg-orange-100 text-orange-900
+          {% else %}bg-slate-200 text-slate-800{% endif %}">
+          {{ selected_breakdown.classification_label }}
+        </span>
+        {% if selected_breakdown.is_franchise_eligible %}
+          <span id="pt-breakdown-franchise-badge" class="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-900">
+            {{ selected_breakdown.franchise_status_label }}
+          </span>
+        {% elif selected_breakdown.franchise and selected_breakdown.franchise.is_suspended %}
+          <span id="pt-breakdown-franchise-badge" class="inline-flex items-center rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-semibold text-rose-900">
+            Suspended Franchisee
+          </span>
+        {% elif selected_breakdown.is_active_franchisee and not selected_breakdown.programme_franchise_enabled %}
+          <span id="pt-breakdown-franchise-badge" class="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+            Active Franchisee &mdash; PT Franchise Disabled
+          </span>
+        {% else %}
+          <span id="pt-breakdown-franchise-badge" class="inline-flex items-center rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-800">
+            Ordinary User (Not a Franchisee)
+          </span>
+        {% endif %}
+        {% if selected_breakdown.qualifies_for_commercial %}
+          <span id="pt-breakdown-qualification-badge" class="inline-flex items-center rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-semibold text-indigo-900">
+            Commercial Discount Active ({{ selected_breakdown.applied_discount_pct }}% &middot; {{ selected_breakdown.independent_business_count }}/{{ selected_breakdown.commercial_qualifying_clients }}+ businesses)
+          </span>
+        {% elif selected_breakdown.is_franchise_eligible %}
+          <span id="pt-breakdown-qualification-badge" class="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-900">
+            Below Commercial Threshold ({{ selected_breakdown.independent_business_count }} of {{ selected_breakdown.commercial_qualifying_clients }} independent businesses)
+          </span>
+        {% else %}
+          <span id="pt-breakdown-qualification-badge" class="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-800 border border-slate-200">
+            Standard Tariffs Only (Commercial requires active PT Franchise + {{ selected_breakdown.commercial_qualifying_clients }}+ businesses)
+          </span>
+        {% endif %}
+      </div>
+      <div class="text-sm text-slate-800">
+        {% if selected_breakdown.user_email %}<span class="font-medium">{{ selected_breakdown.user_email }}</span> &bull; {% endif %}
+        Reporting Month: <strong>{{ selected_breakdown.reporting_month }}</strong> &bull;
+        {{ selected_breakdown.independent_business_count }} independent {{ 'business' if selected_breakdown.independent_business_count == 1 else 'businesses' }}
+        ({{ selected_breakdown.basic_client_count }} Basic, {{ selected_breakdown.comprehensive_client_count }} Comprehensive) &bull;
+        Projected AIT Monthly Deduction: <strong>{{ selected_breakdown.monthly_tariff_2dp }} tokens</strong>
+        {% if selected_breakdown.qualifies_for_commercial %}
+          &bull; Potential Franchisee Margin: <strong id="pt-breakdown-franchisee-margin">{{ selected_breakdown.potential_franchisee_margin_total_2dp }} tokens</strong>
+        {% endif %}
+      </div>
+    </div>
+    <a id="pt-breakdown-close"
+       href="{{ breakdown_close_url }}"
+       class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-sm hover:bg-slate-100 transition-colors">
+      Close
+    </a>
+  </div>
+
+  <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <table id="pt-tariff-breakdown-table" class="min-w-full divide-y divide-slate-200 text-[14.5px] text-slate-900">
+      <thead class="bg-slate-100 text-xs font-bold uppercase tracking-wider text-slate-800">
+        <tr>
+          <th scope="col" class="px-4 py-3 text-left">Independent Business</th>
+          <th scope="col" class="px-4 py-3 text-left">Shops &amp; Trades</th>
+          <th scope="col" class="px-4 py-3 text-left">Classification</th>
+          <th scope="col" class="px-3 py-3 text-right">Quotes</th>
+          <th scope="col" class="px-3 py-3 text-right">Invoices</th>
+          <th scope="col" class="px-3 py-3 text-right">SOAs</th>
+          <th scope="col" class="px-3 py-3 text-right">BOQs</th>
+          <th scope="col" class="px-3 py-3 text-right">BOQ Secs</th>
+          <th scope="col" class="px-3 py-3 text-right">Standard Tariff</th>
+          <th scope="col" class="px-3 py-3 text-right">Discount</th>
+          <th scope="col" class="px-3 py-3 text-right">AIT Deduction</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for biz in selected_breakdown.businesses %}
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-3 font-semibold text-slate-950 whitespace-nowrap">
+            {{ biz.business_name }}
+            {% if biz.draft_quotations or biz.draft_boqs %}
+              <div class="text-[11px] font-normal text-slate-600">Excluded drafts: {{ biz.draft_quotations }} quote(s), {{ biz.draft_boqs }} BOQ(s)</div>
+            {% endif %}
+          </td>
+          <td class="px-4 py-3 text-slate-900">
+            {{ biz.shop_names|join(', ') if biz.shop_names else '—' }}
+            {% if biz.trades_display %}<div class="text-xs text-slate-700">Trades: {{ biz.trades_display }}</div>{% endif %}
+          </td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold
+              {% if biz.classification == 'comprehensive' %}bg-orange-100 text-orange-900{% else %}bg-slate-200 text-slate-800{% endif %}">
+              {{ biz.classification_label }}
+            </span>
+            <div class="text-[11px] text-slate-600 mt-0.5">{{ biz.classification_reason }}</div>
+          </td>
+          <td class="px-3 py-3 text-right text-slate-900">{{ biz.quotations }}</td>
+          <td class="px-3 py-3 text-right text-slate-900">{{ biz.invoices }}</td>
+          <td class="px-3 py-3 text-right text-slate-900">{{ biz.soas }}</td>
+          <td class="px-3 py-3 text-right text-slate-900">{{ biz.boqs }}</td>
+          <td class="px-3 py-3 text-right text-slate-700">{{ biz.boq_sections }}</td>
+          <td class="px-3 py-3 text-right font-medium text-slate-900 whitespace-nowrap">{{ biz.standard_client_tariff_2dp }}</td>
+          <td class="px-3 py-3 text-right font-semibold whitespace-nowrap {% if biz.discount_pct > 0 %}text-emerald-800{% else %}text-slate-700{% endif %}">{{ biz.discount_pct }}%</td>
+          <td class="px-3 py-3 text-right font-bold text-slate-950 whitespace-nowrap">{{ biz.ait_charge_2dp }}</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="11" class="px-4 py-6 text-center text-slate-700">
+            No active independent ProTrade businesses registered yet.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% if selected_breakdown.businesses %}
+      <tfoot>
+        <tr class="bg-slate-100 font-bold text-slate-950 border-t-2 border-slate-300">
+          <td class="px-4 py-3">Total</td>
+          <td class="px-4 py-3">{{ selected_breakdown.shop_count }} {{ 'shop' if selected_breakdown.shop_count == 1 else 'shops' }}</td>
+          <td class="px-4 py-3">{{ selected_breakdown.independent_business_count }} {{ 'business' if selected_breakdown.independent_business_count == 1 else 'businesses' }}</td>
+          <td class="px-3 py-3 text-right">{{ selected_breakdown.totals.quotations }}</td>
+          <td class="px-3 py-3 text-right">{{ selected_breakdown.totals.invoices }}</td>
+          <td class="px-3 py-3 text-right">{{ selected_breakdown.totals.soas }}</td>
+          <td class="px-3 py-3 text-right">{{ selected_breakdown.totals.boqs }}</td>
+          <td class="px-3 py-3 text-right">{{ selected_breakdown.totals.boq_sections }}</td>
+          <td class="px-3 py-3 text-right whitespace-nowrap">{{ selected_breakdown.standard_total_2dp }}</td>
+          <td id="pt-breakdown-total-discount" class="px-3 py-3 text-right whitespace-nowrap {% if selected_breakdown.discount_total > 0 %}text-emerald-900{% else %}text-slate-700{% endif %}">
+            {{ selected_breakdown.discount_total_2dp }} tokens
+          </td>
+          <td class="px-3 py-3 text-right whitespace-nowrap">{{ selected_breakdown.monthly_tariff_2dp }}</td>
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+
+  {% if selected_breakdown.paid_history %}
+  <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-800">Historical Subscription Period Snapshots (Actual Completed Deductions)</h3>
+    <div class="overflow-x-auto">
+      <table id="pt-paid-history-table" class="min-w-full divide-y divide-slate-200 text-xs text-slate-900">
+        <thead class="bg-slate-50 font-bold uppercase text-slate-700">
+          <tr>
+            <th class="px-3 py-2 text-left">Period</th>
+            <th class="px-3 py-2 text-left">Reference</th>
+            <th class="px-3 py-2 text-left">Status</th>
+            <th class="px-3 py-2 text-right">Standard Snapshot</th>
+            <th class="px-3 py-2 text-right">AIT Deducted</th>
+            <th class="px-3 py-2 text-right">Retained Margin</th>
+            <th class="px-3 py-2 text-left">Deducted At</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200">
+          {% for h in selected_breakdown.paid_history %}
+          <tr>
+            <td class="px-3 py-2 whitespace-nowrap">{{ h.period_start.strftime('%d %b %Y') }} &ndash; {{ h.period_end.strftime('%d %b %Y') }}</td>
+            <td class="px-3 py-2 font-mono">{{ h.period_reference }}</td>
+            <td class="px-3 py-2 font-semibold">{{ h.status|replace('_', ' ')|title }}</td>
+            <td class="px-3 py-2 text-right">{{ h.standard_total_2dp }}</td>
+            <td class="px-3 py-2 text-right font-bold">{{ h.tariff_tokens_2dp }}</td>
+            <td class="px-3 py-2 text-right">{{ h.retained_margin_2dp }}</td>
+            <td class="px-3 py-2 whitespace-nowrap">{{ h.deducted_at.strftime('%d %b %Y') if h.deducted_at else '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+</section>
+{% endif %}

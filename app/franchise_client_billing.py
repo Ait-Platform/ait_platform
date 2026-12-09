@@ -100,6 +100,56 @@ def pt_business_identity_schema_ready(session=None) -> bool:
         return False
 
 
+def pt_business_identity_prerequisites(session=None) -> Dict[str, Any]:
+    """Verify ProTrade independent business migration (`023`) and zero active unlinked shops."""
+    sess = session or db.session
+    has_shops = _table_exists("mech_shops", sess)
+    if not has_shops:
+        return {"schema_ready": True, "unlinked_active_shops": 0, "ready": True}
+    schema_ready = pt_business_identity_schema_ready(sess)
+    if not schema_ready:
+        return {"schema_ready": False, "unlinked_active_shops": None, "ready": False}
+    unlinked = 0
+    try:
+        with sess.begin_nested():
+            has_status = (
+                sess.execute(
+                    text("""
+                        SELECT 1 FROM pg_attribute
+                         WHERE attrelid = to_regclass('mech_shops')
+                           AND attname = 'onboarding_status'
+                           AND NOT attisdropped
+                         LIMIT 1
+                    """)
+                ).scalar()
+                is not None
+            )
+            status_clause = (
+                "AND COALESCE(NULLIF(trim(onboarding_status), ''), 'active') = 'active'"
+                if has_status
+                else ""
+            )
+            unlinked = int(
+                sess.execute(
+                    text(f"""
+                        SELECT COUNT(*)::int
+                          FROM mech_shops
+                         WHERE business_id IS NULL
+                           AND length(trim(COALESCE(business_name, ''))) > 0
+                           {status_clause}
+                    """)
+                ).scalar()
+                or 0
+            )
+    except Exception:
+        return {"schema_ready": False, "unlinked_active_shops": None, "ready": False}
+    return {
+        "schema_ready": True,
+        "unlinked_active_shops": unlinked,
+        "ready": unlinked == 0,
+    }
+
+
 def format_money(amount: Any, currency_code: Optional[str] = None) -> str:
     val = q2(amount or Decimal("0.00"))
     sym = currency_symbol_for(currency_code)
@@ -194,6 +244,18 @@ def set_programme_franchise_client_billing_enabled(
         raise RuntimeError(
             "Cannot activate Franchisee client billing until migration franchise_client_001 is applied."
         )
+    if enabled and slug == "mechanic":
+        prereq = pt_business_identity_prerequisites(sess)
+        if not prereq["schema_ready"]:
+            raise RuntimeError(
+                "Cannot activate ProTrade Franchisee client billing until migration "
+                "protrade_business_identity_023 is applied."
+            )
+        if not prereq["ready"]:
+            raise RuntimeError(
+                f"Cannot activate ProTrade Franchisee client billing while "
+                f"{prereq['unlinked_active_shops']} active shop(s) lack a permanent independent business identity."
+            )
     ts = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     iso = ts.strftime("%Y-%m-%dT%H:%M:%SZ")
     existing = get_programme_franchise_client_billing_control(slug, session=sess)
@@ -649,68 +711,10 @@ def _pt_resolve_currency(user_id: int, session) -> str:
 
 
 def _pt_build_activity_rows(user_id: int, reporting_month: str, session) -> dict:
-    """Preserve the existing cumulative ProTrade Client Activity view until Stage 5 monthly redesign."""
-    rows_out: List[dict] = []
-    totals = {"quotations": 0, "invoices": 0, "soas": 0, "tokens_used": 0}
-    if _table_exists("mech_shops", session):
-        has_docs = _table_exists("protrade_document", session)
-        if has_docs:
-            with session.begin_nested():
-                db_rows = session.execute(
-                    text("""
-                        SELECT s.business_name,
-                               s.trade,
-                               COALESCE(r.quotations, 0)::int AS quotations,
-                               COALESCE(r.invoices, 0)::int AS invoices,
-                               COALESCE(r.soas, 0)::int AS soas,
-                               COALESCE(r.tokens_used, 0)::int AS tokens_used
-                          FROM mech_shops s
-                          LEFT JOIN (
-                              SELECT shop_id,
-                                     SUM(CASE WHEN kind = 'quote' THEN 1 ELSE 0 END) AS quotations,
-                                     SUM(CASE WHEN kind = 'invoice' THEN 1 ELSE 0 END) AS invoices,
-                                     SUM(CASE WHEN kind = 'soa' THEN 1 ELSE 0 END) AS soas,
-                                     SUM(COALESCE(tokens, 0)) AS tokens_used
-                                FROM protrade_document
-                               WHERE user_id = :uid
-                               GROUP BY shop_id
-                          ) r ON r.shop_id = s.id
-                         WHERE s.user_id = :uid
-                         ORDER BY s.business_name ASC, s.id ASC
-                    """),
-                    {"uid": int(user_id)},
-                ).mappings().all()
-        else:
-            with session.begin_nested():
-                db_rows = session.execute(
-                    text("""
-                        SELECT business_name, trade,
-                               0 AS quotations, 0 AS invoices, 0 AS soas, 0 AS tokens_used
-                          FROM mech_shops
-                         WHERE user_id = :uid
-                         ORDER BY business_name ASC, id ASC
-                    """),
-                    {"uid": int(user_id)},
-                ).mappings().all()
-        for r in db_rows:
-            item = {
-                "business_name": r["business_name"] or "Business",
-                "trade": r["trade"] or "mechanic",
-                "quotations": int(r["quotations"] or 0),
-                "invoices": int(r["invoices"] or 0),
-                "soas": int(r["soas"] or 0),
-                "tokens_used": int(r["tokens_used"] or 0),
-            }
-            rows_out.append(item)
-            for k in totals:
-                totals[k] += item[k]
+    """Build redesigned ProTrade monthly independent-business Activity Register (Stage 5)."""
+    from app.program_mechanic.pt_activity import measure_pt_monthly_activity
 
-    return {
-        "reporting_month": reporting_month,
-        "mode": "pt_legacy_cumulative",
-        "rows": rows_out,
-        "totals": totals,
-    }
+    return measure_pt_monthly_activity(int(user_id), reporting_month=reporting_month, session=session)
 
 
 register_franchise_client_programme(

@@ -214,9 +214,108 @@ def protrade_document_supports_subscription(session=None) -> bool:
         return False
 
 
+def pt_business_identity_prerequisites(session=None) -> Dict[str, Any]:
+    """Verify ProTrade migration 023 (`protrade_business` + `mech_shops.business_id`) and zero unlinked active shops."""
+    sess = session or db.session
+    try:
+        with sess.begin_nested():
+            has_shops = sess.execute(text("SELECT to_regclass('mech_shops')")).scalar() is not None
+    except Exception:
+        has_shops = False
+    if not has_shops:
+        return {"schema_ready": True, "unlinked_active_shops": 0, "ready": True}
+    try:
+        with sess.begin_nested():
+            has_biz = sess.execute(text("SELECT to_regclass('protrade_business')")).scalar() is not None
+    except Exception:
+        has_biz = False
+    if not has_biz:
+        return {"schema_ready": False, "unlinked_active_shops": None, "ready": False}
+    try:
+        with sess.begin_nested():
+            has_col = (
+                sess.execute(
+                    text("""
+                        SELECT 1 FROM pg_attribute
+                         WHERE attrelid = to_regclass('mech_shops')
+                           AND attname = 'business_id'
+                           AND NOT attisdropped
+                         LIMIT 1
+                    """)
+                ).scalar()
+                is not None
+            )
+            if not has_col:
+                return {"schema_ready": False, "unlinked_active_shops": None, "ready": False}
+            has_status = (
+                sess.execute(
+                    text("""
+                        SELECT 1 FROM pg_attribute
+                         WHERE attrelid = to_regclass('mech_shops')
+                           AND attname = 'onboarding_status'
+                           AND NOT attisdropped
+                         LIMIT 1
+                    """)
+                ).scalar()
+                is not None
+            )
+            status_clause = (
+                "AND COALESCE(NULLIF(trim(onboarding_status), ''), 'active') = 'active'"
+                if has_status
+                else ""
+            )
+            unlinked = int(
+                sess.execute(
+                    text(f"""
+                        SELECT COUNT(*)::int
+                          FROM mech_shops
+                         WHERE business_id IS NULL
+                           AND length(trim(COALESCE(business_name, ''))) > 0
+                           {status_clause}
+                    """)
+                ).scalar()
+                or 0
+            )
+        return {
+            "schema_ready": True,
+            "unlinked_active_shops": unlinked,
+            "ready": unlinked == 0,
+        }
+    except Exception:
+        return {"schema_ready": False, "unlinked_active_shops": None, "ready": False}
+
+
+def pt_commercial_activation_prerequisites(session=None) -> Dict[str, Any]:
+    """Return granular migration & business-identity readiness for ProTrade commercial activation."""
+    sess = session or db.session
+    sub_ready = subscription_schema_ready(sess)
+    doc_ready = protrade_document_supports_subscription(sess)
+    biz = pt_business_identity_prerequisites(sess)
+    missing: List[str] = []
+    if not sub_ready:
+        missing.append("Shared subscription migrations (ait_sub_001, ait_sub_002)")
+    if not biz["schema_ready"]:
+        missing.append("ProTrade business identity migration (protrade_business_identity_023)")
+    elif not biz["ready"]:
+        missing.append(
+            f"{biz['unlinked_active_shops']} active ProTrade shop(s) still lack an independent business identity"
+        )
+    if not doc_ready:
+        missing.append("ProTrade subscription document migration (protrade_subscription_documents_024)")
+    return {
+        "subscription_schema_ready": sub_ready,
+        "business_identity_schema_ready": bool(biz["schema_ready"]),
+        "unlinked_active_shops": biz["unlinked_active_shops"],
+        "business_identity_ready": bool(biz["ready"]),
+        "document_migration_ready": doc_ready,
+        "ready": bool(sub_ready and doc_ready and biz["ready"]),
+        "missing": missing,
+    }
+
+
 def pt_subscription_schema_ready(session=None) -> bool:
     sess = session or db.session
-    return subscription_schema_ready(sess) and protrade_document_supports_subscription(sess)
+    return bool(pt_commercial_activation_prerequisites(sess)["ready"])
 
 
 def _active_pt_operator_ids(session) -> List[int]:
@@ -1737,7 +1836,7 @@ def try_restore_pt_subscription_after_topup(
     )
 
 
-def _acquire_sweep_lock(session) -> tuple[bool, str]:
+def _acquire_sweep_lock(session, lock_key: str = SWEEP_ADVISORY_LOCK_KEY) -> tuple[bool, str]:
     """Acquire non-blocking sweep lock to prevent overlapping scheduled/manual runs."""
     dialect = ""
     try:
@@ -1750,7 +1849,7 @@ def _acquire_sweep_lock(session) -> tuple[bool, str]:
         acquired = bool(
             session.execute(
                 text("SELECT pg_try_advisory_lock(hashtextextended(:k, 0))"),
-                {"k": SWEEP_ADVISORY_LOCK_KEY},
+                {"k": lock_key},
             ).scalar()
         )
         return acquired, "pg"
@@ -1759,12 +1858,12 @@ def _acquire_sweep_lock(session) -> tuple[bool, str]:
     return acquired, "thread"
 
 
-def _release_sweep_lock(session, mode: str) -> None:
+def _release_sweep_lock(session, mode: str, lock_key: str = SWEEP_ADVISORY_LOCK_KEY) -> None:
     try:
         if mode == "pg":
             session.execute(
                 text("SELECT pg_advisory_unlock(hashtextextended(:k, 0))"),
-                {"k": SWEEP_ADVISORY_LOCK_KEY},
+                {"k": lock_key},
             )
             session.commit()
         elif mode == "thread":
@@ -1778,7 +1877,12 @@ def _release_sweep_lock(session, mode: str) -> None:
             pass
 
 
-def _save_sweep_schedule_status(summary: Dict[str, Any], session) -> None:
+def _save_sweep_schedule_status(
+    summary: Dict[str, Any],
+    session,
+    *,
+    settings_key: str = SCHEDULE_STATUS_SETTINGS_KEY,
+) -> None:
     """Persist compact latest sweep execution summary in system_settings (<= 255 chars)."""
     if not _table_exists("system_settings", session):
         return
@@ -1810,7 +1914,7 @@ def _save_sweep_schedule_status(summary: Dict[str, Any], session) -> None:
                     "UPDATE system_settings SET value = :v, updated_at = CURRENT_TIMESTAMP "
                     "WHERE key = :k"
                 ),
-                {"k": SCHEDULE_STATUS_SETTINGS_KEY, "v": encoded},
+                {"k": settings_key, "v": encoded},
             ).rowcount
             if not updated:
                 session.execute(
@@ -1818,19 +1922,79 @@ def _save_sweep_schedule_status(summary: Dict[str, Any], session) -> None:
                         "INSERT INTO system_settings (key, value, updated_at) "
                         "VALUES (:k, :v, CURRENT_TIMESTAMP)"
                     ),
-                    {"k": SCHEDULE_STATUS_SETTINGS_KEY, "v": encoded},
+                    {"k": settings_key, "v": encoded},
                 )
         session.commit()
     except Exception:
-        logger.debug("Could not persist PM subscription schedule status", exc_info=True)
+        logger.debug("Could not persist %s subscription schedule status", settings_key, exc_info=True)
         try:
             session.rollback()
         except Exception:
             pass
 
 
+def _parse_last_run_status(settings_key: str, session) -> Optional[Dict[str, Any]]:
+    if not _table_exists("system_settings", session):
+        return None
+    try:
+        with session.begin_nested():
+            raw = session.execute(
+                text("SELECT value FROM system_settings WHERE key = :k LIMIT 1"),
+                {"k": settings_key},
+            ).scalar()
+        if not raw:
+            return None
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return None
+        at_utc_str = str(data.get("at") or "")
+        at_sast_display = at_utc_str
+        try:
+            dt_utc = datetime.fromisoformat(at_utc_str.replace("Z", "+00:00"))
+            dt_sast = dt_utc.astimezone(billing_tz())
+            at_sast_display = dt_sast.strftime("%d %b %Y, %H:%M SAST")
+        except Exception:
+            pass
+        outcome_code = str(data.get("out") or "unknown")
+        outcome_labels = {
+            "completed": "Completed",
+            "completed_with_errors": "Completed with Errors",
+            "disabled": "Skipped — Activation OFF",
+            "dry_run": "Dry Run Preview (No Changes)",
+            "dry_run_disabled": "Dry Run — Activation OFF",
+            "already_running": "Skipped — Already Running",
+        }
+        trigger_code = str(data.get("tr") or "manual")
+        trigger_labels = {
+            "scheduled": "Scheduled HTTP Cron",
+            "manual": "Manual (Admin)",
+            "cli": "Native CLI (Render Cron)",
+        }
+        return {
+            "executed_at_utc": at_utc_str,
+            "executed_at_sast": at_sast_display,
+            "as_of_date": str(data.get("as") or ""),
+            "trigger": trigger_code,
+            "trigger_label": trigger_labels.get(trigger_code, trigger_code.title()),
+            "outcome": outcome_code,
+            "outcome_label": outcome_labels.get(outcome_code, outcome_code.replace("_", " ").title()),
+            "examined": int(data.get("ex", 0)),
+            "paid": int(data.get("pd", 0)),
+            "insufficient_balance": int(data.get("ins", 0)),
+            "grace_period": int(data.get("gr", 0)),
+            "suspended": int(data.get("su", 0)),
+            "skipped": int(data.get("sk", 0)),
+            "franchise_charges_reconciled": int(data.get("fc", 0)),
+            "errors": int(data.get("er", 0)),
+            "dry_run": bool(data.get("dry", 0)),
+            "error_summary": str(data.get("msg") or ""),
+        }
+    except Exception:
+        return None
+
+
 def get_pm_scheduling_status(*, app_config: Optional[Dict[str, Any]] = None, session=None) -> Dict[str, Any]:
-    """Return verifiable scheduling configuration and last recorded execution status."""
+    """Return verifiable scheduling configuration and last recorded execution status for PM."""
     sess = session or db.session
     pm_ctrl = get_pm_subscription_control(session=sess)
 
@@ -1851,61 +2015,7 @@ def get_pm_scheduling_status(*, app_config: Optional[Dict[str, Any]] = None, ses
         secret = (os.environ.get("AIT_SUBSCRIPTION_CRON_SECRET") or "").strip()
     cron_secret_configured = len(secret) >= 16
 
-    last_run: Optional[Dict[str, Any]] = None
-    if _table_exists("system_settings", sess):
-        try:
-            with sess.begin_nested():
-                raw = sess.execute(
-                    text("SELECT value FROM system_settings WHERE key = :k LIMIT 1"),
-                    {"k": SCHEDULE_STATUS_SETTINGS_KEY},
-                ).scalar()
-            if raw:
-                data = json.loads(raw)
-                if isinstance(data, dict):
-                    at_utc_str = str(data.get("at") or "")
-                    at_sast_display = at_utc_str
-                    try:
-                        dt_utc = datetime.fromisoformat(at_utc_str.replace("Z", "+00:00"))
-                        dt_sast = dt_utc.astimezone(billing_tz())
-                        at_sast_display = dt_sast.strftime("%d %b %Y, %H:%M SAST")
-                    except Exception:
-                        pass
-                    outcome_code = str(data.get("out") or "unknown")
-                    outcome_labels = {
-                        "completed": "Completed",
-                        "completed_with_errors": "Completed with Errors",
-                        "disabled": "Skipped — Activation OFF",
-                        "dry_run": "Dry Run Preview (No Changes)",
-                        "dry_run_disabled": "Dry Run — Activation OFF",
-                        "already_running": "Skipped — Already Running",
-                    }
-                    trigger_code = str(data.get("tr") or "manual")
-                    trigger_labels = {
-                        "scheduled": "Scheduled HTTP Cron",
-                        "manual": "Manual (Admin)",
-                        "cli": "Native CLI (Render Cron)",
-                    }
-                    last_run = {
-                        "executed_at_utc": at_utc_str,
-                        "executed_at_sast": at_sast_display,
-                        "as_of_date": str(data.get("as") or ""),
-                        "trigger": trigger_code,
-                        "trigger_label": trigger_labels.get(trigger_code, trigger_code.title()),
-                        "outcome": outcome_code,
-                        "outcome_label": outcome_labels.get(outcome_code, outcome_code.replace("_", " ").title()),
-                        "examined": int(data.get("ex", 0)),
-                        "paid": int(data.get("pd", 0)),
-                        "insufficient_balance": int(data.get("ins", 0)),
-                        "grace_period": int(data.get("gr", 0)),
-                        "suspended": int(data.get("su", 0)),
-                        "skipped": int(data.get("sk", 0)),
-                        "franchise_charges_reconciled": int(data.get("fc", 0)),
-                        "errors": int(data.get("er", 0)),
-                        "dry_run": bool(data.get("dry", 0)),
-                        "error_summary": str(data.get("msg") or ""),
-                    }
-        except Exception:
-            last_run = None
+    last_run = _parse_last_run_status(SCHEDULE_STATUS_SETTINGS_KEY, sess)
 
     return {
         "cron_secret_configured": cron_secret_configured,
@@ -1921,13 +2031,55 @@ def get_pm_scheduling_status(*, app_config: Optional[Dict[str, Any]] = None, ses
     }
 
 
+def get_pt_scheduling_status(*, app_config: Optional[Dict[str, Any]] = None, session=None) -> Dict[str, Any]:
+    """Return ProTrade scheduling, prerequisite, and manual/dry-run execution status.
+
+    Accurately indicates automatic PT scheduler dispatch is not yet connected (pending Stage 6).
+    """
+    sess = session or db.session
+    pt_ctrl = get_pt_subscription_control(session=sess)
+    prereq = pt_commercial_activation_prerequisites(sess)
+
+    franchise_enabled = False
+    franchise_schema_ready = False
+    try:
+        from app.franchise_client_billing import get_pt_franchise_client_billing_control
+        fc_ctrl = get_pt_franchise_client_billing_control(session=sess)
+        franchise_enabled = bool(fc_ctrl.get("enabled"))
+        franchise_schema_ready = bool(fc_ctrl.get("schema_ready"))
+    except Exception:
+        franchise_enabled = False
+
+    last_run = _parse_last_run_status(PT_SCHEDULE_STATUS_SETTINGS_KEY, sess)
+
+    return {
+        "program_slug": PT_PROGRAM_SLUG,
+        "program_label": PT_PROGRAM_LABEL,
+        "automatic_scheduler_connected": False,
+        "automatic_scheduler_status_label": "Not Yet Connected (Pending Stage 6)",
+        "schedule_sast": SCHEDULE_SAST_DISPLAY,
+        "schedule_utc": SCHEDULE_UTC_DISPLAY,
+        "schedule_utc_cron": SCHEDULE_UTC_CRON,
+        "billing_timezone": BILLING_TIMEZONE_NAME,
+        "pt_billing_enabled": bool(pt_ctrl.get("enabled")),
+        "pt_schema_ready": bool(pt_ctrl.get("schema_ready")),
+        "prerequisites": prereq,
+        "franchise_billing_enabled": franchise_enabled,
+        "franchise_schema_ready": franchise_schema_ready,
+        "franchise_can_activate": bool(franchise_schema_ready and prereq["business_identity_ready"]),
+        "last_run": last_run,
+    }
+
+
 def _evaluate_due_sweep_dry_run(
     *,
     today: date,
     candidate_rows: List[Dict[str, Any]],
     session,
+    program_slug: str = PM_PROGRAM_SLUG,
 ) -> Dict[str, Any]:
     """Read-only simulation of due renewals/grace/suspension without any DB mutations."""
+    adapter = get_subscription_adapter(program_slug)
     examined = 0
     paid = 0
     insufficient = 0
@@ -1940,8 +2092,8 @@ def _evaluate_due_sweep_dry_run(
         examined += 1
         uid = int(sub["user_id"])
         try:
-            summary = classify_manager_portfolio(uid, session=session)
-            if int(summary.get("property_count") or 0) <= 0:
+            summary = adapter.classify_portfolio(uid, session=session)
+            if not adapter.has_qualifying_entities(summary):
                 skipped += 1
                 continue
             req = q2(summary["monthly_tariff"])
@@ -1964,7 +2116,7 @@ def _evaluate_due_sweep_dry_run(
                     grace += 1
         except Exception:
             errors += 1
-            logger.exception("Dry-run sweep simulation error for user_id=%s", uid)
+            logger.exception("Dry-run %s sweep simulation error for user_id=%s", adapter.program_slug, uid)
 
     return {
         "examined": examined,
@@ -1978,7 +2130,8 @@ def _evaluate_due_sweep_dry_run(
     }
 
 
-def run_pm_monthly_subscription_sweep(
+def run_programme_monthly_subscription_sweep(
+    program_slug: str,
     *,
     as_of_date: Optional[date] = None,
     now_utc: Optional[datetime] = None,
@@ -1987,19 +2140,14 @@ def run_pm_monthly_subscription_sweep(
     record_status: bool = True,
     session=None,
 ) -> Dict[str, Any]:
-    """Idempotent daily renewal/grace/suspension & Franchisee reconciliation sweep.
-
-    Shared by scheduled cron execution, ``flask run-pm-subscriptions``, and the
-    manual Admin **Run Due Renewals Now** button.
+    """Shared idempotent daily/manual renewal, grace, suspension & Franchisee reconciliation sweep.
 
     Safeguards:
-    - Session-level advisory lock prevents overlapping scheduled/manual executions.
-    - Respects both ``pm_monthly_subscription_control`` and
-      ``franchise_client_billing_control`` switches (no-op when OFF).
+    - Programme-specific advisory lock prevents overlapping executions.
+    - Respects each programme's independent monthly billing and Franchisee Client Billing switches.
     - ``dry_run=True`` performs zero wallet, subscription, period, or client-ledger mutations.
-    - Reconciles any missing post-activation paid-period Franchisee client charges
-      after processing due subscriptions so interrupted runs recover safely.
     """
+    adapter = get_subscription_adapter(program_slug)
     sess = session or db.session
     utc_now = now_utc or datetime.now(timezone.utc)
     if utc_now.tzinfo is None:
@@ -2009,11 +2157,12 @@ def run_pm_monthly_subscription_sweep(
     if clean_trigger not in ("scheduled", "manual", "cli"):
         clean_trigger = "manual"
 
-    billing_enabled = is_pm_monthly_billing_enabled(session=sess)
+    billing_enabled = is_programme_monthly_billing_enabled(adapter.program_slug, session=sess)
 
-    acquired, lock_mode = _acquire_sweep_lock(sess)
+    acquired, lock_mode = _acquire_sweep_lock(sess, lock_key=adapter.sweep_advisory_lock_key)
     if not acquired:
         return {
+            "program_slug": adapter.program_slug,
             "enabled": billing_enabled,
             "dry_run": bool(dry_run),
             "trigger": clean_trigger,
@@ -2036,6 +2185,7 @@ def run_pm_monthly_subscription_sweep(
     try:
         if not billing_enabled:
             summary: Dict[str, Any] = {
+                "program_slug": adapter.program_slug,
                 "enabled": False,
                 "dry_run": bool(dry_run),
                 "trigger": clean_trigger,
@@ -2055,12 +2205,12 @@ def run_pm_monthly_subscription_sweep(
                 "error_summary": "",
             }
             if dry_run:
-                prev = preview_pm_subscription_activation(as_of_date=today, session=sess)
+                prev = preview_programme_subscription_activation(adapter.program_slug, as_of_date=today, session=sess)
                 summary["preview_eligible_count"] = int(prev.get("eligible_count", 0))
                 summary["preview_sufficient_count"] = int(prev.get("sufficient_count", 0))
                 summary["preview_shortfall_count"] = int(prev.get("shortfall_count", 0))
             if record_status:
-                _save_sweep_schedule_status(summary, sess)
+                _save_sweep_schedule_status(summary, sess, settings_key=adapter.schedule_status_settings_key)
             return summary
 
         candidate_rows = sess.execute(
@@ -2074,7 +2224,7 @@ def run_pm_monthly_subscription_sweep(
                    )
                  ORDER BY id ASC
             """),
-            {"slug": PM_PROGRAM_SLUG, "today": today},
+            {"slug": adapter.program_slug, "today": today},
         ).mappings().all()
 
         if dry_run:
@@ -2082,8 +2232,10 @@ def run_pm_monthly_subscription_sweep(
                 today=today,
                 candidate_rows=[dict(r) for r in candidate_rows],
                 session=sess,
+                program_slug=adapter.program_slug,
             )
             summary = {
+                "program_slug": adapter.program_slug,
                 "enabled": True,
                 "dry_run": True,
                 "trigger": clean_trigger,
@@ -2096,10 +2248,11 @@ def run_pm_monthly_subscription_sweep(
                 **sim,
             }
             if record_status:
-                _save_sweep_schedule_status(summary, sess)
+                _save_sweep_schedule_status(summary, sess, settings_key=adapter.schedule_status_settings_key)
             return summary
 
         counts: Dict[str, Any] = {
+            "program_slug": adapter.program_slug,
             "enabled": True,
             "dry_run": False,
             "trigger": clean_trigger,
@@ -2125,7 +2278,7 @@ def run_pm_monthly_subscription_sweep(
             try:
                 res = process_user_subscription(
                     uid,
-                    program_slug=PM_PROGRAM_SLUG,
+                    program_slug=adapter.program_slug,
                     as_of_date=today,
                     now_utc=utc_now,
                     session=sess,
@@ -2147,36 +2300,78 @@ def run_pm_monthly_subscription_sweep(
                 counts["errors"] += 1
                 if len(error_notes) < 2:
                     error_notes.append(f"user#{uid}:{type(exc).__name__}")
-                logger.exception("Sweep error for user_id=%s", uid)
+                logger.exception("%s sweep error for user_id=%s", adapter.program_slug, uid)
 
         # Idempotently reconcile any missing post-activation paid-period Franchisee client charges
-        # (respects franchise_client_billing_control OFF switch; safe recovery after interrupted runs)
-        try:
-            from app.franchise_client_billing import reconcile_missing_franchise_client_charges
-            rec = reconcile_missing_franchise_client_charges(
-                program_slug=PM_PROGRAM_SLUG,
-                session=sess,
-            )
-            counts["franchise_charges_reconciled"] += int(rec.get("charges_posted", 0))
-            counts["franchise_reconciliation_enabled"] = bool(rec.get("enabled", False))
-        except Exception as exc:
-            counts["errors"] += 1
-            error_notes.append(f"fc_reconcile:{type(exc).__name__}")
-            logger.exception("Franchisee client charge reconciliation failed during PM sweep")
+        if adapter.post_franchise_charges:
             try:
-                sess.rollback()
-            except Exception:
-                pass
+                from app.franchise_client_billing import reconcile_missing_franchise_client_charges
+                rec = reconcile_missing_franchise_client_charges(
+                    program_slug=adapter.program_slug,
+                    session=sess,
+                )
+                counts["franchise_charges_reconciled"] += int(rec.get("charges_posted", 0))
+                counts["franchise_reconciliation_enabled"] = bool(rec.get("enabled", False))
+            except Exception as exc:
+                counts["errors"] += 1
+                error_notes.append(f"fc_reconcile:{type(exc).__name__}")
+                logger.exception("Franchisee client charge reconciliation failed during %s sweep", adapter.program_slug)
+                try:
+                    sess.rollback()
+                except Exception:
+                    pass
 
         if counts["errors"] > 0:
             counts["outcome"] = "completed_with_errors"
             counts["error_summary"] = "; ".join(error_notes)[:48]
 
         if record_status:
-            _save_sweep_schedule_status(counts, sess)
+            _save_sweep_schedule_status(counts, sess, settings_key=adapter.schedule_status_settings_key)
         return counts
     finally:
-        _release_sweep_lock(sess, lock_mode)
+        _release_sweep_lock(sess, lock_mode, lock_key=adapter.sweep_advisory_lock_key)
+
+
+def run_pm_monthly_subscription_sweep(
+    *,
+    as_of_date: Optional[date] = None,
+    now_utc: Optional[datetime] = None,
+    trigger: str = "manual",
+    dry_run: bool = False,
+    record_status: bool = True,
+    session=None,
+) -> Dict[str, Any]:
+    """Idempotent daily renewal/grace/suspension & Franchisee reconciliation sweep for PM."""
+    return run_programme_monthly_subscription_sweep(
+        PM_PROGRAM_SLUG,
+        as_of_date=as_of_date,
+        now_utc=now_utc,
+        trigger=trigger,
+        dry_run=dry_run,
+        record_status=record_status,
+        session=session,
+    )
+
+
+def run_pt_monthly_subscription_sweep(
+    *,
+    as_of_date: Optional[date] = None,
+    now_utc: Optional[datetime] = None,
+    trigger: str = "manual",
+    dry_run: bool = False,
+    record_status: bool = True,
+    session=None,
+) -> Dict[str, Any]:
+    """Idempotent manual/dry-run renewal, grace, suspension & Franchisee reconciliation sweep for PT."""
+    return run_programme_monthly_subscription_sweep(
+        PT_PROGRAM_SLUG,
+        as_of_date=as_of_date,
+        now_utc=now_utc,
+        trigger=trigger,
+        dry_run=dry_run,
+        record_status=record_status,
+        session=session,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2465,9 +2660,39 @@ def preview_programme_subscription_activation(
     user_ids = adapter.active_user_ids(sess)
 
     rows: List[dict] = []
+    total_standard = Decimal("0.00")
+    total_discount = Decimal("0.00")
     total_expected = Decimal("0.00")
+    total_actual_deducted = Decimal("0.00")
+    total_paid_periods = 0
     total_sufficient = 0
     total_shortfall = 0
+
+    paid_totals_by_uid: Dict[int, Dict[str, Any]] = {}
+    if user_ids and _table_exists("ait_program_subscription_period", sess):
+        try:
+            with sess.begin_nested():
+                p_agg = sess.execute(
+                    text("""
+                        SELECT user_id,
+                               COUNT(*)::int AS paid_cnt,
+                               COALESCE(SUM(tariff_tokens), 0.00) AS paid_sum
+                          FROM ait_program_subscription_period
+                         WHERE program_slug = :slug
+                           AND is_paid = TRUE
+                           AND status = 'paid'
+                           AND user_id = ANY(:ids)
+                         GROUP BY user_id
+                    """),
+                    {"slug": adapter.program_slug, "ids": user_ids},
+                ).mappings().all()
+            for pa in p_agg:
+                paid_totals_by_uid[int(pa["user_id"])] = {
+                    "count": int(pa["paid_cnt"] or 0),
+                    "sum": q2(pa["paid_sum"] or Decimal("0.00")),
+                }
+        except Exception:
+            paid_totals_by_uid = {}
 
     if user_ids:
         users = sess.execute(
@@ -2477,24 +2702,53 @@ def preview_programme_subscription_activation(
         for u in users:
             uid = int(u["id"])
             st = get_programme_subscription_state(uid, adapter.program_slug, as_of_date=today, evaluate_due=False, session=sess)
+            summary_obj = st["summary"]
+            std_t = q2(st["standard_total"])
+            disc_t = q2(st["discount_total"])
             tariff = st["upcoming_tariff"]
             avail = st["available_balance"]
             shortfall = q2(max(Decimal("0.00"), tariff - avail))
             prospective_date = st["next_renewal_date"] if (st["next_renewal_date"] and st["next_renewal_date"] >= today) else today
+            paid_info = paid_totals_by_uid.get(uid) or {"count": 0, "sum": Decimal("0.00")}
+
+            total_standard = q2(total_standard + std_t)
+            total_discount = q2(total_discount + disc_t)
             total_expected = q2(total_expected + tariff)
+            total_actual_deducted = q2(total_actual_deducted + paid_info["sum"])
+            total_paid_periods += paid_info["count"]
             if shortfall > 0:
                 total_shortfall += 1
             else:
                 total_sufficient += 1
+
+            clients_list = list(summary_obj.get("clients") or [])
+            basic_c = int(summary_obj.get("basic_client_count", sum(1 for c in clients_list if c.get("tier") == "basic")))
+            comp_c = int(summary_obj.get("comprehensive_client_count", sum(1 for c in clients_list if c.get("tier") == "comprehensive")))
+
             rows.append({
                 "user_id": uid,
                 "user_name": u["name"] or u["email"] or f"User #{uid}",
                 "user_email": u["email"] or "",
                 "classification": st["classification"],
                 "classification_label": st["classification_label"],
-                "independent_client_count": st["summary"]["independent_client_count"],
-                "property_count": st["summary"]["property_count"],
+                "is_franchise_eligible": bool(st["is_franchise_eligible"]),
+                "is_active_franchisee": bool(st["is_active_franchisee"]),
+                "franchisee_number": st.get("franchisee_number"),
+                "qualifies_for_commercial": bool(st["qualifies_for_commercial"]),
+                "applied_discount_pct": int(st["applied_discount_pct"]),
+                "independent_client_count": summary_obj["independent_client_count"],
+                "basic_client_count": basic_c,
+                "comprehensive_client_count": comp_c,
+                "property_count": summary_obj["property_count"],
+                "shop_count": int(summary_obj.get("shop_count", summary_obj["property_count"])),
+                "standard_total": std_t,
+                "standard_total_2dp": f"{std_t:.2f}",
+                "standard_total_display": format_tokens(std_t),
+                "discount_total": disc_t,
+                "discount_total_2dp": f"{disc_t:.2f}",
+                "discount_total_display": format_tokens(disc_t),
                 "monthly_tariff": tariff,
+                "monthly_tariff_2dp": f"{tariff:.2f}",
                 "monthly_tariff_display": format_tokens(tariff),
                 "available_balance": avail,
                 "available_balance_display": format_tokens(avail),
@@ -2502,6 +2756,15 @@ def preview_programme_subscription_activation(
                 "shortfall_display": format_tokens(shortfall),
                 "current_status": st["status"],
                 "current_status_label": st["status_label"],
+                "commencement_date": st.get("commencement_date"),
+                "next_renewal_date": st.get("next_renewal_date"),
+                "grace_until": st.get("grace_until"),
+                "last_deduction_at": st.get("last_deduction_at"),
+                "last_paid_tariff": st.get("last_paid_tariff"),
+                "last_paid_tariff_display": st.get("last_paid_tariff_display"),
+                "paid_periods_count": paid_info["count"],
+                "total_actual_deducted": paid_info["sum"],
+                "total_actual_deducted_display": format_tokens(paid_info["sum"]),
                 "prospective_date": prospective_date,
                 "can_cover": shortfall == Decimal("0.00"),
             })
@@ -2516,8 +2779,15 @@ def preview_programme_subscription_activation(
         "eligible_count": len(rows),
         "sufficient_count": total_sufficient,
         "shortfall_count": total_shortfall,
+        "total_standard_tokens": total_standard,
+        "total_standard_display": format_tokens(total_standard),
+        "total_discount_tokens": total_discount,
+        "total_discount_display": format_tokens(total_discount),
         "total_expected_tokens": total_expected,
         "total_expected_display": format_tokens(total_expected),
+        "total_actual_deducted_tokens": total_actual_deducted,
+        "total_actual_deducted_display": format_tokens(total_actual_deducted),
+        "total_paid_periods": total_paid_periods,
     }
 
 

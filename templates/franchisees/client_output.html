@@ -13,7 +13,7 @@
 #output-email-form input,#output-email-form textarea{width:100%;max-width:none;border:1px solid #94a3b8;border-radius:6px;padding:8px}
 #output-email-form textarea{height:120px}
 @media print{
-  @page{size:{% if doc_type in ('activity_register', 'client_register') and not (program_slug == 'mechanic' and doc_type == 'activity_register') %}A4 landscape{% else %}A4 portrait{% endif %};margin:10mm}
+  @page{size:{% if doc_type in ('activity_register', 'client_register') %}A4 landscape{% else %}A4 portrait{% endif %};margin:10mm}
   body *{visibility:hidden}
   #ait-output-document,#ait-output-document *{visibility:visible}
   #ait-output-document{position:absolute;left:0;top:0;width:100%;padding:0}
@@ -42,7 +42,7 @@
             <option value="soa" {% if doc_type=='soa' %}selected{% endif %}>Individual Client Statement of Account (SOA)</option>
             <option value="financial_summary" {% if doc_type=='financial_summary' %}selected{% endif %}>Monthly Franchisee Financial Summary</option>
             <option value="client_register" {% if doc_type=='client_register' %}selected{% endif %}>Franchisee Client Register</option>
-            <option value="activity_register" {% if doc_type=='activity_register' %}selected{% endif %}>{% if program_slug=='mechanic' %}ProTrade Client Activity Report{% else %}Monthly Franchisee Activity Register{% endif %}</option>
+            <option value="activity_register" {% if doc_type=='activity_register' %}selected{% endif %}>Monthly Franchisee Activity Register</option>
           </select>
         </label>
         {% if doc_type=='soa' %}
@@ -61,7 +61,7 @@
         <label>Date To
           <input type="date" name="date_to" value="{{ date_to }}">
         </label>
-        {% elif doc_type=='financial_summary' or (doc_type=='activity_register' and program_slug!='mechanic') %}
+        {% elif doc_type in ('financial_summary', 'activity_register') %}
         <label>Reporting Month
           <input type="month" name="month" value="{{ reporting_month }}">
         </label>

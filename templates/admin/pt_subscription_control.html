@@ -1,0 +1,309 @@
+{% extends "admin/admin_layout.html" %}
+
+{% block admin_page_title %}PT Monthly Subscriptions{% endblock %}
+{% block admin_title %}ProTrade Monthly Subscriptions{% endblock %}
+{% block admin_color %}bg-slate-800{% endblock %}
+{% block admin_back_url %}{{ url_for('admin_bp.index') }}{% endblock %}
+{% block admin_back_text %}Back{% endblock %}
+
+{% block outer_container_classes %}mx-auto w-[95%] max-w-[95vw] px-1 sm:px-3{% endblock %}
+{% block page_wrap_classes %}mx-auto w-full max-w-none px-0 py-6{% endblock %}
+{% block admin_outer_classes %}mx-auto w-full max-w-none py-2 px-0{% endblock %}
+
+{% block admin_content %}
+<div class="space-y-6">
+  <!-- Status & Independent Commercial Activation Controls -->
+  <div class="rounded-xl border border-slate-200 bg-slate-50 p-5 space-y-4">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div class="max-w-3xl space-y-2">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span class="text-sm font-bold uppercase tracking-wider text-slate-800">PT Monthly Subscription Billing</span>
+          {% if preview.control.enabled %}
+            <span id="pt-sub-global-status" class="inline-flex items-center rounded-full bg-emerald-100 border border-emerald-300 px-3 py-0.5 text-xs font-bold text-emerald-900">ON</span>
+          {% else %}
+            <span id="pt-sub-global-status" class="inline-flex items-center rounded-full bg-slate-200 border border-slate-300 px-3 py-0.5 text-xs font-bold text-slate-800">OFF (Default)</span>
+          {% endif %}
+
+          <span class="ml-2 text-sm font-bold uppercase tracking-wider text-slate-800">PT Franchisee Client Billing</span>
+          {% if franchise_control.enabled %}
+            <span id="pt-fc-global-status" class="inline-flex items-center rounded-full bg-emerald-100 border border-emerald-300 px-3 py-0.5 text-xs font-bold text-emerald-900">ON</span>
+          {% else %}
+            <span id="pt-fc-global-status" class="inline-flex items-center rounded-full bg-slate-200 border border-slate-300 px-3 py-0.5 text-xs font-bold text-slate-800">OFF (Default)</span>
+          {% endif %}
+        </div>
+        <p class="text-[15px] text-slate-800">
+          Billing timezone: <strong>{{ preview.control.billing_timezone }}</strong>.
+          Both ProTrade commercial switches are independent of Property Management and remain <strong>OFF by default</strong>.
+          While OFF, no monthly token deductions, no access restrictions, and no Franchisee client charges occur.
+        </p>
+        {% if scheduling and scheduling.prerequisites and not scheduling.prerequisites.ready %}
+        <div id="pt-prerequisites-warning" class="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900 space-y-1">
+          <div class="font-bold">Commercial activation blocked — prerequisites not yet satisfied:</div>
+          <ul class="list-disc pl-5 space-y-0.5">
+            {% for item in scheduling.prerequisites.missing %}
+            <li>{{ item }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <!-- Independent PT Monthly Subscription Billing toggle -->
+        <form method="POST" action="{{ url_for('admin_bp.pt_subscription_control') }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% if preview.control.enabled %}
+            <input type="hidden" name="action" value="disable_sub">
+            <button type="submit" class="rounded-lg border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-900 hover:bg-rose-100 transition">
+              Turn PT Monthly Billing OFF
+            </button>
+          {% else %}
+            <input type="hidden" name="action" value="enable_sub">
+            <button type="submit" {% if not preview.control.schema_ready %}disabled{% endif %} class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 disabled:opacity-50 transition">
+              Activate PT Monthly Billing
+            </button>
+          {% endif %}
+        </form>
+
+        <!-- Independent PT Franchisee Client Billing toggle -->
+        <form method="POST" action="{{ url_for('admin_bp.pt_subscription_control') }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% if franchise_control.enabled %}
+            <input type="hidden" name="action" value="disable_franchise_billing">
+            <button type="submit" class="rounded-lg border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-900 hover:bg-rose-100 transition">
+              Turn PT Franchisee Billing OFF
+            </button>
+          {% else %}
+            <input type="hidden" name="action" value="enable_franchise_billing">
+            <button type="submit" {% if not (scheduling and scheduling.franchise_can_activate) %}disabled{% endif %} class="rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50 transition">
+              Activate PT Franchisee Billing
+            </button>
+          {% endif %}
+        </form>
+
+        <!-- Dry Run Preview (strictly read-only) -->
+        <form method="POST" action="{{ url_for('admin_bp.pt_subscription_control') }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="dry_run">
+          <button type="submit" class="rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100 transition">
+            Dry Run Preview
+          </button>
+        </form>
+
+        {% if preview.control.enabled %}
+        <form method="POST" action="{{ url_for('admin_bp.pt_subscription_control') }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="run_sweep">
+          <button type="submit" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">
+            Run Due Renewals Now
+          </button>
+        </form>
+        {% endif %}
+
+        <a href="{{ url_for('admin_bp.pt_activity_register') }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100 transition">
+          PT Activity Register
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scheduler Monitoring Card -->
+  {% if scheduling %}
+  <div id="pt-sub-scheduling-status" class="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+      <div>
+        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-800">Automatic Daily Scheduling &amp; Execution Status</h2>
+        <p class="text-xs text-slate-700 mt-0.5">
+          Shared Render Cron (<code>ait-subscription-scheduler</code>) target schedule: <strong>{{ scheduling.schedule_sast }}</strong> ({{ scheduling.schedule_utc }}, cron <code>{{ scheduling.schedule_utc_cron }}</code>).
+          <strong>Automatic ProTrade scheduling is not yet connected</strong> (scheduled for Stage 6 shared dispatcher integration). Manual Dry Run Preview and manual renewals use the shared idempotent engine.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
+        <span id="pt-scheduler-connection-badge" class="inline-flex items-center rounded-full px-2.5 py-0.5 border bg-amber-50 border-amber-300 text-amber-900">
+          Automatic PT Scheduler: {{ scheduling.automatic_scheduler_status_label }}
+        </span>
+        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 border
+          {% if scheduling.franchise_billing_enabled %}bg-emerald-50 border-emerald-200 text-emerald-900{% else %}bg-slate-100 border-slate-300 text-slate-800{% endif %}">
+          PT Franchisee Client Billing: {{ 'ON' if scheduling.franchise_billing_enabled else 'OFF' }}
+        </span>
+      </div>
+    </div>
+
+    {% set lr = scheduling.last_run %}
+    {% if lr %}
+    <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 text-sm">
+      <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 col-span-2">
+        <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Last Execution ({{ lr.trigger_label }})</div>
+        <div class="mt-1 font-bold text-slate-900">{{ lr.executed_at_sast }}</div>
+        <div class="text-[11px] text-slate-500 font-mono">{{ lr.executed_at_utc }}</div>
+      </div>
+      <div class="rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Outcome</div>
+        <div class="mt-1">
+          <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-bold
+            {% if lr.outcome == 'completed' %}bg-emerald-100 text-emerald-900
+            {% elif lr.outcome == 'completed_with_errors' %}bg-rose-100 text-rose-900
+            {% elif lr.outcome in ('dry_run', 'dry_run_disabled') %}bg-blue-100 text-blue-900
+            {% else %}bg-slate-200 text-slate-800{% endif %}">
+            {{ lr.outcome_label }}
+          </span>
+        </div>
+      </div>
+      <div class="rounded-lg border border-slate-200 bg-white p-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Examined</div>
+        <div class="mt-1 text-lg font-bold text-slate-950">{{ lr.examined }}</div>
+      </div>
+      <div class="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">Renewed</div>
+        <div class="mt-1 text-lg font-bold text-emerald-950">{{ lr.paid }}</div>
+      </div>
+      <div class="rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wide text-amber-800">Insufficient / Grace / Susp.</div>
+        <div class="mt-1 text-sm font-bold text-amber-950">{{ lr.insufficient_balance }} / {{ lr.grace_period }} / {{ lr.suspended }}</div>
+      </div>
+      <div class="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wide text-indigo-800">Franchisee Reconciled</div>
+        <div class="mt-1 text-lg font-bold text-indigo-950">{{ lr.franchise_charges_reconciled }}</div>
+      </div>
+      <div class="rounded-lg border {% if lr.errors > 0 %}border-rose-300 bg-rose-50{% else %}border-slate-200 bg-white{% endif %} p-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wide {% if lr.errors > 0 %}text-rose-800{% else %}text-slate-600{% endif %}">Errors</div>
+        <div class="mt-1 text-lg font-bold {% if lr.errors > 0 %}text-rose-900{% else %}text-slate-900{% endif %}">{{ lr.errors }}</div>
+      </div>
+    </div>
+    {% if lr.errors > 0 and lr.error_summary %}
+    <div class="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-900">
+      <strong>Administrator attention required:</strong> <code>{{ lr.error_summary }}</code>
+    </div>
+    {% endif %}
+    {% else %}
+    <p class="text-sm text-slate-700">
+      No ProTrade renewal or dry-run execution has been recorded yet. Automatic ProTrade scheduling is not yet connected (pending Stage 6). Use <strong>Dry Run Preview</strong> to verify safely while activation remains OFF.
+    </p>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <!-- Summary KPIs (Distinguishing Projected vs Actual Completed Deductions) -->
+  <div class="grid grid-cols-2 sm:grid-cols-5 gap-4">
+    <div class="rounded-xl border border-slate-200 bg-white p-4">
+      <div class="text-xs font-semibold uppercase tracking-wide text-slate-700">Eligible PT Users</div>
+      <div class="mt-1 text-2xl font-bold text-slate-950">{{ preview.eligible_count }}</div>
+    </div>
+    <div class="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+      <div class="text-xs font-semibold uppercase tracking-wide text-blue-900">Projected Monthly Deduction</div>
+      <div class="mt-1 text-2xl font-bold text-slate-950">{{ preview.total_expected_display }} <span class="text-sm font-semibold text-slate-800">tokens</span></div>
+    </div>
+    <div class="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4">
+      <div class="text-xs font-semibold uppercase tracking-wide text-indigo-900">Actual Completed Deductions</div>
+      <div class="mt-1 text-2xl font-bold text-indigo-950">{{ preview.total_actual_deducted_display }} <span class="text-sm font-semibold text-slate-800">tokens</span></div>
+      <div class="text-[11px] text-slate-700 mt-0.5">{{ preview.total_paid_periods }} paid period snapshot(s)</div>
+    </div>
+    <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+      <div class="text-xs font-semibold uppercase tracking-wide text-emerald-900">Sufficient Balance</div>
+      <div class="mt-1 text-2xl font-bold text-emerald-900">{{ preview.sufficient_count }}</div>
+    </div>
+    <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+      <div class="text-xs font-semibold uppercase tracking-wide text-amber-900">With Shortfall</div>
+      <div class="mt-1 text-2xl font-bold text-amber-900">{{ preview.shortfall_count }}</div>
+    </div>
+  </div>
+
+  {% include "admin/_pt_tariff_breakdown.html" %}
+
+  <!-- Wide Administrative Preview Table -->
+  <div>
+    <h2 class="text-base font-bold text-slate-950 mb-3">
+      ProTrade Subscription Portfolio &amp; Prospective Deductions (As of {{ preview.as_of_date.strftime('%d %b %Y') }})
+    </h2>
+    <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <table id="pt-subscriptions-preview-table" class="min-w-full divide-y divide-slate-200 text-[15px] text-slate-900">
+        <thead class="bg-slate-100 text-xs font-bold uppercase tracking-wider text-slate-800">
+          <tr>
+            <th scope="col" class="sticky left-0 z-20 bg-slate-100 border-r border-slate-200 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.12)] min-w-[210px] px-4 py-3.5 text-left">Registered User</th>
+            <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Businesses</th>
+            <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Basic / Comp</th>
+            <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Standard Tariff</th>
+            <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Franchisee Discount</th>
+            <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Expected Monthly Deduction</th>
+            <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Wallet Balance</th>
+            <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Projected Shortfall</th>
+            <th scope="col" class="px-3 py-3.5 text-left whitespace-nowrap">Commencement / Renewal</th>
+            <th scope="col" class="px-3 py-3.5 text-left whitespace-nowrap">Subscription Status</th>
+            <th scope="col" class="px-3 py-3.5 text-right whitespace-nowrap">Actual Paid (Snapshots)</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200">
+          {% for r in preview.rows %}
+          {% set is_selected = (selected_user_id == r.user_id) %}
+          <tr class="group {{ 'bg-blue-50/50' if is_selected else 'hover:bg-slate-50' }}">
+            <td class="sticky left-0 z-10 border-r border-slate-200 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.10)] min-w-[210px] px-4 py-3.5 {{ 'bg-blue-50' if is_selected else 'bg-white group-hover:bg-slate-50' }}">
+              <a href="{{ url_for('admin_bp.pt_subscription_control', user_id=r.user_id) }}"
+                 class="font-semibold text-blue-800 hover:text-blue-950 hover:underline">
+                {{ r.user_name }}
+              </a>
+              {% if r.user_email %}<div class="text-xs text-slate-700 mt-0.5">{{ r.user_email }}</div>{% endif %}
+              <div class="text-[11px] text-slate-600 mt-0.5">
+                {% if r.is_franchise_eligible %}PT Franchisee{% if r.franchisee_number %} ({{ r.franchisee_number }}){% endif %}{% else %}Ordinary User{% endif %}
+              </div>
+            </td>
+            <td class="px-3 py-3.5 text-right font-semibold text-slate-900">{{ r.independent_client_count }}</td>
+            <td class="px-3 py-3.5 text-right text-slate-900 whitespace-nowrap">{{ r.basic_client_count }} / {{ r.comprehensive_client_count }}</td>
+            <td class="px-3 py-3.5 text-right text-slate-900 whitespace-nowrap">{{ r.standard_total_2dp }} tokens</td>
+            <td class="px-3 py-3.5 text-right whitespace-nowrap {% if r.applied_discount_pct > 0 %}font-semibold text-emerald-800{% else %}text-slate-600{% endif %}">
+              {% if r.applied_discount_pct > 0 %}{{ r.discount_total_2dp }} ({{ r.applied_discount_pct }}%){% else %}0.00{% endif %}
+            </td>
+            <td class="px-3 py-3.5 text-right font-bold text-slate-950 whitespace-nowrap">{{ r.monthly_tariff_2dp }} tokens</td>
+            <td class="px-3 py-3.5 text-right font-semibold text-slate-900 whitespace-nowrap">{{ r.available_balance_display }} tokens</td>
+            <td class="px-3 py-3.5 text-right whitespace-nowrap {% if r.shortfall > 0 %}font-bold text-rose-700{% else %}text-slate-500{% endif %}">
+              {% if r.shortfall > 0 %}{{ r.shortfall_display }} tokens{% else %}&mdash;{% endif %}
+            </td>
+            <td class="px-3 py-3.5 text-xs text-slate-900 whitespace-nowrap">
+              <div>Comm: {{ r.commencement_date.strftime('%d %b %Y') if r.commencement_date else '—' }}</div>
+              <div>Renew: {{ r.next_renewal_date.strftime('%d %b %Y') if r.next_renewal_date else (r.prospective_date.strftime('%d %b %Y') if r.prospective_date else '—') }}</div>
+              {% if r.grace_until %}<div class="text-amber-800 font-semibold">Grace until: {{ r.grace_until.strftime('%d %b %Y') }}</div>{% endif %}
+            </td>
+            <td class="px-3 py-3.5 whitespace-nowrap">
+              <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold
+                {% if r.current_status == 'active' %}bg-emerald-100 text-emerald-900
+                {% elif r.current_status == 'grace_period' %}bg-amber-100 text-amber-900
+                {% elif r.current_status == 'suspended' %}bg-rose-100 text-rose-900
+                {% else %}bg-slate-100 text-slate-800{% endif %}">
+                {{ r.current_status_label }}
+              </span>
+            </td>
+            <td class="px-3 py-3.5 text-right whitespace-nowrap text-slate-900">
+              {% if r.paid_periods_count > 0 %}
+                <div class="font-semibold">{{ r.total_actual_deducted_display }} tokens</div>
+                <div class="text-[11px] text-slate-600">{{ r.paid_periods_count }} period(s)</div>
+              {% else %}
+                <span class="text-slate-500">&mdash;</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="11" class="px-4 py-8 text-center text-slate-700">
+              No ProTrade users currently have active independent businesses.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        {% if preview.rows %}
+        <tfoot>
+          <tr class="bg-slate-100 font-bold text-slate-950 border-t-2 border-slate-300">
+            <td class="sticky left-0 z-10 bg-slate-100 border-r border-slate-200 px-4 py-3.5">Total ({{ preview.eligible_count }} {{ 'user' if preview.eligible_count == 1 else 'users' }})</td>
+            <td class="px-3 py-3.5 text-right">{{ preview.rows|sum(attribute='independent_client_count') }}</td>
+            <td class="px-3 py-3.5 text-right whitespace-nowrap">{{ preview.rows|sum(attribute='basic_client_count') }} / {{ preview.rows|sum(attribute='comprehensive_client_count') }}</td>
+            <td class="px-3 py-3.5 text-right whitespace-nowrap">{{ preview.total_standard_display }} tokens</td>
+            <td class="px-3 py-3.5 text-right whitespace-nowrap text-emerald-900">{{ preview.total_discount_display }} tokens</td>
+            <td class="px-3 py-3.5 text-right whitespace-nowrap">{{ preview.total_expected_display }} tokens</td>
+            <td colspan="4" class="px-3 py-3.5"></td>
+            <td class="px-3 py-3.5 text-right whitespace-nowrap">{{ preview.total_actual_deducted_display }} tokens</td>
+          </tr>
+        </tfoot>
+        {% endif %}
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

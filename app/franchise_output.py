@@ -150,16 +150,18 @@ def _json_safe_digest_payload(doc_type, data, program_slug='billing'):
         return {
             'doc_type': 'activity_register',
             'program_slug': slug,
-            'registration_id': data.get('registration_id'),
-            'totals': {k: int(v) for k, v in (data.get('totals') or {}).items()},
+            'month': data.get('reporting_month', ''),
+            'totals': {k: str(v) for k, v in (data.get('totals') or {}).items()},
             'rows': [
                 [
-                    r.get('business_name') or '',
-                    r.get('trade') or '',
+                    r.get('client_key') or '',
+                    r.get('classification') or '',
                     int(r.get('quotations') or 0),
                     int(r.get('invoices') or 0),
                     int(r.get('soas') or 0),
-                    int(r.get('tokens_used') or 0),
+                    int(r.get('boqs') or 0),
+                    r.get('standard_client_tariff_2dp') or '0.00',
+                    r.get('ait_charge_2dp') or '0.00',
                 ]
                 for r in (data.get('rows') or [])
             ],
@@ -326,18 +328,22 @@ def client_output_page():
                     f"{adapter.program_label} ({registration.franchisee_number})."
                 )
             elif program_slug == 'mechanic':
-                # Preserve existing cumulative ProTrade Client Activity Report until Stage 5 redesign
-                report_obj = report_data(registration)
-                doc_html = render_template(
-                    'franchisees/activity_document.html',
-                    report=report_obj,
-                    generated=generated_now,
+                report_obj = build_franchise_activity_register(
+                    current_user.id,
+                    program_slug,
+                    reporting_month=reporting_month,
+                    session=db.session,
                 )
-                doc_label = 'Client Activity Report (ProTrade)'
-                default_subject = f"Client Activity Report — {registration.franchisee_number}"
+                doc_html = render_template(
+                    'franchisees/_pt_activity_document.html',
+                    activity=report_obj,
+                    registration=registration,
+                )
+                doc_label = f"ProTrade Activity Register ({reporting_month})"
+                default_subject = f"ProTrade Activity Register — {registration.franchisee_number} ({reporting_month})"
                 default_body = (
-                    f"Please find attached the Client Activity Report for "
-                    f"{registration.full_name} ({registration.franchisee_number})."
+                    f"Please find attached the monthly ProTrade Franchisee Activity Register for "
+                    f"{registration.full_name} ({registration.franchisee_number}, {reporting_month})."
                 )
             else:
                 report_obj = build_franchise_activity_register(
@@ -373,7 +379,7 @@ def client_output_page():
             elif doc_type == 'client_register':
                 filename = f"{claim['generated'][:10]}_{registration.franchisee_number}_{adapter.code_prefix}_Client-Register.pdf"
             elif program_slug == 'mechanic':
-                filename = f"{claim['generated'][:10]}_{registration.franchisee_number}_Client-Activity-Report.pdf"
+                filename = f"{reporting_month}_{registration.franchisee_number}_PT_Activity-Register.pdf"
             else:
                 filename = f"{reporting_month}_{registration.franchisee_number}_Activity-Register.pdf"
 
@@ -397,7 +403,12 @@ def client_output_page():
                         franchisee_number=registration.franchisee_number or '',
                     )
                 elif program_slug == 'mechanic':
-                    pdf_bytes = render_pt_legacy_activity_pdf(report_obj, generated=claim['generated'])
+                    from app.program_mechanic.pt_activity import render_pt_franchise_activity_register_pdf
+                    pdf_bytes = render_pt_franchise_activity_register_pdf(
+                        report_obj,
+                        franchisee_name=registration.full_name or registration.email,
+                        franchisee_number=registration.franchisee_number or '',
+                    )
                 else:
                     pdf_bytes = render_franchise_activity_register_pdf(
                         report_obj,
@@ -442,7 +453,7 @@ def client_output_page():
             programme=program_slug,
             doc_type=doc_type,
             account_id=account_id if doc_type == 'soa' else None,
-            month=reporting_month if doc_type in {'financial_summary', 'activity_register'} and not (program_slug == 'mechanic' and doc_type == 'activity_register') else None,
+            month=reporting_month if doc_type in {'financial_summary', 'activity_register'} else None,
             date_from=date_from.isoformat() if date_from else None,
             date_to=date_to.isoformat() if date_to else None,
             format='pdf',

@@ -663,6 +663,8 @@ def dashboard_response(registration, area, error=None, status=200, errors=None):
     selected_account = None
     selected_soa = None
     pm_activity = None
+    pt_activity = None
+    selected_pt_business = None
     financial_summary = None
     billing_profile = None
 
@@ -696,8 +698,13 @@ def dashboard_response(registration, area, error=None, status=200, errors=None):
             if selected_programme == 'billing':
                 pm_activity = build_franchise_activity_register(current_user.id, 'billing', reporting_month=reporting_month, session=db.session)
             elif selected_programme == 'mechanic':
-                if registration and registration.is_active:
-                    activity, totals = client_activity()
+                pt_activity = build_franchise_activity_register(current_user.id, 'mechanic', reporting_month=reporting_month, session=db.session)
+                req_bkey = (request.args.get('business_key') or '').strip()
+                if req_bkey:
+                    selected_pt_business = next(
+                        (r for r in (pt_activity.get('rows') or []) if r.get('client_key') == req_bkey),
+                        None,
+                    )
         elif area == 'financials':
             financial_summary = build_franchise_financial_summary(current_user.id, selected_programme, reporting_month=reporting_month, session=db.session)
         elif area == 'banking':
@@ -723,6 +730,8 @@ def dashboard_response(registration, area, error=None, status=200, errors=None):
         selected_account=selected_account,
         selected_soa=selected_soa,
         pm_activity=pm_activity,
+        pt_activity=pt_activity,
+        selected_pt_business=selected_pt_business,
         financial_summary=financial_summary,
         billing_profile=billing_profile,
         payment_idempotency_key=uuid.uuid4().hex,

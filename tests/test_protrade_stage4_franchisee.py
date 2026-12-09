@@ -521,6 +521,11 @@ class ProTradeStage4FranchiseeTests(unittest.TestCase):
                 text("INSERT INTO mech_debtors (user_id, shop_id, name, email) VALUES (10, :sid, :nm, :em)"),
                 {"sid": b1_shops[0], "nm": f"Shop Debtor {i}", "em": f"d{i}@debtor.test"},
             )
+        # Turn PT Franchisee Client Billing ON while all active shops have permanent business identities
+        set_pt_franchise_client_billing_enabled(
+            True, actor_email="admin@ait.test", now_utc=datetime(2026, 8, 1, 7, 0, tzinfo=timezone.utc), session=db.session
+        )
+
         # Add an unlinked pre-migration style shop (business_id IS NULL) -> MUST NEVER become permanent client account!
         unlinked_sid = int(
             db.session.execute(
@@ -561,9 +566,6 @@ class ProTradeStage4FranchiseeTests(unittest.TestCase):
 
         # Even if a subscription period snapshot contains a temporary pt-shop:* key,
         # post_franchise_client_charges_for_period MUST skip it and NEVER create a permanent account!
-        set_pt_franchise_client_billing_enabled(
-            True, actor_email="admin@ait.test", now_utc=datetime(2026, 8, 1, 7, 0, tzinfo=timezone.utc), session=db.session
-        )
         sub_id = int(
             db.session.execute(
                 text("""
@@ -1080,11 +1082,11 @@ class ProTradeStage4FranchiseeTests(unittest.TestCase):
             self.assertEqual(pdf_r.status_code, 200, msg=f"pdf failed for {dt}")
             self.assertTrue(pdf_r.data.startswith(b"%PDF-"))
 
-        # Preserved PT Activity Register on Dashboard (`area=activity&programme=mechanic`)
+        # Monthly PT Activity Register on Dashboard (`area=activity&programme=mechanic`)
         act_dash = client.get("/franchisees/opportunities?area=activity&programme=mechanic")
         self.assertEqual(act_dash.status_code, 200)
-        self.assertIn("franchise-activity-table", act_dash.get_data(as_text=True))
-        self.assertIn("Alpha Carpentry", act_dash.get_data(as_text=True))
+        self.assertIn("franchise-pt-activity-table", act_dash.get_data(as_text=True))
+        self.assertIn("Alpha Trade Works", act_dash.get_data(as_text=True))
 
         # 5. Cross-Franchisee (11) & Ordinary User (12) isolation
         self._login(client, 11)

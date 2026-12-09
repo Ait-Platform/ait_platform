@@ -46,6 +46,11 @@ from app.program_subscriptions import billing_now, billing_today, billing_tz
 logger = logging.getLogger(__name__)
 
 FRANCHISE_CLIENT_BILLING_CONTROL_KEY = "franchise_client_billing_control"
+PT_FRANCHISE_CLIENT_BILLING_CONTROL_KEY = "pt_franchise_client_billing_control"
+PROGRAMME_CLIENT_BILLING_CONTROL_KEYS: Dict[str, str] = {
+    "billing": FRANCHISE_CLIENT_BILLING_CONTROL_KEY,
+    "mechanic": PT_FRANCHISE_CLIENT_BILLING_CONTROL_KEY,
+}
 VALID_PAYMENT_METHODS = frozenset({"eft", "cash", "card", "other"})
 PAYMENT_METHOD_LABELS = {
     "eft": "EFT",
@@ -72,6 +77,29 @@ def franchise_client_schema_ready(session=None) -> bool:
     )
 
 
+def pt_business_identity_schema_ready(session=None) -> bool:
+    """Lightweight check for ``protrade_business`` + ``mech_shops.business_id`` without importing PT routes."""
+    sess = session or db.session
+    if not (_table_exists("protrade_business", sess) and _table_exists("mech_shops", sess)):
+        return False
+    try:
+        with sess.begin_nested():
+            return (
+                sess.execute(
+                    text("""
+                        SELECT 1 FROM pg_attribute
+                         WHERE attrelid = to_regclass('mech_shops')
+                           AND attname = 'business_id'
+                           AND NOT attisdropped
+                         LIMIT 1
+                    """)
+                ).scalar()
+                is not None
+            )
+    except Exception:
+        return False
+
+
 def format_money(amount: Any, currency_code: Optional[str] = None) -> str:
     val = q2(amount or Decimal("0.00"))
     sym = currency_symbol_for(currency_code)
@@ -91,14 +119,29 @@ def parse_reporting_month(raw: Optional[str]) -> Tuple[str, date, date]:
 
 
 # ---------------------------------------------------------------------------
-# Global Franchisee Client Billing Control (Default OFF)
+# Per-Programme Franchisee Client Billing Controls (Default OFF)
 # ---------------------------------------------------------------------------
 
 
-def get_franchise_client_billing_control(session=None) -> Dict[str, Any]:
-    """Read global Franchisee client billing activation state (defaults to OFF)."""
+def _client_billing_control_key(program_slug: str = "billing") -> str:
+    slug = (program_slug or "billing").strip().lower()
+    if slug in PROGRAMME_CLIENT_BILLING_CONTROL_KEYS:
+        return PROGRAMME_CLIENT_BILLING_CONTROL_KEYS[slug]
+    return f"{slug}_franchise_client_billing_control"
+
+
+def get_programme_franchise_client_billing_control(
+    program_slug: str = "billing",
+    *,
+    session=None,
+) -> Dict[str, Any]:
+    """Read independent Franchisee client billing activation state for ``program_slug`` (default OFF)."""
     sess = session or db.session
+    slug = (program_slug or "billing").strip().lower()
+    settings_key = _client_billing_control_key(slug)
     state: Dict[str, Any] = {
+        "program_slug": slug,
+        "program_label": programme_display_name(slug),
         "enabled": False,
         "activated_at": None,
         "updated_at": None,
@@ -111,7 +154,7 @@ def get_franchise_client_billing_control(session=None) -> Dict[str, Any]:
         with sess.begin_nested():
             raw = sess.execute(
                 text("SELECT value FROM system_settings WHERE key = :k LIMIT 1"),
-                {"k": FRANCHISE_CLIENT_BILLING_CONTROL_KEY},
+                {"k": settings_key},
             ).scalar()
         if raw:
             parsed = json.loads(raw)
@@ -121,32 +164,39 @@ def get_franchise_client_billing_control(session=None) -> Dict[str, Any]:
                 state["updated_at"] = parsed.get("updated_at")
                 state["updated_by"] = parsed.get("updated_by")
     except Exception:
-        logger.exception("Failed reading franchise_client_billing_control")
+        logger.exception("Failed reading %s", settings_key)
     return state
 
 
-def is_franchise_client_billing_enabled(session=None) -> bool:
+def is_programme_franchise_client_billing_enabled(
+    program_slug: str = "billing",
+    *,
+    session=None,
+) -> bool:
     sess = session or db.session
-    ctrl = get_franchise_client_billing_control(session=sess)
+    ctrl = get_programme_franchise_client_billing_control(program_slug, session=sess)
     return bool(ctrl["enabled"] and ctrl["schema_ready"])
 
 
-def set_franchise_client_billing_enabled(
+def set_programme_franchise_client_billing_enabled(
+    program_slug: str,
     enabled: bool,
     *,
     actor_email: Optional[str] = None,
     now_utc: Optional[datetime] = None,
     session=None,
 ) -> Dict[str, Any]:
-    """Toggle global Franchisee client billing ON or OFF (records prospective activated_at)."""
+    """Toggle independent Franchisee client billing ON or OFF for ``program_slug`` (prospective ``activated_at``)."""
     sess = session or db.session
+    slug = (program_slug or "billing").strip().lower()
+    settings_key = _client_billing_control_key(slug)
     if enabled and not franchise_client_schema_ready(sess):
         raise RuntimeError(
             "Cannot activate Franchisee client billing until migration franchise_client_001 is applied."
         )
     ts = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     iso = ts.strftime("%Y-%m-%dT%H:%M:%SZ")
-    existing = get_franchise_client_billing_control(session=sess)
+    existing = get_programme_franchise_client_billing_control(slug, session=sess)
     # Preserve original activated_at if already enabled; set fresh prospective timestamp on enable
     activated_at = (existing.get("activated_at") or iso) if enabled else None
     payload = {
@@ -158,15 +208,67 @@ def set_franchise_client_billing_enabled(
     encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True)
     updated = sess.execute(
         text("UPDATE system_settings SET value = :v, updated_at = CURRENT_TIMESTAMP WHERE key = :k"),
-        {"k": FRANCHISE_CLIENT_BILLING_CONTROL_KEY, "v": encoded},
+        {"k": settings_key, "v": encoded},
     ).rowcount
     if not updated:
         sess.execute(
             text("INSERT INTO system_settings (key, value, updated_at) VALUES (:k, :v, CURRENT_TIMESTAMP)"),
-            {"k": FRANCHISE_CLIENT_BILLING_CONTROL_KEY, "v": encoded},
+            {"k": settings_key, "v": encoded},
         )
     sess.commit()
-    return get_franchise_client_billing_control(session=sess)
+    return get_programme_franchise_client_billing_control(slug, session=sess)
+
+
+def get_franchise_client_billing_control(session=None) -> Dict[str, Any]:
+    """Read Property Management ('billing') Franchisee client billing activation state (default OFF)."""
+    return get_programme_franchise_client_billing_control("billing", session=session)
+
+
+def is_franchise_client_billing_enabled(session=None) -> bool:
+    return is_programme_franchise_client_billing_enabled("billing", session=session)
+
+
+def set_franchise_client_billing_enabled(
+    enabled: bool,
+    *,
+    actor_email: Optional[str] = None,
+    now_utc: Optional[datetime] = None,
+    session=None,
+) -> Dict[str, Any]:
+    """Toggle Property Management ('billing') Franchisee client billing ON or OFF."""
+    return set_programme_franchise_client_billing_enabled(
+        "billing",
+        enabled,
+        actor_email=actor_email,
+        now_utc=now_utc,
+        session=session,
+    )
+
+
+def get_pt_franchise_client_billing_control(session=None) -> Dict[str, Any]:
+    """Read ProTrade ('mechanic') Franchisee client billing activation state (default OFF)."""
+    return get_programme_franchise_client_billing_control("mechanic", session=session)
+
+
+def is_pt_franchise_client_billing_enabled(session=None) -> bool:
+    return is_programme_franchise_client_billing_enabled("mechanic", session=session)
+
+
+def set_pt_franchise_client_billing_enabled(
+    enabled: bool,
+    *,
+    actor_email: Optional[str] = None,
+    now_utc: Optional[datetime] = None,
+    session=None,
+) -> Dict[str, Any]:
+    """Toggle ProTrade ('mechanic') Franchisee client billing ON or OFF."""
+    return set_programme_franchise_client_billing_enabled(
+        "mechanic",
+        enabled,
+        actor_email=actor_email,
+        now_utc=now_utc,
+        session=session,
+    )
 
 
 def _parse_iso_utc(raw: Optional[str]) -> Optional[datetime]:
@@ -408,6 +510,221 @@ register_franchise_client_programme(
 )
 
 
+def _pt_trade_label(raw_trade: Optional[str]) -> str:
+    clean = str(raw_trade or "mechanic").strip().lower()
+    if clean == "boq":
+        return "BOQ"
+    return clean.replace("_", " ").title()
+
+
+def _pt_list_portfolios(user_id: int, session) -> dict:
+    """Derive ProTrade Franchisee client portfolios strictly from permanent ``protrade_business`` identities.
+
+    Safeguards:
+    - One independent ``protrade_business`` record equals ONE Franchisee client, regardless
+      of how many shops, branches, or trades are linked to it.
+    - Debtors NEVER count as Franchisee clients.
+    - Temporary pre-migration ``pt-shop:<id>`` identifiers are NEVER exposed as permanent
+      financial client accounts.
+    """
+    from app.program_mechanic.pt_pricing import (
+        business_identity_schema_ready,
+        classify_pt_operator_portfolio,
+    )
+
+    if not business_identity_schema_ready(session):
+        return {
+            "summary": {
+                "program_slug": "mechanic",
+                "program_label": "ProTrade",
+                "qualifies_for_commercial": False,
+                "commercial_qualifying_clients": 3,
+                "commercial_discount_pct": 50,
+                "standard_total": Decimal("0.00"),
+                "monthly_tariff": Decimal("0.00"),
+                "potential_franchisee_margin_total": Decimal("0.00"),
+                "clients": [],
+            },
+            "portfolios": [],
+        }
+
+    raw = classify_pt_operator_portfolio(int(user_id), session=session)
+    cfg = raw["config"]
+    is_eligible_franchisee = bool(raw.get("is_eligible_franchisee", False))
+
+    permanent_clients = [
+        c
+        for c in (raw.get("clients") or [])
+        if c.get("business_id") is not None and str(c.get("client_key") or "").startswith("pt-biz:")
+    ]
+
+    # Recompute commercial allocation if any unlinked temporary pt-shop:* entries were excluded
+    if len(permanent_clients) != len(raw.get("clients") or []):
+        qualifies_for_commercial = bool(
+            is_eligible_franchisee and len(permanent_clients) >= cfg.commercial_qualifying_clients
+        )
+        std_items = [(c["client_key"], q2(c["standard_tariff"])) for c in permanent_clients]
+        allocation = cfg.allocate_commercial_charges(
+            std_items,
+            qualifies_for_commercial=qualifies_for_commercial,
+        )
+        per_client = allocation["per_client"]
+        std_total = q2(allocation["combined_standard"])
+        ait_total = q2(allocation["total_ait_charge"])
+        margin_total = q2(allocation["total_potential_franchisee_margin"])
+        applied_discount_pct = int(allocation["discount_pct"])
+    else:
+        qualifies_for_commercial = bool(raw.get("qualifies_for_commercial", False))
+        per_client = {
+            c["client_key"]: {
+                "standard_tariff": q2(c["standard_tariff"]),
+                "discount_pct": int(c.get("discount_pct", 0)),
+                "ait_charge": q2(c["ait_charge"]),
+                "potential_franchisee_margin": q2(c["potential_franchisee_margin"]),
+            }
+            for c in permanent_clients
+        }
+        std_total = q2(raw.get("combined_standard_tariff", Decimal("0.00")))
+        ait_total = q2(raw.get("total_monthly_tokens", Decimal("0.00")))
+        margin_total = q2(raw.get("total_potential_franchisee_margin", Decimal("0.00")))
+        applied_discount_pct = int(raw.get("commercial_discount_pct", 0))
+
+    portfolios = []
+    for c in permanent_clients:
+        alloc = per_client[c["client_key"]]
+        trades = list(c.get("trades") or [])
+        shop_names = list(c.get("shop_names") or [])
+        portfolios.append({
+            "client_key": c["client_key"],
+            "business_id": int(c["business_id"]),
+            "display_name": c["label"],
+            "legal_label": c["label"],
+            "tier": c["tier"],
+            "tier_label": c["tier_label"],
+            "shop_ids": [int(sid) for sid in (c.get("shop_ids") or [])],
+            "shop_names": shop_names,
+            "shop_count": int(c.get("shop_count", len(c.get("shop_ids") or []))),
+            "trades": trades,
+            "trades_display": ", ".join(_pt_trade_label(t) for t in trades),
+            "has_active_boq": bool(c.get("has_active_boq", False)),
+            "property_ids": [],
+            "property_names": shop_names,
+            "property_count": int(c.get("shop_count", len(c.get("shop_ids") or []))),
+            "contact_email": (c.get("contact_email") or "").strip(),
+            "contact_phone": (c.get("contact_phone") or "").strip(),
+            "standard_tariff": q2(alloc["standard_tariff"]),
+            "ait_charge": q2(alloc["ait_charge"]),
+            "potential_margin": q2(alloc["potential_franchisee_margin"]),
+            "discount_pct": int(alloc.get("discount_pct", 0)),
+        })
+
+    summary = {
+        "program_slug": "mechanic",
+        "program_label": "ProTrade",
+        "user_id": int(user_id),
+        "independent_client_count": len(portfolios),
+        "qualifies_for_commercial": qualifies_for_commercial,
+        "commercial_qualifying_clients": int(cfg.commercial_qualifying_clients),
+        "commercial_discount_pct": int(cfg.commercial_discount_pct),
+        "applied_discount_pct": applied_discount_pct,
+        "standard_total": std_total,
+        "monthly_tariff": ait_total,
+        "potential_franchisee_margin_total": margin_total,
+        "clients": portfolios,
+    }
+    return {
+        "summary": summary,
+        "portfolios": portfolios,
+    }
+
+
+def _pt_resolve_currency(user_id: int, session) -> str:
+    from app.program_mechanic.pt_pricing import resolve_pt_local_currency
+
+    resolved = resolve_pt_local_currency(user_id=int(user_id), prefer_enrollment=True, session=session)
+    cur = (resolved.get("currency_code") or "").strip().upper()
+    if cur and re.fullmatch(r"[A-Z]{3}", cur):
+        return cur
+    return "ZAR"
+
+
+def _pt_build_activity_rows(user_id: int, reporting_month: str, session) -> dict:
+    """Preserve the existing cumulative ProTrade Client Activity view until Stage 5 monthly redesign."""
+    rows_out: List[dict] = []
+    totals = {"quotations": 0, "invoices": 0, "soas": 0, "tokens_used": 0}
+    if _table_exists("mech_shops", session):
+        has_docs = _table_exists("protrade_document", session)
+        if has_docs:
+            with session.begin_nested():
+                db_rows = session.execute(
+                    text("""
+                        SELECT s.business_name,
+                               s.trade,
+                               COALESCE(r.quotations, 0)::int AS quotations,
+                               COALESCE(r.invoices, 0)::int AS invoices,
+                               COALESCE(r.soas, 0)::int AS soas,
+                               COALESCE(r.tokens_used, 0)::int AS tokens_used
+                          FROM mech_shops s
+                          LEFT JOIN (
+                              SELECT shop_id,
+                                     SUM(CASE WHEN kind = 'quote' THEN 1 ELSE 0 END) AS quotations,
+                                     SUM(CASE WHEN kind = 'invoice' THEN 1 ELSE 0 END) AS invoices,
+                                     SUM(CASE WHEN kind = 'soa' THEN 1 ELSE 0 END) AS soas,
+                                     SUM(COALESCE(tokens, 0)) AS tokens_used
+                                FROM protrade_document
+                               WHERE user_id = :uid
+                               GROUP BY shop_id
+                          ) r ON r.shop_id = s.id
+                         WHERE s.user_id = :uid
+                         ORDER BY s.business_name ASC, s.id ASC
+                    """),
+                    {"uid": int(user_id)},
+                ).mappings().all()
+        else:
+            with session.begin_nested():
+                db_rows = session.execute(
+                    text("""
+                        SELECT business_name, trade,
+                               0 AS quotations, 0 AS invoices, 0 AS soas, 0 AS tokens_used
+                          FROM mech_shops
+                         WHERE user_id = :uid
+                         ORDER BY business_name ASC, id ASC
+                    """),
+                    {"uid": int(user_id)},
+                ).mappings().all()
+        for r in db_rows:
+            item = {
+                "business_name": r["business_name"] or "Business",
+                "trade": r["trade"] or "mechanic",
+                "quotations": int(r["quotations"] or 0),
+                "invoices": int(r["invoices"] or 0),
+                "soas": int(r["soas"] or 0),
+                "tokens_used": int(r["tokens_used"] or 0),
+            }
+            rows_out.append(item)
+            for k in totals:
+                totals[k] += item[k]
+
+    return {
+        "reporting_month": reporting_month,
+        "mode": "pt_legacy_cumulative",
+        "rows": rows_out,
+        "totals": totals,
+    }
+
+
+register_franchise_client_programme(
+    FranchiseProgrammeAdapter(
+        program_slug="mechanic",
+        program_label="ProTrade",
+        code_prefix="PT",
+        list_portfolios=_pt_list_portfolios,
+        resolve_currency=_pt_resolve_currency,
+        build_activity_rows=_pt_build_activity_rows,
+    )
+)
+
+
 # ---------------------------------------------------------------------------
 # Authorisation Helpers (Strict Server-Side Access Enforcement)
 # ---------------------------------------------------------------------------
@@ -428,9 +745,34 @@ def authorised_franchise_programmes_for_user(user_id: int, session=None) -> List
         programmes.append({
             "slug": "mechanic",
             "label": "ProTrade",
-            "client_billing_supported": False,
+            "client_billing_supported": True,
         })
     return programmes
+
+
+def get_authorised_client_account(
+    franchisee_user_id: int,
+    client_account_id: int,
+    *,
+    expected_program_slug: Optional[str] = None,
+    session=None,
+) -> dict:
+    """Fetch a ``franchise_client_account`` owned by ``franchisee_user_id`` with optional programme check."""
+    sess = session or db.session
+    if not franchise_client_schema_ready(sess):
+        raise PermissionError("Franchisee client account storage is not available.")
+    acc = sess.execute(
+        text("SELECT * FROM franchise_client_account WHERE id = :aid LIMIT 1"),
+        {"aid": int(client_account_id)},
+    ).mappings().first()
+    if not acc or int(acc["franchisee_user_id"]) != int(franchisee_user_id):
+        raise PermissionError("Client account not found or does not belong to your Franchise account.")
+    acc_slug = str(acc["program_slug"] or "").strip().lower()
+    if expected_program_slug is not None:
+        exp = str(expected_program_slug or "").strip().lower()
+        if exp and acc_slug != exp:
+            raise PermissionError("Client account does not belong to the selected Franchise programme.")
+    return dict(acc)
 
 
 def require_franchise_programme_access(
@@ -509,16 +851,22 @@ def sync_franchise_client_accounts(
         for key, p in live_by_key.items():
             if key not in existing_by_key:
                 code = _next_account_code(elig.get("franchisee_number"), adapter.code_prefix, sess)
+                c_email = (p.get("contact_email") or "").strip()[:254] or None
+                c_phone = (p.get("contact_phone") or "").strip()[:40] or None
                 sess.execute(
                     text("""
                         INSERT INTO franchise_client_account (
                             franchise_registration_id, franchisee_user_id, program_slug,
-                            client_key, account_code, display_name, currency_code, status,
+                            client_key, account_code, display_name,
+                            contact_email, contact_phone,
+                            currency_code, status,
                             first_seen_at, created_at, updated_at
                         )
                         VALUES (
                             :rid, :uid, :slug,
-                            :ckey, :code, :dname, :cur, 'active',
+                            :ckey, :code, :dname,
+                            :cemail, :cphone,
+                            :cur, 'active',
                             CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
                         )
                         ON CONFLICT (franchisee_user_id, program_slug, client_key) DO NOTHING
@@ -530,23 +878,31 @@ def sync_franchise_client_accounts(
                         "ckey": key,
                         "code": code,
                         "dname": str(p["display_name"])[:200],
+                        "cemail": c_email,
+                        "cphone": c_phone,
                         "cur": currency_code,
                     },
                 )
             else:
                 ex = existing_by_key[key]
                 new_name = str(p["display_name"])[:200]
-                if ex["status"] != "active" or ex["display_name"] != new_name:
+                c_email = (p.get("contact_email") or "").strip()[:254] or None
+                c_phone = (p.get("contact_phone") or "").strip()[:40] or None
+                needs_email_backfill = bool(c_email and not (ex.get("contact_email") or "").strip())
+                needs_phone_backfill = bool(c_phone and not (ex.get("contact_phone") or "").strip())
+                if ex["status"] != "active" or ex["display_name"] != new_name or needs_email_backfill or needs_phone_backfill:
                     sess.execute(
                         text("""
                             UPDATE franchise_client_account
                                SET display_name = :dname,
+                                   contact_email = COALESCE(NULLIF(contact_email, ''), :cemail),
+                                   contact_phone = COALESCE(NULLIF(contact_phone, ''), :cphone),
                                    status = 'active',
                                    inactive_at = NULL,
                                    updated_at = CURRENT_TIMESTAMP
                              WHERE id = :aid
                         """),
-                        {"dname": new_name, "aid": int(ex["id"])},
+                        {"dname": new_name, "cemail": c_email, "cphone": c_phone, "aid": int(ex["id"])},
                     )
 
         # Mark departed portfolios inactive while preserving historical accounts and ledgers
@@ -604,6 +960,10 @@ def sync_franchise_client_accounts(
             "classification_label": live["tier_label"] if live else "Inactive",
             "property_count": int(live["property_count"]) if live else 0,
             "property_names": list(live["property_names"]) if live else [],
+            "shop_count": int(live.get("shop_count", 0)) if live else 0,
+            "shop_names": list(live.get("shop_names") or []) if live else [],
+            "trades": list(live.get("trades") or []) if live else [],
+            "trades_display": str(live.get("trades_display") or "") if live else "",
             "monthly_client_tariff": std_tariff,
             "monthly_client_tariff_2dp": f"{std_tariff:.2f}",
             "monthly_client_tariff_display": format_money(std_tariff, cur) if live else "—",
@@ -628,20 +988,18 @@ def post_franchise_client_charges_for_period(
     """Post immutable monthly client charges for ONE paid subscription period.
 
     Safeguards:
-    - No-op when global ``franchise_client_billing_control`` is OFF or schema unavailable.
+    - No-op when that programme's Franchisee client billing control switch is OFF or schema unavailable.
     - Paid-period-only: refuses unpaid ``grace_period`` or ``suspended`` periods.
     - No retrospective charges: refuses periods deducted prior to ``activated_at``.
     - Reads frozen ``portfolio_snapshot_json`` only (never recalculates live tariffs).
+    - Never creates permanent ProTrade financial client accounts from temporary ``pt-shop:*`` IDs.
     - Validates subscription period ownership & programme identity against each client account.
     - DB partial unique indexes prevent duplicates even under retries or concurrent calls.
-    - Separate financial event: never mutates ``ait_token_wallet`` or ``bil_tenant_ledger``.
+    - Separate financial event: never mutates ``ait_token_wallet``, ``bil_tenant_ledger``, or PT debtors.
     """
     sess = session or db.session
-    ctrl = get_franchise_client_billing_control(session=sess)
-    if not (ctrl["enabled"] and ctrl["schema_ready"]):
+    if not franchise_client_schema_ready(sess) or not _table_exists("ait_program_subscription_period", sess):
         return {"outcome": "client_billing_disabled", "posted": 0, "skipped": 0}
-
-    activated_dt = _parse_iso_utc(ctrl.get("activated_at"))
 
     period = sess.execute(
         text("SELECT * FROM ait_program_subscription_period WHERE id = :pid LIMIT 1"),
@@ -649,6 +1007,13 @@ def post_franchise_client_charges_for_period(
     ).mappings().first()
     if not period:
         return {"outcome": "period_not_found", "posted": 0, "skipped": 0}
+
+    slug = str(period["program_slug"] or "").strip().lower()
+    ctrl = get_programme_franchise_client_billing_control(slug, session=sess)
+    if not (ctrl["enabled"] and ctrl["schema_ready"]):
+        return {"outcome": "client_billing_disabled", "posted": 0, "skipped": 0}
+
+    activated_dt = _parse_iso_utc(ctrl.get("activated_at"))
 
     if not bool(period["is_paid"]) or str(period["status"]) != "paid" or period["deducted_at"] is None:
         return {"outcome": "period_not_paid", "posted": 0, "skipped": 0}
@@ -662,7 +1027,6 @@ def post_franchise_client_charges_for_period(
         if activated_dt is not None and ded_at < activated_dt:
             return {"outcome": "pre_activation_skipped", "posted": 0, "skipped": 0}
 
-    slug = str(period["program_slug"] or "").strip().lower()
     adapter = get_franchise_programme_adapter(slug)
     if adapter is None:
         return {"outcome": "programme_unsupported", "posted": 0, "skipped": 0}
@@ -699,6 +1063,10 @@ def post_franchise_client_charges_for_period(
         if not client_key:
             skipped += 1
             continue
+        # Never create permanent financial client identities from temporary pre-migration PT shop IDs
+        if slug == "mechanic" and not client_key.startswith("pt-biz:"):
+            skipped += 1
+            continue
 
         full_tariff = q2(c.get("full_client_tariff") or Decimal("0.00"))
         if full_tariff <= Decimal("0.00"):
@@ -721,16 +1089,37 @@ def post_franchise_client_charges_for_period(
         if acc is None:
             code = _next_account_code(elig.get("franchisee_number"), adapter.code_prefix, sess)
             dname = str(c.get("label") or client_key)[:200]
+            c_email = None
+            c_phone = None
+            if slug == "mechanic" and c.get("business_id") is not None and _table_exists("protrade_business", sess):
+                try:
+                    with sess.begin_nested():
+                        b_contact = sess.execute(
+                            text(
+                                "SELECT contact_email, contact_phone FROM protrade_business "
+                                "WHERE id = :bid AND user_id = :uid LIMIT 1"
+                            ),
+                            {"bid": int(c["business_id"]), "uid": uid},
+                        ).mappings().first()
+                    if b_contact:
+                        c_email = (b_contact.get("contact_email") or "").strip()[:254] or None
+                        c_phone = (b_contact.get("contact_phone") or "").strip()[:40] or None
+                except Exception:
+                    pass
             sess.execute(
                 text("""
                     INSERT INTO franchise_client_account (
                         franchise_registration_id, franchisee_user_id, program_slug,
-                        client_key, account_code, display_name, currency_code, status,
+                        client_key, account_code, display_name,
+                        contact_email, contact_phone,
+                        currency_code, status,
                         first_seen_at, created_at, updated_at
                     )
                     VALUES (
                         :rid, :uid, :slug,
-                        :ckey, :code, :dname, :cur, 'active',
+                        :ckey, :code, :dname,
+                        :cemail, :cphone,
+                        :cur, 'active',
                         CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
                     )
                     ON CONFLICT (franchisee_user_id, program_slug, client_key) DO NOTHING
@@ -742,6 +1131,8 @@ def post_franchise_client_charges_for_period(
                     "ckey": client_key,
                     "code": code,
                     "dname": dname,
+                    "cemail": c_email,
+                    "cphone": c_phone,
                     "cur": currency_code,
                 },
             )
@@ -797,6 +1188,11 @@ def post_franchise_client_charges_for_period(
             "property_ids": c.get("property_ids") or [],
             "property_names": c.get("property_names") or [],
         }
+        if slug == "mechanic" or "business_id" in c or "shop_ids" in c:
+            client_snap["business_id"] = c.get("business_id")
+            client_snap["shop_ids"] = c.get("shop_ids") or []
+            client_snap["shop_names"] = c.get("shop_names") or []
+            client_snap["trades"] = c.get("trades") or []
 
         try:
             with sess.begin_nested():
@@ -864,12 +1260,12 @@ def reconcile_missing_franchise_client_charges(
     - Safe to run repeatedly; already-posted client charges are skipped cleanly.
     """
     sess = session or db.session
-    ctrl = get_franchise_client_billing_control(session=sess)
+    slug = (program_slug or "billing").strip().lower()
+    ctrl = get_programme_franchise_client_billing_control(slug, session=sess)
     if not (ctrl["enabled"] and ctrl["schema_ready"]):
         return {"enabled": False, "periods_checked": 0, "charges_posted": 0, "charges_skipped": 0}
 
     activated_dt = _parse_iso_utc(ctrl.get("activated_at"))
-    slug = (program_slug or "billing").strip().lower()
 
     filters = ["program_slug = :slug", "is_paid = TRUE", "status = 'paid'", "deducted_at IS NOT NULL"]
     params: Dict[str, Any] = {"slug": slug}
@@ -1062,6 +1458,7 @@ def reverse_franchise_client_transaction(
     replacement_date: Optional[date] = None,
     replacement_method: Optional[str] = None,
     replacement_reference: Optional[str] = None,
+    expected_account_id: Optional[int] = None,
     actor_id: Optional[int] = None,
     session=None,
 ) -> Dict[str, Any]:
@@ -1083,6 +1480,8 @@ def reverse_franchise_client_transaction(
     ).mappings().first()
     if not orig or int(orig["franchisee_user_id"]) != int(franchisee_user_id):
         raise PermissionError("Transaction not found or does not belong to your Franchise account.")
+    if expected_account_id is not None and int(orig["client_account_id"]) != int(expected_account_id):
+        raise PermissionError("Transaction does not belong to the specified client account.")
 
     slug = str(orig["program_slug"])
     require_franchise_programme_access(
@@ -1404,6 +1803,7 @@ def build_client_soa(
     *,
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
+    expected_program_slug: Optional[str] = None,
     allow_admin: bool = False,
     session=None,
 ) -> dict:
@@ -1424,6 +1824,10 @@ def build_client_soa(
         raise PermissionError("Client account not found.")
     if not allow_admin and int(acc["franchisee_user_id"]) != int(franchisee_user_id):
         raise PermissionError("You are not authorised to view this client account.")
+    if expected_program_slug is not None:
+        exp_slug = str(expected_program_slug or "").strip().lower()
+        if exp_slug and str(acc["program_slug"] or "").strip().lower() != exp_slug:
+            raise PermissionError("Client account does not belong to the selected Franchise programme.")
     if not allow_admin:
         require_franchise_programme_access(
             int(franchisee_user_id),
@@ -1718,8 +2122,11 @@ def build_franchise_financial_summary(
         "actual_net_cash_position_display": format_money(actual_net_cash_position, cur),
         "paid_periods_count": paid_periods_count,
         "live_standard_total": q2(live_summary.get("standard_total", Decimal("0.00"))),
+        "live_standard_total_display": format_money(live_summary.get("standard_total", Decimal("0.00")), cur),
         "live_ait_charge": q2(live_summary.get("monthly_tariff", Decimal("0.00"))),
+        "live_ait_charge_display": format_money(live_summary.get("monthly_tariff", Decimal("0.00")), cur),
         "live_potential_margin": q2(live_summary.get("potential_franchisee_margin_total", Decimal("0.00"))),
+        "live_potential_margin_display": format_money(live_summary.get("potential_franchisee_margin_total", Decimal("0.00")), cur),
     }
 
 
@@ -2169,5 +2576,216 @@ def render_franchise_activity_register_pdf(activity: dict, *, franchisee_name: s
         ])
     )
     elements.append(tbl)
+    doc.build(elements)
+    return buf.getvalue()
+
+
+def render_franchise_client_register_pdf(
+    accounts: List[dict],
+    *,
+    program_slug: str,
+    program_label: str,
+    franchisee_name: str,
+    franchisee_number: str,
+) -> bytes:
+    """Render Franchisee Client Register as landscape A4 PDF for PM or ProTrade."""
+    from xml.sax.saxutils import escape as xe
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=landscape(A4),
+        leftMargin=12 * mm,
+        rightMargin=12 * mm,
+        topMargin=12 * mm,
+        bottomMargin=12 * mm,
+        title=f"Franchisee Client Register — {program_label}",
+    )
+    styles = getSampleStyleSheet()
+    title_s = ParagraphStyle("RegTitle", parent=styles["Heading1"], fontSize=14, textColor=colors.HexColor("#0f172a"), spaceAfter=3)
+    meta_s = ParagraphStyle("RegMeta", parent=styles["Normal"], fontSize=8.5, leading=12, textColor=colors.HexColor("#334155"))
+    cell_s = ParagraphStyle("RegCell", parent=styles["Normal"], fontSize=7.8, leading=10, textColor=colors.HexColor("#0f172a"))
+
+    elements = [
+        Paragraph(f"Franchisee Client Register — {xe(program_label)}", title_s),
+        Paragraph(
+            f"<b>Franchisee:</b> {xe(franchisee_name)} ({xe(franchisee_number)}) &nbsp;&nbsp;|&nbsp;&nbsp; "
+            f"<b>Programme:</b> {xe(program_label)} &nbsp;&nbsp;|&nbsp;&nbsp; "
+            f"<b>Generated:</b> {billing_now().strftime('%d %b %Y, %H:%M SAST')}",
+            meta_s,
+        ),
+        Spacer(1, 4 * mm),
+    ]
+
+    is_pt = (program_slug or "").strip().lower() == "mechanic"
+    if is_pt:
+        rows = [[
+            "Client Code",
+            "Business Name",
+            "Associated Shops & Trades",
+            "Classification",
+            "Standard Tariff",
+            "Contact",
+            "Account Balance",
+            "Status",
+        ]]
+        for a in accounts:
+            shops_txt = ", ".join(a.get("shop_names") or []) or "—"
+            trades_txt = a.get("trades_display") or ""
+            shop_trade = f"{shops_txt}" + (f" ({trades_txt})" if trades_txt else "")
+            contact_parts = [p for p in (a.get("contact_email"), a.get("contact_phone")) if p]
+            contact_txt = " / ".join(contact_parts) or "—"
+            bal_txt = a["balance_display"] + (" (Cr)" if a.get("is_credit_balance") else "")
+            rows.append([
+                a["account_code"],
+                Paragraph(xe(a["display_name"]), cell_s),
+                Paragraph(xe(shop_trade), cell_s),
+                a["classification_label"],
+                a["monthly_client_tariff_display"],
+                Paragraph(xe(contact_txt), cell_s),
+                bal_txt,
+                a["status_label"],
+            ])
+        col_widths = [32 * mm, 44 * mm, 58 * mm, 26 * mm, 25 * mm, 42 * mm, 26 * mm, 20 * mm]
+        right_align_cols = (4, 6)
+    else:
+        rows = [[
+            "Client Code",
+            "Client Name",
+            "Classification",
+            "Properties",
+            "Standard Tariff",
+            "Contact",
+            "Account Balance",
+            "Status",
+        ]]
+        for a in accounts:
+            contact_parts = [p for p in (a.get("contact_email"), a.get("contact_phone")) if p]
+            contact_txt = " / ".join(contact_parts) or "—"
+            bal_txt = a["balance_display"] + (" (Cr)" if a.get("is_credit_balance") else "")
+            rows.append([
+                a["account_code"],
+                Paragraph(xe(a["display_name"]), cell_s),
+                a["classification_label"],
+                str(a.get("property_count", 0)),
+                a["monthly_client_tariff_display"],
+                Paragraph(xe(contact_txt), cell_s),
+                bal_txt,
+                a["status_label"],
+            ])
+        col_widths = [34 * mm, 58 * mm, 28 * mm, 22 * mm, 28 * mm, 52 * mm, 29 * mm, 22 * mm]
+        right_align_cols = (3, 4, 6)
+
+    if len(rows) == 1:
+        rows.append(["—", "No registered independent Franchisee clients yet.", "", "", "", "", "", ""])
+
+    tbl = Table(rows, colWidths=col_widths, repeatRows=1)
+    style_cmds = [
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#e2e8f0")),
+        ("TOPPADDING", (0, 0), (-1, -1), 4.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
+    ]
+    for ci in right_align_cols:
+        style_cmds.append(("ALIGN", (ci, 0), (ci, -1), "RIGHT"))
+    tbl.setStyle(TableStyle(style_cmds))
+    elements.append(tbl)
+    doc.build(elements)
+    return buf.getvalue()
+
+
+def render_pt_legacy_activity_pdf(report: dict, *, generated: str) -> bytes:
+    """Render existing ProTrade cumulative Client Activity Report as A4 PDF via ReportLab."""
+    from xml.sax.saxutils import escape as xe
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=15 * mm,
+        rightMargin=15 * mm,
+        topMargin=15 * mm,
+        bottomMargin=15 * mm,
+        title="Client Activity Report — ProTrade",
+    )
+    styles = getSampleStyleSheet()
+    title_s = ParagraphStyle("PtActTitle", parent=styles["Heading1"], fontSize=15, textColor=colors.HexColor("#0f172a"), spaceAfter=4)
+    meta_s = ParagraphStyle("PtActMeta", parent=styles["Normal"], fontSize=8.8, leading=12.5, textColor=colors.HexColor("#334155"))
+    cell_s = ParagraphStyle("PtActCell", parent=styles["Normal"], fontSize=8.2, leading=10.5, textColor=colors.HexColor("#0f172a"))
+
+    elements = [
+        Paragraph("Client Activity Report — ProTrade", title_s),
+        Paragraph(
+            f"<b>Franchisee:</b> {xe(str(report.get('name') or ''))} &nbsp;&nbsp;|&nbsp;&nbsp; "
+            f"<b>Franchisee Number:</b> {xe(str(report.get('number') or ''))}<br/>"
+            f"<b>Report Date:</b> {xe(str(generated)[:10])} {xe(str(generated)[11:19])} SAST",
+            meta_s,
+        ),
+        Spacer(1, 4 * mm),
+    ]
+
+    rows = [["Client / Shop", "Trade", "Quotations", "Invoices", "SOAs", "Tokens Used"]]
+    for r in report.get("rows") or []:
+        rows.append([
+            Paragraph(xe(str(r.get("business_name") or "Business")), cell_s),
+            _pt_trade_label(r.get("trade")),
+            str(int(r.get("quotations") or 0)),
+            str(int(r.get("invoices") or 0)),
+            str(int(r.get("soas") or 0)),
+            str(int(r.get("tokens_used") or 0)),
+        ])
+    t = report.get("totals") or {}
+    rows.append([
+        "TOTAL",
+        "",
+        str(int(t.get("quotations") or 0)),
+        str(int(t.get("invoices") or 0)),
+        str(int(t.get("soas") or 0)),
+        str(int(t.get("tokens_used") or 0)),
+    ])
+
+    tbl = Table(rows, colWidths=[58 * mm, 32 * mm, 22 * mm, 22 * mm, 20 * mm, 26 * mm], repeatRows=1)
+    tbl.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 8.2),
+            ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#f8fafc")]),
+            ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#eff6ff")),
+            ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+            ("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.HexColor("#0f172a")),
+            ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+            ("INNERGRID", (0, 0), (-1, -2), 0.3, colors.HexColor("#e2e8f0")),
+            ("TOPPADDING", (0, 0), (-1, -1), 4.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
+        ])
+    )
+    elements.append(tbl)
+    elements.append(Spacer(1, 3 * mm))
+    elements.append(
+        Paragraph(
+            "Completed document receipts only; drafts, previews and reprints are excluded. "
+            "Tokens Used includes recorded BOQ section charges at their original values.",
+            meta_s,
+        )
+    )
     doc.build(elements)
     return buf.getvalue()

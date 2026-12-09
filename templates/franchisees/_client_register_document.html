@@ -1,0 +1,86 @@
+<article id="ait-output-document" style="padding:20px;background:#fff;color:#0f172a;font-size:13.5px;">
+  <div style="border-bottom:2px solid #cbd5e1;padding-bottom:10px;margin-bottom:14px;">
+    <h2 style="margin:0;font-size:20px;">Franchisee Client Register &mdash; {{ program_label }}</h2>
+    <div style="margin-top:4px;font-size:13px;color:#334155;">
+      <strong>{{ registration.full_name or registration.email }}</strong> ({{ registration.franchisee_number }}) &middot;
+      <strong>Programme:</strong> {{ program_label }} &middot;
+      <strong>Generated:</strong> {{ generated[:10] }} {{ generated[11:19] }} SAST
+    </div>
+  </div>
+  {% if program_slug == 'mechanic' %}
+  <table id="franchise-client-register-output-table" style="width:100%;border-collapse:collapse;font-size:12.5px;">
+    <thead>
+      <tr style="background:#1e293b;color:#fff;">
+        <th style="padding:7px 8px;text-align:left;">Client Code</th>
+        <th style="padding:7px 8px;text-align:left;">Business Name</th>
+        <th style="padding:7px 8px;text-align:left;">Associated Shops &amp; Trades</th>
+        <th style="padding:7px 8px;text-align:left;">Classification</th>
+        <th style="padding:7px 8px;text-align:right;">Standard Monthly Tariff</th>
+        <th style="padding:7px 8px;text-align:left;">Contact</th>
+        <th style="padding:7px 8px;text-align:right;">Account Balance</th>
+        <th style="padding:7px 8px;text-align:left;">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for acc in accounts %}
+      <tr style="border-bottom:1px solid #e2e8f0;{% if loop.index is even %}background:#f8fafc;{% endif %}">
+        <td style="padding:7px 8px;white-space:nowrap;"><strong>{{ acc.account_code }}</strong></td>
+        <td style="padding:7px 8px;">{{ acc.display_name }}</td>
+        <td style="padding:7px 8px;">
+          {% if acc.shop_names %}{{ acc.shop_names|join(', ') }}{% else %}&mdash;{% endif %}
+          {% if acc.trades_display %}<br><span style="color:#475569;font-size:11.5px;">Trades: {{ acc.trades_display }}</span>{% endif %}
+        </td>
+        <td style="padding:7px 8px;">{{ acc.classification_label }}</td>
+        <td style="padding:7px 8px;text-align:right;white-space:nowrap;">{{ acc.monthly_client_tariff_display }}</td>
+        <td style="padding:7px 8px;">
+          {% if acc.contact_email %}{{ acc.contact_email }}{% endif %}
+          {% if acc.contact_email and acc.contact_phone %}<br>{% endif %}
+          {% if acc.contact_phone %}{{ acc.contact_phone }}{% endif %}
+          {% if not acc.contact_email and not acc.contact_phone %}&mdash;{% endif %}
+        </td>
+        <td style="padding:7px 8px;text-align:right;white-space:nowrap;"><strong>{{ acc.balance_display }}</strong>{% if acc.is_credit_balance %} (Cr){% endif %}</td>
+        <td style="padding:7px 8px;">{{ acc.status_label }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" style="padding:8px;">No registered independent ProTrade client businesses found yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <table id="franchise-client-register-output-table" style="width:100%;border-collapse:collapse;font-size:12.5px;">
+    <thead>
+      <tr style="background:#1e293b;color:#fff;">
+        <th style="padding:7px 8px;text-align:left;">Client Code</th>
+        <th style="padding:7px 8px;text-align:left;">Client Name</th>
+        <th style="padding:7px 8px;text-align:left;">Classification</th>
+        <th style="padding:7px 8px;text-align:right;">Registered Properties</th>
+        <th style="padding:7px 8px;text-align:right;">Standard Monthly Tariff</th>
+        <th style="padding:7px 8px;text-align:left;">Contact</th>
+        <th style="padding:7px 8px;text-align:right;">Account Balance</th>
+        <th style="padding:7px 8px;text-align:left;">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for acc in accounts %}
+      <tr style="border-bottom:1px solid #e2e8f0;{% if loop.index is even %}background:#f8fafc;{% endif %}">
+        <td style="padding:7px 8px;white-space:nowrap;"><strong>{{ acc.account_code }}</strong></td>
+        <td style="padding:7px 8px;">{{ acc.display_name }}</td>
+        <td style="padding:7px 8px;">{{ acc.classification_label }}</td>
+        <td style="padding:7px 8px;text-align:right;">{{ acc.property_count }}</td>
+        <td style="padding:7px 8px;text-align:right;white-space:nowrap;">{{ acc.monthly_client_tariff_display }}</td>
+        <td style="padding:7px 8px;">
+          {% if acc.contact_email %}{{ acc.contact_email }}{% endif %}
+          {% if acc.contact_email and acc.contact_phone %}<br>{% endif %}
+          {% if acc.contact_phone %}{{ acc.contact_phone }}{% endif %}
+          {% if not acc.contact_email and not acc.contact_phone %}&mdash;{% endif %}
+        </td>
+        <td style="padding:7px 8px;text-align:right;white-space:nowrap;"><strong>{{ acc.balance_display }}</strong>{% if acc.is_credit_balance %} (Cr){% endif %}</td>
+        <td style="padding:7px 8px;">{{ acc.status_label }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" style="padding:8px;">No registered independent Property Management client portfolios found yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</article>

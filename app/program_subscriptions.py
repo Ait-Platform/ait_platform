@@ -48,13 +48,16 @@ from app.program_billing.pm_pricing import (
     pm_pricing_config,
     wallet_supports_fractional_tokens,
 )
-from app.program_mechanic.pt_pricing import (
-    PT_PROGRAM_LABEL,
-    PT_PROGRAM_SLUG,
-    classify_pt_operator_portfolio,
-    pt_pricing_config,
-)
 from app.program_pricing import format_tokens, q2
+
+PT_PROGRAM_SLUG = "mechanic"
+PT_PROGRAM_LABEL = "ProTrade"
+
+
+def _load_pt_pricing_config(session=None, *, seed: bool = False):
+    from app.program_mechanic.pt_pricing import pt_pricing_config
+
+    return pt_pricing_config(session=session, seed=seed)
 
 try:
     from zoneinfo import ZoneInfo
@@ -259,6 +262,8 @@ def _classify_pt_portfolio_for_subscription(
     currency_code: Optional[str] = None,
 ) -> dict:
     """Adapt ``classify_pt_operator_portfolio`` into the shared subscription engine's summary contract."""
+    from app.program_mechanic.pt_pricing import classify_pt_operator_portfolio
+
     sess = session or db.session
     raw = classify_pt_operator_portfolio(int(user_id), session=sess)
     cfg = raw["config"]
@@ -603,12 +608,12 @@ register_subscription_adapter(
         sweep_advisory_lock_key=PT_SWEEP_ADVISORY_LOCK_KEY,
         qualifying_entity_label="independent business",
         classify_portfolio=_classify_pt_portfolio_for_subscription,
-        load_pricing_config=pt_pricing_config,
+        load_pricing_config=_load_pt_pricing_config,
         active_user_ids=_active_pt_operator_ids,
         has_qualifying_entities=lambda s: int(s.get("independent_client_count") or 0) > 0,
         schema_ready_check=pt_subscription_schema_ready,
         wallet_description_prefix="ProTrade ",
-        post_franchise_charges=False,
+        post_franchise_charges=True,
     )
 )
 
@@ -1148,9 +1153,8 @@ def _try_post_franchise_client_charges(res: dict, session) -> None:
     """Distinct, fail-safe post-commit hook for Franchisee client charges on paid periods.
 
     - Strictly runs AFTER the AIT Token Wallet deduction has committed.
-    - Respects each programme adapter's ``post_franchise_charges`` flag (enabled for PM;
-      ProTrade Franchisee Client Management integration remains for Stage 4).
-    - No-op when global ``franchise_client_billing_control`` is OFF (default).
+    - Respects each programme adapter's ``post_franchise_charges`` flag (enabled for PM and PT).
+    - No-op when that programme's Franchisee Client Billing switch is OFF (default).
     - Never affects the AIT wallet if an error occurs; missing client charges are
       recoverable via ``reconcile_missing_franchise_client_charges()``.
     """

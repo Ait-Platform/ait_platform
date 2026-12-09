@@ -611,6 +611,7 @@ def dashboard_response(registration, area, error=None, status=200, errors=None):
         franchise_client_schema_ready,
         get_franchise_billing_profile,
         parse_reporting_month,
+        pt_business_identity_schema_ready,
         sync_franchise_client_accounts,
     )
     from app.program_subscriptions import billing_today
@@ -631,6 +632,8 @@ def dashboard_response(registration, area, error=None, status=200, errors=None):
     auth_slugs = [p['slug'] for p in authorised_programmes]
     pm_enabled = 'billing' in auth_slugs
     pt_enabled = 'mechanic' in auth_slugs
+    fc_schema_ready = franchise_client_schema_ready(db.session)
+    pt_biz_ready = pt_business_identity_schema_ready(db.session)
 
     req_prog = (request.args.get('programme') or '').strip().lower()
     if req_prog:
@@ -641,14 +644,18 @@ def dashboard_response(registration, area, error=None, status=200, errors=None):
         selected_programme = 'billing'
     elif pm_enabled and not pt_enabled:
         selected_programme = 'billing'
-    elif pm_enabled and area == 'clients' and request.args.get('programme') == 'billing':
-        selected_programme = 'billing'
     elif pm_enabled and not area:
         selected_programme = 'billing'
     elif pt_enabled:
         selected_programme = 'mechanic'
     else:
         selected_programme = auth_slugs[0] if auth_slugs else 'mechanic'
+
+    use_shared_client_workspace = bool(
+        (selected_programme == 'billing' and pm_enabled)
+        or (selected_programme == 'mechanic' and pt_enabled and fc_schema_ready)
+    )
+    selected_programme_label = programme_display_name(selected_programme)
 
     reporting_month, _, _ = parse_reporting_month(request.args.get('month'))
     activity, totals, programmes = [], {}, []
@@ -658,33 +665,41 @@ def dashboard_response(registration, area, error=None, status=200, errors=None):
     pm_activity = None
     financial_summary = None
     billing_profile = None
-    fc_schema_ready = franchise_client_schema_ready(db.session)
 
-    # Authorised Franchisees (including suspended read-only for historical PM client areas)
+    # Authorised Franchisees (including suspended read-only for historical client areas)
     can_view_history = bool(registration and registration.status == 'Approved')
     if registration and registration.is_active:
         if area == 'programmes':
             programmes = programme_data()
-        elif area == 'clients' and selected_programme == 'mechanic':
+        elif area == 'clients' and selected_programme == 'mechanic' and not use_shared_client_workspace:
             activity, totals = client_activity()
-    if can_view_history and selected_programme == 'billing' and pm_enabled:
+    if can_view_history and use_shared_client_workspace:
         if area in {'clients', 'accounts'}:
             if fc_schema_ready:
-                client_accounts = sync_franchise_client_accounts(current_user.id, 'billing', session=db.session)
+                client_accounts = sync_franchise_client_accounts(current_user.id, selected_programme, session=db.session)
             if area == 'accounts' and fc_schema_ready:
                 req_aid = request.args.get('account_id', type=int)
                 if req_aid:
                     selected_account = next((a for a in client_accounts if a['id'] == req_aid), None)
                     if selected_account is None:
-                        abort(403, description='Client account not found or does not belong to your Franchise account.')
+                        abort(403, description='Client account not found or does not belong to your Franchise account for this programme.')
                 elif client_accounts:
                     selected_account = client_accounts[0]
                 if selected_account is not None:
-                    selected_soa = build_client_soa(current_user.id, selected_account['id'], session=db.session)
+                    selected_soa = build_client_soa(
+                        current_user.id,
+                        selected_account['id'],
+                        expected_program_slug=selected_programme,
+                        session=db.session,
+                    )
         elif area == 'activity':
-            pm_activity = build_franchise_activity_register(current_user.id, 'billing', reporting_month=reporting_month, session=db.session)
+            if selected_programme == 'billing':
+                pm_activity = build_franchise_activity_register(current_user.id, 'billing', reporting_month=reporting_month, session=db.session)
+            elif selected_programme == 'mechanic':
+                if registration and registration.is_active:
+                    activity, totals = client_activity()
         elif area == 'financials':
-            financial_summary = build_franchise_financial_summary(current_user.id, 'billing', reporting_month=reporting_month, session=db.session)
+            financial_summary = build_franchise_financial_summary(current_user.id, selected_programme, reporting_month=reporting_month, session=db.session)
         elif area == 'banking':
             billing_profile = get_franchise_billing_profile(current_user.id, session=db.session)
 
@@ -697,8 +712,12 @@ def dashboard_response(registration, area, error=None, status=200, errors=None):
         programmes=programmes,
         authorised_programmes=authorised_programmes,
         selected_programme=selected_programme,
+        selected_programme_label=selected_programme_label,
+        use_shared_client_workspace=use_shared_client_workspace,
         pm_franchise_enabled=pm_enabled,
+        pt_franchise_enabled=pt_enabled,
         fc_schema_ready=fc_schema_ready,
+        pt_business_schema_ready=pt_biz_ready,
         reporting_month=reporting_month,
         client_accounts=client_accounts,
         selected_account=selected_account,
@@ -911,15 +930,27 @@ def client_output():
 @franchisee_bp.post('/franchisees/clients/<int:account_id>/payment', endpoint='client_payment')
 def client_payment(account_id):
     from datetime import date as _date
-    from app.franchise_client_billing import record_franchise_client_payment
+    from app.franchise_client_billing import get_authorised_client_account, record_franchise_client_payment
     from app.program_subscriptions import billing_today
+
+    req_prog = (request.form.get('programme') or '').strip().lower() or None
+    try:
+        acc = get_authorised_client_account(
+            current_user.id,
+            account_id,
+            expected_program_slug=req_prog,
+            session=db.session,
+        )
+    except PermissionError as exc:
+        abort(403, description=str(exc))
+    acc_prog = str(acc['program_slug'])
 
     raw_date = (request.form.get('tx_date') or '').strip()
     try:
         tx_date = _date.fromisoformat(raw_date) if raw_date else billing_today()
     except ValueError:
         flash('Enter a valid payment date.', 'danger')
-        return redirect(url_for('franchisee_bp.opportunities', area='accounts', programme='billing', account_id=account_id))
+        return redirect(url_for('franchisee_bp.opportunities', area='accounts', programme=acc_prog, account_id=account_id))
 
     try:
         res = record_franchise_client_payment(
@@ -938,18 +969,30 @@ def client_payment(account_id):
         abort(403, description=str(exc))
     except ValueError as exc:
         flash(str(exc), 'danger')
-        return redirect(url_for('franchisee_bp.opportunities', area='accounts', programme='billing', account_id=account_id))
+        return redirect(url_for('franchisee_bp.opportunities', area='accounts', programme=acc_prog, account_id=account_id))
 
     if res.get('duplicate'):
         flash('This payment was already recorded (duplicate submission prevented).', 'info')
     else:
         flash(f"Payment of {res['amount']:.2f} {res['currency_code']} recorded (ref: {res['reference']}).", 'success')
-    return redirect(url_for('franchisee_bp.opportunities', area='accounts', programme='billing', account_id=account_id))
+    return redirect(url_for('franchisee_bp.opportunities', area='accounts', programme=acc_prog, account_id=account_id))
 
 
 @franchisee_bp.post('/franchisees/clients/<int:account_id>/reverse/<int:tx_id>', endpoint='client_reversal')
 def client_reversal(account_id, tx_id):
-    from app.franchise_client_billing import reverse_franchise_client_transaction
+    from app.franchise_client_billing import get_authorised_client_account, reverse_franchise_client_transaction
+
+    req_prog = (request.form.get('programme') or '').strip().lower() or None
+    try:
+        acc = get_authorised_client_account(
+            current_user.id,
+            account_id,
+            expected_program_slug=req_prog,
+            session=db.session,
+        )
+    except PermissionError as exc:
+        abort(403, description=str(exc))
+    acc_prog = str(acc['program_slug'])
 
     try:
         reverse_franchise_client_transaction(
@@ -959,6 +1002,7 @@ def client_reversal(account_id, tx_id):
             replacement_amount=request.form.get('replacement_amount'),
             replacement_method=request.form.get('replacement_method'),
             replacement_reference=request.form.get('replacement_reference'),
+            expected_account_id=account_id,
             actor_id=current_user.id,
             session=db.session,
         )
@@ -966,15 +1010,27 @@ def client_reversal(account_id, tx_id):
         abort(403, description=str(exc))
     except ValueError as exc:
         flash(str(exc), 'danger')
-        return redirect(url_for('franchisee_bp.opportunities', area='accounts', programme='billing', account_id=account_id))
+        return redirect(url_for('franchisee_bp.opportunities', area='accounts', programme=acc_prog, account_id=account_id))
 
     flash('Transaction reversal recorded cleanly. Original audit record preserved.', 'success')
-    return redirect(url_for('franchisee_bp.opportunities', area='accounts', programme='billing', account_id=account_id))
+    return redirect(url_for('franchisee_bp.opportunities', area='accounts', programme=acc_prog, account_id=account_id))
 
 
 @franchisee_bp.post('/franchisees/clients/<int:account_id>/contact', endpoint='client_contact')
 def client_contact(account_id):
-    from app.franchise_client_billing import update_client_account_contact
+    from app.franchise_client_billing import get_authorised_client_account, update_client_account_contact
+
+    req_prog = (request.form.get('programme') or '').strip().lower() or None
+    try:
+        acc = get_authorised_client_account(
+            current_user.id,
+            account_id,
+            expected_program_slug=req_prog,
+            session=db.session,
+        )
+    except PermissionError as exc:
+        abort(403, description=str(exc))
+    acc_prog = str(acc['program_slug'])
 
     try:
         update_client_account_contact(
@@ -987,18 +1043,31 @@ def client_contact(account_id):
     except PermissionError as exc:
         abort(403, description=str(exc))
     flash('Client contact details updated.', 'success')
-    return redirect(url_for('franchisee_bp.opportunities', area='accounts', programme='billing', account_id=account_id))
+    return redirect(url_for('franchisee_bp.opportunities', area='accounts', programme=acc_prog, account_id=account_id))
 
 
 @franchisee_bp.post('/franchisees/billing-profile', endpoint='billing_profile')
 def billing_profile():
-    from app.franchise_client_billing import save_franchise_billing_profile
+    from app.franchise_client_billing import (
+        authorised_franchise_programmes_for_user,
+        save_franchise_billing_profile,
+    )
+
+    authorised = authorised_franchise_programmes_for_user(current_user.id, session=db.session)
+    auth_slugs = [p['slug'] for p in authorised]
+    req_prog = (request.form.get('programme') or request.args.get('programme') or '').strip().lower()
+    if req_prog:
+        if req_prog not in auth_slugs:
+            abort(403, description='Franchise participation is not authorised for the requested programme.')
+        target_prog = req_prog
+    else:
+        target_prog = 'billing' if 'billing' in auth_slugs else (auth_slugs[0] if auth_slugs else 'billing')
 
     try:
         save_franchise_billing_profile(
             current_user.id,
             request.form,
-            program_slug='billing',
+            program_slug=target_prog,
             actor_id=current_user.id,
             session=db.session,
         )
@@ -1007,4 +1076,4 @@ def billing_profile():
     except RuntimeError as exc:
         abort(503, description=str(exc))
     flash('Franchisee billing and banking details saved.', 'success')
-    return redirect(url_for('franchisee_bp.opportunities', area='banking', programme='billing'))
+    return redirect(url_for('franchisee_bp.opportunities', area='banking', programme=target_prog))

@@ -98,11 +98,13 @@ def _parse_iso_date(raw):
         return None
 
 
-def _json_safe_digest_payload(doc_type, data):
+def _json_safe_digest_payload(doc_type, data, program_slug='billing'):
     """Build deterministic JSON-serialisable digest payload for signed preview token verification."""
+    slug = (program_slug or 'billing').strip().lower()
     if doc_type == 'soa':
         return {
             'doc_type': 'soa',
+            'program_slug': slug,
             'account_code': data['account_code'],
             'client_name': data['client_name'],
             'period_label': data['period_label'],
@@ -118,6 +120,7 @@ def _json_safe_digest_payload(doc_type, data):
     if doc_type == 'financial_summary':
         return {
             'doc_type': 'financial_summary',
+            'program_slug': slug,
             'month': data['reporting_month'],
             'clients': data['active_independent_clients'],
             'charges': f"{data['total_client_charges']:.2f}",
@@ -127,8 +130,43 @@ def _json_safe_digest_payload(doc_type, data):
             'margin': f"{data['potential_franchisee_margin']:.2f}",
             'net_cash': f"{data['actual_net_cash_position']:.2f}",
         }
+    if doc_type == 'client_register':
+        return {
+            'doc_type': 'client_register',
+            'program_slug': slug,
+            'rows': [
+                [
+                    a['account_code'],
+                    a['display_name'],
+                    a['classification'],
+                    a['monthly_client_tariff_2dp'],
+                    a['balance_2dp'],
+                    a['status'],
+                ]
+                for a in data['accounts']
+            ],
+        }
+    if slug == 'mechanic':
+        return {
+            'doc_type': 'activity_register',
+            'program_slug': slug,
+            'registration_id': data.get('registration_id'),
+            'totals': {k: int(v) for k, v in (data.get('totals') or {}).items()},
+            'rows': [
+                [
+                    r.get('business_name') or '',
+                    r.get('trade') or '',
+                    int(r.get('quotations') or 0),
+                    int(r.get('invoices') or 0),
+                    int(r.get('soas') or 0),
+                    int(r.get('tokens_used') or 0),
+                ]
+                for r in (data.get('rows') or [])
+            ],
+        }
     return {
         'doc_type': 'activity_register',
+        'program_slug': slug,
         'month': data['reporting_month'],
         'totals': {k: str(v) for k, v in data['totals'].items()},
         'rows': [
@@ -141,21 +179,26 @@ def _json_safe_digest_payload(doc_type, data):
 
 
 def client_output_page():
-    """Global Franchisee Output hub for Client SOA, Financial Summary, and Activity Register.
+    """Global Franchisee Output hub for Client SOA, Financial Summary, Client Register, and Activity Register.
 
     Supports Preview, Print, Download PDF (ReportLab), and duplicate-protected Email with editable recipient.
     Suspended Franchisees retain read-only Preview/Print/PDF access to historical records, while Email sending
     requires an active non-suspended registration.
     """
     from app.franchise_client_billing import (
+        authorised_franchise_programmes_for_user,
         build_client_soa,
         build_franchise_activity_register,
         build_franchise_financial_summary,
         franchise_client_schema_ready,
+        get_authorised_client_account,
+        get_franchise_programme_adapter,
         parse_reporting_month,
         render_client_soa_pdf,
         render_franchise_activity_register_pdf,
+        render_franchise_client_register_pdf,
         render_franchise_financial_summary_pdf,
+        render_pt_legacy_activity_pdf,
         require_franchise_programme_access,
         sync_franchise_client_accounts,
     )
@@ -165,7 +208,26 @@ def client_output_page():
         abort(403, description='An approved Franchise registration is required for Franchisee Output.')
 
     args = request.form if request.method == 'POST' else request.args
-    program_slug = (args.get('programme') or 'billing').strip().lower()
+    authorised_programmes = authorised_franchise_programmes_for_user(current_user.id, session=db.session)
+    auth_slugs = [p['slug'] for p in authorised_programmes]
+
+    raw_prog = (args.get('programme') or '').strip().lower()
+    raw_aid = args.get('account_id', type=int) if hasattr(args, 'get') else None
+    if raw_prog:
+        program_slug = raw_prog
+    elif raw_aid:
+        try:
+            acc = get_authorised_client_account(current_user.id, raw_aid, session=db.session)
+            program_slug = str(acc['program_slug'])
+        except PermissionError as exc:
+            abort(403, description=str(exc))
+    else:
+        program_slug = 'billing' if 'billing' in auth_slugs else (auth_slugs[0] if auth_slugs else 'billing')
+
+    adapter = get_franchise_programme_adapter(program_slug)
+    if adapter is None:
+        abort(403, description='Unsupported Franchise programme.')
+
     try:
         require_franchise_programme_access(
             current_user.id,
@@ -178,12 +240,12 @@ def client_output_page():
         abort(403, description=str(exc))
 
     doc_type = (args.get('doc_type') or 'soa').strip().lower()
-    if doc_type not in {'soa', 'financial_summary', 'activity_register'}:
+    if doc_type not in {'soa', 'financial_summary', 'client_register', 'activity_register'}:
         abort(400, description='Unsupported output document type.')
 
     schema_ready = franchise_client_schema_ready(db.session)
     accounts = sync_franchise_client_accounts(current_user.id, program_slug, session=db.session) if schema_ready else []
-    account_id = args.get('account_id', type=int) if hasattr(args, 'get') else None
+    account_id = raw_aid
     if account_id is None and accounts:
         account_id = accounts[0]['id']
 
@@ -205,6 +267,7 @@ def client_output_page():
 
     if wanted:
         try:
+            generated_now = datetime.now(ZoneInfo('Africa/Johannesburg')).isoformat()
             if doc_type == 'soa':
                 if not account_id:
                     abort(400, description='Select a Franchisee client account to generate a Statement of Account.')
@@ -213,6 +276,7 @@ def client_output_page():
                     account_id,
                     date_from=date_from,
                     date_to=date_to,
+                    expected_program_slug=program_slug,
                     session=db.session,
                 )
                 doc_html = render_template('franchisees/_client_soa_document.html', soa=report_obj)
@@ -241,6 +305,40 @@ def client_output_page():
                     f"Please find attached the monthly Franchisee Financial Summary for "
                     f"{report_obj['program_label']} ({reporting_month})."
                 )
+            elif doc_type == 'client_register':
+                report_obj = {
+                    'program_slug': program_slug,
+                    'program_label': adapter.program_label,
+                    'accounts': accounts,
+                }
+                doc_html = render_template(
+                    'franchisees/_client_register_document.html',
+                    program_slug=program_slug,
+                    program_label=adapter.program_label,
+                    accounts=accounts,
+                    registration=registration,
+                    generated=generated_now,
+                )
+                doc_label = f"Franchisee Client Register ({adapter.program_label})"
+                default_subject = f"Franchisee Client Register — {adapter.program_label} ({registration.franchisee_number})"
+                default_body = (
+                    f"Please find attached the Franchisee Client Register for "
+                    f"{adapter.program_label} ({registration.franchisee_number})."
+                )
+            elif program_slug == 'mechanic':
+                # Preserve existing cumulative ProTrade Client Activity Report until Stage 5 redesign
+                report_obj = report_data(registration)
+                doc_html = render_template(
+                    'franchisees/activity_document.html',
+                    report=report_obj,
+                    generated=generated_now,
+                )
+                doc_label = 'Client Activity Report (ProTrade)'
+                default_subject = f"Client Activity Report — {registration.franchisee_number}"
+                default_body = (
+                    f"Please find attached the Client Activity Report for "
+                    f"{registration.full_name} ({registration.franchisee_number})."
+                )
             else:
                 report_obj = build_franchise_activity_register(
                     current_user.id,
@@ -260,19 +358,22 @@ def client_output_page():
                     f"{report_obj['program_label']} ({reporting_month})."
                 )
 
-            digest_payload = _json_safe_digest_payload(doc_type, report_obj)
+            digest_payload = _json_safe_digest_payload(doc_type, report_obj, program_slug=program_slug)
             if request.method == 'POST' or args.get('format') == 'pdf':
                 token = args.get('preview_token', '')
                 claim = verify_preview('franchise-client', current_user.id, digest_payload, token)
             else:
-                generated = datetime.now(ZoneInfo('Africa/Johannesburg')).isoformat()
-                token = preview_token('franchise-client', current_user.id, digest_payload, generated)
+                token = preview_token('franchise-client', current_user.id, digest_payload, generated_now)
                 claim = verify_preview('franchise-client', current_user.id, digest_payload, token)
 
             if doc_type == 'soa':
                 filename = f"{claim['generated'][:10]}_{report_obj['account_code']}_Statement-of-Account.pdf"
             elif doc_type == 'financial_summary':
-                filename = f"{reporting_month}_{registration.franchisee_number}_Financial-Summary.pdf"
+                filename = f"{reporting_month}_{registration.franchisee_number}_{adapter.code_prefix}_Financial-Summary.pdf"
+            elif doc_type == 'client_register':
+                filename = f"{claim['generated'][:10]}_{registration.franchisee_number}_{adapter.code_prefix}_Client-Register.pdf"
+            elif program_slug == 'mechanic':
+                filename = f"{claim['generated'][:10]}_{registration.franchisee_number}_Client-Activity-Report.pdf"
             else:
                 filename = f"{reporting_month}_{registration.franchisee_number}_Activity-Register.pdf"
 
@@ -287,6 +388,16 @@ def client_output_page():
                         franchisee_name=registration.full_name or registration.email,
                         franchisee_number=registration.franchisee_number or '',
                     )
+                elif doc_type == 'client_register':
+                    pdf_bytes = render_franchise_client_register_pdf(
+                        accounts,
+                        program_slug=program_slug,
+                        program_label=adapter.program_label,
+                        franchisee_name=registration.full_name or registration.email,
+                        franchisee_number=registration.franchisee_number or '',
+                    )
+                elif program_slug == 'mechanic':
+                    pdf_bytes = render_pt_legacy_activity_pdf(report_obj, generated=claim['generated'])
                 else:
                     pdf_bytes = render_franchise_activity_register_pdf(
                         report_obj,
@@ -310,8 +421,8 @@ def client_output_page():
                         'franchisee_bp.client_output',
                         programme=program_slug,
                         doc_type=doc_type,
-                        account_id=account_id,
-                        month=reporting_month,
+                        account_id=account_id if doc_type == 'soa' else None,
+                        month=reporting_month if doc_type in {'financial_summary', 'activity_register'} else None,
                     ))
                 return send_file(BytesIO(pdf_bytes), mimetype='application/pdf', as_attachment=True, download_name=filename)
         except PermissionError as exc:
@@ -331,7 +442,7 @@ def client_output_page():
             programme=program_slug,
             doc_type=doc_type,
             account_id=account_id if doc_type == 'soa' else None,
-            month=reporting_month if doc_type != 'soa' else None,
+            month=reporting_month if doc_type in {'financial_summary', 'activity_register'} and not (program_slug == 'mechanic' and doc_type == 'activity_register') else None,
             date_from=date_from.isoformat() if date_from else None,
             date_to=date_to.isoformat() if date_to else None,
             format='pdf',
@@ -342,6 +453,8 @@ def client_output_page():
         'franchisees/client_output.html',
         registration=registration,
         program_slug=program_slug,
+        program_label=adapter.program_label,
+        authorised_programmes=authorised_programmes,
         doc_type=doc_type,
         accounts=accounts,
         account_id=account_id,

@@ -4458,3 +4458,40 @@ Completed starting from `67b30403` (**no production migrations executed; both PT
 - `tests/test_protrade_business_identity.py` (`11/11 PASS`), `tests/test_protrade_stage2_public_tariffs_wallet.py` (`5/5 PASS`), `tests/test_protrade_shop_register.py` (`5/5 PASS`), `tests/test_protrade_paystack_security.py` (`7/7 PASS`)
 - PM & Franchisee compatibility: `tests/test_pm_monthly_subscription.py` (`9/9 PASS`), `tests/test_pm_subscription_scheduling.py` (`6/6 PASS`), `tests/test_pm_commercial_growth_incentive.py` (`6/6 PASS`), `tests/test_franchise_client_management.py` (`4/4 PASS`).
 - **HOLD:** Stopping after Stage 3 awaiting platform owner authorisation before Stage 4 (Franchisee Client Management integration).
+
+
+## ProTrade Monthly Subscriptions & Franchisee Integration — Stage 4 Complete - 9 December 2026
+
+Completed starting from `7b74c8c4` (**no database migrations added or executed; no production financial mutations; both PT billing activation switches remain OFF (`pt_monthly_subscription_control` OFF, `pt_franchise_client_billing_control` OFF); PM activation settings and Franchisee compatibility preserved; Stage 5 Activity Register redesign and Stage 6 scheduler integration remain on HOLD**):
+
+### 1. ProTrade `FranchiseProgrammeAdapter` & Independent Activation Control (`app/franchise_client_billing.py`, `app/program_subscriptions.py`)
+- Registered ProTrade under canonical programme slug `mechanic` (`program_label="ProTrade"`, `code_prefix="PT"`) using the existing `FranchiseProgrammeAdapter` — zero parallel tables or financial engines, reusing `franchise_client_account`, `franchise_client_transaction`, `franchise_billing_profile`, and `franchise_registration`.
+- **Independent Business Client Identity Guard:** `_pt_list_portfolios()` derives PT Franchisee clients exclusively from permanent `protrade_business` identities (`pt-biz:<id>`), grouping multiple shops and trades under a single independent business client while excluding shop debtors. Both `_pt_list_portfolios()` and `post_franchise_client_charges_for_period()` explicitly exclude temporary pre-migration `pt-shop:<id>` identifiers so permanent financial client accounts are never created from temporary shop IDs.
+- **Independent PT Franchisee Client Billing Control (Default OFF):**
+  - Generalised activation control helpers per programme (`get_programme_franchise_client_billing_control`, `is_programme_franchise_client_billing_enabled`, `set_programme_franchise_client_billing_enabled`) with explicit PT wrappers (`get_pt_franchise_client_billing_control`, `is_pt_franchise_client_billing_enabled`, `set_pt_franchise_client_billing_enabled`) stored under `pt_franchise_client_billing_control`, completely independent of PM's `franchise_client_billing_control`.
+  - Updated `post_franchise_client_charges_for_period()` and `reconcile_missing_franchise_client_charges()` to evaluate the activation switch for the period's own `program_slug`, preventing unpaid grace/suspension charges, duplicate postings, and retrospective charges across toggles.
+  - Enabled `post_franchise_charges=True` on the ProTrade `ProgrammeSubscriptionAdapter` in `app/program_subscriptions.py` (safe no-op while `pt_franchise_client_billing_control` is OFF) and made `pt_pricing` imports in `app/program_subscriptions.py` lazy so isolated Franchisee registration tests remain decoupled from `app.program_mechanic.routes`.
+- Updated `authorised_franchise_programmes_for_user()` to expose `client_billing_supported: True` for `mechanic` and added `get_authorised_client_account()` + `pt_business_identity_schema_ready()`.
+
+### 2. Programme Isolation Across Shared Franchisee Routes & Output (`app/franchisees.py`, `app/franchise_output.py`)
+- Removed all hardcoded `'billing'` (PM) assumptions from:
+  - `POST /franchisees/clients/<account_id>/payment` (resolves programme from the authorised account; rejects cross-programme mismatch with `403`).
+  - `POST /franchisees/clients/<account_id>/reverse/<tx_id>` (resolves programme from the authorised account; validates `expected_account_id` to prevent cross-account/cross-programme reversals with `403`).
+  - `POST /franchisees/clients/<account_id>/contact` (resolves programme from the authorised account).
+  - `POST /franchisees/billing-profile` (validates requested/authorised programme instead of hardcoding `'billing'`, allowing PT-only Franchisees to save Banking Details cleanly).
+  - `GET/POST /franchisees/client-output` (resolves programme dynamically, enforces `expected_program_slug` on `build_client_soa`, binds signed preview tokens to `program_slug`, and enforces user + programme isolation).
+- Extended shared Franchisee Output (`app/franchise_output.py`, `templates/franchisees/client_output.html`, `templates/franchisees/_client_register_document.html`) to support all four outputs with Preview, Print, ReportLab PDF, and duplicate-protected Email:
+  1. Individual Client Statement of Account (`soa`, showing Franchisee banking details with strict confidentiality — zero AIT deductions, commercial discounts, or Franchisee margins).
+  2. Monthly Franchisee Financial Summary (`financial_summary`).
+  3. Franchisee Client Register (`client_register`, `render_franchise_client_register_pdf`).
+  4. Preserved existing ProTrade Client Activity Report (`activity_register` for `mechanic` via `activity_document.html` + `render_pt_legacy_activity_pdf`, with legacy `/franchisees/output` retained intact until Stage 5 redesign).
+
+### 3. Six-Tile ProTrade Franchisee Dashboard (`templates/franchisees/opportunities.html`)
+- Aligned ProTrade (`selected_programme == 'mechanic'` when `franchise_client_001` schema is ready) with the established PM six-tile layout: **Client Register**, **Client Accounts**, **Activity Register**, **Financial Summary**, **Output**, and **Available Franchise Programmes**, retaining the Programme Switcher, Franchisee Register, Banking Details, and Back navigation.
+- Added `#franchise-pt-client-register` displaying Client Code, Business Name, Associated Shops & Trades, Basic/Comprehensive Classification, Standard Monthly Tariff, Contact Info, Account Balance, and Status.
+- Preserved PM's Client Register, Client Accounts, Activity Register, Financial Summary, Output, and isolated pre-migration fallback cleanly.
+
+### 4. Focused Stage 4 & Shared Franchisee Verification (`59/59 PASS` via `scripts/run_regression.py`)
+- `tests/test_protrade_stage4_franchisee.py` (`4/4 PASS`, registered in `GROUP_E_FILES`): verifies independent business identity (`pt-biz:*`), multi-shop/multi-trade single-client grouping, debtor exclusion, pre-migration `pt-shop:*` exclusion, independent PM/PT activation controls (both OFF by default, zero retrospective/grace/duplicate charges), ALL 6 approved Financial Summary examples (`2 Basic: 100/100/0`, `3 Basic: 150/75/75`, `2 Basic + 1 Comprehensive: 175/87.50/87.50`, `3 Comprehensive: 225/112.50/112.50`, `10 Basic: 500/250/250`, `100 Basic: 5000/2500/2500`) plus ordinary-user & dynamic-tariff checks, full/partial/credit payments & append-only reversals, PT-only Banking Details save, strictly confidential PT Client SOA + Client Register + Financial Summary + preserved PT Activity Output (Preview/PDF/Email), programme switching, cross-Franchisee `403`, cross-programme `403`, and suspended read-only vs write `403`.
+- Shared Franchisee & PM/PT compatibility: `tests/test_franchise_client_management.py` (`4/4 PASS`), `tests/test_franchisee_registration.py` (`25/25 PASS`), `tests/test_admin_bridge_franchise_control.py` (`4/4 PASS`), `tests/test_pm_commercial_growth_incentive.py` (`6/6 PASS`), `tests/test_protrade_stage3_subscriptions.py` (`5/5 PASS`), `tests/test_protrade_business_identity.py` (`11/11 PASS`).
+- **HOLD:** Stopping after Stage 4 awaiting platform owner authorisation before Stage 5 (PT monthly Activity Register redesign and Admin monitoring).

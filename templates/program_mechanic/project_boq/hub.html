@@ -1,5 +1,5 @@
 {% extends 'layout.html' %}
-{% block title %}ProTrade — Project BOQ{% endblock %}
+{% block title %}{% if state %}BOQ — {{ state.project.name }}{% else %}Bill of Quantities (BOQ){% endif %}{% endblock %}
 {% block flashes %}{% endblock %}
 
 {% block content %}
@@ -10,91 +10,116 @@
     <div class="p-6 space-y-5">
       {% include 'partials/flash_messages.html' %}
 
-      <!-- Header Row: Title on left, Back on right -->
+      {% if not state %}
+      <!-- =============================================================== -->
+      <!-- MAIN BOQ HUB (Landing Page: New Project | Project Register)     -->
+      <!-- =============================================================== -->
       <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
-          <h1 class="text-2xl font-bold text-slate-900">ProTrade — Project BOQ</h1>
+          <h1 class="text-2xl font-bold text-slate-900">Bill of Quantities (BOQ)</h1>
           <p class="mt-0.5 text-sm text-slate-700">
-            Measure, cost and consolidate construction projects.
             {% if selected_shop %}
-              &middot; Shop: <strong class="text-slate-900">{{ selected_shop.business_name }}</strong>
+              Active Shop: <strong class="text-slate-900">{{ selected_shop.business_name }}</strong> &middot;
             {% endif %}
-            {% if state %}
-              &middot; Active Project: <strong class="text-slate-900">{{ state.project.name }}</strong>
-              {% if state.project.business_name %}&middot; {{ state.project.business_name }}{% endif %}
-              &middot; Currency: <strong>{{ state.project.currency_code }} ({{ state.project.currency_symbol }})</strong>
-            {% endif %}
+            One shop. One BOQ. One price list. Measure, cost and consolidate construction works.
           </p>
         </div>
         <div class="flex items-center gap-2">
-          <a href="{{ url_for('mechanic_bp.mechanic_dashboard', shop_id=selected_shop_id or (state.project.shop_id if state else none)) }}"
+          <a id="boq-main-back-btn" href="{{ url_for('mechanic_bp.mechanic_dashboard', shop_id=selected_shop_id) }}"
              class="rounded-lg bg-slate-100 border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200 transition">Back</a>
         </div>
       </div>
 
-      {% if schema_ready %}
-      <!-- Project Selection & Contextual Creation Bar (no redundant BOQ mode selection) -->
-      <div id="pboq-project-context-bar" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-        <div class="flex flex-wrap items-center gap-2">
-          {% if projects %}
-          <form method="GET" action="{{ url_for('mechanic_bp.project_boq_hub') }}" class="flex items-center gap-2">
-            <label for="pboq-project-select" class="text-xs font-semibold text-slate-700">Project:</label>
-            <select id="pboq-project-select" name="project_id" onchange="this.form.submit()"
-                    class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-900">
-              {% for p in projects %}
-              <option value="{{ p.id }}" {% if state and state.project.id == p.id %}selected{% endif %}>
-                {{ p.name }}{% if p.is_archived %} (Archived){% endif %}
-              </option>
-              {% endfor %}
-            </select>
-            {% if selected_shop_id %}<input type="hidden" name="shop_id" value="{{ selected_shop_id }}">{% endif %}
-            {% if active_tab %}<input type="hidden" name="tab" value="{{ active_tab }}">{% endif %}
-          </form>
-          {% else %}
-          <span class="text-xs font-semibold text-slate-700">No Project BOQ created yet.</span>
-          {% endif %}
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none, shop_id=selected_shop_id, tab='project_details', new_project='1') }}"
-             class="rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-sm font-semibold text-blue-900 hover:bg-blue-100 transition">
-            + New Project
-          </a>
-        </div>
-      </div>
-      {% endif %}
-
       {% if not schema_ready %}
       <div id="pboq-migration-notice" class="rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
-        <p class="font-bold">Project BOQ database tables are pending migration.</p>
-        <p class="mt-1">Standard BOQ and all existing ProTrade operations remain fully operational. Apply additive migration <code>protrade_project_boq_025</code> to enable Project BOQ workspaces.</p>
+        <p class="font-bold">BOQ project tables are pending migration.</p>
+        <p class="mt-1">Existing ProTrade operations remain fully operational. Apply additive migration <code>protrade_project_boq_025</code> to enable the unified BOQ workspace.</p>
       </div>
       {% else %}
 
-      <!-- Clean 6-Tab Project BOQ Hub Navigation (Single Row, Pastel AIT Styling) -->
-      {% set pid = state.project.id if state else none %}
+      <!-- Main BOQ Hub Menu: New Project | Project Register -->
+      <nav aria-label="Bill of Quantities" id="boq-main-nav" class="grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-slate-200 pb-4">
+        {% set main_tabs = [
+          ('new_project', 'New Project', '#f0f9ff', '#7dd3fc'),
+          ('project_register', 'Project Register', '#f0fdfa', '#5eead4'),
+        ] %}
+        {% for key, label, bg, border in main_tabs %}
+        <a href="{{ url_for('mechanic_bp.project_boq_hub', shop_id=selected_shop_id, tab=key) }}"
+           {% if active_tab == key %}aria-current="page"{% endif %}
+           class="inline-flex items-center justify-center rounded-lg border px-4 py-3 text-sm font-semibold text-slate-900 transition hover:opacity-90"
+           style="background-color:{{ bg }};border-color:{{ border }};min-height:48px;{% if active_tab == key %}box-shadow:inset 0 -3px #1e293b;{% endif %}">
+          {{ label }}
+        </a>
+        {% endfor %}
+      </nav>
+
+      <!-- Single Active Working Area on Main Hub (clean initially & after Close) -->
+      {% if active_tab == 'new_project' %}
+        {% include 'program_mechanic/project_boq/_main_new_project.html' %}
+      {% elif active_tab == 'project_register' %}
+        {% include 'program_mechanic/project_boq/_main_project_register.html' %}
+      {% else %}
+        <div id="boq-main-clean-hub" class="rounded-xl border border-slate-200 bg-slate-50/70 p-6 text-center space-y-2">
+          <p class="text-sm font-semibold text-slate-900">Select <strong>New Project</strong> to start a new BOQ or <strong>Project Register</strong> to reopen a saved project.</p>
+          <p class="text-xs text-slate-700">Prepare detailed measurement-linked costing, direct quantity-and-rate items, or direct lump-sum items within one workspace, and select Summary, Detailed, or Internal presentation in Output.</p>
+        </div>
+      {% endif %}
+
+      {% endif %}
+
+      {% else %}
+      <!-- =============================================================== -->
+      <!-- ACTIVE PROJECT HUB (2-Row 6-Button Menu, Single Working Area)   -->
+      <!-- =============================================================== -->
+      <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
+        <div>
+          <h1 class="text-2xl font-bold text-slate-900">BOQ — {{ state.project.name }}</h1>
+          <p class="mt-0.5 text-sm text-slate-700">
+            {% if selected_shop %}
+              Active Shop: <strong class="text-slate-900">{{ selected_shop.business_name }}</strong> &middot;
+            {% elif state.project.business_name %}
+              Business: <strong class="text-slate-900">{{ state.project.business_name }}</strong> &middot;
+            {% endif %}
+            Currency: <strong>{{ state.project.currency_code }} ({{ state.project.currency_symbol }})</strong>
+            &middot; Current Total: <strong class="text-emerald-900">{{ state.project.currency_symbol }}{{ state.summaries.project_total_cost_display }}</strong>
+            {% if state.project.is_archived %}
+              <span class="ml-2 rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">Archived</span>
+            {% endif %}
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <a id="boq-project-back-btn" href="{{ url_for('mechanic_bp.project_boq_hub', shop_id=selected_shop_id) }}"
+             class="rounded-lg bg-slate-100 border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200 transition">Back</a>
+        </div>
+      </div>
+
+      <!-- Active Project Two-Row Main Menu (6 Clear Pastel Actions) -->
+      {% set pid = state.project.id %}
       {% set cid = selected_component.id if selected_component else none %}
-      <nav aria-label="Project BOQ" id="project-boq-nav" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 border-b border-slate-200 pb-4">
-        {% set pboq_tabs = [
-          ('project_details', 'Project Details', '#f0f9ff', '#7dd3fc'),
+      <nav aria-label="Active Project BOQ" id="project-boq-nav" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 border-b border-slate-200 pb-4">
+        {% set project_tabs = [
+          ('project_info', 'Project Information', '#f0f9ff', '#7dd3fc'),
+          ('structure', 'Project Structure', '#eef2ff', '#a5b4fc'),
           ('measurements', 'Measurements', '#f0fdfa', '#5eead4'),
           ('activities', 'Activities', '#fefce8', '#fde047'),
           ('costing', 'Costing', '#fff7ed', '#fdba74'),
-          ('summary', 'Summary', '#f5f3ff', '#c4b5fd'),
           ('output', 'Output', '#ecfdf5', '#6ee7b7'),
         ] %}
-        {% for key, label, bg, border in pboq_tabs %}
-        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=pid, shop_id=selected_shop_id, tab=key, component_id=cid) }}"
+        {% for key, label, bg, border in project_tabs %}
+        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=pid, shop_id=selected_shop_id, tab=key, component_id=cid if key in ('measurements', 'activities', 'costing') else none) }}"
            {% if active_tab == key %}aria-current="page"{% endif %}
-           class="inline-flex items-center justify-center rounded-lg border px-3 py-3 text-sm font-semibold text-slate-900 transition hover:opacity-90"
-           style="background-color:{{ bg }};border-color:{{ border }};min-height:46px;{% if active_tab == key %}box-shadow:inset 0 -3px #1e293b;{% endif %}">
+           class="inline-flex items-center justify-center rounded-lg border px-4 py-3 text-sm font-semibold text-slate-900 transition hover:opacity-90"
+           style="background-color:{{ bg }};border-color:{{ border }};min-height:48px;{% if active_tab == key %}box-shadow:inset 0 -3px #1e293b;{% endif %}">
           {{ label }}
         </a>
         {% endfor %}
       </nav>
 
       <!-- Single Active Working Area (Only ONE workspace open at a time) -->
-      {% if active_tab == 'project_details' %}
-        {% include 'program_mechanic/project_boq/_tab_project_details.html' %}
+      {% if active_tab == 'project_info' %}
+        {% include 'program_mechanic/project_boq/_tab_project_info.html' %}
+      {% elif active_tab == 'structure' %}
+        {% include 'program_mechanic/project_boq/_tab_structure.html' %}
       {% elif active_tab == 'measurements' %}
         {% include 'program_mechanic/project_boq/_tab_measurements.html' %}
       {% elif active_tab == 'activities' %}
@@ -106,9 +131,8 @@
       {% elif active_tab == 'output' %}
         {% include 'program_mechanic/project_boq/_tab_output.html' %}
       {% else %}
-        <!-- Clean Hub Overview (shown initially and after clicking Close) -->
+        <!-- Clean Active Project Hub (shown initially and after clicking Close) -->
         <div id="pboq-clean-hub" class="space-y-4">
-          {% if state %}
           <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
               <div class="text-xs font-semibold uppercase tracking-wide text-slate-600">Blocks / Levels</div>
@@ -119,37 +143,25 @@
               <div class="mt-1 text-xl font-bold text-slate-950">{{ state.components|length }}</div>
             </div>
             <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <div class="text-xs font-semibold uppercase tracking-wide text-slate-600">Measurement Rows</div>
+              <div class="text-xs font-semibold uppercase tracking-wide text-slate-600">Measurements</div>
               <div class="mt-1 text-xl font-bold text-slate-950">{{ state.measurements|length }}</div>
             </div>
             <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-              <div class="text-xs font-semibold uppercase tracking-wide text-emerald-900">Estimated Project Cost</div>
+              <div class="text-xs font-semibold uppercase tracking-wide text-emerald-900">Estimated Total</div>
               <div class="mt-1 text-xl font-bold text-emerald-950">{{ state.project.currency_symbol }}{{ state.summaries.project_total_cost_display }}</div>
             </div>
             <div class="rounded-xl border {% if state.summaries.project_incomplete_count > 0 %}border-amber-300 bg-amber-50{% else %}border-slate-200 bg-slate-50{% endif %} p-4">
-              <div class="text-xs font-semibold uppercase tracking-wide text-slate-700">Incomplete / Unpriced</div>
+              <div class="text-xs font-semibold uppercase tracking-wide text-slate-700">Incomplete Items</div>
               <div class="mt-1 text-xl font-bold {% if state.summaries.project_incomplete_count > 0 %}text-amber-900{% else %}text-slate-900{% endif %}">{{ state.summaries.project_incomplete_count }}</div>
             </div>
           </div>
           <p class="text-sm text-slate-700">
-            Select any workspace above (<strong>Project Details</strong>, <strong>Measurements</strong>, <strong>Activities</strong>, <strong>Costing</strong>, <strong>Summary</strong>, or <strong>Output</strong>) to work freely in any order.
+            Measure, cost and consolidate: select any workspace above to work freely in any order. Use <strong>Costing</strong> directly for simple quantities or lump sums, or add <strong>Project Structure</strong> and <strong>Measurements</strong> for detailed construction costing.
           </p>
-          {% else %}
-          <div class="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center space-y-3">
-            <h2 class="text-lg font-bold text-slate-900">Start Your First Project BOQ</h2>
-            <p class="text-sm text-slate-700 max-w-xl mx-auto">
-              Define any project hierarchy (blocks, levels, components, or simple standalone works), capture measurements once in a spreadsheet, link activities and rates, and consolidate costs automatically.
-            </p>
-            <a href="{{ url_for('mechanic_bp.project_boq_hub', tab='project_details', new_project='1') }}"
-               class="inline-flex items-center rounded-lg bg-slate-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-900 transition">
-              Create Project BOQ
-            </a>
-          </div>
-          {% endif %}
         </div>
       {% endif %}
-
       {% endif %}
+
     </div>
   </div>
 </div>
@@ -172,5 +184,18 @@
       try { ev.target.select(); } catch (e) {}
     }
   });
+  (function () {
+    let dirty = false;
+    document.querySelectorAll('form[method="POST"]').forEach(function (f) {
+      f.addEventListener('input', function () { dirty = true; });
+      f.addEventListener('change', function () { dirty = true; });
+      f.addEventListener('submit', function () { dirty = false; });
+    });
+    window.addEventListener('beforeunload', function (e) {
+      if (!dirty) return;
+      e.preventDefault();
+      e.returnValue = '';
+    });
+  })();
 </script>
 {% endblock %}

@@ -486,13 +486,21 @@ def evaluate_cost_item(
         eh = fmt_dim(Decimal(str(item["extra_height_m"]))) if item.get("extra_height_m") is not None else "meas. H"
         formula_parts.append(f"{el} × {ew} × {eh}")
     else:
-        formula_parts.append("Manual entry")
+        if activity_row.get("activity_code") == "DIRECT-COMPONENT-LUMPSUM":
+            formula_parts.append("Direct component lump sum")
+        elif str(item.get("unit") or "").strip().lower() == "sum" and computed_qty == ONE:
+            formula_parts.append("Direct lump sum")
+        else:
+            formula_parts.append("Direct quantity × rate")
 
     linked_ref = "All component measurements"
     if meas_id is not None and int(meas_id) in measurements_by_id:
         linked_ref = f"Ref: {measurements_by_id[int(meas_id)]['reference']}"
     elif mode == "manual":
-        linked_ref = "Independent (manual)"
+        if activity_row.get("activity_code") == "DIRECT-COMPONENT-LUMPSUM":
+            linked_ref = "Direct component lump sum"
+        else:
+            linked_ref = "Independent (direct)"
 
     mat_spec = (item.get("material_spec") or activity_row.get("material_group") or "").strip()
 
@@ -501,6 +509,7 @@ def evaluate_cost_item(
         "activity_name": activity_row["activity_name"],
         "activity_code": activity_row["activity_code"],
         "activity_category": activity_row["category"],
+        "is_component_lump_sum": activity_row.get("activity_code") == "DIRECT-COMPONENT-LUMPSUM",
         "material_spec_effective": mat_spec,
         "linked_ref_label": linked_ref,
         "formula_label": " · ".join(formula_parts),
@@ -523,12 +532,24 @@ def evaluate_cost_item(
 # Full Project State Loader & 7-Level Consolidator
 # ---------------------------------------------------------------------------
 
+DIRECT_COMPONENT_LUMPSUM_CODE = "DIRECT-COMPONENT-LUMPSUM"
 
-def list_user_projects(user_id: int, *, include_archived: bool = False, session=None) -> List[Dict[str, Any]]:
+
+def list_user_projects(
+    user_id: int,
+    *,
+    include_archived: bool = False,
+    shop_id: Optional[int] = None,
+    session=None,
+) -> List[Dict[str, Any]]:
     sess = session or db.session
     if not project_boq_schema_ready(sess):
         return []
     arch_sql = "" if include_archived else "AND COALESCE(p.is_archived, FALSE) = FALSE"
+    shop_sql = "AND (p.shop_id = :sid OR p.shop_id IS NULL)" if shop_id is not None else ""
+    params: Dict[str, Any] = {"uid": int(user_id)}
+    if shop_id is not None:
+        params["sid"] = int(shop_id)
     rows = sess.execute(
         text(f"""
             SELECT p.id, p.user_id, p.business_id, p.shop_id, p.debtor_id,
@@ -537,12 +558,84 @@ def list_user_projects(user_id: int, *, include_archived: bool = False, session=
                    s.business_name AS shop_name
               FROM protrade_project_boq p
               LEFT JOIN mech_shops s ON s.id = p.shop_id AND s.user_id = p.user_id
-             WHERE p.user_id = :uid {arch_sql}
+             WHERE p.user_id = :uid {arch_sql} {shop_sql}
              ORDER BY p.updated_at DESC, p.id DESC
         """),
-        {"uid": int(user_id)},
+        params,
     ).mappings().all()
     return [dict(r) for r in rows]
+
+
+def list_user_projects_with_totals(
+    user_id: int,
+    *,
+    include_archived: bool = False,
+    shop_id: Optional[int] = None,
+    session=None,
+) -> List[Dict[str, Any]]:
+    """Return saved BOQ projects with dynamically calculated live total costs for the Project Register."""
+    sess = session or db.session
+    base_rows = list_user_projects(user_id, include_archived=include_archived, shop_id=shop_id, session=sess)
+    enriched: List[Dict[str, Any]] = []
+    for row in base_rows:
+        st = compute_project_state(int(row["id"]), int(user_id), session=sess)
+        if st:
+            row["currency_code"] = st["project"]["currency_code"]
+            row["currency_symbol"] = st["project"]["currency_symbol"]
+            row["business_name"] = st["project"].get("business_name") or row.get("shop_name") or ""
+            row["total_cost_2dp"] = st["summaries"]["project_total_cost_2dp"]
+            row["total_cost_display"] = st["summaries"]["project_total_cost_display"]
+            row["incomplete_count"] = st["summaries"]["project_incomplete_count"]
+            row["component_count"] = len(st["components"])
+        else:
+            row["currency_symbol"] = currency_symbol_for(row.get("currency_code") or "ZAR")
+            row["business_name"] = row.get("shop_name") or ""
+            row["total_cost_2dp"] = Decimal("0.00")
+            row["total_cost_display"] = "0.00"
+            row["incomplete_count"] = 0
+            row["component_count"] = 0
+        row["status_label"] = "Archived" if row.get("is_archived") else "Active"
+        enriched.append(row)
+    return enriched
+
+
+def list_historical_standard_boq_quotes(
+    user_id: int,
+    *,
+    shop_id: Optional[int] = None,
+    session=None,
+) -> List[Dict[str, Any]]:
+    """Read-only listing of preserved historical Standard BOQ quotations (never deletes or converts)."""
+    sess = session or db.session
+    try:
+        with sess.begin_nested():
+            if sess.execute(text("SELECT to_regclass('protrade_boq_quotes')")).scalar() is None:
+                return []
+            shop_sql = "AND q.shop_id = :sid" if shop_id is not None else ""
+            params: Dict[str, Any] = {"uid": int(user_id)}
+            if shop_id is not None:
+                params["sid"] = int(shop_id)
+            rows = sess.execute(
+                text(f"""
+                    SELECT q.id, q.shop_id, q.debtor_id, q.trade, q.quote_number,
+                           q.client_name, q.grand_total, q.created_at,
+                           s.business_name AS shop_name
+                      FROM protrade_boq_quotes q
+                      JOIN mech_shops s ON s.id = q.shop_id AND s.user_id = q.user_id
+                     WHERE q.user_id = :uid AND lower(COALESCE(q.trade, '')) = 'boq' {shop_sql}
+                     ORDER BY q.created_at DESC, q.id DESC
+                     LIMIT 50
+                """),
+                params,
+            ).mappings().all()
+        out: List[Dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["grand_total_display"] = fmt_money(Decimal(str(d.get("grand_total") or "0")))
+            out.append(d)
+        return out
+    except Exception:
+        return []
 
 
 def compute_project_state(project_id: int, user_id: int, session=None) -> Optional[Dict[str, Any]]:

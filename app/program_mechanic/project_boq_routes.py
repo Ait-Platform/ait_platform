@@ -27,6 +27,7 @@ from sqlalchemy import text
 
 from app.extensions import db
 from app.program_mechanic.project_boq import (
+    DIRECT_COMPONENT_LUMPSUM_CODE,
     ONE,
     PRESENTATION_MODES,
     REPORT_TYPES,
@@ -36,7 +37,9 @@ from app.program_mechanic.project_boq import (
     build_selective_report,
     compute_project_state,
     issue_project_boq_snapshot,
+    list_historical_standard_boq_quotes,
     list_user_projects,
+    list_user_projects_with_totals,
     load_issued_snapshot,
     load_shop_price_list_options,
     parse_decimal,
@@ -60,7 +63,9 @@ from app.program_mechanic.pt_pricing import (
     resolve_pt_local_currency,
 )
 
-VALID_TABS = frozenset({"project_details", "measurements", "activities", "costing", "summary", "output"})
+MAIN_HUB_TABS = frozenset({"new_project", "project_register"})
+PROJECT_HUB_TABS = frozenset({"project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
+STRUCTURE_SUBTABS = frozenset({"add_block", "add_level", "add_component", "register"})
 
 
 def _pboq_signer() -> URLSafeTimedSerializer:
@@ -159,27 +164,55 @@ def register_project_boq_routes(bp) -> None:
             )
 
         include_archived = request.args.get("show_archived") == "1"
-        projects = list_user_projects(uid, include_archived=include_archived, session=db.session)
-
         project_id = _int_arg("project_id")
-        if project_id is None and projects:
-            if selected_shop_id is not None:
-                matching = next((p for p in projects if p.get("shop_id") == selected_shop_id), None)
-                project_id = int(matching["id"]) if matching else int(projects[0]["id"])
-            else:
-                project_id = int(projects[0]["id"])
+        if request.args.get("project_id") not in (None, "") and project_id is None:
+            abort(404)
 
         state = None
         if project_id is not None:
             state = compute_project_state(project_id, uid, session=db.session)
             if state is None:
                 abort(404)
-            if selected_shop_id is None and state["project"].get("shop_id") in shops_by_id:
-                selected_shop_id = int(state["project"]["shop_id"])
-                selected_shop = shops_by_id.get(selected_shop_id)
+            project_shop_id = state["project"].get("shop_id")
+            if explicit_shop_id is not None and project_shop_id is not None and explicit_shop_id != project_shop_id:
+                abort(404)
+            # Saved project identity takes precedence over a stale dashboard session.
+            selected_shop_id = int(project_shop_id) if project_shop_id in shops_by_id else None
+            selected_shop = shops_by_id.get(selected_shop_id)
+            if selected_shop_id is not None:
+                session["active_shop_id"] = selected_shop_id
 
         raw_tab = (request.args.get("tab") or "").strip().lower()
-        active_tab = raw_tab if raw_tab in VALID_TABS else ""
+        raw_sub = (request.args.get("sub") or "").strip().lower()
+
+        project_register_rows = []
+        historical_boq_quotes = []
+        active_sub = ""
+
+        if state is None:
+            # Main BOQ Hub (New Project | Project Register; clean hub initially)
+            if raw_tab == "project_details" and request.args.get("new_project") == "1":
+                raw_tab = "new_project"
+            active_tab = raw_tab if raw_tab in MAIN_HUB_TABS else ""
+            if active_tab == "project_register":
+                project_register_rows = list_user_projects_with_totals(
+                    uid,
+                    include_archived=include_archived,
+                    shop_id=selected_shop_id,
+                    session=db.session,
+                )
+                historical_boq_quotes = list_historical_standard_boq_quotes(
+                    uid,
+                    shop_id=selected_shop_id,
+                    session=db.session,
+                )
+        else:
+            # Active Project Hub (Project Information | Project Structure | Measurements / Activities | Costing | Output)
+            if raw_tab == "project_details":
+                raw_tab = "project_info"
+            active_tab = raw_tab if raw_tab in PROJECT_HUB_TABS else ""
+            if active_tab == "structure":
+                active_sub = raw_sub if raw_sub in STRUCTURE_SUBTABS else ""
 
         selected_component = None
         component_id = _int_arg("component_id")
@@ -248,10 +281,12 @@ def register_project_boq_routes(bp) -> None:
         return render_template(
             "program_mechanic/project_boq/hub.html",
             schema_ready=True,
-            projects=projects,
+            projects=project_register_rows,
+            historical_boq_quotes=historical_boq_quotes,
             include_archived=include_archived,
             state=state,
             active_tab=active_tab,
+            active_sub=active_sub,
             selected_component=selected_component,
             suggested_activities=suggested_activities,
             full_catalogue=full_catalogue,
@@ -360,8 +395,8 @@ def register_project_boq_routes(bp) -> None:
             ).scalar_one()
         )
         db.session.commit()
-        flash(f"Project BOQ '{name}' created.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=pid, tab="project_details"))
+        flash(f"Project '{name}' created.", "success")
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=pid, shop_id=shop_id))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/update", methods=["POST"], endpoint="project_boq_update")
     @login_required
@@ -382,12 +417,12 @@ def register_project_boq_routes(bp) -> None:
             )
             db.session.commit()
             flash("Project BOQ archived." if action == "archive" else "Project BOQ restored.", "success")
-            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_details", show_archived="1" if action == "archive" else None))
+            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_info", show_archived="1" if action == "archive" else None))
 
         name = (request.form.get("name") or "").strip()
         if not name:
             flash("Project name cannot be empty.", "error")
-            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_details"))
+            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_info"))
 
         shop_id = _int_arg("shop_id")
         business_id = _int_arg("business_id")
@@ -433,8 +468,8 @@ def register_project_boq_routes(bp) -> None:
             },
         )
         db.session.commit()
-        flash("Project details updated.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_details"))
+        flash("Project information updated.", "success")
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_info"))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/nodes/add", methods=["POST"], endpoint="project_boq_node_add")
     @login_required
@@ -446,7 +481,7 @@ def register_project_boq_routes(bp) -> None:
         name = (request.form.get("name") or "").strip()
         if node_type not in ("block", "level", "component") or not name:
             flash("Enter a valid element type and name.", "error")
-            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_details"))
+            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="structure", sub=f"add_{node_type}" if node_type in ("block", "level", "component") else "add_block"))
 
         parent_id = _int_arg("parent_id")
         if parent_id is not None:
@@ -461,10 +496,10 @@ def register_project_boq_routes(bp) -> None:
                 parent_id = None
             elif node_type == "level" and prow["node_type"] != "block":
                 flash("Levels must be placed under a Block.", "error")
-                return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_details"))
+                return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="structure", sub="add_level"))
             elif node_type == "component" and prow["node_type"] not in ("block", "level"):
                 flash("Components may be placed directly under the project, a Block, or a Level.", "error")
-                return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_details"))
+                return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="structure", sub="add_component"))
 
         max_sort = int(
             db.session.execute(
@@ -499,14 +534,16 @@ def register_project_boq_routes(bp) -> None:
         )
         db.session.commit()
         flash(f"{node_type.title()} '{name}' added.", "success")
-        next_tab = (request.form.get("next_tab") or "project_details").strip()
-        if next_tab not in VALID_TABS:
-            next_tab = "project_details"
+        next_tab = (request.form.get("next_tab") or "structure").strip()
+        if next_tab not in PROJECT_HUB_TABS:
+            next_tab = "structure"
+        next_sub = "register" if next_tab == "structure" else None
         return redirect(
             url_for(
                 "mechanic_bp.project_boq_hub",
                 project_id=project_id,
                 tab=next_tab,
+                sub=next_sub,
                 component_id=nid if node_type == "component" else None,
             )
         )
@@ -520,7 +557,7 @@ def register_project_boq_routes(bp) -> None:
         name = (request.form.get("name") or "").strip()
         if not name:
             flash("Name cannot be empty.", "error")
-            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_details"))
+            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="structure", sub="register"))
         updated = db.session.execute(
             text("""
                 UPDATE protrade_project_node
@@ -543,7 +580,7 @@ def register_project_boq_routes(bp) -> None:
             abort(404)
         db.session.commit()
         flash(f"Updated '{name}'.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_details"))
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="structure", sub="register"))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/nodes/<int:node_id>/delete", methods=["POST"], endpoint="project_boq_node_delete")
     @login_required
@@ -559,7 +596,7 @@ def register_project_boq_routes(bp) -> None:
             abort(404)
         db.session.commit()
         flash("Hierarchy element removed.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_details"))
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="structure", sub="register"))
 
     # ------------------------------------------------------------------
     # Measurements Spreadsheet Save & Delete
@@ -751,6 +788,12 @@ def register_project_boq_routes(bp) -> None:
                 {"pid": project_id, "cid": component_id, "uid": uid},
             ).all()
         }
+        if DIRECT_COMPONENT_LUMPSUM_CODE in existing_codes:
+            flash(
+                "This component currently uses a direct component lump sum. Remove the lump sum before adding detailed activities to prevent double-counting.",
+                "warning",
+            )
+            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
         max_sort = int(
             db.session.execute(
                 text("SELECT COALESCE(MAX(sort_order), 0) FROM protrade_project_activity WHERE project_id = :pid AND component_id = :cid"),
@@ -979,6 +1022,218 @@ def register_project_boq_routes(bp) -> None:
         flash("Costing schedule saved and consolidated totals updated.", "success")
         return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
 
+    @bp.route("/mechanic/project-boq/<int:project_id>/costing/direct-add", methods=["POST"], endpoint="project_boq_costing_direct_add")
+    @login_required
+    def project_boq_costing_direct_add(project_id: int):
+        """Add direct quantity-and-rate or lump-sum costing without compulsory measurements/blocks/levels.
+
+        Enforces strict server-side anti-double-counting between component-level lump sums
+        and detailed costing items on the same component.
+        """
+        uid = int(current_user.id)
+        if not _owned_project(project_id, uid):
+            abort(404)
+
+        entry_type = (request.form.get("entry_type") or "qty_rate").strip().lower()
+        if entry_type not in ("qty_rate", "item_lump_sum", "component_lump_sum"):
+            entry_type = "qty_rate"
+
+        component_id = _int_arg("component_id")
+        new_section_name = (request.form.get("new_section_name") or "").strip()[:160]
+        item_name = (request.form.get("item_name") or "").strip()[:160]
+
+        if component_id is not None:
+            comp_row = db.session.execute(
+                text("SELECT id, name FROM protrade_project_node WHERE id = :cid AND project_id = :pid AND user_id = :uid AND node_type = 'component'"),
+                {"cid": component_id, "pid": project_id, "uid": uid},
+            ).mappings().first()
+            if not comp_row:
+                abort(404)
+            comp_name = comp_row["name"]
+        elif new_section_name:
+            # Reuse existing direct component with the exact same name if present, else create one cleanly
+            existing_comp = db.session.execute(
+                text("""
+                    SELECT id, name FROM protrade_project_node
+                     WHERE project_id = :pid AND user_id = :uid AND node_type = 'component'
+                       AND parent_id IS NULL AND lower(name) = lower(:name)
+                     LIMIT 1
+                """),
+                {"pid": project_id, "uid": uid, "name": new_section_name},
+            ).mappings().first()
+            if existing_comp:
+                component_id = int(existing_comp["id"])
+                comp_name = existing_comp["name"]
+            else:
+                max_node_sort = int(
+                    db.session.execute(
+                        text("SELECT COALESCE(MAX(sort_order), 0) FROM protrade_project_node WHERE project_id = :pid"),
+                        {"pid": project_id},
+                    ).scalar()
+                    or 0
+                )
+                component_id = int(
+                    db.session.execute(
+                        text("""
+                            INSERT INTO protrade_project_node (
+                                project_id, user_id, parent_id, node_type, name, sort_order
+                            )
+                            VALUES (:pid, :uid, NULL, 'component', :name, :ord)
+                            RETURNING id
+                        """),
+                        {"pid": project_id, "uid": uid, "name": new_section_name, "ord": max_node_sort + 10},
+                    ).scalar_one()
+                )
+                comp_name = new_section_name
+        else:
+            flash("Select an existing component or enter a section / component name.", "error")
+            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing"))
+
+        if entry_type == "component_lump_sum":
+            item_name = item_name or comp_name
+        if not item_name:
+            flash("Enter a work item description.", "error")
+            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+
+        # Anti-double-counting checks on this component
+        existing_items = db.session.execute(
+            text("""
+                SELECT ci.id, a.activity_code, a.activity_name, ci.description
+                  FROM protrade_project_cost_item ci
+                  JOIN protrade_project_activity a ON a.id = ci.activity_id
+                 WHERE ci.project_id = :pid AND ci.component_id = :cid AND ci.user_id = :uid
+            """),
+            {"pid": project_id, "cid": component_id, "uid": uid},
+        ).mappings().all()
+
+        has_comp_lumpsum = any(r["activity_code"] == DIRECT_COMPONENT_LUMPSUM_CODE for r in existing_items)
+        has_detailed_items = any(r["activity_code"] != DIRECT_COMPONENT_LUMPSUM_CODE for r in existing_items)
+
+        if entry_type == "component_lump_sum" and (has_detailed_items or has_comp_lumpsum):
+            flash(
+                f"Cannot add a component lump sum to '{comp_name}' while existing costing items are present. "
+                f"Remove existing items first or add a separate work item to prevent double-counting.",
+                "warning",
+            )
+            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+
+        if entry_type != "component_lump_sum" and has_comp_lumpsum:
+            flash(
+                f"'{comp_name}' currently uses a direct component lump sum. Remove the lump sum before adding individual items to prevent double-counting.",
+                "warning",
+            )
+            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+
+        # Prevent duplicate direct item with the exact same name on the same component
+        needle = item_name.strip().lower()
+        if any(
+            (r["activity_name"] or "").strip().lower() == needle
+            or (r["description"] or "").strip().lower() == needle
+            for r in existing_items
+        ):
+            flash(
+                f"An item named '{item_name}' already exists under '{comp_name}'. Edit the existing line instead of adding a duplicate.",
+                "warning",
+            )
+            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+
+        if entry_type in ("item_lump_sum", "component_lump_sum"):
+            qty_val = ONE
+            unit_val = "Sum"
+            rate_mode = "combined"
+            lump_amount = parse_decimal(request.form.get("lump_sum_amount") or request.form.get("combined_rate"))
+            if lump_amount is None:
+                flash("Enter a valid lump-sum amount.", "error")
+                return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+            combined_rate = lump_amount
+            material_rate = None
+            labour_rate = None
+        else:
+            qty_val = parse_decimal(request.form.get("manual_quantity"), allow_zero=False)
+            if qty_val is None:
+                flash("Enter a valid quantity greater than zero.", "error")
+                return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+            unit_val = (request.form.get("unit") or "Each").strip()[:32]
+            rate_mode = (request.form.get("rate_mode") or "combined").strip()
+            if rate_mode not in ("combined", "split"):
+                rate_mode = "combined"
+            combined_rate = parse_decimal(request.form.get("combined_rate"))
+            material_rate = parse_decimal(request.form.get("material_rate"))
+            labour_rate = parse_decimal(request.form.get("labour_rate"))
+
+        max_act_sort = int(
+            db.session.execute(
+                text("SELECT COALESCE(MAX(sort_order), 0) FROM protrade_project_activity WHERE project_id = :pid AND component_id = :cid"),
+                {"pid": project_id, "cid": component_id},
+            ).scalar()
+            or 0
+        )
+        act_code = (
+            DIRECT_COMPONENT_LUMPSUM_CODE
+            if entry_type == "component_lump_sum"
+            else f"DIRECT-{secrets.token_hex(4).upper()}"
+        )
+        mat_spec = (request.form.get("material_spec") or "").strip()[:160] or None
+        pl_src = (request.form.get("price_list_source") or "").strip()[:80] or None
+
+        aid = int(
+            db.session.execute(
+                text("""
+                    INSERT INTO protrade_project_activity (
+                        project_id, component_id, user_id, activity_code, activity_name,
+                        category, material_group, unit, is_custom, sort_order
+                    )
+                    VALUES (:pid, :cid, :uid, :code, :name, 'general', :mat, :unit, TRUE, :ord)
+                    RETURNING id
+                """),
+                {
+                    "pid": project_id,
+                    "cid": component_id,
+                    "uid": uid,
+                    "code": act_code,
+                    "name": item_name,
+                    "mat": mat_spec,
+                    "unit": unit_val,
+                    "ord": max_act_sort + 10,
+                },
+            ).scalar_one()
+        )
+        db.session.execute(
+            text("""
+                INSERT INTO protrade_project_cost_item (
+                    project_id, component_id, activity_id, user_id, description, unit,
+                    quantity_mode, manual_quantity, rate_mode, combined_rate,
+                    material_rate, labour_rate, price_list_source, material_spec
+                )
+                VALUES (
+                    :pid, :cid, :aid, :uid, :desc, :unit,
+                    'manual', :mq, :rmode, :cr, :mr, :lr, :pls, :mspec
+                )
+            """),
+            {
+                "pid": project_id,
+                "cid": component_id,
+                "aid": aid,
+                "uid": uid,
+                "desc": item_name,
+                "unit": unit_val,
+                "mq": qty_val,
+                "rmode": rate_mode,
+                "cr": combined_rate,
+                "mr": material_rate,
+                "lr": labour_rate,
+                "pls": pl_src,
+                "mspec": mat_spec,
+            },
+        )
+        db.session.execute(
+            text("UPDATE protrade_project_boq SET updated_at = CURRENT_TIMESTAMP WHERE id = :pid AND user_id = :uid"),
+            {"pid": project_id, "uid": uid},
+        )
+        db.session.commit()
+        flash(f"Direct costing item '{item_name}' added to '{comp_name}'.", "success")
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+
     @bp.route("/mechanic/project-boq/<int:project_id>/costing/<int:item_id>/delete", methods=["POST"], endpoint="project_boq_costing_delete")
     @login_required
     def project_boq_costing_delete(project_id: int, item_id: int):
@@ -986,7 +1241,12 @@ def register_project_boq_routes(bp) -> None:
         if not _owned_project(project_id, uid):
             abort(404)
         row = db.session.execute(
-            text("SELECT id, component_id FROM protrade_project_cost_item WHERE id = :iid AND project_id = :pid AND user_id = :uid"),
+            text("""
+                SELECT ci.id, ci.component_id, ci.activity_id, a.activity_code
+                  FROM protrade_project_cost_item ci
+                  JOIN protrade_project_activity a ON a.id = ci.activity_id
+                 WHERE ci.id = :iid AND ci.project_id = :pid AND ci.user_id = :uid
+            """),
             {"iid": item_id, "pid": project_id, "uid": uid},
         ).mappings().first()
         if not row:
@@ -996,6 +1256,11 @@ def register_project_boq_routes(bp) -> None:
             text("DELETE FROM protrade_project_cost_item WHERE id = :iid AND project_id = :pid AND user_id = :uid"),
             {"iid": item_id, "pid": project_id, "uid": uid},
         )
+        if str(row["activity_code"] or "").startswith("DIRECT-"):
+            db.session.execute(
+                text("DELETE FROM protrade_project_activity WHERE id = :aid AND project_id = :pid AND user_id = :uid"),
+                {"aid": int(row["activity_id"]), "pid": project_id, "uid": uid},
+            )
         db.session.commit()
         flash("Costing line deleted.", "success")
         return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=cid))

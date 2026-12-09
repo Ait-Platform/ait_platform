@@ -20,14 +20,77 @@
         </select>
       </form>
       {% endif %}
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none) }}"
+      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none, shop_id=selected_shop_id) }}"
          class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>
     </div>
   </div>
 
+  {% if state %}
+  <!-- Direct Quantity & Rate or Direct Lump-Sum Entry (No Compulsory Structure / Measurements) -->
+  <form id="pboq-direct-cost-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_direct_add', project_id=state.project.id) }}"
+        class="rounded-xl border border-blue-200 bg-white p-4 space-y-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="text-sm font-bold text-slate-900">Quick Direct Costing (Quantity &times; Rate or Lump Sum)</h3>
+        <p class="text-xs text-slate-700">Capture straightforward items directly without measurements. Component-level lump sums cannot overlap detailed items on the same component.</p>
+      </div>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
+      <div>
+        <label class="block text-[11px] font-bold uppercase text-slate-700 mb-1">Entry Type</label>
+        <select name="entry_type" class="pboq-input w-full rounded-lg px-2.5 py-1.5 text-xs font-semibold">
+          <option value="qty_rate">Quantity &times; Rate</option>
+          <option value="item_lump_sum">Direct Item Lump Sum</option>
+          <option value="component_lump_sum">Component Lump Sum</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-bold uppercase text-slate-700 mb-1">Section / Component</label>
+        {% if state.components %}
+        <select name="component_id" class="pboq-input w-full rounded-lg px-2.5 py-1.5 text-xs">
+          <option value="">New section (enter below)</option>
+          {% for comp in state.components %}
+          <option value="{{ comp.id }}" {% if selected_component and selected_component.id == comp.id %}selected{% endif %}>{{ comp.short_path }}</option>
+          {% endfor %}
+        </select>
+        {% endif %}
+        <input name="new_section_name" maxlength="160" placeholder="Or new section e.g. Painting"
+               class="pboq-input w-full rounded-lg px-2.5 py-1.5 text-xs {% if state.components %}mt-1{% endif %}">
+      </div>
+      <div>
+        <label class="block text-[11px] font-bold uppercase text-slate-700 mb-1">Work Item Description *</label>
+        <input name="item_name" maxlength="160" placeholder="e.g. Exterior painting"
+               class="pboq-input w-full rounded-lg px-2.5 py-1.5 text-xs">
+      </div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-slate-700 mb-1">Unit</label>
+          <select name="unit" class="pboq-input w-full rounded-lg px-2 py-1.5 text-xs">
+            {% for u in units %}<option value="{{ u }}">{{ u }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-slate-700 mb-1">Qty</label>
+          <input name="manual_quantity" type="number" step="any" min="0" value="1"
+                 class="pboq-input w-full rounded-lg px-2 py-1.5 text-right text-xs">
+        </div>
+      </div>
+      <div>
+        <label class="block text-[11px] font-bold uppercase text-slate-700 mb-1">Rate / Lump Sum ({{ state.project.currency_symbol }})</label>
+        <input name="combined_rate" type="number" step="0.01" min="0" placeholder="0.00"
+               class="pboq-input w-full rounded-lg px-2.5 py-1.5 text-right text-xs font-semibold">
+      </div>
+      <div>
+        <button type="submit" class="w-full rounded-lg bg-slate-800 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-900">Add Direct Item</button>
+      </div>
+    </div>
+  </form>
+  {% endif %}
+
   {% if not state or not selected_component %}
-  <div class="rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-700">
-    Add a component in <strong>Project Details</strong> first.
+  <div class="rounded-lg border border-slate-200 bg-white p-5 text-center text-sm text-slate-700">
+    Use <strong>Quick Direct Costing</strong> above to capture items immediately, or add components in <strong>Project Structure</strong> for detailed measurement-linked costing.
   </div>
   {% else %}
   {% set comp_meas = state.measurements_by_component.get(selected_component.id, []) %}
@@ -189,13 +252,13 @@
       </table>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
+      <div class="flex flex-wrap items-center gap-2">
         <button type="submit" class="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition">Save Costing</button>
-        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='activities', component_id=selected_component.id) }}" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-950">+ Add Activity</a>
-        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800">Close</a>
+        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='activities', component_id=selected_component.id) }}" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-950">+ Add Activity</a>
+        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='output') }}" class="text-xs font-semibold text-blue-800 underline ml-2">Go to Output &rarr;</a>
       </div>
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='summary') }}" class="text-xs font-semibold text-blue-800 underline">View Consolidated Summary &rarr;</a>
+      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100">Close</a>
     </div>
   </form>
 

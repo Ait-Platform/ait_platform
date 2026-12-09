@@ -703,17 +703,19 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         self.assertIn("Level 1", fnd["breadcrumb"])
         self.assertIn("Foundation", fnd["breadcrumb"])
 
-        # Dashboard renders distinct Standard BOQ | Project BOQ bar
+        # Dashboard renders single unified BOQ entry bar (no separate Standard BOQ vs Project BOQ split)
         dash_resp = self.client.get(f"/mechanic/dashboard?shop_id={self.shop10_id}")
         self.assertEqual(dash_resp.status_code, 200)
-        self.assertIn(b"Standard BOQ", dash_resp.data)
-        self.assertIn(b"Project BOQ", dash_resp.data)
+        self.assertIn(b"Bill of Quantities (BOQ)", dash_resp.data)
+        self.assertIn(b'id="boq-open-btn"', dash_resp.data)
         self.assertIn(b"/mechanic/project-boq", dash_resp.data)
+        self.assertNotIn(b'id="boq-enter-standard"', dash_resp.data)
+        self.assertNotIn(b'id="boq-enter-project"', dash_resp.data)
 
-        # Hub renders clear Project BOQ heading + all 6 workspace tabs WITHOUT redundant BOQ mode switcher
+        # Active Project Hub renders clear heading + 6 two-row workspace tabs WITHOUT redundant mode switcher
         hub_clean = self.client.get(f"/mechanic/project-boq?project_id={pid}")
         self.assertEqual(hub_clean.status_code, 200)
-        for label in (b"ProTrade \xe2\x80\x94 Project BOQ", b"Project Details", b"Measurements", b"Activities", b"Costing", b"Summary", b"Output"):
+        for label in (b"BOQ \xe2\x80\x94 Almond", b"Project Information", b"Project Structure", b"Measurements", b"Activities", b"Costing", b"Output"):
             self.assertIn(label, hub_clean.data)
         self.assertNotIn(b"protrade-boq-mode-switcher", hub_clean.data)
         self.assertIn(b"Measure, cost and consolidate", hub_clean.data)
@@ -1548,36 +1550,38 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         self.assertEqual(dash.status_code, 200)
         body = dash.get_data(as_text=True)
 
-        # Placement order: Shop Setup bar -> Bill of Quantities (BOQ) block -> Client Register table
+        # Placement order: Shop Setup bar -> Unified Bill of Quantities (BOQ) bar -> Client Register table
         idx_setup = body.index('id="protrade-shop-setup-bar"')
         idx_boq = body.index('id="protrade-boq-mode-bar"')
         idx_register = body.index('id="client-register-table"')
         self.assertLess(idx_setup, idx_boq)
         self.assertLess(idx_boq, idx_register)
 
-        # Exact approved explanations for Standard BOQ and Project BOQ
-        self.assertIn("Simple costing — enter quantities and rates directly.", body)
-        self.assertIn("Detailed costing — enter measurements and calculate quantities and costs automatically.", body)
-
-        # Both BOQ buttons preserve the selected shop context
-        self.assertIn(f'href="/mechanic/shop/{boq_shop_id}/debtors"', body)
+        # Single unified BOQ entry button preserves the selected shop context (NO upfront Standard vs Project split)
+        self.assertIn('id="boq-open-btn"', body)
         self.assertIn(f'href="/mechanic/project-boq?shop_id={boq_shop_id}"', body)
+        self.assertNotIn('id="boq-enter-standard"', body)
+        self.assertNotIn('id="boq-enter-project"', body)
 
-        # Standard BOQ workspace opens with clear Standard BOQ heading & NO redundant Project BOQ button
+        # Existing Debtor Register workspace remains accessible & preserves BOQ context
         std_resp = self.client.get(f"/mechanic/shop/{boq_shop_id}/debtors")
         self.assertEqual(std_resp.status_code, 200)
         std_html = std_resp.get_data(as_text=True)
-        self.assertIn("Standard BOQ", std_html)
+        self.assertIn("Almond BOQ Shop", std_html)
         self.assertNotIn("protrade-boq-mode-switcher", std_html)
 
-        # Project BOQ workspace opens with preserved shop context, clear heading, Back to Dashboard, & NO redundant Standard BOQ switcher
+        # Main BOQ Hub opens clean with preserved shop context, New Project | Project Register menu, Back -> Dashboard
         pboq_resp = self.client.get(f"/mechanic/project-boq?shop_id={boq_shop_id}")
         self.assertEqual(pboq_resp.status_code, 200)
         pboq_html = pboq_resp.get_data(as_text=True)
-        self.assertIn("ProTrade — Project BOQ", pboq_html)
-        self.assertIn("Almond BOQ Shop", pboq_html)
+        self.assertIn("Bill of Quantities (BOQ)", pboq_html)
+        self.assertIn("Active Shop: <strong class=\"text-slate-900\">Almond BOQ Shop</strong>", pboq_html)
+        self.assertIn("New Project", pboq_html)
+        self.assertIn("Project Register", pboq_html)
+        self.assertIn('id="boq-main-clean-hub"', pboq_html)
+        self.assertNotIn('id="workspace-new-project"', pboq_html)
+        self.assertNotIn('id="workspace-project-register"', pboq_html)
         self.assertNotIn("protrade-boq-mode-switcher", pboq_html)
-        self.assertNotIn(">Standard BOQ<", pboq_html)
         self.assertIn(f"/mechanic/dashboard?shop_id={boq_shop_id}", pboq_html)
 
         # Foreign shop_id rejected with 404 (isolation)
@@ -1822,6 +1826,241 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         # Wallet balance untouched (0 token deductions; all commercial switches OFF)
         bal = db.session.execute(text("SELECT balance FROM ait_token_wallet WHERE user_id = 10")).scalar_one()
         self.assertEqual(Decimal(str(bal)), Decimal("100.00"))
+
+    # ------------------------------------------------------------------
+    # 10. Unified Main Hub, Project Register, Structure Sub-Workspaces, Direct/Lump-Sum Costing,
+    #     Combined Simple+Detailed Costing, Anti-Double-Counting & Historical BOQ Records
+    # ------------------------------------------------------------------
+
+    def test_10_unified_boq_hub_structure_direct_costing_antidouble_and_historical_records(self):
+        from app.extensions import db
+        from app.program_mechanic.project_boq import build_selective_report, compute_project_state
+
+        self._apply_migration("protrade_project_boq_025.py", "mig_025", "upgrade")
+        self._login(10)
+
+        # Create a BOQ shop + a preserved historical Standard BOQ quotation row
+        boq_shop_id = int(
+            db.session.execute(
+                text(
+                    """
+                    INSERT INTO mech_shops (user_id, trade, business_name, business_id, onboarding_status, currency)
+                    VALUES (10, 'boq', 'Almond', :bid, 'active', 'ZAR')
+                    RETURNING id
+                    """
+                ),
+                {"bid": self.biz10_id},
+            ).scalar_one()
+        )
+        db.session.execute(
+            text(
+                """
+                CREATE TEMP TABLE IF NOT EXISTS protrade_boq_quotes (
+                    id serial PRIMARY KEY,
+                    user_id integer NOT NULL REFERENCES "user"(id),
+                    shop_id integer NOT NULL REFERENCES mech_shops(id),
+                    debtor_id integer,
+                    trade varchar(50) NOT NULL DEFAULT 'boq',
+                    quote_number varchar(50) NOT NULL,
+                    client_name varchar(150) NOT NULL,
+                    grand_total numeric(14,2) NOT NULL DEFAULT 0.00,
+                    created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO protrade_boq_quotes (user_id, shop_id, trade, quote_number, client_name, grand_total)
+                VALUES (10, :sid, 'boq', 'BOQ-HIST-001', 'Legacy Contractor', 4500.00);
+                """
+            ),
+            {"sid": boq_shop_id},
+        )
+        db.session.commit()
+
+        # 1. Main BOQ Hub -> New Project opens ONLY #workspace-new-project
+        np_resp = self.client.get(f"/mechanic/project-boq?shop_id={boq_shop_id}&tab=new_project")
+        self.assertEqual(np_resp.status_code, 200)
+        np_html = np_resp.get_data(as_text=True)
+        self.assertIn('id="workspace-new-project"', np_html)
+        self.assertNotIn('id="workspace-project-register"', np_html)
+
+        # Create 'Almond' -> opens Active Project Hub directly
+        create_resp = self.client.post(
+            "/mechanic/project-boq/projects/create",
+            data={
+                "name": "Almond",
+                "project_code": "ALM-100",
+                "location": "Centurion",
+                "shop_id": str(boq_shop_id),
+                "currency_code": "ZAR",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(create_resp.status_code, 302)
+        pid = int(
+            db.session.execute(
+                text("SELECT id FROM protrade_project_boq WHERE user_id = 10 AND name = 'Almond' ORDER BY id DESC LIMIT 1")
+            ).scalar_one()
+        )
+        self.assertIn(f"project_id={pid}", create_resp.headers["Location"])
+
+        # Active Project Hub: clean hub, Back -> Main BOQ Hub, 2-row 6-button menu
+        act_hub = self.client.get(f"/mechanic/project-boq?project_id={pid}&shop_id={boq_shop_id}")
+        self.assertEqual(act_hub.status_code, 200)
+        act_html = act_hub.get_data(as_text=True)
+        self.assertIn("BOQ — Almond", act_html)
+        self.assertIn('id="pboq-clean-hub"', act_html)
+        self.assertIn(f'id="boq-project-back-btn" href="/mechanic/project-boq?shop_id={boq_shop_id}"', act_html)
+        for label in ("Project Information", "Project Structure", "Measurements", "Activities", "Costing", "Output"):
+            self.assertIn(label, act_html)
+
+        # Saved project context overrides a stale same-user shop session; explicit mismatch is rejected.
+        with self.client.session_transaction() as sess:
+            sess["active_shop_id"] = self.shop10_id
+        restored = self.client.get(f"/mechanic/project-boq?project_id={pid}")
+        self.assertIn(f"shop_id={boq_shop_id}".encode(), restored.data)
+        with self.client.session_transaction() as sess:
+            self.assertEqual(sess["active_shop_id"], boq_shop_id)
+        self.assertEqual(self.client.get(f"/mechanic/project-boq?project_id={pid}&shop_id={self.shop10_id}").status_code, 404)
+
+        # 2. Project Information opens ONLY #workspace-project-info
+        pi_resp = self.client.get(f"/mechanic/project-boq?project_id={pid}&shop_id={boq_shop_id}&tab=project_info")
+        self.assertEqual(pi_resp.status_code, 200)
+        pi_html = pi_resp.get_data(as_text=True)
+        self.assertIn('id="workspace-project-info"', pi_html)
+        self.assertNotIn('id="workspace-structure"', pi_html)
+
+        # 3. Project Structure secondary menu: Add Block | Add Level | Add Component | Show Register (ONE open at a time)
+        sb = self.client.get(f"/mechanic/project-boq?project_id={pid}&tab=structure&sub=add_block").get_data(as_text=True)
+        self.assertIn('id="pboq-form-add-block"', sb)
+        self.assertNotIn('id="pboq-form-add-level"', sb)
+        self.assertNotIn('id="pboq-form-add-component"', sb)
+        self.assertNotIn('id="pboq-hierarchy-tree"', sb)  # Never shown beneath capture form!
+
+        # Add Block A (ABCDE), Block B, Level LGF + Ground Floor, Components Foundations + Retaining Walls
+        self.client.post(f"/mechanic/project-boq/{pid}/nodes/add", data={"node_type": "block", "name": "Block A", "shape_reference": "ABCDE"})
+        self.client.post(f"/mechanic/project-boq/{pid}/nodes/add", data={"node_type": "block", "name": "Block B"})
+        blk_a = int(db.session.execute(text("SELECT id FROM protrade_project_node WHERE project_id = :p AND name = 'Block A'"), {"p": pid}).scalar_one())
+
+        sl = self.client.get(f"/mechanic/project-boq?project_id={pid}&tab=structure&sub=add_level").get_data(as_text=True)
+        self.assertIn('id="pboq-form-add-level"', sl)
+        self.assertNotIn('id="pboq-hierarchy-tree"', sl)
+
+        self.client.post(f"/mechanic/project-boq/{pid}/nodes/add", data={"node_type": "level", "parent_id": str(blk_a), "name": "LGF"})
+        self.client.post(f"/mechanic/project-boq/{pid}/nodes/add", data={"node_type": "level", "parent_id": str(blk_a), "name": "Ground Floor"})
+        lgf = int(db.session.execute(text("SELECT id FROM protrade_project_node WHERE project_id = :p AND name = 'LGF'"), {"p": pid}).scalar_one())
+
+        sc = self.client.get(f"/mechanic/project-boq?project_id={pid}&tab=structure&sub=add_component").get_data(as_text=True)
+        self.assertIn('id="pboq-form-add-component"', sc)
+        self.assertNotIn('id="pboq-hierarchy-tree"', sc)
+
+        self.client.post(f"/mechanic/project-boq/{pid}/nodes/add", data={"node_type": "component", "parent_id": str(lgf), "name": "Foundations", "component_category": "foundation"})
+        self.client.post(f"/mechanic/project-boq/{pid}/nodes/add", data={"node_type": "component", "parent_id": str(lgf), "name": "Retaining Walls", "component_category": "retaining_wall"})
+        fnd_id = int(db.session.execute(text("SELECT id FROM protrade_project_node WHERE project_id = :p AND name = 'Foundations'"), {"p": pid}).scalar_one())
+
+        # Show Register displays full Almond hierarchy on demand
+        sr = self.client.get(f"/mechanic/project-boq?project_id={pid}&tab=structure&sub=register").get_data(as_text=True)
+        self.assertIn('id="pboq-hierarchy-tree"', sr)
+        for node_lbl in ("Block A", "ABCDE", "LGF", "Foundations", "Retaining Walls", "Ground Floor", "Block B"):
+            self.assertIn(node_lbl, sr)
+
+        # 4. Combined Simple + Detailed Costing within the SAME project:
+        #    (a) Detailed measurement-based Foundations = R900.00 (Concrete R350 + Excavation R150 + Reinforcement R150 + Formwork R100 + Labour R150)
+        self.client.post(
+            f"/mechanic/project-boq/{pid}/measurements/save",
+            data={
+                "component_id": str(fnd_id),
+                "row_id[]": [""], "reference[]": ["F1"], "quantity[]": ["1"],
+                "length_m[]": ["10"], "width_m[]": ["1"], "height_depth_m[]": ["0.10"],
+                "direct_area_m2[]": [""], "direct_volume_m3[]": [""],
+            },
+        )
+        f1_id = int(db.session.execute(text("SELECT id FROM protrade_project_measurement WHERE component_id = :c"), {"c": fnd_id}).scalar_one())
+        self.client.post(f"/mechanic/project-boq/{pid}/activities/add", data={"component_id": str(fnd_id), "activity_code[]": ["FND-003", "FND-011", "FND-012", "FND-014", "FND-019"]})
+        ci = self._cost_items_by_activity_code(fnd_id)
+        self._save_cost_items(pid, fnd_id, [
+            {"id": ci["FND-003"], "measurement_id": f1_id, "description": "Excavation", "unit": "m³", "quantity_mode": "activity_dimensions", "extra_width_m": "1", "extra_height_m": "0.15", "rate_mode": "combined", "combined_rate": "100"},
+            {"id": ci["FND-011"], "measurement_id": f1_id, "description": "Concrete", "unit": "m³", "quantity_mode": "volume", "rate_mode": "split", "material_rate": "220", "labour_rate": "130"},
+            {"id": ci["FND-012"], "measurement_id": f1_id, "description": "Reinforcement", "unit": "kg", "quantity_mode": "volume_allowance", "allowance_factor": "10", "rate_mode": "combined", "combined_rate": "15"},
+            {"id": ci["FND-014"], "measurement_id": f1_id, "description": "Formwork", "unit": "m²", "quantity_mode": "surface_sides", "sides_count": "2", "rate_mode": "combined", "combined_rate": "50"},
+            {"id": ci["FND-019"], "measurement_id": "", "description": "Labour", "unit": "Days", "quantity_mode": "manual", "manual_quantity": "1", "rate_mode": "combined", "combined_rate": "150"},
+        ])
+
+        #    (b) Direct Quantity × Rate without measurements (Painting: 20 m² × R45 = R900.00)
+        self.client.post(
+            f"/mechanic/project-boq/{pid}/costing/direct-add",
+            data={"entry_type": "qty_rate", "new_section_name": "Painting", "item_name": "Exterior painting", "unit": "m²", "manual_quantity": "20", "combined_rate": "45"},
+        )
+        #    (c) Direct Component Lump Sum without measurements (Gate Motor = R1,200.00)
+        self.client.post(
+            f"/mechanic/project-boq/{pid}/costing/direct-add",
+            data={"entry_type": "component_lump_sum", "new_section_name": "Gate Motor", "item_name": "Gate Motor Supply & Install", "combined_rate": "1200"},
+        )
+        gate_cid = int(db.session.execute(text("SELECT id FROM protrade_project_node WHERE project_id = :p AND name = 'Gate Motor'"), {"p": pid}).scalar_one())
+
+        # 5. Anti-Double-Counting Protections:
+        #    (a) Cannot add a component lump sum to Foundations (already has detailed items totaling R900)
+        dbl1 = self.client.post(
+            f"/mechanic/project-boq/{pid}/costing/direct-add",
+            data={"entry_type": "component_lump_sum", "component_id": str(fnd_id), "item_name": "Foundations Lump Sum", "combined_rate": "900"},
+            follow_redirects=True,
+        )
+        self.assertIn(b"prevent double-counting", dbl1.data)
+
+        #    (b) Cannot add detailed activities to Gate Motor (already has a component lump sum)
+        dbl2 = self.client.post(
+            f"/mechanic/project-boq/{pid}/activities/add",
+            data={"component_id": str(gate_cid), "activity_code[]": ["ELC-001"]},
+            follow_redirects=True,
+        )
+        self.assertIn(b"prevent double-counting", dbl2.data)
+
+        #    (c) Cannot add duplicate direct item with identical name on Painting
+        paint_cid = int(db.session.execute(text("SELECT id FROM protrade_project_node WHERE project_id = :p AND name = 'Painting'"), {"p": pid}).scalar_one())
+        dbl3 = self.client.post(
+            f"/mechanic/project-boq/{pid}/costing/direct-add",
+            data={"entry_type": "qty_rate", "component_id": str(paint_cid), "item_name": "Exterior painting", "unit": "m²", "manual_quantity": "10", "combined_rate": "45"},
+            follow_redirects=True,
+        )
+        self.assertIn(b"already exists", dbl3.data)
+
+        # Verify Combined Project Total = 900 + 900 + 1,200 = R3,000.00 (ZERO double-counting!)
+        combined_state = compute_project_state(pid, 10, session=db.session)
+        self.assertEqual(combined_state["summaries"]["project_total_cost_2dp"], Decimal("3000.00"))
+
+        # Summary BOQ automatically shows Foundations R900.00, Painting R900.00, Gate Motor R1,200.00 -> Total R3,000.00
+        sum_rep = build_selective_report(combined_state, report_type="detailed_boq", scope_type="project", presentation="summary_client")
+        det_rep = build_selective_report(combined_state, report_type="detailed_boq", scope_type="project", presentation="detailed_client")
+        int_rep = build_selective_report(combined_state, report_type="detailed_boq", scope_type="project", presentation="internal_working")
+        for rep in (sum_rep, det_rep, int_rep):
+            self.assertEqual(Decimal(rep["totals"]["cost_2dp"]), Decimal("3000.00"))
+        sum_map = {r["description"]: r["amount"] for r in sum_rep["client_summary_rows"]}
+        self.assertEqual(sum_map["Foundations"], "900.00")
+        self.assertEqual(sum_map["Painting"], "900.00")
+        self.assertEqual(sum_map["Gate Motor"], "1,200.00")
+
+        # 6. Simulate leaving BOQ / re-signing in -> Project Register reopens saved Almond with live R3,000.00 total
+        #    AND exposes preserved Historical Standard BOQ quotation (BOQ-HIST-001) read-only
+        self.client = self.app.test_client()
+        self._login(10)
+        reg_resp = self.client.get(f"/mechanic/project-boq?shop_id={boq_shop_id}&tab=project_register")
+        self.assertEqual(reg_resp.status_code, 200)
+        reg_html = reg_resp.get_data(as_text=True)
+        self.assertIn('id="boq-project-register-table"', reg_html)
+        self.assertIn("Almond", reg_html)
+        self.assertIn("ALM-100", reg_html)
+        self.assertIn("Centurion", reg_html)
+        self.assertIn("3,000.00", reg_html)
+        self.assertIn("Active", reg_html)
+        self.assertIn(f"project_id={pid}", reg_html)
+        # Historical Standard BOQ quotation preserved and accessible
+        self.assertIn('id="boq-historical-standard-register"', reg_html)
+        self.assertIn("BOQ-HIST-001", reg_html)
+        self.assertIn("Legacy Contractor", reg_html)
+        self.assertIn("4,500.00", reg_html)
+
+        # User 30 cannot see User 10's saved project or historical quote in Project Register
+        self._login(30)
+        foreign_reg = self.client.get(f"/mechanic/project-boq?shop_id={self.shop30_id}&tab=project_register").get_data(as_text=True)
+        self.assertNotIn("Almond", foreign_reg)
+        self.assertNotIn("BOQ-HIST-001", foreign_reg)
 
 
 if __name__ == "__main__":

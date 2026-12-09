@@ -21,14 +21,14 @@
         </select>
       </form>
       {% endif %}
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none) }}"
+      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none, shop_id=selected_shop_id) }}"
          class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>
     </div>
   </div>
 
   {% if not state or not selected_component %}
   <div class="rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-700">
-    Add at least one component in <strong>Project Details</strong> before capturing measurements.
+    Add at least one component in <strong>Project Structure</strong> before capturing measurements.
   </div>
   {% else %}
   {% set comp_meas = state.measurements_by_component.get(selected_component.id, []) %}

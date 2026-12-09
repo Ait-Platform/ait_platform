@@ -564,6 +564,56 @@ class ProTradeOutputTests(unittest.TestCase):
         for table,rows in before.items():self.assertEqual(self.conn.exec_driver_sql(f'SELECT * FROM {table} ORDER BY id').all(),rows)
         self.assertEqual(base.ProTradeOutputEmail.query.count(),0)
 
+    def test_standard_boq_r900_presentations_reconcile_and_protect_internal_rates(self):
+        boq_shop=self.shop(name='Almond BOQ',trade='boq',status='active')
+        debtor=self.contact(boq_shop,'Client Alpha','alpha@example.com')
+        quote=base.ProTradeBoqQuote(
+            user_id=1,shop_id=boq_shop.id,client_id=debtor.reference_id,debtor_id=debtor.id,trade='boq',quote_number='BOQ-900',
+            client_name=debtor.name,client_phone=debtor.phone,client_email=debtor.email,client_address=debtor.address,
+            items=[
+                dict(source_item_id=1,section='Foundations',trade='foundations',code='FND-01',description='Excavation',unit='m³',quantity='1.5',material_rate='0.00',labour_rate='100.00',total='150.00'),
+                dict(source_item_id=2,section='Foundations',trade='foundations',code='FND-02',description='Concrete',unit='m³',quantity='1',material_rate='220.00',labour_rate='130.00',total='350.00'),
+                dict(source_item_id=3,section='Foundations',trade='foundations',code='FND-03',description='Reinforcement',unit='kg',quantity='10',material_rate='10.00',labour_rate='5.00',total='150.00'),
+                dict(source_item_id=4,section='Foundations',trade='foundations',code='FND-04',description='Formwork',unit='m²',quantity='2',material_rate='30.00',labour_rate='20.00',total='100.00'),
+                dict(source_item_id=5,section='Foundations',trade='foundations',code='FND-05',description='Labour',unit='Days',quantity='1',material_rate='0.00',labour_rate='150.00',total='150.00'),
+            ],
+            grand_total=Decimal('900.00'),
+        )
+        self.db_session.add(quote);self.db_session.commit()
+        sel=f'quote:boq-{quote.id}'
+
+        # 1. Summary BOQ — Client Presentation: lump sum Foundations 900.00, no material/labour rates or line items
+        r_sum=self.client.get('/mechanic/output',query_string=dict(shop_id=boq_shop.id,selection=sel,presentation='summary_client',preview='1'))
+        self.assertEqual(r_sum.status_code,200)
+        doc_sum=html.fromstring(r_sum.data).get_element_by_id('protrade-output-document').text_content()
+        self.assertIn('Summary BOQ',doc_sum);self.assertIn('Foundations',doc_sum);self.assertIn('900.00',doc_sum)
+        for hidden in ('Material R/unit','Labour R/unit','220.00','130.00','FND-01','Excavation','INTERNAL WORKING COPY'):
+            self.assertNotIn(hidden,doc_sum)
+
+        # 2. Detailed BOQ — Client Presentation: 5 activities + combined client rates totaling 900.00, no material/labour split
+        r_det=self.client.get('/mechanic/output',query_string=dict(shop_id=boq_shop.id,selection=sel,presentation='detailed_client',preview='1'))
+        self.assertEqual(r_det.status_code,200)
+        doc_det=html.fromstring(r_det.data).get_element_by_id('protrade-output-document').text_content()
+        self.assertIn('Detailed BOQ',doc_det)
+        for expected in ('Excavation','150.00','Concrete','350.00','Reinforcement','Formwork','100.00','Labour','900.00'):
+            self.assertIn(expected,doc_det)
+        for hidden in ('Material R/unit','Labour R/unit','220.00','130.00','INTERNAL WORKING COPY'):
+            self.assertNotIn(hidden,doc_det)
+
+        # 3. Internal Working Copy: clearly labelled + exposes full Material R/unit and Labour R/unit breakdown totaling 900.00
+        r_int=self.client.get('/mechanic/output',query_string=dict(shop_id=boq_shop.id,selection=sel,presentation='internal_working',preview='1'))
+        self.assertEqual(r_int.status_code,200)
+        doc_int=html.fromstring(r_int.get_data(as_text=True)).get_element_by_id('protrade-output-document').text_content()
+        self.assertIn('INTERNAL WORKING COPY — NOT FOR CLIENT DISTRIBUTION',doc_int)
+        self.assertIn('Material R/unit',doc_int);self.assertIn('Labour R/unit',doc_int)
+        self.assertIn('220.00',doc_int);self.assertIn('130.00',doc_int);self.assertIn('900.00',doc_int)
+
+        # Tampering presentation between preview token and PDF request is rejected (400)
+        sum_fields=self.fields(r_sum)
+        self.assertEqual(sum_fields.get('presentation'),'summary_client')
+        tampered=self.client.get('/mechanic/output',query_string=dict(sum_fields,presentation='internal_working',format='pdf'))
+        self.assertEqual(tampered.status_code,400)
+
 
 if __name__=='__main__':
     unittest.main(verbosity=2)

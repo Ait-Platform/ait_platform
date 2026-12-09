@@ -1,5 +1,6 @@
 <section id="protrade-output-document">
   {% set is_invoice = document.title|lower in ['invoice','tax invoice','vat invoice'] %}
+  {% if document.internal_banner %}<div id="protrade-internal-working-banner" style="border:2px solid #dc2626;background:#fef2f2;color:#991b1b;padding:8px 12px;margin-bottom:12px;font-weight:700;font-size:12px;letter-spacing:0.04em;text-transform:uppercase;">{{ document.internal_banner }}</div>{% endif %}
   <header><h1>{{ issuer.name }}</h1><p>{{ issuer.address }}<br>{{ issuer.phone }}{% if issuer.phone and issuer.email %} &middot; {% endif %}{{ issuer.email }}</p>{% if issuer.tax_number %}<p>{{ 'VAT registration' if issuer.vat_registered else 'Tax reference' }}: {{ issuer.tax_number }}</p>{% endif %}</header>
   <h2>{{ document.title }}</h2><p><strong>Reference:</strong> {{ document.reference }}{% if document.date %}<br><strong>Date:</strong> {{ document.date }}{% endif %}</p>
   {% if document.recipient %}<div class="report-recipient"><strong>{{ document.recipient.name }}</strong><br>{{ document.recipient.address }}<br>{{ document.recipient.phone }}{% if document.recipient.phone and document.recipient.email %} &middot; {% endif %}{{ document.recipient.email }}{% if document.recipient.vat_number %}<br>Recipient VAT: {{ document.recipient.vat_number }}{% endif %}</div>{% endif %}

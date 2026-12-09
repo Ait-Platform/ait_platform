@@ -155,9 +155,21 @@ class ProTradeProjectBoqTests(unittest.TestCase):
                 )
                 db.session.execute(text(f'ALTER TABLE pg_temp."{clone_tbl}" ADD PRIMARY KEY (id)'))
             if clone_tbl == "debtor":
-                db.session.execute(
-                    text('ALTER TABLE pg_temp."debtor" ADD COLUMN IF NOT EXISTS shop_id integer')
-                )
+                for col_ddl in (
+                    "shop_id integer",
+                    "bank_account_id integer",
+                    "sender_profile_id integer",
+                    "slug_reference varchar(50)",
+                    "reference_id integer",
+                    "identity_debtor_id integer",
+                    "opening_balance integer DEFAULT 0",
+                    "apply_interest boolean DEFAULT false",
+                    "interest_rate double precision DEFAULT 0.0",
+                    "is_active boolean DEFAULT true",
+                ):
+                    db.session.execute(
+                        text(f'ALTER TABLE pg_temp."debtor" ADD COLUMN IF NOT EXISTS {col_ddl}')
+                    )
 
         for ddl in (
             """CREATE TEMP TABLE "user" (
@@ -698,11 +710,12 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         self.assertIn(b"Project BOQ", dash_resp.data)
         self.assertIn(b"/mechanic/project-boq", dash_resp.data)
 
-        # Hub renders Standard BOQ | Project BOQ switcher + all 6 workspace tabs
+        # Hub renders clear Project BOQ heading + all 6 workspace tabs WITHOUT redundant BOQ mode switcher
         hub_clean = self.client.get(f"/mechanic/project-boq?project_id={pid}")
         self.assertEqual(hub_clean.status_code, 200)
-        for label in (b"Standard BOQ", b"Project BOQ", b"Project Details", b"Measurements", b"Activities", b"Costing", b"Summary", b"Output"):
+        for label in (b"ProTrade \xe2\x80\x94 Project BOQ", b"Project Details", b"Measurements", b"Activities", b"Costing", b"Summary", b"Output"):
             self.assertIn(label, hub_clean.data)
+        self.assertNotIn(b"protrade-boq-mode-switcher", hub_clean.data)
         self.assertIn(b"Measure, cost and consolidate", hub_clean.data)
 
         # Simple flat project (no blocks or levels required)
@@ -1504,6 +1517,311 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         self.assertEqual(reverted_port["basic_client_count"], 1)
         self.assertEqual(reverted_port["comprehensive_client_count"], 0)
         self.assertEqual(reverted_port["total_monthly_tokens"], Decimal("50.00"))
+
+    # ------------------------------------------------------------------
+    # 8. BOQ Placement (below Shop Setup, above Client Register), Shop Context & No Redundant Switcher
+    # ------------------------------------------------------------------
+
+    def test_08_boq_placement_shop_context_and_no_redundant_switcher(self):
+        from app.extensions import db
+
+        self._apply_migration("protrade_project_boq_025.py", "mig_025", "upgrade")
+        self._login(10)
+
+        # Create a single BOQ trade shop under User 10's existing business (one shop, two costing methods)
+        boq_shop_id = int(
+            db.session.execute(
+                text(
+                    """
+                    INSERT INTO mech_shops (user_id, trade, business_name, business_id, onboarding_status, currency)
+                    VALUES (10, 'boq', 'Almond BOQ Shop', :bid, 'active', 'ZAR')
+                    RETURNING id
+                    """
+                ),
+                {"bid": self.biz10_id},
+            ).scalar_one()
+        )
+        db.session.commit()
+
+        # Dashboard with BOQ shop selected
+        dash = self.client.get(f"/mechanic/dashboard?shop_id={boq_shop_id}")
+        self.assertEqual(dash.status_code, 200)
+        body = dash.get_data(as_text=True)
+
+        # Placement order: Shop Setup bar -> Bill of Quantities (BOQ) block -> Client Register table
+        idx_setup = body.index('id="protrade-shop-setup-bar"')
+        idx_boq = body.index('id="protrade-boq-mode-bar"')
+        idx_register = body.index('id="client-register-table"')
+        self.assertLess(idx_setup, idx_boq)
+        self.assertLess(idx_boq, idx_register)
+
+        # Exact approved explanations for Standard BOQ and Project BOQ
+        self.assertIn("Simple costing — enter quantities and rates directly.", body)
+        self.assertIn("Detailed costing — enter measurements and calculate quantities and costs automatically.", body)
+
+        # Both BOQ buttons preserve the selected shop context
+        self.assertIn(f'href="/mechanic/shop/{boq_shop_id}/debtors"', body)
+        self.assertIn(f'href="/mechanic/project-boq?shop_id={boq_shop_id}"', body)
+
+        # Standard BOQ workspace opens with clear Standard BOQ heading & NO redundant Project BOQ button
+        std_resp = self.client.get(f"/mechanic/shop/{boq_shop_id}/debtors")
+        self.assertEqual(std_resp.status_code, 200)
+        std_html = std_resp.get_data(as_text=True)
+        self.assertIn("Standard BOQ", std_html)
+        self.assertNotIn("protrade-boq-mode-switcher", std_html)
+
+        # Project BOQ workspace opens with preserved shop context, clear heading, Back to Dashboard, & NO redundant Standard BOQ switcher
+        pboq_resp = self.client.get(f"/mechanic/project-boq?shop_id={boq_shop_id}")
+        self.assertEqual(pboq_resp.status_code, 200)
+        pboq_html = pboq_resp.get_data(as_text=True)
+        self.assertIn("ProTrade — Project BOQ", pboq_html)
+        self.assertIn("Almond BOQ Shop", pboq_html)
+        self.assertNotIn("protrade-boq-mode-switcher", pboq_html)
+        self.assertNotIn(">Standard BOQ<", pboq_html)
+        self.assertIn(f"/mechanic/dashboard?shop_id={boq_shop_id}", pboq_html)
+
+        # Foreign shop_id rejected with 404 (isolation)
+        self.assertEqual(self.client.get(f"/mechanic/project-boq?shop_id={self.shop30_id}").status_code, 404)
+
+    # ------------------------------------------------------------------
+    # 9. Costing Presentations: Illustrative R900 Foundation Reconciliation & Confidentiality
+    # ------------------------------------------------------------------
+
+    def test_09_r900_foundation_presentations_reconcile_and_protect_confidentiality(self):
+        from app.extensions import db
+        from app.program_mechanic.project_boq import build_selective_report, compute_project_state
+
+        self._apply_migration("protrade_project_boq_025.py", "mig_025", "upgrade")
+        self._login(10)
+
+        # Create clean project with Foundations component totaling exactly R900.00:
+        # Excavation R150 + Concrete R350 + Reinforcement R150 + Formwork R100 + Labour R150 = R900.00
+        self.client.post(
+            "/mechanic/project-boq/projects/create",
+            data={
+                "name": "R900 Foundation Verification",
+                "business_id": str(self.biz10_id),
+                "shop_id": str(self.shop10_id),
+                "currency_code": "ZAR",
+            },
+        )
+        pid = int(
+            db.session.execute(
+                text("SELECT id FROM protrade_project_boq WHERE user_id = 10 AND name = 'R900 Foundation Verification'")
+            ).scalar_one()
+        )
+        self.client.post(
+            f"/mechanic/project-boq/{pid}/nodes/add",
+            data={"node_type": "component", "parent_id": "", "name": "Foundations", "component_category": "foundation"},
+        )
+        cid = int(
+            db.session.execute(
+                text("SELECT id FROM protrade_project_node WHERE project_id = :pid AND name = 'Foundations'"),
+                {"pid": pid},
+            ).scalar_one()
+        )
+        # Single measurement row F1: Qty=1, L=10, W=1, H=0.10 -> Area=10 m², Volume=1.00 m³
+        self.client.post(
+            f"/mechanic/project-boq/{pid}/measurements/save",
+            data={
+                "component_id": str(cid),
+                "row_id[]": [""],
+                "reference[]": ["F1-INTERNAL-REF"],
+                "quantity[]": ["1"],
+                "length_m[]": ["10"],
+                "width_m[]": ["1"],
+                "height_depth_m[]": ["0.10"],
+                "direct_area_m2[]": [""],
+                "direct_volume_m3[]": [""],
+            },
+        )
+        mid = int(
+            db.session.execute(
+                text("SELECT id FROM protrade_project_measurement WHERE component_id = :cid AND reference = 'F1-INTERNAL-REF'"),
+                {"cid": cid},
+            ).scalar_one()
+        )
+        # Add 5 foundation activities: Excavation, Concrete, Reinforcement, Formwork, Labour
+        self.client.post(
+            f"/mechanic/project-boq/{pid}/activities/add",
+            data={
+                "component_id": str(cid),
+                "activity_code[]": ["FND-003", "FND-011", "FND-012", "FND-014", "FND-019"],
+            },
+        )
+        ci = self._cost_items_by_activity_code(cid)
+        # Configure split material/labour rates & measurement links totaling exactly R900.00:
+        # 1. Excavation: activity_dimensions (10 * 1 * 0.15 = 1.50 m³) @ 100 = R150.00
+        # 2. Concrete: volume (1.00 m³) @ split Mat 220 + Lab 130 = 350 = R350.00
+        # 3. Reinforcement: volume_allowance (1.00 m³ * 10 kg/m³ = 10 kg) @ 15 = R150.00
+        # 4. Formwork: surface_sides (10 * 0.10 * 2 = 2.00 m²) @ split Mat 30 + Lab 20 = 50 = R100.00
+        # 5. Labour: manual (1 Day) @ 150 = R150.00
+        self._save_cost_items(
+            pid,
+            cid,
+            [
+                {
+                    "id": ci["FND-003"],
+                    "measurement_id": mid,
+                    "description": "Excavation",
+                    "unit": "m³",
+                    "quantity_mode": "activity_dimensions",
+                    "extra_width_m": "1.00",
+                    "extra_height_m": "0.15",
+                    "rate_mode": "combined",
+                    "combined_rate": "100",
+                },
+                {
+                    "id": ci["FND-011"],
+                    "measurement_id": mid,
+                    "description": "Concrete",
+                    "unit": "m³",
+                    "quantity_mode": "volume",
+                    "rate_mode": "split",
+                    "material_rate": "220",
+                    "labour_rate": "130",
+                    "material_spec": "Concrete 25MPa",
+                },
+                {
+                    "id": ci["FND-012"],
+                    "measurement_id": mid,
+                    "description": "Reinforcement",
+                    "unit": "kg",
+                    "quantity_mode": "volume_allowance",
+                    "allowance_factor": "10",
+                    "rate_mode": "combined",
+                    "combined_rate": "15",
+                    "material_spec": "Steel Y12",
+                },
+                {
+                    "id": ci["FND-014"],
+                    "measurement_id": mid,
+                    "description": "Formwork",
+                    "unit": "m²",
+                    "quantity_mode": "surface_sides",
+                    "sides_count": "2",
+                    "rate_mode": "split",
+                    "material_rate": "30",
+                    "labour_rate": "20",
+                },
+                {
+                    "id": ci["FND-019"],
+                    "measurement_id": "",
+                    "description": "Labour",
+                    "unit": "Days",
+                    "quantity_mode": "manual",
+                    "manual_quantity": "1",
+                    "rate_mode": "combined",
+                    "combined_rate": "150",
+                },
+            ],
+        )
+
+        # Build all 3 presentation payloads and confirm EXACT R900.00 reconciliation
+        state = compute_project_state(pid, 10, session=db.session)
+        rep_summary = build_selective_report(state, report_type="detailed_boq", scope_type="project", presentation="summary_client")
+        rep_detailed = build_selective_report(state, report_type="detailed_boq", scope_type="project", presentation="detailed_client")
+        rep_internal = build_selective_report(state, report_type="detailed_boq", scope_type="project", presentation="internal_working")
+
+        for rep in (rep_summary, rep_detailed, rep_internal):
+            self.assertEqual(Decimal(rep["totals"]["cost_2dp"]), Decimal("900.00"))
+
+        # 1) Summary BOQ — Client Presentation: lump-sum Foundations R900.00 ONLY; NO internal details
+        sum_prev = self.client.get(f"/mechanic/project-boq/{pid}/output/preview?report_type=detailed_boq&presentation=summary_client")
+        self.assertEqual(sum_prev.status_code, 200)
+        sum_txt = sum_prev.get_data(as_text=True)
+        self.assertIn("Summary BOQ", sum_txt)
+        self.assertIn("Foundations", sum_txt)
+        self.assertIn("900.00", sum_txt)
+        for forbidden in ("INTERNAL WORKING COPY", "F1-INTERNAL-REF", "Mat 220.00", "Lab 130.00", "Excavation", "Reinforcement", "2 sides"):
+            self.assertNotIn(forbidden, sum_txt)
+
+        sum_pdf = self.client.get(f"/mechanic/project-boq/{pid}/output/pdf?report_type=detailed_boq&presentation=summary_client")
+        self.assertEqual(sum_pdf.status_code, 200)
+        self.assertTrue(sum_pdf.data.startswith(b"%PDF-"))
+        mbox_s = re.search(rb"/MediaBox\s*\[\s*0\s+0\s+([0-9.]+)\s+([0-9.]+)\s*\]", sum_pdf.data)
+        self.assertGreater(float(mbox_s.group(2)), float(mbox_s.group(1)))  # Portrait A4
+
+        # 2) Detailed BOQ — Client Presentation: all 5 activities totaling R900.00; NO material/labour split or measurements
+        det_prev = self.client.get(f"/mechanic/project-boq/{pid}/output/preview?report_type=detailed_boq&presentation=detailed_client")
+        self.assertEqual(det_prev.status_code, 200)
+        det_txt = det_prev.get_data(as_text=True)
+        self.assertIn("Detailed BOQ", det_txt)
+        for expected in ("Excavation", "150.00", "Concrete", "350.00", "Reinforcement", "Formwork", "100.00", "Labour", "900.00"):
+            self.assertIn(expected, det_txt)
+        for forbidden in ("INTERNAL WORKING COPY", "F1-INTERNAL-REF", "Mat 220.00", "Lab 130.00", "Mat 30.00", "Lab 20.00", "Supporting Measurement Schedule"):
+            self.assertNotIn(forbidden, det_txt)
+
+        det_pdf = self.client.get(f"/mechanic/project-boq/{pid}/output/pdf?report_type=detailed_boq&presentation=detailed_client")
+        self.assertEqual(det_pdf.status_code, 200)
+        self.assertTrue(det_pdf.data.startswith(b"%PDF-"))
+
+        # 3) Internal Working Copy: unmistakably labelled + full supporting dimensions, formulas & Mat/Lab breakdown
+        int_prev = self.client.get(f"/mechanic/project-boq/{pid}/output/preview?report_type=detailed_boq&presentation=internal_working")
+        self.assertEqual(int_prev.status_code, 200)
+        int_txt = int_prev.get_data(as_text=True)
+        self.assertIn("INTERNAL WORKING COPY — NOT FOR CLIENT DISTRIBUTION", int_txt)
+        self.assertIn("F1-INTERNAL-REF", int_txt)
+        self.assertIn("Mat 220.00 + Lab 130.00 = 350.00", int_txt)
+        self.assertIn("Supporting Measurement Schedule", int_txt)
+        self.assertIn("900.00", int_txt)
+
+        int_pdf = self.client.get(f"/mechanic/project-boq/{pid}/output/pdf?report_type=detailed_boq&presentation=internal_working")
+        self.assertEqual(int_pdf.status_code, 200)
+        self.assertTrue(int_pdf.data.startswith(b"%PDF-"))
+        mbox_i = re.search(rb"/MediaBox\s*\[\s*0\s+0\s+([0-9.]+)\s+([0-9.]+)\s*\]", int_pdf.data)
+        self.assertGreater(float(mbox_i.group(1)), float(mbox_i.group(2)))  # Landscape A4
+
+        # Email Client Summary BOQ (duplicate-protected)
+        out_tab = self.client.get(f"/mechanic/project-boq?project_id={pid}&tab=output&report_type=detailed_boq&presentation=summary_client")
+        self.assertEqual(out_tab.status_code, 200)
+        tok = re.search(rb'name="email_token"\s+value="([^"]+)"', out_tab.data).group(1).decode("utf-8")
+        with patch("app.utils.mailer.send_standard_report_email", return_value=True) as mock_mail:
+            self.client.post(
+                f"/mechanic/project-boq/{pid}/output/email",
+                data={"to_email": "owner@example.com", "subject": "Foundations Summary BOQ", "message": "Attached.", "email_token": tok},
+            )
+            self.client.post(
+                f"/mechanic/project-boq/{pid}/output/email",
+                data={"to_email": "owner@example.com", "subject": "Foundations Summary BOQ", "message": "Attached.", "email_token": tok},
+            )
+            self.assertEqual(mock_mail.call_count, 1)
+
+        # Issue frozen Summary BOQ snapshot at R900.00, then edit measurement -> issued snapshot stays R900.00!
+        self.client.post(
+            f"/mechanic/project-boq/{pid}/output/issue",
+            data={"report_type": "detailed_boq", "presentation": "summary_client", "scope_type": "project"},
+        )
+        issue_id = int(
+            db.session.execute(
+                text("SELECT id FROM protrade_project_boq_issue WHERE project_id = :pid ORDER BY id DESC LIMIT 1"),
+                {"pid": pid},
+            ).scalar_one()
+        )
+        self.client.post(
+            f"/mechanic/project-boq/{pid}/measurements/save",
+            data={
+                "component_id": str(cid),
+                "row_id[]": [str(mid)],
+                "reference[]": ["F1-INTERNAL-REF"],
+                "quantity[]": ["1"],
+                "length_m[]": ["20"],
+                "width_m[]": ["1"],
+                "height_depth_m[]": ["0.10"],
+                "direct_area_m2[]": [""],
+                "direct_volume_m3[]": [""],
+            },
+        )
+        frozen_prev = self.client.get(f"/mechanic/project-boq/{pid}/output/preview?issue_id={issue_id}")
+        self.assertEqual(frozen_prev.status_code, 200)
+        frozen_txt = frozen_prev.get_data(as_text=True)
+        self.assertIn("900.00", frozen_txt)
+        self.assertIn("Summary BOQ", frozen_txt)
+        self.assertNotIn("F1-INTERNAL-REF", frozen_txt)
+
+        # Wallet balance untouched (0 token deductions; all commercial switches OFF)
+        bal = db.session.execute(text("SELECT balance FROM ait_token_wallet WHERE user_id = 10")).scalar_one()
+        self.assertEqual(Decimal(str(bal)), Decimal("100.00"))
 
 
 if __name__ == "__main__":

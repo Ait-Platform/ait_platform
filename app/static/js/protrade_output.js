@@ -42,6 +42,7 @@
   });
   for(const field of [from,to])field?.addEventListener('change',()=>{month.value='';documents();invalidate();});
   selection?.addEventListener('change',invalidate);
+  document.getElementById('output-presentation')?.addEventListener('change',invalidate);
   document.getElementById('email-debtor')?.addEventListener('change',event=>{
     emailForm.querySelector('[name=to_email]').value=event.target.value ? (event.target.selectedOptions[0]?.dataset.email || '') : emailForm.dataset.defaultRecipient;
   });

@@ -16,6 +16,9 @@
 <label for="output-month" class="text-sm font-semibold">By Month<input id="output-month" name="by_month" type="month" min="1900-01" value="{{ by_month }}" {% if not shop or category=='price_list' %}disabled{% endif %} class="mt-1 block rounded-lg border border-slate-300 px-3 py-2"></label>
 <label for="output-from" class="text-sm font-semibold">Date From<input id="output-from" name="date_from" type="date" min="1900-01-01" value="{{ date_from }}" {% if not shop or category=='price_list' %}disabled{% endif %} class="mt-1 block rounded-lg border border-slate-300 px-3 py-2"></label>
 <label for="output-to" class="text-sm font-semibold">Date To<input id="output-to" name="date_to" type="date" min="1900-01-01" value="{{ date_to }}" {% if not shop or category=='price_list' %}disabled{% endif %} class="mt-1 block rounded-lg border border-slate-300 px-3 py-2"></label>
+{% if shop and shop.trade != 'mechanic' and category == 'quote' and boq_presentation_modes is defined %}
+<label for="output-presentation" class="text-sm font-semibold">Presentation<select id="output-presentation" name="presentation" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2">{% for pcode,plabel in boq_presentation_modes %}<option value="{{ pcode }}" {% if presentation==pcode %}selected{% endif %}>{{ plabel }}</option>{% endfor %}</select></label>
+{% endif %}
 <button id="output-preview-button" name="preview" value="1" class="ml-auto rounded-lg bg-blue-100 px-4 py-2 font-semibold" {% if not choices %}disabled{% endif %}>Preview</button>
 </div>
 <p id="output-period-help" class="text-xs text-slate-600">{% if category=='price_list' %}Price Lists show current configured rates; dates do not apply.{% else %}Filter saved documents by issue date. Saved financial records and statement periods remain unchanged.{% endif %}</p>
@@ -32,6 +35,8 @@
 <form id="output-email-form" data-default-recipient="{{ shop.email or '' }}" method="POST" {% if request.method != 'POST' %}hidden{% endif %} class="output-controls mt-4 rounded-lg border border-slate-200 p-4"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="shop_id" value="{{ shop.id }}"><input type="hidden" name="selection" value="{{ selection }}"><input type="hidden" name="recipient_id" value="{{ recipient_id }}"><input type="hidden" name="preview_token" value="{{ preview_token }}"><input type="hidden" name="action" value="email">
 <input type="hidden" name="confirm_email" value="yes">
 {% for name,value in dict(category=category,by_month=by_month,date_from=date_from,date_to=date_to).items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+{% if presentation %}<input type="hidden" name="presentation" value="{{ presentation }}">{% endif %}
+{% if report_data.document.is_internal %}<p role="alert" class="mb-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-900">Caution: This is an Internal Working Copy containing internal material and labour rate breakdowns. Choose a Client Presentation before emailing to a client.</p>{% endif %}
 {% if report_data.document.kind=='price_list' and debtors %}
 <label for="email-debtor" class="mb-3 block text-sm font-semibold">Registered recipient<select id="email-debtor" name="email_debtor_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2"><option value="">Use shop contact or enter a recipient</option>{% for debtor in debtors %}<option value="{{ debtor.id }}" data-email="{{ debtor.email or '' }}" {% if (request.form.get('email_debtor_id') or recipient_id)==debtor.id|string %}selected{% endif %}>{{ debtor.name }}</option>{% endfor %}</select></label>
 {% endif %}

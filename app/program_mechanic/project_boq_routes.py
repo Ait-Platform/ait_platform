@@ -18,6 +18,7 @@ from flask import (
     render_template,
     request,
     send_file,
+    session,
     url_for,
 )
 from flask_login import current_user, login_required
@@ -27,6 +28,7 @@ from sqlalchemy import text
 from app.extensions import db
 from app.program_mechanic.project_boq import (
     ONE,
+    PRESENTATION_MODES,
     REPORT_TYPES,
     REPORT_TYPE_LABELS,
     SCOPE_TYPES,
@@ -40,6 +42,7 @@ from app.program_mechanic.project_boq import (
     parse_decimal,
     project_boq_schema_ready,
     render_project_boq_pdf,
+    resolve_presentation_mode,
     safe_pdf_filename,
     send_project_boq_email,
 )
@@ -116,8 +119,22 @@ def register_project_boq_routes(bp) -> None:
     def project_boq_hub():
         uid = int(current_user.id)
         shops = _user_shops(uid)
+        shops_by_id = {int(s["id"]): s for s in shops}
         businesses = list_user_businesses(uid, include_archived=False, session=db.session)
-        selected_shop_id = _int_arg("shop_id")
+        explicit_shop_id = _int_arg("shop_id")
+        if request.args.get("shop_id") not in (None, ""):
+            if explicit_shop_id is None or explicit_shop_id not in shops_by_id:
+                abort(404)
+            selected_shop_id = explicit_shop_id
+            session["active_shop_id"] = selected_shop_id
+        else:
+            sess_shop = session.get("active_shop_id")
+            try:
+                sess_shop_id = int(sess_shop) if sess_shop is not None else None
+            except (ValueError, TypeError):
+                sess_shop_id = None
+            selected_shop_id = sess_shop_id if sess_shop_id in shops_by_id else None
+        selected_shop = shops_by_id.get(selected_shop_id) if selected_shop_id is not None else None
         standard_boq_url = _standard_boq_url(shops, selected_shop_id)
 
         if not project_boq_schema_ready(db.session):
@@ -129,6 +146,7 @@ def register_project_boq_routes(bp) -> None:
                 active_tab="",
                 selected_component=None,
                 shops=shops,
+                selected_shop=selected_shop,
                 businesses=businesses,
                 standard_boq_url=standard_boq_url,
                 selected_shop_id=selected_shop_id,
@@ -137,6 +155,7 @@ def register_project_boq_routes(bp) -> None:
                 quantity_modes=QUANTITY_MODE_CHOICES,
                 report_types=REPORT_TYPES,
                 scope_types=SCOPE_TYPES,
+                presentation_modes=PRESENTATION_MODES,
             )
 
         include_archived = request.args.get("show_archived") == "1"
@@ -144,13 +163,20 @@ def register_project_boq_routes(bp) -> None:
 
         project_id = _int_arg("project_id")
         if project_id is None and projects:
-            project_id = int(projects[0]["id"])
+            if selected_shop_id is not None:
+                matching = next((p for p in projects if p.get("shop_id") == selected_shop_id), None)
+                project_id = int(matching["id"]) if matching else int(projects[0]["id"])
+            else:
+                project_id = int(projects[0]["id"])
 
         state = None
         if project_id is not None:
             state = compute_project_state(project_id, uid, session=db.session)
             if state is None:
                 abort(404)
+            if selected_shop_id is None and state["project"].get("shop_id") in shops_by_id:
+                selected_shop_id = int(state["project"]["shop_id"])
+                selected_shop = shops_by_id.get(selected_shop_id)
 
         raw_tab = (request.args.get("tab") or "").strip().lower()
         active_tab = raw_tab if raw_tab in VALID_TABS else ""
@@ -170,6 +196,9 @@ def register_project_boq_routes(bp) -> None:
         price_list_options = []
         report_preview = None
         email_token = ""
+        selected_report_type = request.args.get("report_type") or "detailed_boq"
+        raw_presentation = (request.args.get("presentation") or "").strip() or None
+        resolved_pres, _, _ = resolve_presentation_mode(selected_report_type, raw_presentation)
 
         if state:
             if active_tab == "activities" and selected_component:
@@ -178,11 +207,11 @@ def register_project_boq_routes(bp) -> None:
                 )
                 full_catalogue = full_activity_catalogue_grouped()
             elif active_tab == "costing":
-                shop_for_prices = state["project"].get("shop_id") or (shops[0]["id"] if shops else None)
+                shop_for_prices = state["project"].get("shop_id") or selected_shop_id or (shops[0]["id"] if shops else None)
                 price_list_options = load_shop_price_list_options(uid, shop_for_prices, session=db.session)
             elif active_tab == "output":
                 issue_id = _int_arg("issue_id")
-                report_type = request.args.get("report_type") or "detailed_boq"
+                report_type = selected_report_type
                 scope_type = request.args.get("scope_type") or "project"
                 scope_id = _int_arg("scope_id")
                 scope_value = (request.args.get("scope_value") or "").strip() or None
@@ -191,6 +220,7 @@ def register_project_boq_routes(bp) -> None:
                     report_preview = load_issued_snapshot(issue_id, int(state["project"]["id"]), uid, session=db.session)
                     if report_preview is None:
                         abort(404)
+                    resolved_pres = report_preview.get("presentation") or resolved_pres
                 else:
                     report_preview = build_selective_report(
                         state,
@@ -199,12 +229,15 @@ def register_project_boq_routes(bp) -> None:
                         scope_id=scope_id,
                         scope_value=scope_value,
                         block_filter_id=block_filter_id,
+                        presentation=raw_presentation,
                     )
+                    resolved_pres = report_preview["presentation"]
                 email_token = _pboq_signer().dumps({
                     "uid": uid,
                     "pid": int(state["project"]["id"]),
                     "nonce": secrets.token_hex(12),
                     "report_type": report_preview["report_type"],
+                    "presentation": report_preview["presentation"],
                     "scope_type": report_preview["scope_type"],
                     "scope_id": scope_id,
                     "scope_value": scope_value,
@@ -225,13 +258,15 @@ def register_project_boq_routes(bp) -> None:
             price_list_options=price_list_options,
             report_preview=report_preview,
             email_token=email_token,
-            selected_report_type=request.args.get("report_type") or "detailed_boq",
+            selected_report_type=selected_report_type,
+            selected_presentation=resolved_pres,
             selected_scope_type=request.args.get("scope_type") or "project",
             selected_scope_id=_int_arg("scope_id"),
             selected_scope_value=(request.args.get("scope_value") or "").strip(),
             selected_block_filter_id=_int_arg("block_filter_id"),
             selected_issue_id=_int_arg("issue_id"),
             shops=shops,
+            selected_shop=selected_shop,
             businesses=businesses,
             standard_boq_url=standard_boq_url,
             selected_shop_id=selected_shop_id,
@@ -240,6 +275,7 @@ def register_project_boq_routes(bp) -> None:
             quantity_modes=QUANTITY_MODE_CHOICES,
             report_types=REPORT_TYPES,
             scope_types=SCOPE_TYPES,
+            presentation_modes=PRESENTATION_MODES,
         )
 
     # ------------------------------------------------------------------
@@ -984,6 +1020,7 @@ def register_project_boq_routes(bp) -> None:
             scope_id=_int_arg("scope_id"),
             scope_value=(request.values.get("scope_value") or "").strip() or None,
             block_filter_id=_int_arg("block_filter_id"),
+            presentation=(request.values.get("presentation") or "").strip() or None,
         )
 
     @bp.route("/mechanic/project-boq/<int:project_id>/output/preview", methods=["GET"], endpoint="project_boq_output_preview")
@@ -997,6 +1034,7 @@ def register_project_boq_routes(bp) -> None:
             "pid": project_id,
             "nonce": secrets.token_hex(12),
             "report_type": report["report_type"],
+            "presentation": report["presentation"],
             "scope_type": report["scope_type"],
             "scope_id": _int_arg("scope_id"),
             "scope_value": (request.args.get("scope_value") or "").strip() or None,
@@ -1010,6 +1048,7 @@ def register_project_boq_routes(bp) -> None:
             email_token=email_token,
             query_params={
                 "report_type": report["report_type"],
+                "presentation": report["presentation"],
                 "scope_type": report["scope_type"],
                 "scope_id": _int_arg("scope_id") or "",
                 "scope_value": (request.args.get("scope_value") or "").strip(),
@@ -1045,6 +1084,7 @@ def register_project_boq_routes(bp) -> None:
             scope_id=_int_arg("scope_id"),
             scope_value=(request.form.get("scope_value") or "").strip() or None,
             block_filter_id=_int_arg("block_filter_id"),
+            presentation=(request.form.get("presentation") or "").strip() or None,
             issued_by_name=getattr(current_user, "name", "") or getattr(current_user, "email", ""),
             session=db.session,
         )
@@ -1091,6 +1131,7 @@ def register_project_boq_routes(bp) -> None:
                 scope_id=claim.get("scope_id"),
                 scope_value=claim.get("scope_value"),
                 block_filter_id=claim.get("block_filter_id"),
+                presentation=claim.get("presentation"),
             )
 
         pdf = render_project_boq_pdf(report)

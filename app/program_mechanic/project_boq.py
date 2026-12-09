@@ -59,6 +59,30 @@ SCOPE_TYPES: List[Tuple[str, str]] = [
 ]
 SCOPE_TYPE_LABELS: Dict[str, str] = dict(SCOPE_TYPES)
 
+PRESENTATION_MODES: List[Tuple[str, str]] = [
+    ("summary_client", "Summary BOQ — Client Presentation"),
+    ("detailed_client", "Detailed BOQ — Client Presentation"),
+    ("internal_working", "Internal Working Copy"),
+]
+PRESENTATION_MODE_LABELS: Dict[str, str] = dict(PRESENTATION_MODES)
+
+
+def resolve_presentation_mode(report_type: str, presentation: Optional[str] = None) -> Tuple[str, str, bool]:
+    """Resolve canonical presentation mode ``(code, label, is_internal)``.
+
+    - Explicit ``summary_client`` -> lump-sum client BOQ (never discloses internal costing).
+    - Explicit ``detailed_client`` -> itemised client BOQ (activities, qty, unit, client rate, amount).
+    - Explicit ``internal_working`` -> full supporting internal working copy (clearly marked).
+    - When omitted (legacy callers / pre-refinement issued snapshots), preserves existing defaults:
+      ``cost_summary`` -> ``summary_client``, all other report types -> ``internal_working``.
+    """
+    raw = (presentation or "").strip().lower()
+    if raw in PRESENTATION_MODE_LABELS:
+        return raw, PRESENTATION_MODE_LABELS[raw], raw == "internal_working"
+    if report_type == "cost_summary":
+        return "summary_client", PRESENTATION_MODE_LABELS["summary_client"], False
+    return "internal_working", PRESENTATION_MODE_LABELS["internal_working"], True
+
 
 # ---------------------------------------------------------------------------
 # Decimal & Formatting Helpers
@@ -1078,10 +1102,12 @@ def build_selective_report(
     scope_id: Optional[int] = None,
     scope_value: Optional[str] = None,
     block_filter_id: Optional[int] = None,
+    presentation: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build a JSON-serialisable report payload for Preview, Print, PDF, Email, or Immutable Issue."""
     rtype = report_type if report_type in REPORT_TYPE_LABELS else "detailed_boq"
     stype = scope_type if scope_type in SCOPE_TYPE_LABELS else "project"
+    pres_code, pres_label, is_internal = resolve_presentation_mode(rtype, presentation)
     project = state["project"]
     cur_sym = project["currency_symbol"]
 
@@ -1213,7 +1239,14 @@ def build_selective_report(
         cid = int(c["component_id"])
         cg = comp_agg.setdefault(
             cid,
-            {"component_id": cid, "breadcrumb": c["component_breadcrumb"], "block_name": c.get("block_name") or "Direct / Project-Level", "cost": ZERO, "incomplete": 0},
+            {
+                "component_id": cid,
+                "component_name": c.get("component_name") or c["component_breadcrumb"],
+                "breadcrumb": c["component_breadcrumb"],
+                "block_name": c.get("block_name") or "Direct / Project-Level",
+                "cost": ZERO,
+                "incomplete": 0,
+            },
         )
         if c["amount_exact"] is not None:
             cg["cost"] += c["amount_exact"]
@@ -1247,25 +1280,73 @@ def build_selective_report(
         for m in measurements
     ]
 
-    serialised_cost_items = [
-        {
+    serialised_cost_items = []
+    client_detailed_rows = []
+    for c in cost_items:
+        rmode = str(c.get("rate_mode") or "combined")
+        mr_dec = Decimal(str(c["material_rate"])) if c.get("material_rate") is not None else None
+        lr_dec = Decimal(str(c["labour_rate"])) if c.get("labour_rate") is not None else None
+        if rmode == "split" and (mr_dec is not None or lr_dec is not None):
+            rate_breakdown = f"Mat {fmt_money(mr_dec or ZERO)} + Lab {fmt_money(lr_dec or ZERO)} = {c['effective_rate_display']}"
+        else:
+            rate_breakdown = f"Combined {c['effective_rate_display']}" if c["effective_rate"] is not None else "Unpriced"
+
+        act_name = c["activity_name"].strip()
+        desc_text = (c.get("description") or "").strip()
+        client_label = desc_text if desc_text and desc_text.lower() != act_name.lower() else act_name
+
+        serialised_cost_items.append({
             "id": int(c["id"]),
+            "component_name": c.get("component_name") or "",
             "component_breadcrumb": c["component_breadcrumb"],
-            "activity_name": c["activity_name"],
-            "description": c.get("description") or "",
+            "activity_name": act_name,
+            "description": desc_text,
             "material_spec": c.get("material_spec_effective") or "",
             "linked_ref": c["linked_ref_label"],
             "formula": c["formula_label"],
+            "quantity_mode": c.get("quantity_mode") or "manual",
+            "quantity_mode_label": c.get("quantity_mode_label") or "",
+            "unit": c["unit"],
+            "quantity": c["computed_qty_display"],
+            "rate_mode": rmode,
+            "material_rate": fmt_money(mr_dec) if mr_dec is not None else "—",
+            "labour_rate": fmt_money(lr_dec) if lr_dec is not None else "—",
+            "rate_breakdown": rate_breakdown,
+            "rate": c["effective_rate_display"],
+            "amount": c["amount_display"],
+            "amount_2dp": str(round_2dp(c["amount_exact"])) if c["amount_exact"] is not None else None,
+            "is_incomplete": bool(c["is_incomplete"]),
+            "incomplete_reason": c["incomplete_reason"],
+        })
+
+        client_detailed_rows.append({
+            "description": client_label,
+            "component_name": c.get("component_name") or "",
             "unit": c["unit"],
             "quantity": c["computed_qty_display"],
             "rate": c["effective_rate_display"],
             "amount": c["amount_display"],
             "amount_2dp": str(round_2dp(c["amount_exact"])) if c["amount_exact"] is not None else None,
             "is_incomplete": bool(c["is_incomplete"]),
-            "incomplete_reason": c["incomplete_reason"],
-        }
-        for c in cost_items
-    ]
+        })
+
+    # Clean lump-sum rows for Client Summary BOQ (reconciles strictly to total_cost)
+    comp_name_counts: Dict[str, int] = {}
+    for cg in comp_agg.values():
+        key_n = cg["component_name"].strip().lower()
+        comp_name_counts[key_n] = comp_name_counts.get(key_n, 0) + 1
+    client_summary_rows: List[Dict[str, Any]] = []
+    for cg in comp_agg.values():
+        cname = cg["component_name"].strip()
+        if comp_name_counts.get(cname.lower(), 0) > 1 and cg["block_name"] != "Direct / Project-Level":
+            disp_name = f"{cg['block_name']} — {cname}"
+        else:
+            disp_name = cname
+        client_summary_rows.append({
+            "description": disp_name,
+            "amount": fmt_money(cg["cost"]),
+            "amount_2dp": str(round_2dp(cg["cost"])),
+        })
 
     serialised_materials = [
         {
@@ -1304,9 +1385,11 @@ def build_selective_report(
     serialised_components = [
         {
             "component_id": cg["component_id"],
+            "component_name": cg["component_name"],
             "breadcrumb": cg["breadcrumb"],
             "block_name": cg["block_name"],
             "cost": fmt_money(cg["cost"]),
+            "cost_2dp": str(round_2dp(cg["cost"])),
             "incomplete": cg["incomplete"],
         }
         for cg in comp_agg.values()
@@ -1325,6 +1408,9 @@ def build_selective_report(
         "currency_symbol": cur_sym,
         "report_type": rtype,
         "report_type_label": REPORT_TYPE_LABELS[rtype],
+        "presentation": pres_code,
+        "presentation_label": pres_label,
+        "is_internal": is_internal,
         "scope_type": stype,
         "scope_type_label": SCOPE_TYPE_LABELS[stype],
         "scope_label": scope_label,
@@ -1339,6 +1425,8 @@ def build_selective_report(
             "cost_2dp": str(round_2dp(total_cost)),
             "incomplete_count": incomplete_count,
         },
+        "client_summary_rows": client_summary_rows,
+        "client_detailed_rows": client_detailed_rows,
         "measurements": serialised_measurements,
         "cost_items": serialised_cost_items,
         "materials": serialised_materials,
@@ -1357,6 +1445,7 @@ def issue_project_boq_snapshot(
     scope_id: Optional[int] = None,
     scope_value: Optional[str] = None,
     block_filter_id: Optional[int] = None,
+    presentation: Optional[str] = None,
     issued_by_name: str = "",
     session=None,
 ) -> Dict[str, Any]:
@@ -1373,6 +1462,7 @@ def issue_project_boq_snapshot(
         scope_id=scope_id,
         scope_value=scope_value,
         block_filter_id=block_filter_id,
+        presentation=presentation,
     )
     next_seq = int(
         sess.execute(
@@ -1435,11 +1525,42 @@ def load_issued_snapshot(issue_id: int, project_id: int, user_id: int, session=N
     report["issue_id"] = int(row["id"])
     report["issue_number"] = row["issue_number"]
     report["is_issued"] = True
+    # Backward-compatible presentation defaults for snapshots issued before presentation modes
+    pres_code, pres_label, is_internal = resolve_presentation_mode(
+        report.get("report_type", "detailed_boq"),
+        report.get("presentation"),
+    )
+    report.setdefault("presentation", pres_code)
+    report.setdefault("presentation_label", pres_label)
+    report.setdefault("is_internal", is_internal)
+    if "client_summary_rows" not in report:
+        report["client_summary_rows"] = [
+            {
+                "description": c.get("component_name") or c.get("breadcrumb") or "Work Section",
+                "amount": c.get("cost", "0.00"),
+                "amount_2dp": c.get("cost_2dp"),
+            }
+            for c in report.get("components", [])
+        ]
+    if "client_detailed_rows" not in report:
+        report["client_detailed_rows"] = [
+            {
+                "description": (c.get("description") or "").strip() or c.get("activity_name", ""),
+                "component_name": c.get("component_name") or "",
+                "unit": c.get("unit", ""),
+                "quantity": c.get("quantity", "—"),
+                "rate": c.get("rate", "—"),
+                "amount": c.get("amount", "—"),
+                "amount_2dp": c.get("amount_2dp"),
+                "is_incomplete": bool(c.get("is_incomplete")),
+            }
+            for c in report.get("cost_items", [])
+        ]
     return report
 
 
 # ---------------------------------------------------------------------------
-# ReportLab PDF Renderer (Landscape A4 for wide schedules, Portrait for summaries)
+# ReportLab PDF Renderer (Client Summary, Client Detailed & Internal Working Copy)
 # ---------------------------------------------------------------------------
 
 
@@ -1452,10 +1573,22 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     rtype = report["report_type"]
-    use_landscape = rtype in ("measurement_schedule", "detailed_boq")
+    pres_code, pres_label, is_internal = resolve_presentation_mode(rtype, report.get("presentation"))
+    is_client_summary = pres_code == "summary_client"
+    is_client_detailed = pres_code == "detailed_client"
+    use_landscape = (
+        (not is_client_summary and not is_client_detailed and rtype in ("measurement_schedule", "detailed_boq"))
+    )
     page_size = landscape(A4) if use_landscape else A4
 
     buf = io.BytesIO()
+    if is_client_summary:
+        doc_title_label = "Summary BOQ"
+    elif is_client_detailed:
+        doc_title_label = "Detailed BOQ"
+    else:
+        doc_title_label = f"{report['report_type_label']} (Internal Working Copy)"
+
     doc = SimpleDocTemplate(
         buf,
         pagesize=page_size,
@@ -1463,23 +1596,41 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
         rightMargin=12 * mm,
         topMargin=14 * mm,
         bottomMargin=14 * mm,
-        title=f"{report['project_name']} - {report['report_type_label']}",
+        title=f"{report['project_name']} - {doc_title_label}",
     )
 
     styles = getSampleStyleSheet()
     h1 = ParagraphStyle("PBOQH1", parent=styles["Heading1"], fontSize=14, leading=18, textColor=colors.HexColor("#0f172a"), spaceAfter=2)
+    h2 = ParagraphStyle("PBOQH2", parent=styles["Heading2"], fontSize=10.5, leading=14, textColor=colors.HexColor("#0f172a"), spaceBefore=6, spaceAfter=3)
     meta_s = ParagraphStyle("PBOQMeta", parent=styles["Normal"], fontSize=8.5, leading=11.5, textColor=colors.HexColor("#334155"))
     cell_s = ParagraphStyle("PBOQCell", parent=styles["Normal"], fontSize=8, leading=10, textColor=colors.HexColor("#0f172a"))
     cell_r = ParagraphStyle("PBOQCellR", parent=cell_s, alignment=2)
     cell_b = ParagraphStyle("PBOQCellB", parent=cell_s, fontName="Helvetica-Bold")
     cell_br = ParagraphStyle("PBOQCellBR", parent=cell_b, alignment=2)
     warn_s = ParagraphStyle("PBOQWarn", parent=styles["Normal"], fontSize=8.5, leading=11, textColor=colors.HexColor("#92400e"))
+    internal_s = ParagraphStyle("PBOQInternal", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9, leading=12, textColor=colors.HexColor("#991b1b"))
 
     cur = report["currency_symbol"]
     status_tag = f"ISSUED BOQ ({report['issue_number']})" if report.get("is_issued") else "WORKING BOQ DRAFT — SUBJECT TO REVISION"
 
-    story: List[Any] = [
-        Paragraph(f"{report['issuer_name']} — Project BOQ: {report['report_type_label']}", h1),
+    story: List[Any] = []
+    if is_internal:
+        banner_tbl = Table(
+            [[Paragraph("INTERNAL WORKING COPY — NOT FOR CLIENT DISTRIBUTION", internal_s)]],
+            colWidths=[page_size[0] - 24 * mm],
+        )
+        banner_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fef2f2")),
+            ("BOX", (0, 0), (-1, -1), 0.9, colors.HexColor("#dc2626")),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 7),
+        ]))
+        story.append(banner_tbl)
+        story.append(Spacer(1, 3.5 * mm))
+
+    story.extend([
+        Paragraph(f"{report['issuer_name']} — {doc_title_label}", h1),
         Paragraph(
             f"<b>Project:</b> {report['project_name']} &nbsp;|&nbsp; "
             f"<b>Scope:</b> {report['scope_label']} &nbsp;|&nbsp; "
@@ -1488,7 +1639,7 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
             meta_s,
         ),
         Spacer(1, 5 * mm),
-    ]
+    ])
 
     if int(report["totals"].get("incomplete_count", 0)) > 0:
         story.append(
@@ -1516,7 +1667,48 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
 
     avail_w = page_size[0] - 24 * mm
 
-    if rtype == "measurement_schedule":
+    if is_client_summary:
+        # Summary BOQ — Client Presentation: Lump-sum per component/work section ONLY.
+        # Strictly excludes measurements, material/labour rates, allowances, and formulas.
+        headers = ["Description", f"Amount ({cur})"]
+        rows_data = [headers]
+        for row in report.get("client_summary_rows", []):
+            rows_data.append([
+                Paragraph(row["description"], cell_s),
+                Paragraph(f"{cur}{row['amount']}", cell_r),
+            ])
+        rows_data.append([
+            Paragraph("Total", cell_b),
+            Paragraph(f"{cur}{report['totals']['cost']}", cell_br),
+        ])
+        widths = [avail_w * 0.72, avail_w * 0.28]
+        t = Table(rows_data, colWidths=widths, repeatRows=1)
+        t.setStyle(base_style)
+        story.append(t)
+
+    elif is_client_detailed:
+        # Detailed BOQ — Client Presentation: Activities, quantities, units, applicable client rate, amounts.
+        # Strictly excludes confidential material/labour split, measurement dimensions, and internal formulas.
+        headers = ["Description", "Unit", "Quantity", f"Rate ({cur})", f"Amount ({cur})"]
+        rows_data = [headers]
+        for row in report.get("client_detailed_rows", []):
+            rows_data.append([
+                Paragraph(row["description"], cell_s),
+                Paragraph(row["unit"], cell_s),
+                Paragraph(row["quantity"], cell_r),
+                Paragraph(row["rate"], cell_r),
+                Paragraph(f"{cur}{row['amount']}" if not row.get("is_incomplete") else "Unpriced", cell_br if not row.get("is_incomplete") else cell_r),
+            ])
+        rows_data.append([
+            Paragraph("Total", cell_b), "", "", "",
+            Paragraph(f"{cur}{report['totals']['cost']}", cell_br),
+        ])
+        widths = [avail_w * f for f in (0.44, 0.10, 0.14, 0.16, 0.16)]
+        t = Table(rows_data, colWidths=widths, repeatRows=1)
+        t.setStyle(base_style)
+        story.append(t)
+
+    elif rtype == "measurement_schedule":
         headers = ["Component", "Ref", "Qty", "Length (m)", "Width (m)", "H / D (m)", "Linear (m)", "Area (m²)", "Volume (m³)"]
         rows_data = [headers]
         for m in report["measurements"]:
@@ -1548,17 +1740,19 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
         story.append(Paragraph("* Indicates directly entered quantity (override/external measurement).", meta_s))
 
     elif rtype == "detailed_boq":
-        headers = ["Component", "Activity / Description", "Linked Ref / Formula", "Unit", "Quantity", f"Rate ({cur})", f"Amount ({cur})", "Status"]
+        # Internal Working Copy: full hierarchy, measurements, calculation method, material & labour breakdown
+        headers = ["Component", "Activity / Description", "Linked Ref / Formula", "Unit", "Quantity", f"Rate Breakdown ({cur})", f"Amount ({cur})", "Status"]
         rows_data = [headers]
         for c in report["cost_items"]:
-            label = c["activity_name"] + (f" — {c['description']}" if c["description"] else "")
+            label = c["activity_name"] + (f" — {c['description']}" if c["description"] and c["description"].lower() != c["activity_name"].lower() else "")
+            rate_info = c.get("rate_breakdown") or c["rate"]
             rows_data.append([
                 Paragraph(c["component_breadcrumb"], cell_s),
                 Paragraph(label, cell_s),
                 Paragraph(f"{c['linked_ref']}<br/>{c['formula']}", cell_s),
                 Paragraph(c["unit"], cell_s),
                 Paragraph(c["quantity"], cell_r),
-                Paragraph(c["rate"], cell_r),
+                Paragraph(rate_info, cell_r),
                 Paragraph(c["amount"], cell_br if not c["is_incomplete"] else cell_r),
                 Paragraph("Complete" if not c["is_incomplete"] else c["incomplete_reason"], cell_s),
             ])
@@ -1567,10 +1761,38 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
             Paragraph(f"{cur}{report['totals']['cost']}", cell_br),
             Paragraph(f"{report['totals']['incomplete_count']} incomplete" if report["totals"]["incomplete_count"] else "All priced", cell_b),
         ])
-        widths = [avail_w * f for f in (0.20, 0.21, 0.18, 0.06, 0.08, 0.09, 0.10, 0.08)]
+        widths = [avail_w * f for f in (0.18, 0.19, 0.18, 0.06, 0.07, 0.14, 0.10, 0.08)]
         t = Table(rows_data, colWidths=widths, repeatRows=1)
         t.setStyle(base_style)
         story.append(t)
+
+        if report.get("measurements"):
+            story.append(Spacer(1, 5 * mm))
+            story.append(Paragraph("Supporting Measurement Schedule (Internal Reference)", h2))
+            m_headers = ["Component", "Ref", "Qty", "Length (m)", "Width (m)", "H / D (m)", "Linear (m)", "Area (m²)", "Volume (m³)"]
+            m_rows = [m_headers]
+            for m in report["measurements"]:
+                m_rows.append([
+                    Paragraph(m["component_breadcrumb"], cell_s),
+                    Paragraph(m["reference"], cell_b),
+                    Paragraph(m["qty"], cell_r),
+                    Paragraph(m["length"] or "—", cell_r),
+                    Paragraph(m["width"] or "—", cell_r),
+                    Paragraph(m["height"] or "—", cell_r),
+                    Paragraph(m["linear"], cell_r),
+                    Paragraph(m["area"], cell_r),
+                    Paragraph(m["volume"], cell_r),
+                ])
+            m_rows.append([
+                Paragraph("Total", cell_b), "", "", "", "", "",
+                Paragraph(report["totals"]["linear"], cell_br),
+                Paragraph(report["totals"]["area"], cell_br),
+                Paragraph(report["totals"]["volume"], cell_br),
+            ])
+            m_widths = [avail_w * f for f in (0.25, 0.11, 0.07, 0.09, 0.09, 0.09, 0.10, 0.10, 0.10)]
+            mt = Table(m_rows, colWidths=m_widths, repeatRows=1)
+            mt.setStyle(base_style)
+            story.append(mt)
 
     elif rtype == "cost_summary":
         headers = ["Block / Scope", "Component", "Incomplete Items", f"Estimated Cost ({cur})"]
@@ -1647,8 +1869,13 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
     def _footer(canvas, doc_obj):
         canvas.saveState()
         canvas.setFont("Helvetica", 7.5)
-        canvas.setFillColor(colors.HexColor("#475569"))
-        canvas.drawString(12 * mm, 8 * mm, f"ProTrade Project BOQ · {report['project_name']} · E&OE")
+        canvas.setFillColor(colors.HexColor("#991b1b") if is_internal else colors.HexColor("#475569"))
+        footer_left = (
+            f"INTERNAL WORKING COPY — NOT FOR CLIENT DISTRIBUTION · {report['project_name']}"
+            if is_internal
+            else f"ProTrade BOQ · {report['project_name']} · E&OE"
+        )
+        canvas.drawString(12 * mm, 8 * mm, footer_left)
         canvas.drawRightString(page_size[0] - 12 * mm, 8 * mm, f"Page {doc_obj.page}")
         canvas.restoreState()
 
@@ -1657,7 +1884,9 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
 
 
 def safe_pdf_filename(report: Dict[str, Any]) -> str:
-    slug = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{report['project_name']}_{report['report_type']}").strip("_")[:70]
+    pres = (report.get("presentation") or "").strip()
+    pres_part = f"_{pres}" if pres else ""
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{report['project_name']}_{report['report_type']}{pres_part}").strip("_")[:70]
     suffix = f"_{report['issue_number']}" if report.get("issue_number") else ""
     return f"ProjectBOQ_{slug}{suffix}.pdf"
 
@@ -1689,7 +1918,8 @@ def send_project_boq_email(
     if not clean_subject or len(clean_subject) > 200 or any(c in clean_subject for c in "\r\n") or not clean_body or len(clean_body) > 5000:
         return False, "Enter a valid subject (up to 200 characters) and message.", 400
 
-    sel_key = f"project_boq:{report['project_id']}:{report['report_type']}:{report.get('issue_number') or report['scope_type']}"[:100]
+    pres_tag = report.get("presentation") or "internal"
+    sel_key = f"project_boq:{report['project_id']}:{report['report_type']}:{pres_tag}:{report.get('issue_number') or report['scope_type']}"[:100]
     req_key = hashlib.sha256(f"pboq:{user_id}:{sel_key}:{request_nonce}".encode()).hexdigest()
 
     has_email_log = False

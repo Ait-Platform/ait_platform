@@ -16,8 +16,11 @@
           <h1 class="text-2xl font-bold text-slate-900">ProTrade — Project BOQ</h1>
           <p class="mt-0.5 text-sm text-slate-700">
             Measure, cost and consolidate construction projects.
+            {% if selected_shop %}
+              &middot; Shop: <strong class="text-slate-900">{{ selected_shop.business_name }}</strong>
+            {% endif %}
             {% if state %}
-              Active Project: <strong class="text-slate-900">{{ state.project.name }}</strong>
+              &middot; Active Project: <strong class="text-slate-900">{{ state.project.name }}</strong>
               {% if state.project.business_name %}&middot; {{ state.project.business_name }}{% endif %}
               &middot; Currency: <strong>{{ state.project.currency_code }} ({{ state.project.currency_symbol }})</strong>
             {% endif %}
@@ -29,22 +32,9 @@
         </div>
       </div>
 
-      <!-- Distinct Two-Option BOQ Switcher: Standard BOQ | Project BOQ -->
-      <div id="protrade-boq-mode-switcher" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-        <div class="flex items-center gap-2">
-          <span class="text-xs font-bold uppercase tracking-wider text-slate-700 mr-1">BOQ Mode:</span>
-          <a href="{{ standard_boq_url }}"
-             class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">
-            Standard BOQ
-          </a>
-          <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none) }}"
-             aria-current="page"
-             class="inline-flex items-center rounded-lg border border-slate-800 bg-slate-800 px-4 py-2 text-sm font-semibold text-white shadow-sm">
-            Project BOQ
-          </a>
-        </div>
-
-        {% if schema_ready %}
+      {% if schema_ready %}
+      <!-- Project Selection & Contextual Creation Bar (no redundant BOQ mode selection) -->
+      <div id="pboq-project-context-bar" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
         <div class="flex flex-wrap items-center gap-2">
           {% if projects %}
           <form method="GET" action="{{ url_for('mechanic_bp.project_boq_hub') }}" class="flex items-center gap-2">
@@ -57,16 +47,21 @@
               </option>
               {% endfor %}
             </select>
+            {% if selected_shop_id %}<input type="hidden" name="shop_id" value="{{ selected_shop_id }}">{% endif %}
             {% if active_tab %}<input type="hidden" name="tab" value="{{ active_tab }}">{% endif %}
           </form>
+          {% else %}
+          <span class="text-xs font-semibold text-slate-700">No Project BOQ created yet.</span>
           {% endif %}
-          <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none, tab='project_details', new_project='1') }}"
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none, shop_id=selected_shop_id, tab='project_details', new_project='1') }}"
              class="rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-sm font-semibold text-blue-900 hover:bg-blue-100 transition">
             + New Project
           </a>
         </div>
-        {% endif %}
       </div>
+      {% endif %}
 
       {% if not schema_ready %}
       <div id="pboq-migration-notice" class="rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
@@ -88,7 +83,7 @@
           ('output', 'Output', '#ecfdf5', '#6ee7b7'),
         ] %}
         {% for key, label, bg, border in pboq_tabs %}
-        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=pid, tab=key, component_id=cid) }}"
+        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=pid, shop_id=selected_shop_id, tab=key, component_id=cid) }}"
            {% if active_tab == key %}aria-current="page"{% endif %}
            class="inline-flex items-center justify-center rounded-lg border px-3 py-3 text-sm font-semibold text-slate-900 transition hover:opacity-90"
            style="background-color:{{ bg }};border-color:{{ border }};min-height:46px;{% if active_tab == key %}box-shadow:inset 0 -3px #1e293b;{% endif %}">

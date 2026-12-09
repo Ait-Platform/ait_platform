@@ -20,6 +20,42 @@ from app.models.mechanic import (MechShop,MechClient,MechVehicle,MechJobCard,Mec
 from app.models.debtors import Debtor,DebtorLedger
 
 LABELS={'quote':'Quotations','invoice':'Invoices','statement':'Debtor Statements','price_list':'Price Lists'}
+BOQ_PRESENTATION_MODES=(
+    ('','Standard (Default)'),
+    ('summary_client','Summary BOQ — Client Presentation'),
+    ('detailed_client','Detailed BOQ — Client Presentation'),
+    ('internal_working','Internal Working Copy'),
+)
+BOQ_PRESENTATION_KEYS={k for k,_ in BOQ_PRESENTATION_MODES if k}
+
+
+def _boq_section_name_map(quote):
+    """Map source_item_id -> saved BOQ section name when ProTradeBoqSection rows exist."""
+    mapping={}
+    try:
+        from app.models.mechanic import ProTradeBoqSection
+        sections=ProTradeBoqSection.query.filter_by(quote_id=quote.id).order_by(ProTradeBoqSection.id).all()
+        for sec in sections:
+            for raw_id in (sec.items or []):
+                mapping[str(raw_id)]=sec.name
+    except Exception:
+        pass
+    return mapping
+
+
+def _boq_unit_client_rate(line):
+    """Compute applicable client-facing unit rate without disclosing internal material/labour split."""
+    if line.get('combined_rate') not in (None,''):
+        return Decimal(str(line['combined_rate']))
+    mat=Decimal(str(line.get('material_rate') or '0'))
+    lab=Decimal(str(line.get('labour_rate') or '0'))
+    if mat or lab:
+        return mat+lab
+    qty=Decimal(str(line.get('quantity') or '0'))
+    tot=Decimal(str(line.get('total') or '0'))
+    if qty>0:
+        return (tot/qty)
+    return Decimal('0')
 
 
 def folder_label(value, fallback):
@@ -117,8 +153,11 @@ def contact(source):
     return dict(name=source.name,phone=source.phone or '',email=source.email or '',address=source.address or '')
 
 
-def report_data(shop,entry,recipient_id=None):
+def report_data(shop,entry,recipient_id=None,presentation=''):
     kind=entry['kind'];source=entry['source'];debtor=None
+    pres=(presentation or '').strip().lower()
+    if pres and pres not in BOQ_PRESENTATION_KEYS:
+        abort(400,description='Select a supported BOQ presentation format.')
     if entry['key'].startswith('invoice:converted-'):
         from copy import deepcopy
         bundle=deepcopy(source.source_data)
@@ -138,11 +177,48 @@ def report_data(shop,entry,recipient_id=None):
         if source.debtor_id is not None:
             debtor=owned_debtor(shop,source.debtor_id)
             if source.client_id!=debtor.reference_id:abort(404)
-        data.update(reference=source.display_quote_number,date=document_date(source.created_at),
-                    recipient=dict(name=source.client_name,phone=source.client_phone or '',email=source.client_email or '',address=source.client_address or ''),
-                    columns=['BOQ Code','Description','Unit','Quantity','Material R/unit','Labour R/unit','Total R'],
-                    rows=[snapshot_columns(line) for line in source.items],
-                    totals=[('Total (R)',format(source.grand_total,'.2f'))])
+        base_info=dict(reference=source.display_quote_number,date=document_date(source.created_at),
+                       recipient=dict(name=source.client_name,phone=source.client_phone or '',email=source.client_email or '',address=source.client_address or ''))
+        if pres=='summary_client':
+            sec_map=_boq_section_name_map(source)
+            grouped={}
+            order=[]
+            for line in (source.items or []):
+                sec_name=(line.get('section') or sec_map.get(str(line.get('source_item_id',''))) or (line.get('trade') or source.trade or 'Work Section').replace('_',' ').title()).strip()
+                if sec_name not in grouped:
+                    grouped[sec_name]=Decimal('0')
+                    order.append(sec_name)
+                grouped[sec_name]+=Decimal(str(line.get('total') or '0'))
+            data.update(**base_info,title='Summary BOQ',presentation='summary_client',is_internal=False,
+                        numeric_columns=[1],columns=['Description','Amount (R)'],
+                        rows=[[sec,format(grouped[sec],'.2f')] for sec in order],
+                        totals=[('Total (R)',format(source.grand_total,'.2f'))])
+        elif pres=='detailed_client':
+            c_rows=[]
+            for line in (source.items or []):
+                c_rate=_boq_unit_client_rate(line)
+                c_rows.append([
+                    line.get('description') or '',
+                    line.get('unit') or '',
+                    str(line.get('quantity') or ''),
+                    format(c_rate,'.2f'),
+                    format(Decimal(str(line.get('total') or '0')),'.2f'),
+                ])
+            data.update(**base_info,title='Detailed BOQ',presentation='detailed_client',is_internal=False,
+                        numeric_columns=[2,3,4],columns=['Description','Unit','Quantity','Rate (R)','Amount (R)'],
+                        rows=c_rows,
+                        totals=[('Total (R)',format(source.grand_total,'.2f'))])
+        elif pres=='internal_working':
+            data.update(**base_info,title='BOQ — Internal Working Copy',presentation='internal_working',is_internal=True,
+                        internal_banner='INTERNAL WORKING COPY — NOT FOR CLIENT DISTRIBUTION',
+                        columns=['BOQ Code','Description','Unit','Quantity','Material R/unit','Labour R/unit','Total R'],
+                        rows=[snapshot_columns(line) for line in source.items],
+                        totals=[('Total (R)',format(source.grand_total,'.2f'))])
+        else:
+            data.update(**base_info,
+                        columns=['BOQ Code','Description','Unit','Quantity','Material R/unit','Labour R/unit','Total R'],
+                        rows=[snapshot_columns(line) for line in source.items],
+                        totals=[('Total (R)',format(source.grand_total,'.2f'))])
     elif kind in ('quote','invoice'):
         invoice,job=source if isinstance(source,tuple) else (None,source)
         debtor=job_debtor(shop,job)
@@ -198,11 +274,13 @@ def report_data(shop,entry,recipient_id=None):
         data['note']=tax['legal_basis']
         issuer.update(vat_registered=tax['registered'],tax_number=tax['vat_number'])
     if kind=='quote' and getattr(source,'trade',None)=='boq' and any(line.get('trade') for line in source.items):
-        totals={}
-        for line in source.items:
-            trade=line.get('trade','boq');totals[trade]=totals.get(trade,Decimal(0))+Decimal(line['total'])
-        data['totals']=[(trade.replace('_',' ').title()+' subtotal (entered rates)',format(amount,'.2f')) for trade,amount in sorted(totals.items())]+data['totals']
-        if any(line.get('rate_basis')=='combined' for line in source.items):data['columns'][4]='Material / catalogue R/unit'
+        if pres not in ('summary_client','detailed_client'):
+            totals={}
+            for line in source.items:
+                trade=line.get('trade','boq');totals[trade]=totals.get(trade,Decimal(0))+Decimal(line['total'])
+            data['totals']=[(trade.replace('_',' ').title()+' subtotal (entered rates)',format(amount,'.2f')) for trade,amount in sorted(totals.items())]+data['totals']
+            if any(line.get('rate_basis')=='combined' for line in source.items) and len(data['columns'])>4:
+                data['columns'][4]='Material / catalogue R/unit'
     if entry['key'].startswith('statement:generated-'):
         return dict(data_bundle,email_recipient=email)
     return dict(document=data,issuer=issuer,email_recipient=email)
@@ -216,16 +294,19 @@ def fingerprint(data):
     return hashlib.sha256(json.dumps(data,sort_keys=True,default=str,separators=(',',':')).encode()).hexdigest()
 
 
-def make_token(shop,selection,recipient_id,data):
-    return signer().dumps(dict(user=current_user.id,shop=shop.id,selection=selection,recipient=str(recipient_id or ''),digest=fingerprint(data),
-                              generated=datetime.now(ZoneInfo('Africa/Johannesburg')).isoformat(),nonce=uuid4().hex))
+def make_token(shop,selection,recipient_id,data,presentation=''):
+    payload=dict(user=current_user.id,shop=shop.id,selection=selection,recipient=str(recipient_id or ''),digest=fingerprint(data),
+                 generated=datetime.now(ZoneInfo('Africa/Johannesburg')).isoformat(),nonce=uuid4().hex)
+    if presentation:
+        payload['presentation']=presentation
+    return signer().dumps(payload)
 
 
-def verify_token(token,shop,selection,recipient_id,data):
+def verify_token(token,shop,selection,recipient_id,data,presentation=''):
     try:claim=signer().loads(token or '',max_age=1800)
     except (BadSignature,SignatureExpired):abort(400,description='This preview is invalid or expired. Click Preview again.')
-    if claim.get('user')!=current_user.id or claim.get('shop')!=shop.id or claim.get('selection')!=selection or claim.get('recipient')!=str(recipient_id or ''):
-        abort(400,description='The selected shop or document changed. Click Preview again.')
+    if claim.get('user')!=current_user.id or claim.get('shop')!=shop.id or claim.get('selection')!=selection or claim.get('recipient')!=str(recipient_id or '') or (claim.get('presentation') or '')!=(presentation or ''):
+        abort(400,description='The selected shop, document or presentation changed. Click Preview again.')
     if claim.get('digest')!=fingerprint(data):abort(409,description='The document or debtor details changed after preview. Click Preview again.')
     return claim
 
@@ -337,6 +418,9 @@ def output_page():
     choices=catalog(shop) if shop else []
     public_choices=[{key:item[key] for key in ('key','kind','label')} for item in choices]
     selected=args.get('selection','');recipient_id=args.get('recipient_id','')
+    presentation=(args.get('presentation') or '').strip().lower()
+    if presentation and presentation not in BOQ_PRESENTATION_KEYS:
+        abort(400,description='Select a supported BOQ presentation format.')
     selected_entry=next((entry for entry in choices if entry['key']==selected),None)
     category=args.get('category') or (selected_entry['kind'] if selected_entry else next((entry['kind'] for entry in choices),'price_list'))
     if category not in LABELS:abort(400,description='Select a supported report category.')
@@ -357,12 +441,14 @@ def output_page():
             if not entry:abort(404)
             if entry['kind']=='statement' and entry['key'].startswith('statement:debtor-') and args.get('format')!='pdf' and request.method=='GET':
                 return redirect(url_for('debtors_bp.generate_soa',debtor_id=entry['source'].id))
-            data=report_data(shop,entry,recipient_id)
+            eff_pres=presentation if entry['key'].startswith('quote:boq-') else ''
+            data=report_data(shop,entry,recipient_id,presentation=eff_pres)
             if request.method=='POST' or args.get('format')=='pdf':
-                token=args.get('preview_token','');claim=verify_token(token,shop,selected,recipient_id,data)
+                token=args.get('preview_token','');claim=verify_token(token,shop,selected,recipient_id,data,presentation=eff_pres)
             else:
-                token=make_token(shop,selected,recipient_id,data);claim=signer().loads(token)
-            data['filename']=f'{claim["generated"][:10]}_Shop-{shop.id}_{entry["kind"]}_{secure_filename(data["document"]["reference"])[:70]}_{claim["nonce"][:10]}.pdf'
+                token=make_token(shop,selected,recipient_id,data,presentation=eff_pres);claim=signer().loads(token)
+            pres_suffix=f'_{eff_pres}' if eff_pres else ''
+            data['filename']=f'{claim["generated"][:10]}_Shop-{shop.id}_{entry["kind"]}{pres_suffix}_{secure_filename(data["document"]["reference"])[:70]}_{claim["nonce"][:10]}.pdf'
             if request.method=='POST' and (args.get('action')!='email' or args.get('confirm_email')!='yes'):
                 abort(400,description='Use Send Email to send the selected PDF.')
             if request.method=='POST' or args.get('format')=='pdf':
@@ -393,10 +479,14 @@ def output_page():
             error,status=exc.description,exc.code
             if claim is None:
                 data=None;token=''
-    pdf_url=url_for('mechanic_bp.protrade_output',shop_id=shop.id,selection=selected,recipient_id=recipient_id,category=category,by_month=by_month,date_from=date_from,date_to=date_to,format='pdf',preview_token=token) if data else ''
+    pdf_kwargs=dict(shop_id=shop.id,selection=selected,recipient_id=recipient_id,category=category,by_month=by_month,date_from=date_from,date_to=date_to,format='pdf',preview_token=token) if data else {}
+    if data and presentation and selected.startswith('quote:boq-'):
+        pdf_kwargs['presentation']=presentation
+    pdf_url=url_for('mechanic_bp.protrade_output',**pdf_kwargs) if data else ''
     return render_template('program_mechanic/output.html',shop=shop,shops=shops,choices=public_choices,labels=LABELS,selection=selected,
                            debtors=debtors,recipient_id=recipient_id,report_data=data,preview_token=token,generated=claim['generated'] if claim else '',
-                           pdf_url=pdf_url,error=error,category=category,by_month=by_month,date_from=date_from,date_to=date_to,period_choices=period_choices),status
+                           pdf_url=pdf_url,error=error,category=category,by_month=by_month,date_from=date_from,date_to=date_to,period_choices=period_choices,
+                           presentation=presentation,boq_presentation_modes=BOQ_PRESENTATION_MODES),status
 
 
 def support_page(page):

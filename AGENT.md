@@ -4529,3 +4529,40 @@ Completed starting from `1fca6fd7` (**no database migrations added or executed; 
 - `tests/test_protrade_stage5_activity_admin.py` (`3/3 PASS`, registered in `GROUP_E_FILES`): verifies SAST monthly boundaries, multi-shop independent business grouping & drill-down, draft vs completed quote/BOQ separation, multi-trade BOQ vs single-trade quote vs BOQ section accuracy, repeated output exclusion, historical token preservation, Franchisee & Admin isolation, Admin Hub tiles, landscape PDF/Preview/Email outputs, Dry Run zero-mutation safety, scheduler status ("Not Yet Connected — Pending Stage 6"), independent activation controls, prerequisite enforcement, and immutable paid-period snapshots.
 - Regression compatibility: `tests/test_protrade_stage4_franchisee.py` (`4/4 PASS`), `tests/test_protrade_stage3_subscriptions.py` (`5/5 PASS`), `tests/test_franchise_client_management.py` (`4/4 PASS`), `tests/test_franchisee_registration.py` (`25/25 PASS`), `tests/test_pm_monthly_subscription.py` (`9/9 PASS`), `tests/test_pm_subscription_scheduling.py` (`6/6 PASS`), `tests/test_pm_admin_landing.py` (`4/4 PASS`).
 - **HOLD:** Stopping after Stage 5 awaiting platform owner authorisation before Stage 6 (shared automatic scheduler integration).
+
+
+## ProTrade Monthly Subscriptions & Franchisee Integration — Stage 6 Complete - 9 December 2026
+
+Completed starting from `c90194fd` (**no database migrations added or executed; no live Render configuration modified; no production financial mutations; no additional paid services; all PM and PT billing activation switches remain OFF (`pm_monthly_subscription_control`, `franchise_client_billing_control`, `pt_monthly_subscription_control`, `pt_franchise_client_billing_control`); Stage 7 regression & repository cleanup remain on HOLD**):
+
+### 1. Shared Multi-Programme Subscription Scheduler Dispatcher (`app/program_subscriptions.py`)
+- Added `run_all_programme_subscription_sweeps()` dispatching deterministically across `registered_subscription_programmes()` (currently PM `billing` and PT `mechanic`, extensible to future registered adapters without separate paid Render Cron Jobs).
+- **Independent Isolation & Safeguards:**
+  - Independent programme activation switches (`pm_monthly_subscription_control` vs `pt_monthly_subscription_control`) and independent Franchisee Client Billing switches (`franchise_client_billing_control` vs `pt_franchise_client_billing_control`).
+  - Independent PostgreSQL session advisory locks (`SWEEP_ADVISORY_LOCK_KEY` vs `PT_SWEEP_ADVISORY_LOCK_KEY`) and per-lock-key fallback thread locks, plus resilient unlock rollback recovery so an aborted SQL transaction never leaves an advisory lock stuck.
+  - Per-user and per-programme transaction rollback isolation: an unhandled exception or SQL error in one programme rolls back cleanly, records an isolated `completed_with_errors` status for that programme only, and never blocks or aborts other programmes.
+  - **Missing PT Migration Protection:** Hardened `run_programme_monthly_subscription_sweep()` so missing PT migrations (`protrade_business_identity_023`, `protrade_subscription_documents_024`, or unlinked active shops) never interfere with PM execution — PT safely skips with `disabled` / `dry_run_disabled` (when OFF) or `schema_not_ready` ("Skipped — Prerequisites Not Ready", when force-ON while prerequisites are unmet) with `errors = 0` and zero mutations while PM executes normally.
+  - Per-programme execution stats persist independently in `system_settings` (`pm_monthly_subscription_schedule_status` vs `pt_monthly_subscription_schedule_status`).
+
+### 2. Unified CLI Command & PM Backwards Compatibility (`app/__init__.py`, `app/cli.py`)
+- Added `flask run-programme-subscriptions` (with `--dry-run` and optional repeatable `--programme <slug>` filter defaulting to all registered programmes) in both `app/__init__.py` (`create_app()`) and `app/cli.py` (`register_cli()`).
+- Preserved `flask run-pm-subscriptions` (with `--dry-run`) and `/payments/internal/cron/pm-subscriptions` 100% unchanged for existing PM scheduler compatibility.
+- Prints per-programme `PROGRAMME[<slug>]: ...` summaries plus the aggregate summary; exits `0` when all executed programmes succeed or skip safely (OFF / `schema_not_ready` / `already_running`), and exits `1` only when at least one programme reports execution errors (after allowing all healthy programmes to finish and commit cleanly).
+
+### 3. Connected PT Admin Scheduler Monitoring (`app/program_subscriptions.py`, `templates/admin/pt_subscription_control.html`)
+- Updated `get_pt_scheduling_status()` to report `automatic_scheduler_connected = True`, `automatic_scheduler_status_label = "Connected — Shared Render Cron"`, `scheduler_service_name = "ait-subscription-scheduler"`, and `scheduler_command = "flask run-programme-subscriptions"`.
+- Connected the `Automatic Daily Scheduling & Execution Status` panel on `/admin/pt-subscriptions` to show the shared Render Cron metadata (`ait-subscription-scheduler`, `flask run-programme-subscriptions`, `00:15 SAST (daily)` / `22:15 UTC` / `15 22 * * *`), emerald connected badge, and per-run execution outcomes (`Native CLI (Render Cron)`, examined, renewed, insufficient/grace/suspended, Franchisee reconciled, errors).
+- Left PM's `/admin/pm-subscriptions` template untouched.
+
+### 4. Production Render Cron Job Update Instructions (Manual — Apply After Deployment)
+Retain the single existing Render Cron Job **`ait-subscription-scheduler`** (no new paid services; keep schedule `15 22 * * *` UTC / `00:15 SAST`, branch `main`, Python `3.13.4`, region Oregon, 0.5 CPU / 512 MB RAM, existing environment variables):
+1. Deploy the Stage 6 commit on `main`.
+2. In Render Dashboard -> **`ait-subscription-scheduler`** -> **Settings** -> **Command**:
+   - **Current command:** `flask run-pm-subscriptions`
+   - **New command:** `flask run-programme-subscriptions`
+3. Save changes and trigger one manual run (both PM and PT billing switches remain OFF) to verify safe execution (`outcome: disabled`, `errors: 0`, `paid: 0`) appears independently in both **Admin Hub -> PM Monthly Subscriptions** and **Admin Hub -> PT Monthly Subscriptions** (`Last Execution (Native CLI (Render Cron))`).
+
+### 5. Focused Stage 6 & Compatibility Verification (`67/67 PASS` across 10 files via `scripts/run_regression.py`)
+- `tests/test_protrade_stage6_scheduler.py` (`4/4 PASS`, registered in `GROUP_E_FILES`): verifies safe OFF + `--dry-run` via `flask run-programme-subscriptions`, preserved `flask run-pm-subscriptions`, invalid `--programme` rejection, `create_app()` CLI registration, independent PM/PT activation & Franchisee client charge reconciliation, idempotent repeat execution, connected `/admin/pt-subscriptions` monitoring, bi-directional failure & SQL rollback isolation, independent PostgreSQL advisory locks, and missing PT migrations (`023`/`024`) never interfering with PM execution.
+- Shared & compatibility suites: `tests/test_pm_subscription_scheduling.py` (`6/6 PASS`), `tests/test_protrade_stage5_activity_admin.py` (`3/3 PASS`), `tests/test_protrade_stage4_franchisee.py` (`4/4 PASS`), `tests/test_protrade_stage3_subscriptions.py` (`5/5 PASS`), `tests/test_pm_monthly_subscription.py` (`9/9 PASS`), `tests/test_franchise_client_management.py` (`4/4 PASS`), `tests/test_franchisee_registration.py` (`25/25 PASS`), `tests/test_admin_bridge_franchise_control.py` (`4/4 PASS`), `tests/test_startup_lazy_imports.py` (`3/3 PASS`).
+- **HOLD:** Stopping after Stage 6 awaiting platform owner approval before Stage 7 (PT regression and repository cleanup).

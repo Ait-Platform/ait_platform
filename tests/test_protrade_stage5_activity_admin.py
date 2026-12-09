@@ -837,8 +837,9 @@ class ProTradeStage5ActivityAdminTests(unittest.TestCase):
         sched_blocked = get_pt_scheduling_status(session=db.session)
         self.assertFalse(sched_blocked["prerequisites"]["ready"])
         self.assertEqual(sched_blocked["prerequisites"]["unlinked_active_shops"], 1)
-        self.assertFalse(sched_blocked["automatic_scheduler_connected"])
-        self.assertIn("Pending Stage 6", sched_blocked["automatic_scheduler_status_label"])
+        self.assertTrue(sched_blocked["automatic_scheduler_connected"])
+        self.assertIn("Connected", sched_blocked["automatic_scheduler_status_label"])
+        self.assertEqual(sched_blocked["scheduler_command"], "flask run-programme-subscriptions")
 
         # Remove the unlinked shop so prerequisites pass cleanly
         db.session.execute(text("DELETE FROM mech_shops WHERE id = :sid"), {"sid": unlinked_id})
@@ -906,7 +907,8 @@ class ProTradeStage5ActivityAdminTests(unittest.TestCase):
         self.assertEqual(sub_page.status_code, 200)
         shtml = sub_page.get_data(as_text=True)
         self.assertIn("pt-subscriptions-preview-table", shtml)
-        self.assertIn("Not Yet Connected (Pending Stage 6)", shtml)
+        self.assertIn("Connected — Shared Render Cron", shtml)
+        self.assertIn("flask run-programme-subscriptions", shtml)
         self.assertIn("OFF (Default)", shtml)
 
         wallets_before = db.session.execute(text("SELECT user_id, balance FROM ait_token_wallet ORDER BY user_id")).all()

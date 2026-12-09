@@ -36,7 +36,7 @@ import threading
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -81,8 +81,12 @@ PT_SWEEP_ADVISORY_LOCK_KEY = "ait_pt_monthly_subscription_sweep"
 SCHEDULE_UTC_CRON = "15 22 * * *"
 SCHEDULE_SAST_DISPLAY = "00:15 SAST (daily)"
 SCHEDULE_UTC_DISPLAY = "22:15 UTC (preceding day)"
+SCHEDULER_SERVICE_NAME = "ait-subscription-scheduler"
+SHARED_SCHEDULER_CLI_COMMAND = "flask run-programme-subscriptions"
 
 _SWEEP_THREAD_LOCK = threading.Lock()
+_SWEEP_THREAD_LOCKS_GUARD = threading.Lock()
+_SWEEP_THREAD_LOCKS: Dict[str, threading.Lock] = {}
 
 ACTIVE_SUBSCRIPTION_PROGRAMMES = frozenset({PM_PROGRAM_SLUG, PT_PROGRAM_SLUG})
 
@@ -1836,8 +1840,17 @@ def try_restore_pt_subscription_after_topup(
     )
 
 
+def _get_thread_sweep_lock(lock_key: str) -> threading.Lock:
+    with _SWEEP_THREAD_LOCKS_GUARD:
+        lock = _SWEEP_THREAD_LOCKS.get(lock_key)
+        if lock is None:
+            lock = threading.Lock()
+            _SWEEP_THREAD_LOCKS[lock_key] = lock
+        return lock
+
+
 def _acquire_sweep_lock(session, lock_key: str = SWEEP_ADVISORY_LOCK_KEY) -> tuple[bool, str]:
-    """Acquire non-blocking sweep lock to prevent overlapping scheduled/manual runs."""
+    """Acquire non-blocking programme-specific sweep lock to prevent overlapping runs."""
     dialect = ""
     try:
         bind = session.get_bind()
@@ -1854,20 +1867,33 @@ def _acquire_sweep_lock(session, lock_key: str = SWEEP_ADVISORY_LOCK_KEY) -> tup
         )
         return acquired, "pg"
 
-    acquired = _SWEEP_THREAD_LOCK.acquire(blocking=False)
+    acquired = _get_thread_sweep_lock(lock_key).acquire(blocking=False)
     return acquired, "thread"
 
 
 def _release_sweep_lock(session, mode: str, lock_key: str = SWEEP_ADVISORY_LOCK_KEY) -> None:
     try:
         if mode == "pg":
-            session.execute(
-                text("SELECT pg_advisory_unlock(hashtextextended(:k, 0))"),
-                {"k": lock_key},
-            )
-            session.commit()
+            try:
+                session.execute(
+                    text("SELECT pg_advisory_unlock(hashtextextended(:k, 0))"),
+                    {"k": lock_key},
+                )
+                session.commit()
+            except Exception:
+                # If the transaction was aborted by an earlier error, roll back first
+                # so the session-level PostgreSQL advisory lock is always released cleanly.
+                try:
+                    session.rollback()
+                except Exception:
+                    pass
+                session.execute(
+                    text("SELECT pg_advisory_unlock(hashtextextended(:k, 0))"),
+                    {"k": lock_key},
+                )
+                session.commit()
         elif mode == "thread":
-            _SWEEP_THREAD_LOCK.release()
+            _get_thread_sweep_lock(lock_key).release()
     except Exception:
         logger.debug("Sweep lock release warning", exc_info=True)
         try:
@@ -1960,6 +1986,7 @@ def _parse_last_run_status(settings_key: str, session) -> Optional[Dict[str, Any
             "completed": "Completed",
             "completed_with_errors": "Completed with Errors",
             "disabled": "Skipped — Activation OFF",
+            "schema_not_ready": "Skipped — Prerequisites Not Ready",
             "dry_run": "Dry Run Preview (No Changes)",
             "dry_run_disabled": "Dry Run — Activation OFF",
             "already_running": "Skipped — Already Running",
@@ -2032,9 +2059,11 @@ def get_pm_scheduling_status(*, app_config: Optional[Dict[str, Any]] = None, ses
 
 
 def get_pt_scheduling_status(*, app_config: Optional[Dict[str, Any]] = None, session=None) -> Dict[str, Any]:
-    """Return ProTrade scheduling, prerequisite, and manual/dry-run execution status.
+    """Return ProTrade scheduling, prerequisite, and execution status for Admin monitoring.
 
-    Accurately indicates automatic PT scheduler dispatch is not yet connected (pending Stage 6).
+    Connected to the shared native Render Cron dispatcher (``flask run-programme-subscriptions``
+    on ``ait-subscription-scheduler``) with independent activation switches, advisory locks,
+    and per-programme failure isolation.
     """
     sess = session or db.session
     pt_ctrl = get_pt_subscription_control(session=sess)
@@ -2055,8 +2084,10 @@ def get_pt_scheduling_status(*, app_config: Optional[Dict[str, Any]] = None, ses
     return {
         "program_slug": PT_PROGRAM_SLUG,
         "program_label": PT_PROGRAM_LABEL,
-        "automatic_scheduler_connected": False,
-        "automatic_scheduler_status_label": "Not Yet Connected (Pending Stage 6)",
+        "automatic_scheduler_connected": True,
+        "automatic_scheduler_status_label": "Connected — Shared Render Cron",
+        "scheduler_service_name": SCHEDULER_SERVICE_NAME,
+        "scheduler_command": SHARED_SCHEDULER_CLI_COMMAND,
         "schedule_sast": SCHEDULE_SAST_DISPLAY,
         "schedule_utc": SCHEDULE_UTC_DISPLAY,
         "schedule_utc_cron": SCHEDULE_UTC_CRON,
@@ -2157,13 +2188,18 @@ def run_programme_monthly_subscription_sweep(
     if clean_trigger not in ("scheduled", "manual", "cli"):
         clean_trigger = "manual"
 
-    billing_enabled = is_programme_monthly_billing_enabled(adapter.program_slug, session=sess)
+    ctrl = get_programme_subscription_control(adapter.program_slug, session=sess)
+    raw_enabled = bool(ctrl.get("enabled"))
+    schema_ready = bool(ctrl.get("schema_ready"))
+    billing_enabled = bool(raw_enabled and schema_ready)
 
     acquired, lock_mode = _acquire_sweep_lock(sess, lock_key=adapter.sweep_advisory_lock_key)
     if not acquired:
         return {
             "program_slug": adapter.program_slug,
+            "program_label": adapter.program_label,
             "enabled": billing_enabled,
+            "schema_ready": schema_ready,
             "dry_run": bool(dry_run),
             "trigger": clean_trigger,
             "outcome": "already_running",
@@ -2184,12 +2220,18 @@ def run_programme_monthly_subscription_sweep(
 
     try:
         if not billing_enabled:
+            if raw_enabled and not schema_ready:
+                disabled_outcome = "schema_not_ready"
+            else:
+                disabled_outcome = "dry_run_disabled" if dry_run else "disabled"
             summary: Dict[str, Any] = {
                 "program_slug": adapter.program_slug,
+                "program_label": adapter.program_label,
                 "enabled": False,
+                "schema_ready": schema_ready,
                 "dry_run": bool(dry_run),
                 "trigger": clean_trigger,
-                "outcome": "dry_run_disabled" if dry_run else "disabled",
+                "outcome": disabled_outcome,
                 "skipped_due_to_lock": False,
                 "as_of_date": today.isoformat(),
                 "executed_at_utc": utc_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -2205,10 +2247,25 @@ def run_programme_monthly_subscription_sweep(
                 "error_summary": "",
             }
             if dry_run:
-                prev = preview_programme_subscription_activation(adapter.program_slug, as_of_date=today, session=sess)
-                summary["preview_eligible_count"] = int(prev.get("eligible_count", 0))
-                summary["preview_sufficient_count"] = int(prev.get("sufficient_count", 0))
-                summary["preview_shortfall_count"] = int(prev.get("shortfall_count", 0))
+                try:
+                    prev = preview_programme_subscription_activation(adapter.program_slug, as_of_date=today, session=sess)
+                    summary["preview_eligible_count"] = int(prev.get("eligible_count", 0))
+                    summary["preview_sufficient_count"] = int(prev.get("sufficient_count", 0))
+                    summary["preview_shortfall_count"] = int(prev.get("shortfall_count", 0))
+                except Exception:
+                    logger.warning(
+                        "Dry-run preview skipped cleanly for %s (schema_ready=%s)",
+                        adapter.program_slug,
+                        schema_ready,
+                        exc_info=True,
+                    )
+                    try:
+                        sess.rollback()
+                    except Exception:
+                        pass
+                    summary["preview_eligible_count"] = 0
+                    summary["preview_sufficient_count"] = 0
+                    summary["preview_shortfall_count"] = 0
             if record_status:
                 _save_sweep_schedule_status(summary, sess, settings_key=adapter.schedule_status_settings_key)
             return summary
@@ -2236,7 +2293,9 @@ def run_programme_monthly_subscription_sweep(
             )
             summary = {
                 "program_slug": adapter.program_slug,
+                "program_label": adapter.program_label,
                 "enabled": True,
+                "schema_ready": schema_ready,
                 "dry_run": True,
                 "trigger": clean_trigger,
                 "outcome": "dry_run",
@@ -2253,7 +2312,9 @@ def run_programme_monthly_subscription_sweep(
 
         counts: Dict[str, Any] = {
             "program_slug": adapter.program_slug,
+            "program_label": adapter.program_label,
             "enabled": True,
+            "schema_ready": schema_ready,
             "dry_run": False,
             "trigger": clean_trigger,
             "outcome": "completed",
@@ -2301,6 +2362,10 @@ def run_programme_monthly_subscription_sweep(
                 if len(error_notes) < 2:
                     error_notes.append(f"user#{uid}:{type(exc).__name__}")
                 logger.exception("%s sweep error for user_id=%s", adapter.program_slug, uid)
+                try:
+                    sess.rollback()
+                except Exception:
+                    pass
 
         # Idempotently reconcile any missing post-activation paid-period Franchisee client charges
         if adapter.post_franchise_charges:
@@ -2362,7 +2427,7 @@ def run_pt_monthly_subscription_sweep(
     record_status: bool = True,
     session=None,
 ) -> Dict[str, Any]:
-    """Idempotent manual/dry-run renewal, grace, suspension & Franchisee reconciliation sweep for PT."""
+    """Idempotent daily/manual renewal, grace, suspension & Franchisee reconciliation sweep for PT."""
     return run_programme_monthly_subscription_sweep(
         PT_PROGRAM_SLUG,
         as_of_date=as_of_date,
@@ -2372,6 +2437,144 @@ def run_pt_monthly_subscription_sweep(
         record_status=record_status,
         session=session,
     )
+
+
+def run_all_programme_subscription_sweeps(
+    *,
+    program_slugs: Optional[Sequence[str]] = None,
+    as_of_date: Optional[date] = None,
+    now_utc: Optional[datetime] = None,
+    trigger: str = "cli",
+    dry_run: bool = False,
+    record_status: bool = True,
+    session=None,
+) -> Dict[str, Any]:
+    """Shared multi-programme subscription dispatcher for the single Render Cron Job.
+
+    Dispatches each registered programme adapter independently (currently Property
+    Management ``billing`` and ProTrade ``mechanic``):
+    - Each programme evaluates its own activation switch, prerequisite/schema checks,
+      Franchisee Client Billing switch, advisory lock, transaction boundary, and
+      execution status record.
+    - A failure or missing migration in one programme is isolated, rolled back, and
+      recorded for that programme only — it never blocks or aborts other programmes.
+    """
+    sess = session or db.session
+    utc_now = now_utc or datetime.now(timezone.utc)
+    if utc_now.tzinfo is None:
+        utc_now = utc_now.replace(tzinfo=timezone.utc)
+    today = as_of_date or billing_today(utc_now)
+    clean_trigger = (trigger or "cli").strip().lower()
+    if clean_trigger not in ("scheduled", "manual", "cli"):
+        clean_trigger = "cli"
+
+    if program_slugs:
+        target_slugs: List[str] = []
+        seen: set[str] = set()
+        for raw_slug in program_slugs:
+            adapter = get_subscription_adapter(raw_slug)
+            if adapter.program_slug not in seen:
+                seen.add(adapter.program_slug)
+                target_slugs.append(adapter.program_slug)
+    else:
+        target_slugs = list(registered_subscription_programmes())
+
+    results_by_slug: Dict[str, Dict[str, Any]] = {}
+    failed_programmes: List[str] = []
+
+    totals = {
+        "examined": 0,
+        "processed": 0,
+        "paid": 0,
+        "insufficient_balance": 0,
+        "grace_period": 0,
+        "suspended": 0,
+        "skipped": 0,
+        "franchise_charges_reconciled": 0,
+        "errors": 0,
+    }
+
+    for slug in target_slugs:
+        adapter = get_subscription_adapter(slug)
+        try:
+            res = run_programme_monthly_subscription_sweep(
+                slug,
+                as_of_date=today,
+                now_utc=utc_now,
+                trigger=clean_trigger,
+                dry_run=bool(dry_run),
+                record_status=record_status,
+                session=sess,
+            )
+        except Exception as exc:
+            logger.exception("Isolated unhandled subscription sweep failure for programme=%s", slug)
+            try:
+                sess.rollback()
+            except Exception:
+                pass
+            res = {
+                "program_slug": slug,
+                "program_label": adapter.program_label,
+                "enabled": False,
+                "schema_ready": False,
+                "dry_run": bool(dry_run),
+                "trigger": clean_trigger,
+                "outcome": "completed_with_errors",
+                "skipped_due_to_lock": False,
+                "as_of_date": today.isoformat(),
+                "executed_at_utc": utc_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "examined": 0,
+                "processed": 0,
+                "paid": 0,
+                "insufficient_balance": 0,
+                "grace_period": 0,
+                "suspended": 0,
+                "skipped": 0,
+                "franchise_charges_reconciled": 0,
+                "errors": 1,
+                "error_summary": f"sweep:{type(exc).__name__}"[:48],
+            }
+            if record_status:
+                try:
+                    _save_sweep_schedule_status(res, sess, settings_key=adapter.schedule_status_settings_key)
+                except Exception:
+                    try:
+                        sess.rollback()
+                    except Exception:
+                        pass
+
+        results_by_slug[slug] = res
+        for key in totals:
+            totals[key] += int(res.get(key, 0) or 0)
+        if int(res.get("errors", 0) or 0) > 0:
+            failed_programmes.append(slug)
+
+    outcomes = {str(r.get("outcome") or "") for r in results_by_slug.values()}
+    if totals["errors"] > 0:
+        aggregate_outcome = "completed_with_errors"
+    elif outcomes and len(outcomes) == 1 and next(iter(outcomes)) in (
+        "disabled",
+        "dry_run_disabled",
+        "already_running",
+        "schema_not_ready",
+    ):
+        aggregate_outcome = next(iter(outcomes))
+    elif dry_run:
+        aggregate_outcome = "dry_run"
+    else:
+        aggregate_outcome = "completed"
+
+    return {
+        "trigger": clean_trigger,
+        "dry_run": bool(dry_run),
+        "as_of_date": today.isoformat(),
+        "executed_at_utc": utc_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "programmes_executed": target_slugs,
+        "programmes": results_by_slug,
+        "failed_programmes": failed_programmes,
+        "outcome": aggregate_outcome,
+        **totals,
+    }
 
 
 # ---------------------------------------------------------------------------

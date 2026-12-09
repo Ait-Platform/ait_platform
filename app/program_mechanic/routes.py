@@ -258,7 +258,7 @@ def enforce_pt_subscription_readonly_guard():
     # Allow strictly read-only preview/print/download paths if ever invoked via POST
     path_lower = (request.path or "").lower()
     readonly_segments = ("/preview", "/download", "/pdf", "/print")
-    mutating_segments = ("/save", "/create", "/delete", "/post", "/update", "/edit", "/add", "/remove", "/archive", "/generate", "/invoice")
+    mutating_segments = ("/save", "/create", "/delete", "/post", "/update", "/edit", "/add", "/remove", "/archive", "/generate", "/invoice", "/issue")
     if any(seg in path_lower for seg in readonly_segments) and not any(mut in path_lower for mut in mutating_segments):
         return None
 

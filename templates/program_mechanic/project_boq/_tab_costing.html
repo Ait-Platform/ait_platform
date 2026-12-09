@@ -1,0 +1,230 @@
+<section id="workspace-costing" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+    <div>
+      <h2 class="text-lg font-bold text-slate-900">
+        Costing Schedule{% if selected_component %} — {{ selected_component.breadcrumb }}{% endif %}
+      </h2>
+      <p class="text-xs text-slate-700">
+        Link quantities to measurements or enter manual quantities. Pick rates from the Price List or enter manual combined/split rates. Incomplete or unpriced items are clearly highlighted.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      {% if state and state.components %}
+      <form method="GET" action="{{ url_for('mechanic_bp.project_boq_hub') }}" class="flex items-center gap-2">
+        <input type="hidden" name="project_id" value="{{ state.project.id }}">
+        <input type="hidden" name="tab" value="costing">
+        <select name="component_id" onchange="this.form.submit()" class="pboq-input rounded-lg px-3 py-1.5 text-sm font-semibold">
+          {% for comp in state.components %}
+          <option value="{{ comp.id }}" {% if selected_component and selected_component.id == comp.id %}selected{% endif %}>{{ comp.short_path }}</option>
+          {% endfor %}
+        </select>
+      </form>
+      {% endif %}
+      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none) }}"
+         class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>
+    </div>
+  </div>
+
+  {% if not state or not selected_component %}
+  <div class="rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-700">
+    Add a component in <strong>Project Details</strong> first.
+  </div>
+  {% else %}
+  {% set comp_meas = state.measurements_by_component.get(selected_component.id, []) %}
+  {% set comp_costs = state.cost_items_by_component.get(selected_component.id, []) %}
+  {% set comp_sum = selected_component.summary %}
+
+  <!-- Component Measurement Totals Reference Banner -->
+  <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-teal-200 bg-teal-50/60 px-4 py-2.5 text-xs text-slate-900">
+    <div class="flex flex-wrap items-center gap-4">
+      <span><strong>Measurements ({{ comp_meas|length }}):</strong></span>
+      <span>Linear: <strong class="font-mono">{{ comp_sum.total_linear_display }} m</strong></span>
+      <span>Area: <strong class="font-mono">{{ comp_sum.total_area_display }} m²</strong></span>
+      <span>Volume: <strong class="font-mono">{{ comp_sum.total_volume_display }} m³</strong></span>
+    </div>
+    <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='measurements', component_id=selected_component.id) }}" class="font-semibold text-teal-900 underline">Edit Measurements</a>
+  </div>
+
+  {% if not comp_costs %}
+  <div class="rounded-lg border border-slate-200 bg-white p-6 text-center space-y-2">
+    <p class="text-sm text-slate-700">No activities have been added to {{ selected_component.name }} yet.</p>
+    <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='activities', component_id=selected_component.id) }}"
+       class="inline-flex rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Select Activities</a>
+  </div>
+  {% else %}
+  <form id="pboq-costing-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_save', project_id=state.project.id) }}" class="space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="component_id" value="{{ selected_component.id }}">
+
+    <div class="overflow-x-auto rounded-xl border border-slate-300 bg-white">
+      <table id="pboq-costing-table" class="min-w-full divide-y divide-slate-200 text-xs text-slate-900">
+        <thead class="bg-slate-100 font-bold uppercase tracking-wide text-slate-800">
+          <tr>
+            <th class="px-2.5 py-2.5 text-left min-w-[170px]">Activity &amp; Material Spec</th>
+            <th class="px-2 py-2.5 text-left min-w-[165px]">Calculation Basis &amp; Link</th>
+            <th class="px-2 py-2.5 text-left min-w-[180px]">Parameters (Allowance / Sides / Dims / Manual)</th>
+            <th class="px-2 py-2.5 text-left w-20">Unit</th>
+            <th class="px-2 py-2.5 text-right w-24">Quantity</th>
+            <th class="px-2 py-2.5 text-left min-w-[190px]">Rate ({{ state.project.currency_symbol }})</th>
+            <th class="px-2.5 py-2.5 text-right w-28">Amount ({{ state.project.currency_symbol }})</th>
+            <th class="px-2 py-2.5 text-center w-24">Status</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200">
+          {% for c in comp_costs %}
+          {% set pfx = 'item_' ~ c.id ~ '_' %}
+          <tr class="align-top {% if c.is_incomplete %}bg-amber-50/40{% else %}hover:bg-slate-50{% endif %}">
+            <td class="px-2.5 py-2.5 space-y-1">
+              <input type="hidden" name="cost_item_id[]" value="{{ c.id }}">
+              <div class="font-bold text-sm text-slate-950">{{ c.activity_name }}</div>
+              <input name="{{ pfx }}description" value="{{ c.description or '' }}" placeholder="Optional note / spec"
+                     class="pboq-input w-full rounded px-2 py-1 text-xs">
+              <input name="{{ pfx }}material_spec" value="{{ c.material_spec or '' }}" placeholder="Material group (e.g. Concrete 25MPa)"
+                     class="pboq-input w-full rounded px-2 py-1 text-xs">
+            </td>
+            <td class="px-2 py-2.5 space-y-1.5">
+              <select name="{{ pfx }}quantity_mode" class="pboq-input w-full rounded px-2 py-1 text-xs font-semibold">
+                {% for mk, ml in quantity_modes %}
+                <option value="{{ mk }}" {% if c.quantity_mode == mk %}selected{% endif %}>{{ ml }}</option>
+                {% endfor %}
+              </select>
+              <select name="{{ pfx }}measurement_id" class="pboq-input w-full rounded px-2 py-1 text-xs">
+                <option value="">All component measurements</option>
+                {% for m in comp_meas %}
+                <option value="{{ m.id }}" {% if c.measurement_id == m.id %}selected{% endif %}>Ref: {{ m.reference }} (V={{ m.volume_display }})</option>
+                {% endfor %}
+              </select>
+            </td>
+            <td class="px-2 py-2.5 space-y-1">
+              <div class="grid grid-cols-2 gap-1">
+                <label class="text-[10px] font-semibold text-slate-600">Allowance (/m³)
+                  <input name="{{ pfx }}allowance_factor" type="number" step="any" min="0" value="{{ c.allowance_factor if c.allowance_factor is not none else '' }}" placeholder="e.g. 25" class="pboq-input w-full rounded px-1.5 py-1 text-right text-xs">
+                </label>
+                <label class="text-[10px] font-semibold text-slate-600">Sides
+                  <input name="{{ pfx }}sides_count" type="number" step="any" min="0" value="{{ c.sides_count if c.sides_count is not none else '' }}" placeholder="e.g. 2" class="pboq-input w-full rounded px-1.5 py-1 text-right text-xs">
+                </label>
+              </div>
+              <div class="grid grid-cols-3 gap-1">
+                <label class="text-[10px] font-semibold text-slate-600">Ex. L
+                  <input name="{{ pfx }}extra_length_m" type="number" step="any" min="0" value="{{ c.extra_length_m if c.extra_length_m is not none else '' }}" class="pboq-input w-full rounded px-1 py-1 text-right text-xs">
+                </label>
+                <label class="text-[10px] font-semibold text-slate-600">Ex. W
+                  <input name="{{ pfx }}extra_width_m" type="number" step="any" min="0" value="{{ c.extra_width_m if c.extra_width_m is not none else '' }}" class="pboq-input w-full rounded px-1 py-1 text-right text-xs">
+                </label>
+                <label class="text-[10px] font-semibold text-slate-600">Ex. H/D
+                  <input name="{{ pfx }}extra_height_m" type="number" step="any" min="0" value="{{ c.extra_height_m if c.extra_height_m is not none else '' }}" class="pboq-input w-full rounded px-1 py-1 text-right text-xs">
+                </label>
+              </div>
+              <label class="block text-[10px] font-semibold text-slate-600">Manual Qty (for Manual mode)
+                <input name="{{ pfx }}manual_quantity" type="number" step="any" min="0" value="{{ c.manual_quantity if c.manual_quantity is not none else '' }}" placeholder="Manual quantity" class="pboq-input w-full rounded px-1.5 py-1 text-right text-xs">
+              </label>
+            </td>
+            <td class="px-2 py-2.5">
+              <select name="{{ pfx }}unit" class="pboq-input w-full rounded px-1.5 py-1 text-xs font-semibold">
+                {% for u in units %}
+                <option value="{{ u }}" {% if c.unit == u %}selected{% endif %}>{{ u }}</option>
+                {% endfor %}
+              </select>
+            </td>
+            <td class="px-2 py-2.5 text-right font-mono font-bold text-sm text-slate-950">
+              {{ c.computed_qty_display }}
+              <div class="text-[10px] font-sans font-normal text-slate-600 mt-0.5">{{ c.formula_label }}</div>
+            </td>
+            <td class="px-2 py-2.5 space-y-1.5">
+              {% if price_list_options %}
+              <select class="pboq-input pboq-pl-picker w-full rounded px-1.5 py-1 text-[11px]" data-prefix="{{ pfx }}">
+                <option value="">Pick from Price List (optional)...</option>
+                {% for opt in price_list_options %}
+                <option value="{{ opt.source_key }}"
+                        data-rate-mode="{{ opt.rate_mode }}"
+                        data-combined="{{ opt.combined_rate }}"
+                        data-mat="{{ opt.material_rate }}"
+                        data-lab="{{ opt.labour_rate }}"
+                        data-unit="{{ opt.unit }}">
+                  {{ opt.label }}
+                </option>
+                {% endfor %}
+              </select>
+              {% endif %}
+              <input type="hidden" name="{{ pfx }}price_list_source" value="{{ c.price_list_source or '' }}">
+              <div class="flex items-center gap-2 text-[11px]">
+                <label class="inline-flex items-center gap-1"><input type="radio" name="{{ pfx }}rate_mode" value="combined" {% if c.rate_mode != 'split' %}checked{% endif %}> Combined</label>
+                <label class="inline-flex items-center gap-1"><input type="radio" name="{{ pfx }}rate_mode" value="split" {% if c.rate_mode == 'split' %}checked{% endif %}> Mat+Lab</label>
+              </div>
+              <input name="{{ pfx }}combined_rate" type="number" step="0.01" min="0" value="{{ c.combined_rate if c.combined_rate is not none else '' }}"
+                     placeholder="Combined rate" class="pboq-input w-full rounded px-2 py-1 text-right text-xs font-semibold">
+              <div class="grid grid-cols-2 gap-1">
+                <input name="{{ pfx }}material_rate" type="number" step="0.01" min="0" value="{{ c.material_rate if c.material_rate is not none else '' }}" placeholder="Mat rate" class="pboq-input w-full rounded px-1.5 py-1 text-right text-[11px]">
+                <input name="{{ pfx }}labour_rate" type="number" step="0.01" min="0" value="{{ c.labour_rate if c.labour_rate is not none else '' }}" placeholder="Lab rate" class="pboq-input w-full rounded px-1.5 py-1 text-right text-[11px]">
+              </div>
+            </td>
+            <td class="px-2.5 py-2.5 text-right font-mono font-bold text-sm {% if c.is_incomplete %}text-slate-400{% else %}text-slate-950{% endif %}">
+              {{ c.amount_display }}
+            </td>
+            <td class="px-2 py-2.5 text-center space-y-1">
+              {% if c.is_incomplete %}
+              <span class="inline-block rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-950">{{ c.incomplete_reason }}</span>
+              {% else %}
+              <span class="inline-block rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-900">Priced</span>
+              {% endif %}
+              <div>
+                <button type="submit" form="del-cost-{{ c.id }}" class="text-[11px] font-semibold text-rose-700 underline">Remove</button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr class="bg-slate-100 font-bold text-slate-950 border-t-2 border-slate-300 text-sm">
+            <td colspan="6" class="px-3 py-3">
+              Component Subtotal ({{ selected_component.name }})
+              {% if comp_sum.incomplete_count > 0 %}
+                <span class="ml-2 text-xs font-semibold text-amber-900">&middot; {{ comp_sum.incomplete_count }} incomplete / unpriced item(s) excluded</span>
+              {% endif %}
+            </td>
+            <td class="px-2.5 py-3 text-right font-mono">{{ state.project.currency_symbol }}{{ comp_sum.total_cost_display }}</td>
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <button type="submit" class="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition">Save Costing</button>
+        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='activities', component_id=selected_component.id) }}" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-950">+ Add Activity</a>
+        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800">Close</a>
+      </div>
+      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='summary') }}" class="text-xs font-semibold text-blue-800 underline">View Consolidated Summary &rarr;</a>
+    </div>
+  </form>
+
+  {% for c in comp_costs %}
+  <form id="del-cost-{{ c.id }}" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_delete', project_id=state.project.id, item_id=c.id) }}" class="hidden">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  </form>
+  {% endfor %}
+
+  <script>
+  document.querySelectorAll('.pboq-pl-picker').forEach(sel => {
+    sel.addEventListener('change', function () {
+      const opt = sel.options[sel.selectedIndex];
+      if (!opt || !opt.value) return;
+      const pfx = sel.dataset.prefix;
+      const form = document.getElementById('pboq-costing-form');
+      form.elements[pfx + 'price_list_source'].value = opt.value;
+      const rm = opt.dataset.rateMode || 'combined';
+      form.querySelectorAll('input[name="' + pfx + 'rate_mode"]').forEach(r => { r.checked = (r.value === rm); });
+      if (rm === 'split') {
+        form.elements[pfx + 'material_rate'].value = opt.dataset.mat || '';
+        form.elements[pfx + 'labour_rate'].value = opt.dataset.lab || '';
+        form.elements[pfx + 'combined_rate'].value = opt.dataset.combined || '';
+      } else {
+        form.elements[pfx + 'combined_rate'].value = opt.dataset.combined || '';
+      }
+    });
+  });
+  </script>
+  {% endif %}
+  {% endif %}
+</section>

@@ -1,0 +1,207 @@
+{% extends 'layout.html' %}
+{% block title %}Project BOQ Preview — {{ report.project_name }}{% endblock %}
+{% block flashes %}{% endblock %}
+
+{% block content %}
+{% set cur = report.currency_symbol %}
+<style>
+  @media print {
+    .no-print { display: none !important; }
+    @page { size: A4 {{ 'landscape' if report.report_type in ('measurement_schedule', 'detailed_boq') else 'portrait' }}; margin: 12mm; }
+  }
+</style>
+<div class="mx-auto w-[96%] max-w-[1400px] px-3 py-6 space-y-5">
+  <div class="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+    <div class="text-sm font-semibold text-slate-900">
+      {{ report.report_type_label }} &middot; {{ report.scope_label }}
+      {% if report.is_issued %}<span class="ml-2 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-900">{{ report.issue_number }}</span>{% endif %}
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <button type="button" onclick="window.print()" class="rounded-lg bg-slate-800 px-4 py-2 text-xs font-semibold text-white">Print</button>
+      <a href="{{ url_for('mechanic_bp.project_boq_output_pdf', project_id=project_id, **query_params) }}" class="rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-900">Download PDF</a>
+      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=project_id, tab='output') }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800">Close</a>
+    </div>
+  </div>
+
+  <div class="rounded-xl border border-slate-300 bg-white p-6 space-y-4">
+    <div class="border-b border-slate-300 pb-3">
+      <h1 class="text-xl font-bold text-slate-950">{{ report.issuer_name }} — Project BOQ: {{ report.report_type_label }}</h1>
+      <p class="text-xs text-slate-700 mt-1">
+        <strong>Project:</strong> {{ report.project_name }} &middot;
+        <strong>Scope:</strong> {{ report.scope_label }} &middot;
+        <strong>Status:</strong> {{ 'Issued (' ~ report.issue_number ~ ')' if report.is_issued else 'Working Draft' }} &middot;
+        <strong>Generated:</strong> {{ report.generated_at_utc }}
+      </p>
+    </div>
+
+    {% if report.totals.incomplete_count > 0 %}
+    <div class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950">
+      Notice: {{ report.totals.incomplete_count }} item(s) within this scope are incomplete or unpriced and excluded from completed totals.
+    </div>
+    {% endif %}
+
+    {% if report.report_type == 'measurement_schedule' %}
+    <table class="min-w-full divide-y divide-slate-200 text-xs text-slate-900">
+      <thead class="bg-slate-100 font-bold uppercase">
+        <tr>
+          <th class="px-2 py-2 text-left">Component</th>
+          <th class="px-2 py-2 text-left">Ref</th>
+          <th class="px-2 py-2 text-right">Qty</th>
+          <th class="px-2 py-2 text-right">Length</th>
+          <th class="px-2 py-2 text-right">Width</th>
+          <th class="px-2 py-2 text-right">H/D</th>
+          <th class="px-2 py-2 text-right">Linear (m)</th>
+          <th class="px-2 py-2 text-right">Area (m²)</th>
+          <th class="px-2 py-2 text-right">Volume (m³)</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for m in report.measurements %}
+        <tr>
+          <td class="px-2 py-1.5">{{ m.component_breadcrumb }}</td>
+          <td class="px-2 py-1.5 font-bold">{{ m.reference }}</td>
+          <td class="px-2 py-1.5 text-right font-mono">{{ m.qty }}</td>
+          <td class="px-2 py-1.5 text-right font-mono">{{ m.length or '—' }}</td>
+          <td class="px-2 py-1.5 text-right font-mono">{{ m.width or '—' }}</td>
+          <td class="px-2 py-1.5 text-right font-mono">{{ m.height or '—' }}</td>
+          <td class="px-2 py-1.5 text-right font-mono">{{ m.linear }}{% if m.linear_source == 'direct' %} *{% endif %}</td>
+          <td class="px-2 py-1.5 text-right font-mono">{{ m.area }}{% if m.area_source == 'direct' %} *{% endif %}</td>
+          <td class="px-2 py-1.5 text-right font-mono">{{ m.volume }}{% if m.volume_source == 'direct' %} *{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="bg-slate-100 font-bold border-t-2 border-slate-300">
+          <td colspan="6" class="px-2 py-2">Total</td>
+          <td class="px-2 py-2 text-right font-mono">{{ report.totals.linear }}</td>
+          <td class="px-2 py-2 text-right font-mono">{{ report.totals.area }}</td>
+          <td class="px-2 py-2 text-right font-mono">{{ report.totals.volume }}</td>
+        </tr>
+      </tfoot>
+    </table>
+
+    {% elif report.report_type == 'detailed_boq' %}
+    <table class="min-w-full divide-y divide-slate-200 text-xs text-slate-900">
+      <thead class="bg-slate-100 font-bold uppercase">
+        <tr>
+          <th class="px-2 py-2 text-left">Component</th>
+          <th class="px-2 py-2 text-left">Activity</th>
+          <th class="px-2 py-2 text-left">Basis</th>
+          <th class="px-2 py-2 text-left">Unit</th>
+          <th class="px-2 py-2 text-right">Qty</th>
+          <th class="px-2 py-2 text-right">Rate ({{ cur }})</th>
+          <th class="px-2 py-2 text-right">Amount ({{ cur }})</th>
+          <th class="px-2 py-2 text-left">Status</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for c in report.cost_items %}
+        <tr>
+          <td class="px-2 py-1.5">{{ c.component_breadcrumb }}</td>
+          <td class="px-2 py-1.5 font-semibold">{{ c.activity_name }}{% if c.description %} — {{ c.description }}{% endif %}</td>
+          <td class="px-2 py-1.5">{{ c.linked_ref }} ({{ c.formula }})</td>
+          <td class="px-2 py-1.5">{{ c.unit }}</td>
+          <td class="px-2 py-1.5 text-right font-mono">{{ c.quantity }}</td>
+          <td class="px-2 py-1.5 text-right font-mono">{{ c.rate }}</td>
+          <td class="px-2 py-1.5 text-right font-mono font-semibold">{{ c.amount }}</td>
+          <td class="px-2 py-1.5">{{ 'Complete' if not c.is_incomplete else c.incomplete_reason }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="bg-slate-100 font-bold border-t-2 border-slate-300">
+          <td colspan="6" class="px-2 py-2">Total Estimated Cost</td>
+          <td class="px-2 py-2 text-right font-mono">{{ cur }}{{ report.totals.cost }}</td>
+          <td></td>
+        </tr>
+      </tfoot>
+    </table>
+
+    {% elif report.report_type == 'cost_summary' %}
+    <table class="min-w-full divide-y divide-slate-200 text-sm text-slate-900">
+      <thead class="bg-slate-100 text-xs font-bold uppercase">
+        <tr>
+          <th class="px-3 py-2 text-left">Block</th>
+          <th class="px-3 py-2 text-left">Component</th>
+          <th class="px-3 py-2 text-right">Incomplete</th>
+          <th class="px-3 py-2 text-right">Estimated Cost ({{ cur }})</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for c in report.components %}
+        <tr>
+          <td class="px-3 py-2">{{ c.block_name }}</td>
+          <td class="px-3 py-2 font-semibold">{{ c.breadcrumb }}</td>
+          <td class="px-3 py-2 text-right">{{ c.incomplete }}</td>
+          <td class="px-3 py-2 text-right font-mono font-semibold">{{ cur }}{{ c.cost }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="bg-slate-100 font-bold border-t-2 border-slate-300">
+          <td colspan="2" class="px-3 py-2.5">Total Development Cost</td>
+          <td class="px-3 py-2.5 text-right">{{ report.totals.incomplete_count }}</td>
+          <td class="px-3 py-2.5 text-right font-mono">{{ cur }}{{ report.totals.cost }}</td>
+        </tr>
+      </tfoot>
+    </table>
+
+    {% elif report.report_type == 'material_schedule' %}
+    <table class="min-w-full divide-y divide-slate-200 text-sm text-slate-900">
+      <thead class="bg-slate-100 text-xs font-bold uppercase">
+        <tr>
+          <th class="px-3 py-2 text-left">Material Specification</th>
+          <th class="px-3 py-2 text-left">Unit</th>
+          <th class="px-3 py-2 text-right">Consolidated Quantity</th>
+          <th class="px-3 py-2 text-right">Estimated Cost ({{ cur }})</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for m in report.materials %}
+        <tr>
+          <td class="px-3 py-2 font-semibold">{{ m.material_spec }}</td>
+          <td class="px-3 py-2">{{ m.unit }}</td>
+          <td class="px-3 py-2 text-right font-mono">{{ m.quantity }}</td>
+          <td class="px-3 py-2 text-right font-mono font-semibold">{{ cur }}{{ m.cost }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="bg-slate-100 font-bold border-t-2 border-slate-300">
+          <td colspan="3" class="px-3 py-2.5">Total Material Cost</td>
+          <td class="px-3 py-2.5 text-right font-mono">{{ cur }}{{ report.totals.cost }}</td>
+        </tr>
+      </tfoot>
+    </table>
+
+    {% else %}
+    <table class="min-w-full divide-y divide-slate-200 text-sm text-slate-900">
+      <thead class="bg-slate-100 text-xs font-bold uppercase">
+        <tr>
+          <th class="px-3 py-2 text-left">Activity</th>
+          <th class="px-3 py-2 text-left">Unit</th>
+          <th class="px-3 py-2 text-right">Consolidated Quantity</th>
+          <th class="px-3 py-2 text-right">Estimated Cost ({{ cur }})</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for a in report.activities %}
+        <tr>
+          <td class="px-3 py-2 font-semibold">{{ a.activity_name }}</td>
+          <td class="px-3 py-2">{{ a.unit }}</td>
+          <td class="px-3 py-2 text-right font-mono">{{ a.quantity }}</td>
+          <td class="px-3 py-2 text-right font-mono font-semibold">{{ cur }}{{ a.cost }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="bg-slate-100 font-bold border-t-2 border-slate-300">
+          <td colspan="3" class="px-3 py-2.5">Total Activity Cost</td>
+          <td class="px-3 py-2.5 text-right font-mono">{{ cur }}{{ report.totals.cost }}</td>
+        </tr>
+      </tfoot>
+    </table>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

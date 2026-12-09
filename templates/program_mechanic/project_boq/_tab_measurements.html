@@ -1,0 +1,206 @@
+<section id="workspace-measurements" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+    <div>
+      <h2 class="text-lg font-bold text-slate-900">
+        {% if selected_component %}{{ selected_component.breadcrumb }}{% else %}Measurements{% endif %}
+      </h2>
+      <p class="text-xs text-slate-700">
+        Single source of truth for linked quantities (default units: m, m², m³). Enter dimensions for automatic calculation, or use Direct Area / Direct Volume for irregular shapes.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      {% if state and state.components %}
+      <form method="GET" action="{{ url_for('mechanic_bp.project_boq_hub') }}" class="flex items-center gap-2">
+        <input type="hidden" name="project_id" value="{{ state.project.id }}">
+        <input type="hidden" name="tab" value="measurements">
+        <label for="meas-comp-select" class="text-xs font-semibold text-slate-700">Component:</label>
+        <select id="meas-comp-select" name="component_id" onchange="this.form.submit()" class="pboq-input rounded-lg px-3 py-1.5 text-sm font-semibold">
+          {% for comp in state.components %}
+          <option value="{{ comp.id }}" {% if selected_component and selected_component.id == comp.id %}selected{% endif %}>{{ comp.short_path }}</option>
+          {% endfor %}
+        </select>
+      </form>
+      {% endif %}
+      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none) }}"
+         class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>
+    </div>
+  </div>
+
+  {% if not state or not selected_component %}
+  <div class="rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-700">
+    Add at least one component in <strong>Project Details</strong> before capturing measurements.
+  </div>
+  {% else %}
+  {% set comp_meas = state.measurements_by_component.get(selected_component.id, []) %}
+  {% set comp_sum = selected_component.summary %}
+
+  <form id="pboq-measurements-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_measurements_save', project_id=state.project.id) }}" class="space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="component_id" value="{{ selected_component.id }}">
+
+    <div class="overflow-x-auto rounded-xl border border-slate-300 bg-white">
+      <table id="pboq-measurements-table" class="min-w-full divide-y divide-slate-200 text-sm text-slate-900">
+        <thead class="bg-slate-100 text-xs font-bold uppercase tracking-wide text-slate-800">
+          <tr>
+            <th class="px-2.5 py-2.5 text-left min-w-[120px]">Reference</th>
+            <th class="px-2 py-2.5 text-right w-20">Qty</th>
+            <th class="px-2 py-2.5 text-right w-24">Length (m)</th>
+            <th class="px-2 py-2.5 text-right w-24">Width (m)</th>
+            <th class="px-2 py-2.5 text-right w-24">Height/Depth (m)</th>
+            <th class="px-2 py-2.5 text-right w-24">Direct Area (m²)</th>
+            <th class="px-2 py-2.5 text-right w-24">Direct Vol (m³)</th>
+            <th class="px-2.5 py-2.5 text-right w-24">Linear (m)</th>
+            <th class="px-2.5 py-2.5 text-right w-28">Area (m²)</th>
+            <th class="px-2.5 py-2.5 text-right w-28">Volume (m³)</th>
+            <th class="px-2 py-2.5 text-center w-20">Row</th>
+          </tr>
+        </thead>
+        <tbody id="pboq-meas-tbody" class="divide-y divide-slate-200">
+          {% for m in comp_meas %}
+          <tr class="meas-row hover:bg-slate-50">
+            <td class="px-2 py-2">
+              <input type="hidden" name="row_id[]" value="{{ m.id }}">
+              <input type="hidden" name="description[]" value="{{ m.description or '' }}">
+              <input type="hidden" name="direct_linear_m[]" value="{{ m.direct_linear_dec if m.direct_linear_dec is not none else '' }}">
+              <input name="reference[]" value="{{ m.reference }}" required class="pboq-input w-full rounded px-2 py-1 text-sm font-semibold">
+            </td>
+            <td class="px-1.5 py-2"><input name="quantity[]" type="number" step="any" min="0.000001" value="{{ m.qty_display }}" class="pboq-input meas-qty w-full rounded px-2 py-1 text-right text-sm"></td>
+            <td class="px-1.5 py-2"><input name="length_m[]" type="number" step="any" min="0" value="{{ m.length_display }}" class="pboq-input meas-len w-full rounded px-2 py-1 text-right text-sm"></td>
+            <td class="px-1.5 py-2"><input name="width_m[]" type="number" step="any" min="0" value="{{ m.width_display }}" class="pboq-input meas-wid w-full rounded px-2 py-1 text-right text-sm"></td>
+            <td class="px-1.5 py-2"><input name="height_depth_m[]" type="number" step="any" min="0" value="{{ m.height_display }}" class="pboq-input meas-hgt w-full rounded px-2 py-1 text-right text-sm"></td>
+            <td class="px-1.5 py-2"><input name="direct_area_m2[]" type="number" step="any" min="0" value="{{ m.direct_area_dec if m.direct_area_dec is not none else '' }}" placeholder="Direct" class="pboq-input meas-darea w-full rounded px-2 py-1 text-right text-xs"></td>
+            <td class="px-1.5 py-2"><input name="direct_volume_m3[]" type="number" step="any" min="0" value="{{ m.direct_volume_dec if m.direct_volume_dec is not none else '' }}" placeholder="Direct" class="pboq-input meas-dvol w-full rounded px-2 py-1 text-right text-xs"></td>
+            <td class="px-2.5 py-2 text-right font-mono text-slate-800 meas-out-lin">{{ m.linear_display }}</td>
+            <td class="px-2.5 py-2 text-right font-mono font-semibold text-slate-900">
+              <span class="meas-out-area">{{ m.area_display }}</span>
+              {% if m.area_source == 'direct' %}<span class="ml-1 inline-block rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-sans font-bold text-indigo-900">Direct</span>{% endif %}
+            </td>
+            <td class="px-2.5 py-2 text-right font-mono font-semibold text-slate-900">
+              <span class="meas-out-vol">{{ m.volume_display }}</span>
+              {% if m.volume_source == 'direct' %}<span class="ml-1 inline-block rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-sans font-bold text-indigo-900">Direct</span>{% endif %}
+            </td>
+            <td class="px-2 py-2 text-center">
+              <button type="submit"
+                      form="del-meas-{{ m.id }}"
+                      {% if m.dependent_cost_count > 0 %}onclick="return confirm('Warning: {{ m.reference }} has {{ m.dependent_cost_count }} dependent costing item(s). Deleting it will recalculate dependent totals. Proceed?');"{% endif %}
+                      class="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100">
+                Del
+              </button>
+            </td>
+          </tr>
+          {% endfor %}
+
+          {% if not comp_meas %}
+          <tr class="meas-row">
+            <td class="px-2 py-2">
+              <input type="hidden" name="row_id[]" value="">
+              <input type="hidden" name="description[]" value="">
+              <input type="hidden" name="direct_linear_m[]" value="">
+              <input name="reference[]" placeholder="e.g. AB" class="pboq-input w-full rounded px-2 py-1 text-sm font-semibold">
+            </td>
+            <td class="px-1.5 py-2"><input name="quantity[]" type="number" step="any" min="0.000001" value="1" class="pboq-input meas-qty w-full rounded px-2 py-1 text-right text-sm"></td>
+            <td class="px-1.5 py-2"><input name="length_m[]" type="number" step="any" min="0" value="" class="pboq-input meas-len w-full rounded px-2 py-1 text-right text-sm"></td>
+            <td class="px-1.5 py-2"><input name="width_m[]" type="number" step="any" min="0" value="" class="pboq-input meas-wid w-full rounded px-2 py-1 text-right text-sm"></td>
+            <td class="px-1.5 py-2"><input name="height_depth_m[]" type="number" step="any" min="0" value="" class="pboq-input meas-hgt w-full rounded px-2 py-1 text-right text-sm"></td>
+            <td class="px-1.5 py-2"><input name="direct_area_m2[]" type="number" step="any" min="0" value="" placeholder="Direct" class="pboq-input meas-darea w-full rounded px-2 py-1 text-right text-xs"></td>
+            <td class="px-1.5 py-2"><input name="direct_volume_m3[]" type="number" step="any" min="0" value="" placeholder="Direct" class="pboq-input meas-dvol w-full rounded px-2 py-1 text-right text-xs"></td>
+            <td class="px-2.5 py-2 text-right font-mono text-slate-700 meas-out-lin">—</td>
+            <td class="px-2.5 py-2 text-right font-mono font-semibold text-slate-900 meas-out-area">—</td>
+            <td class="px-2.5 py-2 text-right font-mono font-semibold text-slate-900 meas-out-vol">—</td>
+            <td class="px-2 py-2 text-center text-xs text-slate-400">New</td>
+          </tr>
+          {% endif %}
+        </tbody>
+        <tfoot>
+          <tr class="bg-slate-100 font-bold text-slate-950 border-t-2 border-slate-300">
+            <td colspan="7" class="px-3 py-2.5">Total ({{ comp_meas|length }} row{{ '' if comp_meas|length == 1 else 's' }})</td>
+            <td id="pboq-tot-lin" class="px-2.5 py-2.5 text-right font-mono">{{ comp_sum.total_linear_display }}</td>
+            <td id="pboq-tot-area" class="px-2.5 py-2.5 text-right font-mono">{{ comp_sum.total_area_display }}</td>
+            <td id="pboq-tot-vol" class="px-2.5 py-2.5 text-right font-mono">{{ comp_sum.total_volume_display }}</td>
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    <!-- Action Bar: Add Row | Save | Close -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" id="pboq-add-meas-row" class="rounded-lg border border-teal-300 bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-900 hover:bg-teal-100 transition">Add Row</button>
+        <button type="submit" class="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition">Save</button>
+        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='activities', component_id=selected_component.id) }}" class="font-semibold text-blue-800 underline">Go to Activities &rarr;</a>
+        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='costing', component_id=selected_component.id) }}" class="font-semibold text-blue-800 underline">Go to Costing &rarr;</a>
+      </div>
+    </div>
+  </form>
+
+  <!-- Separate delete forms (kept outside main form for valid HTML) -->
+  {% for m in comp_meas %}
+  <form id="del-meas-{{ m.id }}" method="POST" action="{{ url_for('mechanic_bp.project_boq_measurement_delete', project_id=state.project.id, measurement_id=m.id) }}" class="hidden">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="confirm_delete" value="yes">
+  </form>
+  {% endfor %}
+
+  <script>
+  (function () {
+    const tbody = document.getElementById('pboq-meas-tbody');
+    const addBtn = document.getElementById('pboq-add-meas-row');
+    if (!tbody || !addBtn) return;
+
+    function num(el) {
+      if (!el || el.value.trim() === '') return null;
+      const v = Number(el.value);
+      return Number.isFinite(v) ? v : null;
+    }
+
+    function recalc() {
+      let tLin = 0, tArea = 0, tVol = 0;
+      tbody.querySelectorAll('tr.meas-row').forEach(tr => {
+        const q = num(tr.querySelector('.meas-qty')) ?? 1;
+        const l = num(tr.querySelector('.meas-len'));
+        const w = num(tr.querySelector('.meas-wid'));
+        const h = num(tr.querySelector('.meas-hgt'));
+        const da = num(tr.querySelector('.meas-darea'));
+        const dv = num(tr.querySelector('.meas-dvol'));
+        const lin = l !== null ? q * l : null;
+        const area = da !== null ? da : (l !== null && w !== null ? q * l * w : null);
+        const vol = dv !== null ? dv : (l !== null && w !== null && h !== null ? q * l * w * h : null);
+        tr.querySelector('.meas-out-lin').textContent = lin !== null ? lin.toFixed(2) : '—';
+        tr.querySelector('.meas-out-area').textContent = area !== null ? area.toFixed(2) : '—';
+        tr.querySelector('.meas-out-vol').textContent = vol !== null ? vol.toFixed(2) : '—';
+        if (lin !== null) tLin += lin;
+        if (area !== null) tArea += area;
+        if (vol !== null) tVol += vol;
+      });
+      document.getElementById('pboq-tot-lin').textContent = tLin.toFixed(2);
+      document.getElementById('pboq-tot-area').textContent = tArea.toFixed(2);
+      document.getElementById('pboq-tot-vol').textContent = tVol.toFixed(2);
+    }
+
+    tbody.addEventListener('input', recalc);
+    addBtn.addEventListener('click', function () {
+      const tr = document.createElement('tr');
+      tr.className = 'meas-row';
+      tr.innerHTML = `
+        <td class="px-2 py-2"><input type="hidden" name="row_id[]" value=""><input type="hidden" name="description[]" value=""><input type="hidden" name="direct_linear_m[]" value=""><input name="reference[]" placeholder="Ref" class="pboq-input w-full rounded px-2 py-1 text-sm font-semibold"></td>
+        <td class="px-1.5 py-2"><input name="quantity[]" type="number" step="any" min="0.000001" value="1" class="pboq-input meas-qty w-full rounded px-2 py-1 text-right text-sm"></td>
+        <td class="px-1.5 py-2"><input name="length_m[]" type="number" step="any" min="0" value="" class="pboq-input meas-len w-full rounded px-2 py-1 text-right text-sm"></td>
+        <td class="px-1.5 py-2"><input name="width_m[]" type="number" step="any" min="0" value="" class="pboq-input meas-wid w-full rounded px-2 py-1 text-right text-sm"></td>
+        <td class="px-1.5 py-2"><input name="height_depth_m[]" type="number" step="any" min="0" value="" class="pboq-input meas-hgt w-full rounded px-2 py-1 text-right text-sm"></td>
+        <td class="px-1.5 py-2"><input name="direct_area_m2[]" type="number" step="any" min="0" value="" placeholder="Direct" class="pboq-input meas-darea w-full rounded px-2 py-1 text-right text-xs"></td>
+        <td class="px-1.5 py-2"><input name="direct_volume_m3[]" type="number" step="any" min="0" value="" placeholder="Direct" class="pboq-input meas-dvol w-full rounded px-2 py-1 text-right text-xs"></td>
+        <td class="px-2.5 py-2 text-right font-mono text-slate-700 meas-out-lin">—</td>
+        <td class="px-2.5 py-2 text-right font-mono font-semibold text-slate-900 meas-out-area">—</td>
+        <td class="px-2.5 py-2 text-right font-mono font-semibold text-slate-900 meas-out-vol">—</td>
+        <td class="px-2 py-2 text-center"><button type="button" class="text-xs text-slate-500 underline" onclick="this.closest('tr').remove();">Remove</button></td>`;
+      tbody.appendChild(tr);
+      tr.querySelector('input[name="reference[]"]').focus();
+    });
+  })();
+  </script>
+  {% endif %}
+</section>

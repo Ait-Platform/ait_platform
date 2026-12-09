@@ -408,7 +408,8 @@ def classify_pt_operator_portfolio(
       standalone ``mech_shops.id`` if pre-migration/unlinked) is ONE client.
     - Multiple trades or branches under the same ``business_id`` count as ONE client.
     - **Comprehensive** requires **active BOQ functionality** (at least one active shop
-      under that business with ``trade == 'boq'``). Historical BOQ quotes/documents do
+      under that business with ``trade == 'boq'`` OR at least one active, non-archived
+      Project BOQ linked to that business/shop). Historical BOQ quotes/documents do
       NOT trigger Comprehensive classification.
     - **Basic** applies to all independent businesses without active BOQ functionality.
     - **Commercial discount (Franchise-gated):** requires BOTH an active, approved,
@@ -428,6 +429,14 @@ def classify_pt_operator_portfolio(
     if business_identity_schema_ready(session):
         for biz in list_user_businesses(int(user_id), include_archived=True, session=session):
             businesses_by_id[int(biz["id"])] = biz
+
+    pboq_biz_ids: set = set()
+    pboq_shop_ids: set = set()
+    try:
+        from app.program_mechanic.project_boq import active_project_boq_business_and_shop_ids
+        pboq_biz_ids, pboq_shop_ids = active_project_boq_business_and_shop_ids(int(user_id), session=session)
+    except Exception:
+        pboq_biz_ids, pboq_shop_ids = set(), set()
 
     # Group active shops by explicit independent business identity ONLY (never by name).
     grouped: Dict[str, dict] = {}
@@ -477,9 +486,35 @@ def classify_pt_operator_portfolio(
         trade = str(shop.get("trade") or "mechanic").strip().lower()
         if trade not in entry["trades"]:
             entry["trades"].append(trade)
-        # Active BOQ functionality determines Comprehensive — NEVER historical BOQ documents.
+        # Active BOQ functionality (Standard BOQ OR Project BOQ) determines Comprehensive —
+        # NEVER historical BOQ documents.
         if trade == "boq":
             entry["has_active_boq"] = True
+        if (business_id is not None and business_id in pboq_biz_ids) or (int(shop["id"]) in pboq_shop_ids):
+            entry["has_active_boq"] = True
+            if "project_boq" not in entry["trades"]:
+                entry["trades"].append("project_boq")
+
+    # Include any active non-archived business that owns an active Project BOQ even without a shop row
+    for pbid in sorted(pboq_biz_ids):
+        biz = businesses_by_id.get(int(pbid))
+        if not biz or biz.get("is_archived"):
+            continue
+        ck = f"pt-biz:{int(pbid)}"
+        if ck not in grouped:
+            grouped[ck] = {
+                "client_key": ck,
+                "business_id": int(pbid),
+                "label": str(biz.get("business_name") or f"Business #{pbid}").strip(),
+                "registration_number": biz.get("registration_number"),
+                "tax_number": biz.get("tax_number"),
+                "contact_email": biz.get("contact_email"),
+                "contact_phone": biz.get("contact_phone"),
+                "shop_ids": [],
+                "shop_names": [],
+                "trades": ["project_boq"],
+                "has_active_boq": True,
+            }
 
     from app.franchisees import get_user_franchise_eligibility
 

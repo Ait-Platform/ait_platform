@@ -1,0 +1,184 @@
+<section id="workspace-output" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-5">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+    <div>
+      <h2 class="text-lg font-bold text-slate-900">Project BOQ Output &amp; Selective Reporting</h2>
+      <p class="text-xs text-slate-700">
+        Select any reporting scope and report type. Preview, Print, Download PDF (Landscape A4 for wide schedules), Email, or Issue an immutable BOQ snapshot.
+      </p>
+    </div>
+    <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none) }}"
+       class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>
+  </div>
+
+  {% if not state %}
+  <p class="text-sm text-slate-700">Create a Project BOQ first.</p>
+  {% else %}
+  <!-- Selective Scope & Report Type Selector -->
+  <form method="GET" action="{{ url_for('mechanic_bp.project_boq_hub') }}" class="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+    <input type="hidden" name="project_id" value="{{ state.project.id }}">
+    <input type="hidden" name="tab" value="output">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <div>
+        <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Report Type</label>
+        <select name="report_type" class="pboq-input w-full rounded-lg px-3 py-2 text-sm font-semibold">
+          {% for rk, rl in report_types %}
+          <option value="{{ rk }}" {% if selected_report_type == rk %}selected{% endif %}>{{ rl }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Scope</label>
+        <select name="scope_type" class="pboq-input w-full rounded-lg px-3 py-2 text-sm font-semibold">
+          {% for sk, sl in scope_types %}
+          <option value="{{ sk }}" {% if selected_scope_type == sk %}selected{% endif %}>{{ sl }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Target Block / Level / Comp / Ref</label>
+        <select name="scope_id" class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
+          <option value="">— All / Not applicable —</option>
+          {% if state.blocks %}
+          <optgroup label="Blocks">
+            {% for b in state.blocks %}<option value="{{ b.id }}" {% if selected_scope_id == b.id %}selected{% endif %}>Block: {{ b.name }}</option>{% endfor %}
+          </optgroup>
+          {% endif %}
+          {% if state.levels %}
+          <optgroup label="Levels">
+            {% for l in state.levels %}<option value="{{ l.id }}" {% if selected_scope_id == l.id %}selected{% endif %}>Level: {{ l.breadcrumb }}</option>{% endfor %}
+          </optgroup>
+          {% endif %}
+          {% if state.components %}
+          <optgroup label="Components">
+            {% for c in state.components %}<option value="{{ c.id }}" {% if selected_scope_id == c.id %}selected{% endif %}>Component: {{ c.short_path }}</option>{% endfor %}
+          </optgroup>
+          {% endif %}
+          {% if state.measurements %}
+          <optgroup label="Measurement References">
+            {% for m in state.measurements %}<option value="{{ m.id }}" {% if selected_scope_id == m.id %}selected{% endif %}>Ref: {{ m.reference }} ({{ m.component_name }})</option>{% endfor %}
+          </optgroup>
+          {% endif %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Activity / Material Filter</label>
+        <input name="scope_value" value="{{ selected_scope_value }}" placeholder="e.g. Concrete, Reinforcement steel"
+               class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
+      </div>
+      <div>
+        <label class="block text-xs font-bold uppercase text-slate-700 mb-1">Optional Block Filter</label>
+        <select name="block_filter_id" class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
+          <option value="">Entire Project</option>
+          {% for b in state.blocks %}
+          <option value="{{ b.id }}" {% if selected_block_filter_id == b.id %}selected{% endif %}>{{ b.name }} only</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      <button type="submit" class="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900">Apply Selection</button>
+    </div>
+  </form>
+
+  <!-- Active Report Preview Card & Actions: Preview | Print | Download PDF | Email | Issue Snapshot -->
+  {% if report_preview %}
+  {% set cur = report_preview.currency_symbol %}
+  <div class="rounded-xl border border-slate-300 bg-white p-5 space-y-4">
+    <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <h3 class="text-base font-bold text-slate-950">{{ report_preview.report_type_label }} — {{ report_preview.scope_label }}</h3>
+          {% if report_preview.is_issued %}
+          <span class="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-900">Issued {{ report_preview.issue_number }} (Immutable)</span>
+          {% else %}
+          <span class="rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-800">Working Draft</span>
+          {% endif %}
+        </div>
+        <p class="text-xs text-slate-700 mt-1">
+          Total Estimated Cost: <strong>{{ cur }}{{ report_preview.totals.cost }}</strong>
+          &middot; Measurements: {{ report_preview.measurements|length }} (Area {{ report_preview.totals.area }} m², Vol {{ report_preview.totals.volume }} m³)
+          {% if report_preview.totals.incomplete_count > 0 %}
+            &middot; <strong class="text-amber-900">{{ report_preview.totals.incomplete_count }} incomplete / unpriced item(s)</strong>
+          {% endif %}
+        </p>
+      </div>
+
+      {% set out_q = {'report_type': selected_report_type, 'scope_type': selected_scope_type, 'scope_id': selected_scope_id, 'scope_value': selected_scope_value or none, 'block_filter_id': selected_block_filter_id, 'issue_id': selected_issue_id} %}
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="{{ url_for('mechanic_bp.project_boq_output_preview', project_id=state.project.id, **out_q) }}"
+           class="rounded-lg border border-slate-300 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-200">Preview / Print</a>
+        <a href="{{ url_for('mechanic_bp.project_boq_output_pdf', project_id=state.project.id, **out_q) }}"
+           class="rounded-lg border border-blue-300 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-100">Download PDF</a>
+        {% if not report_preview.is_issued %}
+        <form method="POST" action="{{ url_for('mechanic_bp.project_boq_output_issue', project_id=state.project.id) }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="report_type" value="{{ selected_report_type }}">
+          <input type="hidden" name="scope_type" value="{{ selected_scope_type }}">
+          <input type="hidden" name="scope_id" value="{{ selected_scope_id or '' }}">
+          <input type="hidden" name="scope_value" value="{{ selected_scope_value }}">
+          <input type="hidden" name="block_filter_id" value="{{ selected_block_filter_id or '' }}">
+          <button type="submit" class="rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800">Issue Frozen BOQ</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Email Form (Duplicate-Protected) -->
+    <form method="POST" action="{{ url_for('mechanic_bp.project_boq_output_email', project_id=state.project.id) }}"
+          class="rounded-lg border border-slate-200 bg-slate-50 p-3 grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="email_token" value="{{ email_token }}">
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-700 mb-0.5">Recipient Email</label>
+        <input name="to_email" type="email" required placeholder="client@example.com" class="pboq-input w-full rounded px-2.5 py-1.5 text-xs">
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-700 mb-0.5">Subject</label>
+        <input name="subject" value="{{ report_preview.project_name }} — {{ report_preview.report_type_label }}" required class="pboq-input w-full rounded px-2.5 py-1.5 text-xs">
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-700 mb-0.5">Message</label>
+        <input name="message" value="Please find the attached Project BOQ report." required class="pboq-input w-full rounded px-2.5 py-1.5 text-xs">
+      </div>
+      <button type="submit" class="rounded-lg bg-slate-800 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-900">Email PDF</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <!-- Immutable Issued BOQs Register -->
+  <div class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+    <div class="bg-slate-100 px-4 py-2.5 border-b border-slate-200">
+      <h3 class="text-sm font-bold text-slate-900">Issued BOQ Snapshots (Immutable History)</h3>
+    </div>
+    <table class="min-w-full divide-y divide-slate-200 text-xs text-slate-900">
+      <thead class="bg-slate-50 font-bold uppercase text-slate-700">
+        <tr>
+          <th class="px-3 py-2 text-left">Issue #</th>
+          <th class="px-3 py-2 text-left">Report Type</th>
+          <th class="px-3 py-2 text-left">Scope</th>
+          <th class="px-3 py-2 text-right">Frozen Total</th>
+          <th class="px-3 py-2 text-left">Issued At</th>
+          <th class="px-3 py-2 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for iss in state.issued_snapshots %}
+        <tr>
+          <td class="px-3 py-2 font-mono font-bold">{{ iss.issue_number }}</td>
+          <td class="px-3 py-2">{{ iss.report_type_label }}</td>
+          <td class="px-3 py-2">{{ iss.scope_label }}</td>
+          <td class="px-3 py-2 text-right font-mono font-semibold">{{ state.project.currency_symbol }}{{ iss.total_cost_display }}</td>
+          <td class="px-3 py-2">{{ iss.issued_at.strftime('%d %b %Y %H:%M') if iss.issued_at else '' }}</td>
+          <td class="px-3 py-2 text-right space-x-2">
+            <a href="{{ url_for('mechanic_bp.project_boq_output_preview', project_id=state.project.id, issue_id=iss.id) }}" class="font-semibold text-blue-800 underline">Preview</a>
+            <a href="{{ url_for('mechanic_bp.project_boq_output_pdf', project_id=state.project.id, issue_id=iss.id) }}" class="font-semibold text-emerald-800 underline">PDF</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="px-4 py-4 text-center text-slate-600">No BOQs have been issued yet. Working BOQs remain editable; use <strong>Issue Frozen BOQ</strong> to freeze an immutable snapshot.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>

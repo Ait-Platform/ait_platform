@@ -4652,3 +4652,70 @@ Execute in strict order ONLY when authorised by the platform owner:
 8. **Commercial Activation Prerequisites (Separate Explicit Approval Required)**
    - Do **not** toggle ON any of the four activation switches until Steps 1–7 are signed off and explicit platform owner authorisation is granted for each independent switch (`pm_monthly_subscription_control`, `franchise_client_billing_control`, `pt_monthly_subscription_control`, `pt_franchise_client_billing_control`).
 - **STATUS:** ProTrade Monthly Subscriptions & Franchisee Integration development (Stages 1–7) is **COMPLETE** and clean on `main`. Stopping here pending platform owner deployment & activation decisions.
+
+
+## ProTrade: Project BOQ (Measure, Cost and Consolidate) — 9 December 2026
+
+Introduced the new measurement-based construction costing workspace **Project BOQ** within ProTrade while preserving existing BOQ functionality untouched as **Standard BOQ** (`Standard BOQ | Project BOQ`). All four PM and PT commercial activation switches remain **OFF**; zero production migrations executed; Standard BOQ, PM, Paystack, Render Cron, Folder Management (HOLD), RCM (HOLD), Cloudflare R2 (HOLD), and Render disk removal (HOLD) remain untouched.
+
+### 1. Navigation & Interface Architecture
+- **Two-Option BOQ Entry:** Distinct **`Standard BOQ | Project BOQ`** mode switcher added on `templates/program_mechanic/dashboard.html` (outside `menu.html` and `#client-register-table`, preserving existing dashboard contracts) and inside `templates/program_mechanic/project_boq/hub.html`.
+- **Clean Working Hub (`templates/program_mechanic/project_boq/`):** Six non-linear workspaces — **`Project Details | Measurements | Activities | Costing | Summary | Output`** — with at most one working area open at a time, `Back` returning to ProTrade Dashboard, `Close` returning to the clean hub, visible borders, dark readable typography, spreadsheet-style capture, and select-on-focus numeric inputs (`protrade_number_inputs.js`).
+
+### 2. User-Defined Project Hierarchy (`protrade_project_boq`, `protrade_project_node`)
+- Completely user-defined, flexible tree (`Project -> Block -> Level -> Component`, with optional `shape_reference` and `component_category`) without predefined building shapes, compulsory floor structures, or linear workflows.
+- Supports both multi-block/multi-level developments (e.g. `Almond -> Block A..D -> Level 1..2 -> Foundation (ABCDE), Retaining Walls, Columns, Beams, Slab`) and simple flat projects with Components attached directly to the project without Blocks or Levels.
+- Allows adding, renaming, revisiting, and deleting nodes at any time.
+
+### 3. Measurement Calculation Rules (`app/program_mechanic/project_boq.py`)
+- Default dimensional units: metres (`m`), square metres (`m²`), cubic metres (`m³`); `quantity` defaults to `1`.
+- Automatic formulas (exact `Decimal` precision internally; rounded only for presentation):
+  - `Linear = Quantity × Length`
+  - `Area = Quantity × Length × Width`
+  - `Volume = Quantity × Length × Width × Height/Depth`
+- Supports direct `Area` and direct `Volume` capture for irregular shapes or externally calculated quantities, explicitly marked as `Direct` vs `Calculated` (`area_source`, `volume_source`).
+- No arbitrary small row limit; deleting a measurement row with dependent costing items triggers an explicit server-side warning requiring `confirm_delete=yes`.
+
+### 4. Comprehensive Construction Activity Catalogue (`app/program_mechanic/project_boq_catalog.py`)
+- Non-compulsory checklist covering 11 component/trade groups (`foundation`, `retaining_wall`, `column`, `beam`, `slab`, `masonry`, `roofing`, `finishes`, `plumbing`, `electrical`, `general`), including all 21 specified foundation activities (Site clearing, Setting out, Manual/Mechanical trench excavation, Machine hire, Removal of excavated material, Soil compaction, Imported filling, Soil treatment, Blinding concrete, Foundation concrete, Reinforcement steel, Binding wire, Formwork, Concrete pumping, Waterproofing, Drainage, Backfilling, Labour, Transport, Testing and inspection).
+- Suggests relevant activities per component category, provides full catalogue access, and allows custom user-defined activities. Only selected activities enter the Costing schedule; no hardcoded prices, allowances, or formwork sides.
+
+### 5. Linked Costing, Dependency Handling & Automatic Recalculation
+- Measurement schedule is the single source of truth; changing any measurement automatically recalculates every linked costing item and all 7 consolidated summary levels without recreating the costing schedule.
+- Seven calculation modes supported:
+  1. `linear` (`Qty × Length`)
+  2. `area` (`Qty × Length × Width` or Direct Area)
+  3. `volume` (`Qty × Length × Width × Height/Depth` or Direct Volume)
+  4. `volume_allowance` (`Volume × user-defined allowance`, e.g. `kg/m³` steel)
+  5. `surface_sides` (`Linear × Height × user-defined sides`)
+  6. `activity_dimensions` (activity-specific width/depth/length so trench excavation dimensions remain independent of foundation concrete dimensions)
+  7. `manual` (user-entered quantities such as Hours/Days; untouched by measurement edits)
+- Reuses unified Price List (`protrade_boq_items` / `mech_catalog_parts`) read-only for rate lookup alongside manual entry; supports `combined` and `split` (`material + labour`) rates without duplicating labour/machinery.
+- Unpriced or missing-parameter items are explicitly flagged `Incomplete / Unpriced` and excluded from completed totals (never silently treated as completed zero-cost items).
+
+### 6. 7-Level Consolidation & Selective Reporting
+- Automatic live consolidation at **Measurement, Component, Level, Block, Project, Activity, and Material** levels with drill-down; incompatible units or differing material specifications (e.g. `Concrete 25MPa` vs `Concrete 30MPa`) are never merged.
+- Selective reporting across **7 scopes** (`project`, `block`, `level`, `component`, `measurement`, `activity`, `material` + optional block filter) × **5 report types** (`Measurement Schedule`, `Detailed BOQ`, `Cost Summary`, `Material Schedule`, `Activity Schedule`).
+- Standard AIT Output (**Preview | Print | Download PDF | Email**): ReportLab PDFs render Landscape A4 for wide schedules (`Measurement Schedule`, `Detailed BOQ`) and Portrait A4 for summaries; Email reuses signed tokens and `protrade_output_email` duplicate-send protection.
+- **Immutable Issued Snapshots (`protrade_project_boq_issue`):** Issuing freezes measurements, quantities, rates, and totals into an immutable JSON snapshot guarded by PostgreSQL trigger `protrade_project_boq_issue_immutable` (`BEFORE UPDATE OR DELETE`). Later working BOQ edits never retroactively alter issued snapshots.
+
+### 7. Commercial, Isolation & Security Integration
+- Both Standard BOQ and Project BOQ fall under the existing **Comprehensive** subscription (`75` tokens/month; no new tier, no separate Project BOQ charges, no wallet deductions while PT commercial switches remain OFF).
+- `app/program_mechanic/pt_pricing.py` (`classify_pt_operator_portfolio`) checks active (non-archived) Project BOQs alongside `trade == 'boq'` shops; businesses using both still count as one Comprehensive client, and archiving reverts non-BOQ businesses to Basic (`50` tokens/month).
+- Registered on `mechanic_bp` (`app/program_mechanic/project_boq_routes.py`), inheriting `@mechanic_bp.before_request` (`enforce_pt_subscription_readonly_guard`) so suspended subscriptions keep GET/Preview/PDF read access while server-side blocking POST mutations (`402`/redirect).
+- Strict user/business ownership enforcement at both route level (`404` on foreign access) and database level (composite FK `(business_id, user_id) -> protrade_business(id, user_id)`).
+- Pre-migration production safety: `project_boq_schema_ready()` detects missing tables cleanly and displays a non-crashing notice until migration `025` is applied.
+
+### 8. Database Migration Requirements (NOT Executed on Production)
+- **New Additive Revision:** `migrations/versions/protrade_project_boq_025.py` (`revision = "protrade_project_boq_025"`, `down_revision = "protrade_subscription_documents_024"`).
+- **Tables Created (6 isolated tables; zero alterations to existing tables):** `protrade_project_boq`, `protrade_project_node`, `protrade_project_measurement`, `protrade_project_activity`, `protrade_project_cost_item`, `protrade_project_boq_issue` (plus trigger `protrade_project_boq_issue_immutable` and guarded `downgrade()` refusing rollback if immutable issued snapshots exist).
+- **Ordered Production Migration Chain (only after backup & platform owner authorisation):**
+  1. `flask db upgrade protrade_business_identity_023`
+  2. `flask db upgrade protrade_subscription_documents_024`
+  3. `flask db upgrade protrade_project_boq_025`
+- Verify `alembic_version.version_num` is widened to at least `VARCHAR(64)` before running `024`/`025`.
+
+### 9. Focused Verification Results (`48/48 PASS`, 0 Failed, 0 Skipped, 0 Blocked, 48.3s)
+Executed via `scripts/run_regression.py --files` (focused scope only; full A–E regression intentionally not run):
+- `tests/test_protrade_project_boq.py` (`7/7 PASS`, registered in `GROUP_E_FILES`): migration `025` upgrade/guarded downgrade/re-upgrade + composite FK, Almond hierarchy + flat project, 5-row Foundation schedule + Direct capture + delete warning, 21 foundation activities + multi-trade catalogue + custom activity, **Almond Foundation AB `15 m -> 20 m` exact recalculation (`23,400.00 -> 31,200.00`, Concrete `12,600 -> 16,800`, Steel `1,800 -> 2,400`, Formwork `9,000 -> 12,000`, separate Trenching `3,600 -> 4,800`, Manual Machine Hire unchanged at `4,000.00`, 25MPa vs 30MPa non-merging)**, 5 report types × selective scopes + Landscape/Portrait PDFs + duplicate-email block + immutable issued snapshots + DB trigger, cross-user `404` isolation, Comprehensive classification (`50 -> 75 -> 75 -> 50`), read-only suspension guard, and all 4 switches OFF with zero wallet deductions.
+- Compatibility suites: `tests/test_protrade_dashboard_cleanup.py` (`6/6 PASS`), `tests/test_protrade_debtor_foundation.py` (`10/10 PASS`), `tests/test_protrade_boq_trade.py` (`2/2 PASS`), `tests/test_protrade_boq_quantity.py` (`7/7 PASS`), `tests/test_protrade_business_identity.py` (`11/11 PASS`), `tests/test_protrade_stage3_subscriptions.py` (`5/5 PASS`).

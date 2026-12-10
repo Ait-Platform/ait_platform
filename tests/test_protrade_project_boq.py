@@ -714,7 +714,7 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         # Active Project Hub renders clear heading + 6 two-row workspace tabs WITHOUT redundant mode switcher
         hub_clean = self.client.get(f"/mechanic/project-boq?project_id={pid}")
         self.assertEqual(hub_clean.status_code, 200)
-        for label in (b"BOQ \xe2\x80\x94 Almond", b"Project Setup", b"BOQ Register", b"Output"):
+        for label in (b"BOQ \xe2\x80\x94 Almond", b"Project Setup", b"Output"):
             self.assertIn(label, hub_clean.data)
         self.assertNotIn(b"protrade-boq-mode-switcher", hub_clean.data)
         self.assertIn(b"Measure, cost and consolidate", hub_clean.data)
@@ -1576,7 +1576,7 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         pboq_resp = self.client.get(f"/mechanic/project-boq?shop_id={boq_shop_id}")
         self.assertEqual(pboq_resp.status_code, 200)
         pboq_html = pboq_resp.get_data(as_text=True)
-        self.assertIn('id="pboq-clean-hub"', pboq_html)
+        self.assertIn('id="boq-register-table"', pboq_html)
         self.assertNotIn('id="boq-main-nav"', pboq_html)
         self.assertIn(f"/mechanic/dashboard?shop_id={boq_shop_id}", pboq_html)
 
@@ -1903,9 +1903,9 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         self.assertEqual(act_hub.status_code, 200)
         act_html = act_hub.get_data(as_text=True)
         self.assertIn("BOQ — Almond", act_html)
-        self.assertIn('id="pboq-clean-hub"', act_html)
+        self.assertIn('id="boq-register-table"', act_html)
         self.assertIn(f'id="boq-project-back-btn" href="/mechanic/dashboard?shop_id={boq_shop_id}"', act_html)
-        for label in ("Project Setup", "BOQ Register", "Output"):
+        for label in ("Project Setup", "Output"):
             self.assertIn(label, act_html)
 
         # Saved project context overrides a stale same-user shop session; explicit mismatch is rejected.

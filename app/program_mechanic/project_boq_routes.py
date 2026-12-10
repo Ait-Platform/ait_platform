@@ -120,21 +120,20 @@ def _boq_register_rows(state):
     """Group existing components once by their saved parent; reuse exact totals."""
     rows = []
     block_ids = {b["id"] for b in state["blocks"]}
-    def append(parent_id, block, level):
+    def append(parent_id, block, level, block_id=None, level_id=None):
         components = [c for c in state["components"] if (c.get("parent_id") or 0) == parent_id]
         total = sum((c["summary"]["total_cost"] for c in components), Decimal("0"))
-        rows.append(dict(parent_id=parent_id, block=block, level=level,
+        rows.append(dict(parent_id=parent_id, block=block, level=level, block_id=block_id, level_id=level_id,
                          components=components, total_display=fmt_money(total)))
     for block in state["blocks"]:
         for level in block["levels"]:
-            append(level["id"], block["name"], level["name"])
+            append(level["id"], block["name"], level["name"], block["id"], level["id"])
         if block["direct_components"] or not block["levels"]:
-            append(block["id"], block["name"], "")
+            append(block["id"], block["name"], "", block["id"])
     for level in state["levels"]:
         if level.get("parent_id") not in block_ids:
-            append(level["id"], "", level["name"])
-    if state.get("direct_project_components") or not state["blocks"]:
-        append(0, "", "")
+            append(level["id"], "", level["name"], None, level["id"])
+    append(0, "", "")
     return rows
 
 
@@ -234,7 +233,7 @@ def register_project_boq_routes(bp) -> None:
         if active_tab == "project_setup":
             active_sub = raw_sub if raw_sub in STRUCTURE_SUBTABS else "project_info"
 
-        if not state or (active_tab == "project_setup" and active_sub == "register"):
+        if not state or request.args.get("show_saved") == "1":
             project_register_rows = list_user_projects_with_totals(
                 uid, include_archived=True, shop_id=selected_shop_id, session=db.session)
             historical_boq_quotes = list_historical_standard_boq_quotes(
@@ -565,9 +564,6 @@ def register_project_boq_routes(bp) -> None:
         )
         db.session.commit()
         flash(f"{node_type.title()} '{name}' added.", "success")
-        if node_type == "component":
-            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id,
-                                    tab="row_components", parent_id=parent_id or 0, component_id=nid))
         return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register"))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/nodes/<int:node_id>/update", methods=["POST"], endpoint="project_boq_node_update")
@@ -577,9 +573,21 @@ def register_project_boq_routes(bp) -> None:
         if not _owned_project(project_id, uid):
             abort(404)
         name = (request.form.get("name") or "").strip()
+        if "component_choice" in request.form:
+            kind = db.session.execute(text("SELECT node_type FROM protrade_project_node WHERE id=:nid AND project_id=:pid AND user_id=:uid"),
+                                      {"nid": node_id, "pid": project_id, "uid": uid}).scalar()
+            if kind != "component":
+                abort(404)
+            choice = (request.form.get("component_choice") or "").strip()
+            if choice == "custom":
+                name = (request.form.get("custom_name") or "").strip()
+            elif choice in dict(COMPONENT_CATEGORIES):
+                name = dict(COMPONENT_CATEGORIES)[choice]
+            else:
+                abort(400, description="Select a valid Component Name.")
         if not name:
             flash("Name cannot be empty.", "error")
-            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="structure", sub="register"))
+            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register"))
         updated = db.session.execute(
             text("""
                 UPDATE protrade_project_node
@@ -593,7 +601,8 @@ def register_project_boq_routes(bp) -> None:
                 "name": name[:160],
                 "update_shape": "shape_reference" in request.form,
                 "shape": (request.form.get("shape_reference") or "").strip()[:120] or None,
-                "cat": (request.form.get("component_category") or "").strip()[:60] or None,
+                "cat": (request.form.get("component_choice") if request.form.get("component_choice") in dict(COMPONENT_CATEGORIES)
+                        else (request.form.get("component_category") or "").strip()[:60] or None),
                 "nid": node_id,
                 "pid": project_id,
                 "uid": uid,
@@ -603,7 +612,7 @@ def register_project_boq_routes(bp) -> None:
             abort(404)
         db.session.commit()
         flash(f"Updated '{name}'.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="structure", sub="register"))
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register"))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/nodes/<int:node_id>/delete", methods=["POST"], endpoint="project_boq_node_delete")
     @login_required
@@ -619,7 +628,7 @@ def register_project_boq_routes(bp) -> None:
             abort(404)
         db.session.commit()
         flash("Hierarchy element removed.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="structure", sub="register"))
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register"))
 
     # ------------------------------------------------------------------
     # Measurements Spreadsheet Save & Delete

@@ -1,21 +1,39 @@
-<section id="workspace-boq-register" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
-  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-    <h2 class="text-lg font-bold text-slate-900">BOQ Register</h2>
-    <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800">Close</a>
-  </div>
-  <div class="overflow-x-auto rounded-xl border border-slate-300 bg-white">
-    <table id="boq-register-table" class="w-full text-left text-sm text-slate-900">
-      <thead class="bg-slate-100"><tr><th class="p-3">Block</th><th class="p-3">Level</th><th class="p-3">Components</th><th class="p-3">Activities</th><th class="p-3 text-right">Total</th></tr></thead>
-      <tbody>
-      {% for row in register_rows %}
-        <tr class="border-t border-slate-200" data-parent-id="{{ row.parent_id }}">
-          <td class="p-3">{{ row.block or '?' }}</td><td class="p-3">{{ row.level or '?' }}</td>
-          <td class="p-3"><a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='row_components', parent_id=row.parent_id) }}" class="inline-flex rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 font-semibold">Component</a></td>
-          <td class="p-3"><a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='row_activity', parent_id=row.parent_id) }}" class="inline-flex rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 font-semibold">Activity</a></td>
-          <td class="p-3 text-right font-mono font-semibold">{{ state.project.currency_symbol }}{{ row.total_display }}</td>
-        </tr>
+{% macro node_button(label, kind, node=none, parent=0) -%}
+<button type="button" class="text-blue-800 underline font-semibold text-left" onclick="openBoqNodeModal(this)"
+ data-kind="{{ kind }}" data-parent="{{ parent }}" data-name="{{ node.name if node else '' }}"
+ data-shape="{{ node.shape_reference or '' if node else '' }}" data-category="{{ node.component_category or '' if node else '' }}"
+ data-edit="{{ '1' if node else '0' }}"
+ data-url="{{ url_for('mechanic_bp.project_boq_node_update', project_id=state.project.id, node_id=node.id) if node else url_for('mechanic_bp.project_boq_node_add', project_id=state.project.id) }}">{{ label }}</button>
+{%- endmacro %}
+<section id="boq-permanent-register" class="rounded-xl border border-slate-200 bg-white overflow-x-auto">
+  <table id="boq-register-table" class="w-full text-left text-sm text-slate-900">
+    <thead class="bg-slate-100"><tr><th class="p-3">Block</th><th class="p-3">Level</th><th class="p-3">Component</th><th class="p-3">Activities</th><th class="p-3 text-right">Total</th></tr></thead>
+    <tbody>
+    {% set grouping = namespace(block=none) %}
+    {% for row in register_rows %}
+      {% set show_block = row.block_id and grouping.block != row.block_id %}
+      {% for component in row.components %}
+      <tr class="border-t border-slate-200" data-parent-id="{{ row.parent_id }}" data-component-id="{{ component.id }}">
+        <td class="p-3">{% if loop.first and show_block %}{{ node_button(row.block, 'block', state.nodes_by_id[row.block_id]) }}{% endif %}</td>
+        <td class="p-3">{% if loop.first and row.level_id %}{{ node_button(row.level, 'level', state.nodes_by_id[row.level_id]) }}{% endif %}</td>
+        <td class="p-3">{{ node_button(component.name, 'component', component, row.parent_id) }}</td>
+        <td class="p-3"><a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='row_activity', parent_id=row.parent_id, component_id=component.id) }}" class="inline-flex rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 font-semibold">Activity</a></td>
+        <td class="p-3 text-right font-mono">{{ state.project.currency_symbol }}{{ component.summary.total_cost_display }}</td>
+      </tr>
       {% endfor %}
-      </tbody>
-    </table>
-  </div>
+      <tr class="border-t border-slate-200" data-add-parent="{{ row.parent_id }}">
+        <td class="p-3">{% if not row.components and show_block %}{{ node_button(row.block, 'block', state.nodes_by_id[row.block_id]) }}{% endif %}</td>
+        <td class="p-3">{% if not row.components and row.level_id %}{{ node_button(row.level, 'level', state.nodes_by_id[row.level_id]) }}{% endif %}</td>
+        <td class="p-3">{{ node_button('+ Add Component', 'component', parent=row.parent_id) }}</td><td></td><td></td>
+      </tr>
+      {% set grouping.block = row.block_id %}
+      {% if row.block_id and (loop.last or register_rows[loop.index].block_id != row.block_id) %}
+      <tr data-add-level="{{ row.block_id }}"><td></td><td class="p-3">{{ node_button('+ Add Level', 'level', parent=row.block_id) }}</td><td></td><td></td><td></td></tr>
+      {% endif %}
+    {% endfor %}
+      <tr><td class="p-3">{{ node_button('+ Add Block', 'block') }}</td><td></td><td></td><td></td><td></td></tr>
+    </tbody>
+    <tfoot class="border-t border-slate-300 bg-slate-50 font-bold"><tr><td colspan="3"></td><td class="p-3">Grand Total</td><td id="boq-grand-total" class="p-3 text-right font-mono">{{ state.project.currency_symbol }}{{ state.summaries.project_total_cost_display }}</td></tr></tfoot>
+  </table>
 </section>
+{% include 'program_mechanic/project_boq/_node_modal.html' %}

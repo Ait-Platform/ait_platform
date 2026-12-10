@@ -4916,3 +4916,53 @@ component context and no script errors. Existing migration-based Project BOQ men
 assertions were aligned but that suite was not run. No migrations or full regression
 were executed. Deployed Windows visual acceptance, native print and real email
 remain unverified. Unrelated working-tree files are excluded.
+
+
+## ProTrade Permanent Shop BOQ Register and Small Modals - 10 December 2026
+
+Open BOQ now lands directly on **BOQ - [Shop Name] Register**, using the owned shop
+and existing project resolution. The heading uses the shop name; the selected
+project stays identified separately, with no merging of saved projects. Main menu
+contains only **Project Setup | Output**, with Back top-right to ProTrade Dashboard.
+The register stays visible during Setup, Output and the unchanged Activity workspace.
+There is no intermediate clean hub or BOQ Register menu button.
+
+Register columns are **Block | Level | Component | Activities | Total**. Components
+have their own rows, Activity links and existing recalculated component totals.
+Block and Level names appear once per group as edit buttons. Contextual + Add
+Component, + Add Level and + Add Block buttons open a shared small native dialog.
+A project-root Add Component row retains simple jobs without blocks or levels;
+block-direct components and earlier levels without a block remain accessible.
+Grand Total uses the existing full project summary, without a new costing source.
+
+Add/edit dialogs use existing protrade_project_node columns and authenticated,
+project/user-scoped create/update routes. They carry saved parent IDs rather than
+asking for another Block/Level selection. Component choices include existing
+catalogue categories and Custom Component; existing custom names, category
+associations and component shape references are retained. Catalogue editing derives
+the matching name/category server-side and rejects invalid choices or foreign nodes.
+Saving commits through existing routes and redirects to the refreshed register,
+closing the dialog. Block/Level edits preserve omitted shape references. No schema
+change or migration was necessary, introduced or executed.
+
+Project Setup now contains project information only. Separate saved projects,
+archived projects and historical documents remain reachable through the collapsible
+Saved projects and historical documents area, loaded explicitly via show_saved=1.
+Activity links pass shop_id, project_id, parent_id and component_id. Activity workspace
+templates, measurement/costing save handlers, calculation functions, price lists,
+Output generation and historical/immutable snapshot handling were left unchanged.
+
+Focused verification: direct-hub/register/modal suite **13/13 passed**, dashboard
+cleanup **7/7 passed**, **20/20 total**; git diff --check passed. Covers direct shop
+register heading, exactly two menu buttons, persistent register during workspaces,
+grouped names, per-component rows and Grand Total, optional root jobs, exact Activity
+context, stale sessions and rejected foreign/cross-row access. Headless Chromium
+checks block editing, fixed-parent level/component capture, catalogue/custom choices,
+and real route-body add/edit submissions through an isolated HTTP adapter with
+mocked persistence; each save refreshes the register with its modal closed. Local
+PostgreSQL temporary-table checks also verify catalogue edits, preserved hidden
+values/shape references, and unchanged measurement-save/calculation refresh from
+R300 to R400. Existing migration-based navigation assertions were aligned but that
+suite was not run. No full regression or production database operations were run.
+Live deployed Windows visual acceptance, native printing and real email remain
+unverified. Unrelated working-tree files remain excluded.

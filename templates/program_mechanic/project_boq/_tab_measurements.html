@@ -156,7 +156,7 @@
 
     function num(el) {
       if (!el || el.value.trim() === '') return null;
-      const v = Number(el.value);
+      const v = Number(el.dataset.boqDisplay === el.value ? el.dataset.boqRaw : el.value);
       return Number.isFinite(v) ? v : null;
     }
 

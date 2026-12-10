@@ -1,0 +1,37 @@
+/* Scoped activity editor; legacy component schedules keep their existing layout. */
+#workspace-activity-cost {min-width:0}
+.boq-cost-heading {display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+#pboq-costing-form {max-width:48rem;margin:auto;overflow-wrap:anywhere}
+#pboq-costing-form .overflow-x-auto {overflow:visible}
+#pboq-costing-table,#pboq-costing-table .boq-cost-list,#pboq-costing-table [data-cost-card],#pboq-costing-table [data-cost-field] {display:block;width:100%;min-width:0;box-sizing:border-box}
+#pboq-costing-table [data-cost-card] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem;align-items:start;padding:.5rem;border-bottom:1px solid #cbd5e1}
+#pboq-costing-table [data-cost-field] {padding:.4rem;text-align:left}
+#pboq-costing-table [data-cost-field]:first-child,#pboq-costing-table details {grid-column:1/-1}
+#pboq-costing-table .grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
+.boq-field-label {display:block;margin-bottom:.25rem;font-size:.75rem}
+#pboq-costing-table [hidden] {display:none!important}
+#pboq-costing-form input:not([type=radio]):not([type=checkbox]):not([type=hidden]),#pboq-costing-form select {width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:.4rem;border:1px solid #94a3b8;border-radius:.3rem;font-size:.85rem}
+#pboq-costing-table input[type=checkbox],#pboq-costing-table input[type=radio] {width:auto}
+#pboq-costing-table [data-custom-spec],#pboq-costing-table [data-material-group] {display:block}
+#pboq-costing-table [data-spec-search] {margin-bottom:.3rem}
+#pboq-costing-table [data-cost-summary] {grid-column:1/-1;display:flex;justify-content:flex-end;align-items:flex-end;gap:1rem;padding-top:.5rem}
+#pboq-costing-table [data-cost-summary] [data-cost-field] {width:auto;text-align:right}
+#pboq-costing-table [data-cost-summary] button {margin-bottom:.4rem}
+#pboq-costing-table [data-cost-summary] [data-cost-field]>div:empty {display:none}
+#pboq-costing-table [data-cost-summary] .boq-field-label {font-size:.7rem}
+#boq-shared-measurements .overflow-x-auto {overflow:visible}
+#boq-shared-measurements table,#boq-shared-measurements tbody,#boq-shared-measurements tr,#boq-shared-measurements td {display:block;width:100%;min-width:0;box-sizing:border-box}
+#boq-shared-measurements thead {display:none}
+#boq-shared-measurements tbody td:nth-child(2):before {content:'Quantity'}
+#boq-shared-measurements tbody td:nth-child(3):before {content:'Length (m)'}
+#boq-shared-measurements tbody td:nth-child(4):before {content:'Width (m)'}
+#boq-shared-measurements tbody td:nth-child(5):before {content:'Height / depth (m)'}
+#boq-shared-measurements tbody td:nth-child(6):before {content:'Direct area (m\00b2)'}
+#boq-shared-measurements tbody td:nth-child(7):before {content:'Direct volume (m\00b3)'}
+#boq-shared-measurements tbody td:nth-child(8):before {content:'Calculated linear (m): '}
+#boq-shared-measurements tbody td:nth-child(9):before {content:'Calculated area (m\00b2): '}
+#boq-shared-measurements tbody td:nth-child(10):before {content:'Calculated volume (m\00b3): '}
+@media(max-width:420px) {
+  #pboq-costing-table [data-cost-card] {grid-template-columns:minmax(0,1fr)}
+  #pboq-costing-table [data-cost-field] {grid-column:1}
+}

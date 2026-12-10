@@ -264,6 +264,25 @@ def load_shop_price_list_options(user_id: int, shop_id: Optional[int], session=N
             for item in group["items"]]
 
 
+def load_shop_boq_specifications(user_id: int, shop_id: Optional[int], session=None):
+    """Reuse saved specifications across the authenticated shop's BOQs."""
+    if not shop_id:
+        return []
+    sess = session or db.session
+    rows = sess.execute(text("""
+        SELECT DISTINCT a.activity_code, a.category, c.unit, c.description
+          FROM protrade_project_cost_item c
+          JOIN protrade_project_activity a ON a.id=c.activity_id
+               AND a.project_id=c.project_id AND a.component_id=c.component_id AND a.user_id=c.user_id
+          JOIN protrade_project_boq p ON p.id=c.project_id AND p.user_id=c.user_id
+          JOIN mech_shops s ON s.id=p.shop_id AND s.user_id=p.user_id
+         WHERE c.user_id=:uid AND p.shop_id=:sid
+           AND c.description IS NOT NULL AND length(trim(c.description))>0
+         ORDER BY a.category, a.activity_code, c.unit, c.description
+    """), {"uid": int(user_id), "sid": int(shop_id)}).mappings().all()
+    return [dict(row) for row in rows]
+
+
 # ---------------------------------------------------------------------------
 # Pure Calculation Engine (Single Source of Truth)
 # ---------------------------------------------------------------------------

@@ -5152,3 +5152,47 @@ horizontal overflow in the compact workspace at 375px. `git diff --check` passed
 No migrations or production database writes were run. Full regression is deferred
 as requested; deployed Windows visual acceptance remains unverified. Unrelated
 working-tree files are excluded.
+
+## ProTrade BOQ Measurements and Costing Refinements - 10 December 2026
+
+The activity workspace now separates the Measurements & Costing heading from the
+activity code/description. Close is right-aligned alongside the heading; the
+existing dashboard Back link is explicitly positioned at the hub's top-right.
+Scoped costing uses semantic form cards with compact two-column input rows,
+collapsing to one column on narrow screens. Save stays left; Total, Pricing Status
+and Remove form one right-aligned group. Missing totals use a dash, with the reason
+shown once in Pricing Status. Direct capture has one editable Quantity; linked
+modes show their calculated quantity instead. Calculation-source controls remain
+hidden until advanced work is selected or an existing linked mode requires them.
+Material Group is hidden for non-material work without clearing saved grouping.
+
+Description / Specification now has a searchable dependent dropdown plus + Custom.
+Relevant descriptions come from the existing owned-shop Unified Price List,
+filtered by category and unit. Custom text saves through the existing authenticated,
+activity-scoped cost-item description field. Saved descriptions are reusable across
+that shop's BOQs for the same category, activity code and unit, using the existing
+cost records as the source; no separate dictionary, duplicated Price List entries,
+schema migration or automatic repricing was introduced. Existing descriptions not
+in the current Price List remain selectable. The lookup joins owned project,
+activity, component and shop identities and never offers another shop's entries.
+
+Numeric inputs, calculator results, quantities and totals display two decimal
+places. Presentation formatting retains original numeric strings separately;
+unchanged saved quantities/rates/parameters and dimensional products are submitted
+at full precision. Explicit edits are likewise calculated before display rounding.
+Optional shared measurement inputs follow the same precision-preserving display
+contract; the authoritative server Decimal engine and existing save rules remain.
+
+Focused verification: `scripts/run_regression.py --files
+ tests/test_protrade_boq_direct_hub.py --json tmp/boq_refinement_checks.json`:
+**21/21 passed**, zero failed/skipped/blocked, guarded localhost/ait_local_db.
+Includes separate headings/Close/Back, dependent search and custom selection,
+saved custom-description updates, saved-entry reuse across projects with foreign
+shop/user exclusion in real PostgreSQL temporary tables, preservation of hidden
+material groups, two-decimal and rounding-edge presentation with exact submitted
+values, amended Price List rates, all unit modes, advanced calculations, scoped
+saves, existing measurement recalculation and unchanged consolidation. Chromium
+checks two-column layout and no horizontal overflow at 800px, 375px and 320px.
+`git diff --check` passed. No migrations or production writes ran. Full regression
+is deferred as requested; deployed Windows visual acceptance remains unverified.
+Unrelated existing working-tree files remain excluded.

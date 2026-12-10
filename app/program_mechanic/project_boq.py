@@ -259,6 +259,9 @@ def load_shop_activity_catalogue(user_id: int, shop_id: Optional[int], session=N
 def load_shop_price_list_options(user_id: int, shop_id: Optional[int], session=None):
     """The costing rate picker uses the same shop-owned Unified Price List."""
     return [dict(item, description=item["name"], trade=group["category"],
+                 effective_rate=(str((parse_decimal(item["material_rate"]) or ZERO) + (parse_decimal(item["labour_rate"]) or ZERO))
+                    if item["rate_mode"] == "split" and (item["material_rate"] is not None or item["labour_rate"] is not None)
+                    else item["combined_rate"]),
                  label=f"{item['code']} - {item['name']} ({item['unit']})")
             for group in load_shop_activity_catalogue(user_id, shop_id, session=session)
             for item in group["items"]]

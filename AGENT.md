@@ -5196,3 +5196,49 @@ checks two-column layout and no horizontal overflow at 800px, 375px and 320px.
 `git diff --check` passed. No migrations or production writes ran. Full regression
 is deferred as requested; deployed Windows visual acceptance remains unverified.
 Unrelated existing working-tree files remain excluded.
+
+## ProTrade BOQ Simplified Price List Costing - 10 December 2026
+
+Select from Price List is now the standard activity costing entry point. The
+searchable owned-shop selector displays Description | Unit | Rate and automatically
+copies the chosen description, unit and current combined/effective split rate into
+local costing capture. Unit, quantity, description and rate can be amended without
+writing back to the Unified Price List. A manual unit amendment requires an explicit
+rate-confirmation checkbox; both adding and saving enforce confirmation server-side.
+Changing the selection uses that selected item's own unit/rate basis. Missing rates
+remain unpriced until entered, rather than becoming a zero rate.
+
++ Add Item saves another existing-table cost item beneath the same owned activity
+ID and code, then restores its activity costing workspace for further capture.
++ Custom handles unavailable items. An untouched initial manual capture slot with
+no quantity, description, measurement, parameters, specification or notes is filled
+using its original ID; captured and advanced rows are not replaced or deleted.
+Unamended split rates retain their material/labour snapshot; amended effective rates
+are stored locally as combined rates. No duplicate catalogue or migration was added.
+The existing component lock and lump-sum overlap guard apply to additions.
+
+Captured items appear in a compact Description | Unit | Qty | Rate | Total | Remove
+register. Selecting a description opens its retained editor; existing calculation
+options, measurements, allowances, sides, split rates and dimensional functionality
+remain available there. The former Advanced linked calculation checkbox is removed
+from the standard flow. Live item totals and the activity subtotal update together;
+the existing server Decimal consolidation aggregates every saved item into its
+activity total and full main Register total. Removing one item does not cascade away
+other items under a direct activity; parent cleanup occurs only after its last item.
+Two-decimal presentation and original precision preservation remain, including
+unit-driven Sum capture and optional m/m2/m3 dimensional calculations.
+
+Focused verification: `scripts/run_regression.py --files
+ tests/test_protrade_boq_direct_hub.py --json tmp/boq_price_workflow_checks.json`:
+**22/22 passed**, zero failed/skipped/blocked, guarded localhost/ait_local_db.
+Chromium verifies selectable description/unit/rate, automatic capture, Custom,
+mandatory confirmation, dimensional capture, retained advanced editing, precise
+numeric submission and no horizontal overflow at 800px/375px/320px. Real PostgreSQL
+temporary tables verify initial-slot ID preservation, multiple items under one code,
+combined/split snapshots, unit/rate overrides, custom sums, R60 activity and main
+Register aggregation, invalid/foreign source and owner rejection, unchanged Price
+List values, atomic unit-confirmation rejection and sibling-safe removal. Existing
+measurement recalculation, saved records and scope checks remain passing.
+`git diff --check` passed. No migrations or production database writes ran. Full
+regression remains deferred as requested; deployed Windows visual acceptance remains
+unverified. Unrelated existing working-tree files are excluded.

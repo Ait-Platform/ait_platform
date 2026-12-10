@@ -897,7 +897,7 @@ def register_project_boq_routes(bp) -> None:
             abort(404)
         cid = int(row["component_id"])
         db.session.execute(
-            text("DELETE FROM protrade_project_activity WHERE id = :aid AND project_id = :pid AND user_id = :uid"),
+            text("DELETE FROM protrade_project_activity WHERE id = :aid AND project_id = :pid AND user_id = :uid AND NOT EXISTS (SELECT 1 FROM protrade_project_cost_item WHERE activity_id=:aid AND project_id=:pid AND user_id=:uid)"),
             {"aid": activity_id, "pid": project_id, "uid": uid},
         )
         db.session.commit()
@@ -928,6 +928,16 @@ def register_project_boq_routes(bp) -> None:
         }
 
         item_ids = request.form.getlist("cost_item_id[]")
+        if scope_id is not None:
+            saved_units = db.session.execute(text("""
+                SELECT id, unit FROM protrade_project_cost_item
+                 WHERE project_id=:pid AND component_id=:cid AND user_id=:uid AND activity_id=:aid
+                 ORDER BY id FOR UPDATE
+            """),dict(pid=project_id,cid=component_id,uid=uid,aid=scope_id)).mappings().all()
+            for saved in saved_units:
+                prefix = f"item_{saved['id']}_"
+                if str(saved["id"]) in item_ids and saved["unit"] and request.form.get(prefix + "unit") != saved["unit"] and request.form.get(prefix + "rate_confirmed") != "1":
+                    abort(400, description="Confirm each amended unit's rate before saving.")
         for raw_id in item_ids:
             try:
                 iid = int(raw_id)
@@ -1003,6 +1013,80 @@ def register_project_boq_routes(bp) -> None:
         db.session.commit()
         flash("Costing schedule saved and consolidated totals updated.", "success")
         return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register" if scope_id else "costing", component_id=component_id, activity_id=None if scope_id else scope_id))
+
+    @bp.route("/mechanic/project-boq/<int:project_id>/costing/items/add", methods=["POST"], endpoint="project_boq_cost_item_add")
+    @login_required
+    def project_boq_cost_item_add(project_id: int):
+        uid = int(current_user.id)
+        project = _owned_project(project_id, uid)
+        if not project:
+            abort(404)
+        cid, aid = _int_arg("component_id"), _int_arg("activity_id")
+        if cid is None or aid is None:
+            abort(404)
+        _activity_scope(project_id, cid, aid)
+        # Serialise additions against the component lump-sum guard.
+        if not db.session.execute(text("SELECT id FROM protrade_project_node WHERE id=:cid AND project_id=:pid AND user_id=:uid AND node_type='component' FOR UPDATE"),dict(cid=cid,pid=project_id,uid=uid)).scalar():
+            abort(404)
+        if db.session.execute(text("SELECT id FROM protrade_project_activity WHERE project_id=:pid AND component_id=:cid AND user_id=:uid AND activity_code=:code"),dict(pid=project_id,cid=cid,uid=uid,code=DIRECT_COMPONENT_LUMPSUM_CODE)).scalar():
+            abort(409, description="A component lump sum cannot overlap individual costing items.")
+        options = load_shop_price_list_options(uid, project.get("shop_id"), session=db.session) if project.get("shop_id") else []
+        source = (request.form.get("price_list_source") or "").strip()
+        custom = source == "__custom__"
+        selected = next((o for o in options if o["source_key"] == source), None)
+        if not custom and selected is None:
+            abort(400, description="Select an item from this shop's Price List, or + Custom.")
+        unit = (request.form.get("unit") or (selected["unit"] if selected else "")).strip()
+        allowed = set(PROJECT_BOQ_UNITS) | {o["unit"] for o in options}
+        if unit not in allowed:
+            abort(400, description="Select a valid unit.")
+        if selected and unit != selected["unit"] and request.form.get("rate_confirmed") != "1":
+            abort(400, description="Confirm the rate for the amended unit.")
+        description = (request.form.get("description") or (selected["description"] if selected else "")).strip()
+        if not description or len(description) > 255:
+            abort(400, description="Enter an item description of up to 255 characters.")
+        quantity = Decimal("1") if unit.lower() == "sum" else parse_decimal(request.form.get("quantity"))
+        rate = parse_decimal(request.form.get("rate"))
+        if quantity is None or rate is None:
+            abort(400, description="Enter a non-negative quantity and rate.")
+        rmode, material, labour = "combined", None, None
+        if selected and selected["rate_mode"] == "split":
+            material, labour = parse_decimal(selected.get("material_rate")), parse_decimal(selected.get("labour_rate"))
+            default_rate = (material or Decimal("0")) + (labour or Decimal("0"))
+            if (material is not None or labour is not None) and rate == default_rate:
+                rmode = "split"
+            else:
+                material, labour = None, None
+        params = dict(pid=project_id,cid=cid,aid=aid,uid=uid,description=description,unit=unit,quantity=quantity,rmode=rmode,
+                      rate=rate if rmode == "combined" else None,material=material,labour=labour,source=None if custom else source)
+        # Fill the activity's untouched initial capture slot, preserving its ID.
+        empty_id = db.session.execute(text("""
+            SELECT id FROM protrade_project_cost_item
+             WHERE project_id=:pid AND component_id=:cid AND activity_id=:aid AND user_id=:uid
+               AND quantity_mode='manual' AND manual_quantity IS NULL AND description IS NULL
+               AND measurement_id IS NULL AND allowance_factor IS NULL AND sides_count IS NULL
+               AND extra_length_m IS NULL AND extra_width_m IS NULL AND extra_height_m IS NULL
+               AND material_spec IS NULL AND notes IS NULL
+               AND (SELECT count(*) FROM protrade_project_cost_item WHERE project_id=:pid AND component_id=:cid AND activity_id=:aid AND user_id=:uid)=1
+             FOR UPDATE
+        """),params).scalar()
+        if empty_id is not None:
+            db.session.execute(text("""
+                UPDATE protrade_project_cost_item SET description=:description,unit=:unit,manual_quantity=:quantity,
+                    rate_mode=:rmode,combined_rate=:rate,material_rate=:material,labour_rate=:labour,
+                    price_list_source=:source,updated_at=CURRENT_TIMESTAMP
+                 WHERE id=:iid AND project_id=:pid AND component_id=:cid AND activity_id=:aid AND user_id=:uid
+            """),dict(params,iid=empty_id))
+        else:
+            db.session.execute(text("""
+                INSERT INTO protrade_project_cost_item
+                    (project_id,component_id,activity_id,user_id,description,unit,quantity_mode,manual_quantity,rate_mode,combined_rate,material_rate,labour_rate,price_list_source)
+                VALUES (:pid,:cid,:aid,:uid,:description,:unit,'manual',:quantity,:rmode,:rate,:material,:labour,:source)
+            """),params)
+        db.session.execute(text("UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid"),dict(pid=project_id,uid=uid))
+        db.session.commit()
+        flash("Costing item added. Activity and BOQ totals updated.", "success")
+        return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=project.get("shop_id"),tab="activity_cost",component_id=cid,activity_id=aid))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/costing/direct-add", methods=["POST"], endpoint="project_boq_costing_direct_add")
     @login_required
@@ -1244,7 +1328,7 @@ def register_project_boq_routes(bp) -> None:
         )
         if str(row["activity_code"] or "").startswith("DIRECT-"):
             db.session.execute(
-                text("DELETE FROM protrade_project_activity WHERE id = :aid AND project_id = :pid AND user_id = :uid"),
+                text("DELETE FROM protrade_project_activity WHERE id = :aid AND project_id = :pid AND user_id = :uid AND NOT EXISTS (SELECT 1 FROM protrade_project_cost_item WHERE activity_id=:aid AND project_id=:pid AND user_id=:uid)"),
                 {"aid": int(row["activity_id"]), "pid": project_id, "uid": uid},
             )
         db.session.commit()

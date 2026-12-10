@@ -1,0 +1,21 @@
+﻿<form id="boq-add-item-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_cost_item_add',project_id=state.project.id) }}" class="rounded-lg border border-slate-300 bg-white p-4">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="component_id" value="{{ selected_component.id }}">
+  <input type="hidden" name="activity_id" value="{{ scoped_activity.id }}">
+  <label class="boq-field-label" for="boq-item-search">Select from Price List</label>
+  <input id="boq-item-search" type="search" placeholder="Search Price List" autocomplete="off">
+  <select id="boq-add-price" name="price_list_source" required aria-label="Select from Price List"><option value="">Description | Unit | Rate</option></select>
+  <div class="boq-item-inputs">
+    <label>Description<input name="description" maxlength="255" required></label>
+    <label>Unit<select name="unit" required>{% for u in units %}<option value="{{ u }}">{{ u }}</option>{% endfor %}</select></label>
+    <label data-add-quantity>Quantity<input name="quantity" type="number" min="0" step="any" value="1.00" required></label>
+    <label data-add-rate>Rate<input name="rate" type="number" min="0" step="any" required></label>
+  </div>
+  <label id="boq-add-rate-confirm" hidden><input type="checkbox" name="rate_confirmed" value="1"> Confirm rate for amended unit</label>
+  <details id="boq-add-dimensions" hidden><summary>Optional dimensional calculator</summary><div class="boq-item-inputs">
+    <label>Length (m)<input data-add-dimension="0" type="number" min="0" step="any"></label>
+    <label>Width (m)<input data-add-dimension="1" type="number" min="0" step="any"></label>
+    <label>Height / depth (m)<input data-add-dimension="2" type="number" min="0" step="any"></label>
+  </div><button type="button" id="boq-use-add-dimensions" class="rounded border p-2">Use calculated quantity</button></details>
+  <div class="flex items-center justify-between gap-3 mt-3"><button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-white">+ Add Item</button><span>Total: <output id="boq-add-total" aria-live="polite">—</output></span></div>
+</form>

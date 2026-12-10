@@ -19,15 +19,81 @@
     el.dataset.boqRaw = raw; el.dataset.boqDisplay = display;
   };
   const setNumber = (el, raw) => {el.value = raw === 'None' ? '' : raw ?? ''; rawNumbers.delete(el); formatNumber(el);};
-  form.querySelectorAll('input[type=number]').forEach(el => {
+  const bindNumber = el => {
     el.step = 'any';
     formatNumber(el);
     el.addEventListener('input', () => {rawNumbers.delete(el); el.dataset.boqRaw = el.value; el.dataset.boqDisplay = el.value;});
     el.addEventListener('blur', () => formatNumber(el));
-  });
+  };
+  form.querySelectorAll('input[type=number]').forEach(bindNumber);
+  form.addEventListener('invalid', event => {const editor=event.target.closest('[data-item-editor]');if(editor) editor.open=true;},true);
   const prices = JSON.parse(document.getElementById('boq-price-descriptions').textContent);
   const specifications = JSON.parse(document.getElementById('boq-specifications').textContent);
   const context = JSON.parse(document.getElementById('boq-spec-context').textContent);
+  const capture = document.getElementById('boq-add-item-form');
+  if (capture) {
+    const priceSelect = capture.elements.price_list_source;
+    const search = capture.querySelector('input[type=search]');
+    const unit = capture.elements.unit, qty = capture.elements.quantity, rate = capture.elements.rate;
+    const confirm = capture.elements.rate_confirmed;
+    const dimensions = capture.querySelector('#boq-add-dimensions');
+    const dimensionInputs = [...dimensions.querySelectorAll('input')];
+    let originalUnit = unit.value;
+    capture.querySelectorAll('input[type=number]').forEach(bindNumber);
+    const effectiveRate = p => p.rate_mode === 'split' ?
+      (number(p.material_rate) === null && number(p.labour_rate) === null ? null : (number(p.material_rate) ?? 0) + (number(p.labour_rate) ?? 0)) : number(p.combined_rate);
+    const money = n => n === null ? 'Unpriced' : n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+    function listPrices() {
+      const current = priceSelect.value;
+      priceSelect.replaceChildren(new Option('Description | Unit | Rate',''));
+      prices.filter(p => `${p.description} ${p.unit}`.toLowerCase().includes(search.value.toLowerCase()) || p.source_key === current).forEach(p => {
+        priceSelect.add(new Option(`${p.description} | ${p.unit} | ${money(effectiveRate(p))}`,p.source_key));
+      });
+      priceSelect.add(new Option('+ Custom','__custom__'));
+      priceSelect.value = current;
+    }
+    function updateCapture() {
+      const sum = unit.value.toLowerCase() === 'sum';
+      qty.closest('label').hidden = sum; qty.required = !sum;
+      if (sum) setNumber(qty,'1');
+      capture.querySelector('[data-add-rate]').firstChild.textContent = sum ? 'Lump sum amount' : 'Rate';
+      const count = ['m','m\u00b2','m\u00b3'].indexOf(unit.value)+1;
+      dimensions.hidden = count === 0;
+      dimensionInputs.forEach((el,i) => el.closest('label').hidden = i >= count);
+      const changed = unit.value !== originalUnit;
+      confirm.closest('label').hidden = !changed; confirm.required = changed;
+      const q = number(precise(qty)), r = number(precise(rate));
+      capture.querySelector('output').textContent = q === null || r === null ? '\u2014' : money(q*r);
+    }
+    search.addEventListener('input',listPrices);
+    priceSelect.addEventListener('change', () => {
+      const p = prices.find(p => p.source_key === priceSelect.value);
+      capture.elements.description.value = p ? p.description : '';
+      if (p) {
+        if (![...unit.options].some(o => o.value === p.unit)) unit.add(new Option(p.unit,p.unit));
+        unit.value = p.unit;
+      }
+      originalUnit = unit.value; confirm.checked = false;
+      setNumber(qty,'1'); setNumber(rate,p ? (p.effective_rate ?? effectiveRate(p)) : '');
+      updateCapture();
+      if (!p) capture.elements.description.focus();
+    });
+    unit.addEventListener('change', () => {confirm.checked=false;updateCapture();});
+    capture.addEventListener('input',updateCapture);
+    capture.querySelector('#boq-use-add-dimensions').addEventListener('click', () => {
+      const count = ['m','m\u00b2','m\u00b3'].indexOf(unit.value)+1;
+      const values = dimensionInputs.slice(0,count).map(el => number(precise(el)));
+      if (!count || values.some(v => v === null || !Number.isFinite(v) || v < 0)) return;
+      setNumber(qty,String(values.reduce((a,b) => a*b,1))); updateCapture();
+    });
+    capture.addEventListener('submit', () => capture.querySelectorAll('input[type=number]').forEach(el => {el.value=precise(el);}));
+    listPrices(); updateCapture();
+  }
+  const amounts = new Map();
+  document.querySelectorAll('[data-edit-item]').forEach(button => button.addEventListener('click', () => {
+    const editor = form.querySelector(`[data-item-editor="${button.dataset.editItem}"]`);
+    editor.open = !editor.open;
+  }));
   form.addEventListener('submit', () => {
     form.querySelectorAll('input[type=number]').forEach(el => {el.value = precise(el);});
   });
@@ -43,13 +109,14 @@
     const remove = cells[7].querySelector('button');
     summary.append(cells[6], cells[7], remove);
     card.append(summary);
-    const advanced = document.createElement('label');
-    advanced.className = 'block text-sm';
-    advanced.innerHTML = '<input type="checkbox"> Advanced linked calculation';
-    const advancedToggle = advanced.querySelector('input');
-    advancedToggle.checked = mode.value !== 'manual';
+    const advanced = document.createElement('details');
+    advanced.innerHTML = '<summary>Calculation options</summary>';
+    advanced.open = mode.value !== 'manual';
     cells[3].append(advanced);
-    advancedToggle.addEventListener('change', refresh);
+    const advancedToggle = advanced;
+    advanced.addEventListener('toggle', refresh);
+    const rateConfirm = field('rate_confirmed');
+    const originalUnit = unit.value;
     card.querySelectorAll('input[name],select[name]').forEach(el => {
       if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', el.name.slice(prefix.length).replaceAll('_', ' '));
     });
@@ -84,6 +151,13 @@
       const opt = pricePicker.selectedOptions[0];
       if (!opt.value) return;
       field('price_list_source').value = opt.value;
+      field('description').value = opt.dataset.description || field('description').value;
+      if (unit.value !== opt.dataset.unit) mode.value = 'manual';
+      if (![...unit.options].some(o => o.value === opt.dataset.unit)) unit.add(new Option(opt.dataset.unit,opt.dataset.unit));
+      unit.value = opt.dataset.unit;
+      rateConfirm.checked = true; rateConfirm.required = false;
+      rateConfirm.closest('label').hidden = true;
+      fillSpecifications();
       form.querySelectorAll(`input[name="${prefix}rate_mode"]`).forEach(r => {r.checked = r.value === opt.dataset.rateMode;});
       setNumber(field('combined_rate'), opt.dataset.combined);
       setNumber(field('material_rate'), opt.dataset.mat);
@@ -137,7 +211,7 @@
       calculator.hidden = !spatial;
       dims.forEach((el,i) => el.parentElement.hidden = i >= (unit.value === 'm' ? 1 : unit.value === 'm²' ? 2 : 3));
       // Existing non-manual records retain their source until the user chooses direct entry.
-      cells[1].hidden = manual && !advancedToggle.checked;
+      cells[1].hidden = manual && !advancedToggle.open;
       cells[4].hidden = manual;
       const materialRelevant = ['m','m\u00b2','m\u00b3','kg','t','Bags','Litres'].includes(unit.value) || mode.value === 'volume_allowance' ||
         (form.querySelector(`input[name="${prefix}rate_mode"]:checked`)?.value === 'split' && value('material_rate') > 0);
@@ -169,8 +243,21 @@
       });
       card.querySelector('[data-quantity-output]').textContent = qty === null ? '—' : qty.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
       card.querySelector('[data-amount-output]').textContent = qty === null || rate === null ? '\u2014' : (qty*rate).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+      const itemId = card.querySelector('[name="cost_item_id[]"]').value;
+      const row = document.querySelector(`[data-captured-id="${itemId}"]`);
+      if (row) {
+        row.querySelector('[data-edit-item]').textContent = field('description').value || context.name || context.code;
+        row.querySelector('[data-item-unit]').textContent = unit.value;
+        row.querySelector('[data-item-qty]').textContent = card.querySelector('[data-quantity-output]').textContent;
+        row.querySelector('[data-item-rate]').textContent = rate === null ? '\u2014' : rate.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+        row.querySelector('[data-item-total]').textContent = card.querySelector('[data-amount-output]').textContent;
+      }
+      amounts.set(itemId,qty === null || rate === null ? 0 : qty*rate);
+      const activityTotal = document.getElementById('boq-captured-total');
+      if (activityTotal) activityTotal.textContent = [...amounts.values()].reduce((a,b)=>a+b,0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+
     }
-    unit.addEventListener('change', () => {mode.value = 'manual'; if (unit.value.toLowerCase() === 'sum') setNumber(field('manual_quantity'), '1'); refresh();});
+    unit.addEventListener('change', () => {rateConfirm.checked=false; rateConfirm.required = unit.value !== originalUnit; rateConfirm.closest('label').hidden = !rateConfirm.required; mode.value = 'manual'; if (unit.value.toLowerCase() === 'sum') setNumber(field('manual_quantity'), '1'); refresh();});
     form.addEventListener('input', refresh);
     form.addEventListener('change', refresh);
     form.addEventListener('submit', () => {if (unit.value.toLowerCase() === 'sum' && mode.value === 'manual') field('manual_quantity').value = '1';});

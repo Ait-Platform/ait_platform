@@ -1,6 +1,17 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/boq_unit_costing.css') }}">
 {% set comp_meas = state.measurements_by_component.get(selected_component.id, []) %}
 {% set comp_costs = state.cost_items_by_component.get(selected_component.id, []) %}
+{% include 'program_mechanic/project_boq/_price_item_capture.html' %}
+<table id="boq-captured-items" class="w-full text-sm">
+  <thead><tr><th>Description</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Total</th><th>Remove</th></tr></thead>
+  <tbody>{% for c in comp_costs %}<tr data-captured-id="{{ c.id }}">
+    <td data-label="Description"><button type="button" data-edit-item="{{ c.id }}" class="text-blue-800 underline">{{ c.description or c.activity_name }}</button></td>
+    <td data-label="Unit" data-item-unit>{{ c.unit }}</td><td data-label="Qty" data-item-qty>{{ c.computed_qty_display }}</td>
+    <td data-label="Rate" data-item-rate>{{ c.effective_rate_display }}</td><td data-label="Total" data-item-total>{{ c.amount_display }}</td>
+    <td data-label="Remove"><button type="submit" form="del-cost-{{ c.id }}" class="text-rose-700 underline">Remove</button></td>
+  </tr>{% else %}<tr><td colspan="6">No costing items captured yet.</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><td colspan="4">Activity Total</td><td id="boq-captured-total">{{ selected_component.summary.total_cost_display }}</td><td></td></tr></tfoot>
+</table>
   <form id="pboq-costing-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_save', project_id=state.project.id, activity_id=scoped_activity.id if scoped_activity else none) }}" class="space-y-4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="component_id" value="{{ selected_component.id }}">
@@ -11,9 +22,11 @@
         <div class="boq-cost-list">
           {% for c in comp_costs %}
           {% set pfx = 'item_' ~ c.id ~ '_' %}
+          <details data-item-editor="{{ c.id }}"><summary>Edit {{ c.description or c.activity_name }} / calculation options</summary>
           <section data-cost-card data-prefix="{{ pfx }}" class="align-top {% if c.is_incomplete %}bg-amber-50/40{% else %}hover:bg-slate-50{% endif %}">
             <div data-cost-field class="px-2.5 py-2.5 space-y-1">
               <input type="hidden" name="cost_item_id[]" value="{{ c.id }}">
+              <label data-rate-confirm hidden><input type="checkbox" name="{{ pfx }}rate_confirmed" value="1"> Confirm rate for amended unit</label>
               <label class="boq-field-label" for="{{ pfx }}spec-search">Description / Specification</label>
               <input id="{{ pfx }}spec-search" data-spec-search type="search" placeholder="Search descriptions" aria-label="Search descriptions">
               <select data-spec-picker aria-label="Description / Specification"></select>
@@ -77,14 +90,14 @@
             <div data-cost-field class="px-2 py-2.5 space-y-1.5"><strong class="boq-field-label">Rate</strong>
               {% if price_list_options %}
               <select class="pboq-input pboq-pl-picker w-full rounded px-1.5 py-1 text-[11px]" data-prefix="{{ pfx }}">
-                <option value="">Pick from Price List (optional)...</option>
+                <option value="">Select from Price List</option>
                 {% for opt in price_list_options %}
                 <option value="{{ opt.source_key }}"
                         data-rate-mode="{{ opt.rate_mode }}"
                         data-combined="{{ opt.combined_rate }}"
                         data-mat="{{ opt.material_rate }}"
                         data-lab="{{ opt.labour_rate }}"
-                        data-unit="{{ opt.unit }}">
+                        data-unit="{{ opt.unit }}" data-description="{{ opt.description }}">
                   {{ opt.label }}
                 </option>
                 {% endfor %}
@@ -116,6 +129,7 @@
               </div>
             </div>
           </section>
+          </details>
           {% endfor %}
         </div>
 
@@ -133,7 +147,7 @@
 
 <script type="application/json" id="boq-specifications">{{ saved_specifications|default([])|tojson }}</script>
 <script type="application/json" id="boq-price-descriptions">{{ price_list_options|tojson }}</script>
-<script type="application/json" id="boq-spec-context">{{ dict(category=scoped_activity.category, code=scoped_activity.activity_code)|tojson }}</script>
+<script type="application/json" id="boq-spec-context">{{ dict(category=scoped_activity.category, code=scoped_activity.activity_code, name=scoped_activity.activity_name)|tojson }}</script>
 <script type="application/json" id="boq-unit-measurements">[
 {% for m in comp_meas %}{"id":{{ m.id }},"quantity":{{ m.quantity_dec|string|tojson }},"linear":{{ m.linear_m|string|tojson }},"area":{{ m.area_m2|string|tojson }},"volume":{{ m.volume_m3|string|tojson }},"width":{{ m.width_dec|string|tojson }},"height":{{ m.height_dec|string|tojson }}}{% if not loop.last %},{% endif %}{% endfor %}
 ]</script>

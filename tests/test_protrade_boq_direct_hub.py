@@ -88,8 +88,11 @@ class DirectShopBoqTests(unittest.TestCase):
         for pid in (21,22,23):
             self.assertEqual(self.client.get(f'/mechanic/project-boq?shop_id=11&project_id={pid}').status_code,200)
         info=self.client.get('/mechanic/project-boq?shop_id=11&show_saved=1').get_data(as_text=True)
-        for label in ('Existing A','Existing B','Archived','Unlinked'):
-            self.assertIn(label,info)
+        self.assertNotIn('Saved projects and historical documents',info)
+        self.assertNotIn('boq-saved-records',info)
+        for pid in (21,22,23,24):
+            self.assertEqual(self.client.get(f'/mechanic/project-boq?project_id={pid}').status_code,200)
+        self.assertEqual(self.projects,before)
 
     def test_shop_isolation_and_stale_session(self):
         with self.client.session_transaction() as sess:sess['active_shop_id']=12
@@ -145,13 +148,24 @@ class DirectShopBoqTests(unittest.TestCase):
             browser=playwright.chromium.launch()
             try:
                 page=browser.new_page();page.set_content(content)
+                page.add_style_tag(content='.block { display:block; }')
                 page.get_by_role('button',name='Block A',exact=True).click()
                 self.assertEqual(page.locator('#boq-modal-name').input_value(),'Block A')
                 self.assertEqual(page.locator('#boq-node-modal-title').inner_text(),'Edit Block')
+                self.assertEqual(page.locator('#boq-node-modal input:not([type=hidden]):visible, #boq-node-modal select:visible').count(),1)
+                self.assertEqual(page.locator('#boq-modal-name').get_attribute('list'),None)
+                self.assertEqual(page.locator('#boq-node-modal [name=shape_reference]').count(),0)
+                self.assertTrue(page.locator('#boq-modal-category').is_disabled())
                 page.get_by_role('button',name='Cancel',exact=True).click()
                 page.get_by_role('button',name='+ Add Level',exact=True).click()
                 self.assertEqual(page.locator('#boq-modal-parent').input_value(),'31')
                 self.assertFalse(page.locator('#boq-modal-choice').is_visible())
+                self.assertEqual(page.locator('#boq-node-modal input:not([type=hidden]):visible, #boq-node-modal select:visible').count(),1)
+                self.assertEqual(page.locator('#boq-modal-name').get_attribute('list'),'boq-level-names')
+                self.assertEqual(page.locator('#boq-level-names option').evaluate_all('(options)=>options.map(o=>o.value)'),['LGF','GF'])
+                fields=page.locator('#boq-node-form').evaluate('(f)=>Array.from(new FormData(f).keys())')
+                self.assertFalse(any(key in fields for key in ('component_choice','custom_name','component_category','shape_reference')))
+                page.locator('#boq-modal-name').fill('New Mezzanine')
                 page.get_by_role('button',name='Cancel',exact=True).click()
                 page.locator('tr[data-add-parent="32"] button[data-kind="component"]').click()
                 self.assertEqual(page.locator('#boq-modal-parent').input_value(),'32')

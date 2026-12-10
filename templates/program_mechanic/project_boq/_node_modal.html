@@ -1,3 +1,4 @@
+<style>#boq-node-modal [hidden] { display: none !important; }</style>
 <dialog id="boq-node-modal" aria-labelledby="boq-node-modal-title" class="w-[94%] max-w-lg rounded-xl border border-slate-300 p-0 shadow-xl backdrop:bg-slate-900/50">
   <form id="boq-node-form" method="POST" class="p-5 space-y-4">
     <div class="flex items-center justify-between gap-3"><h2 id="boq-node-modal-title" class="text-lg font-bold text-slate-900"></h2><button type="button" onclick="document.getElementById('boq-node-modal').close()" aria-label="Close dialog" class="rounded border border-slate-300 px-2 py-1">&times;</button></div>
@@ -6,13 +7,13 @@
     <input id="boq-modal-parent" type="hidden" name="parent_id">
     <input id="boq-modal-category" type="hidden" name="component_category">
     <label id="boq-modal-name-label" class="block text-sm font-semibold text-slate-800"><span id="boq-modal-name-caption"></span><input id="boq-modal-name" name="name" maxlength="160" required class="pboq-input mt-1 w-full rounded px-3 py-2"></label>
+    <datalist id="boq-level-names">{% for level_name in state.levels | map(attribute='name') | unique %}<option value="{{ level_name }}">{% endfor %}</datalist>
     <label id="boq-modal-choice-label" class="block text-sm font-semibold text-slate-800" hidden>Component Name
       <select id="boq-modal-choice" name="component_choice" class="pboq-input mt-1 w-full rounded px-3 py-2" onchange="updateBoqCustomComponent()">
         <option value="">Select Component</option>{% for key,label in component_categories %}<option value="{{ key }}">{{ label }}</option>{% endfor %}<option value="custom">Custom Component</option>
       </select>
     </label>
     <label id="boq-modal-custom-label" class="block text-sm font-semibold text-slate-800" hidden>Custom Component Name<input id="boq-modal-custom" name="custom_name" maxlength="160" class="pboq-input mt-1 w-full rounded px-3 py-2"></label>
-    <label id="boq-modal-shape-label" class="block text-sm font-semibold text-slate-800" hidden>Shape Reference (optional)<input id="boq-modal-shape" name="shape_reference" maxlength="120" class="pboq-input mt-1 w-full rounded px-3 py-2"></label>
     <div class="flex justify-end gap-2"><button type="button" onclick="document.getElementById('boq-node-modal').close()" class="rounded border border-slate-300 px-4 py-2 text-sm font-semibold">Cancel</button><button type="submit" class="rounded bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Save</button></div>
   </form>
 </dialog>
@@ -28,17 +29,16 @@ function openBoqNodeModal(button) {
   document.getElementById('boq-node-modal-title').textContent=(edit?'Edit ':'Add ')+data.kind.charAt(0).toUpperCase()+data.kind.slice(1);
   const type=document.getElementById('boq-modal-type'); type.value=data.kind; type.disabled=edit;
   const parent=document.getElementById('boq-modal-parent'); parent.value=data.parent==='0'?'':data.parent; parent.disabled=edit;
-  document.getElementById('boq-modal-category').value=data.category||'';
+  const category=document.getElementById('boq-modal-category'); category.value=data.category||''; category.disabled=!component;
   document.getElementById('boq-modal-name-label').hidden=component;
   document.getElementById('boq-modal-name-caption').textContent=data.kind==='block'?'Block Name':'Level Name';
   const name=document.getElementById('boq-modal-name'); name.disabled=component; name.required=!component; name.value=data.name||'';
+  if(data.kind==='level')name.setAttribute('list','boq-level-names');else name.removeAttribute('list');
   document.getElementById('boq-modal-choice-label').hidden=!component;
   const choice=document.getElementById('boq-modal-choice'); choice.disabled=!component; choice.required=component;
   choice.value='';
   if(component && edit) { const option=Array.from(choice.options).find(o=>o.value && o.value!=='custom' && o.textContent===data.name); choice.value=option?option.value:'custom'; }
   document.getElementById('boq-modal-custom').value=data.name||'';
-  document.getElementById('boq-modal-shape-label').hidden=!component;
-  const shape=document.getElementById('boq-modal-shape'); shape.disabled=!component; shape.value=data.shape||'';
   updateBoqCustomComponent(); document.getElementById('boq-node-modal').showModal(); (component?choice:name).focus();
 }
 </script>

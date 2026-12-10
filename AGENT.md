@@ -4966,3 +4966,36 @@ R300 to R400. Existing migration-based navigation assertions were aligned but th
 suite was not run. No full regression or production database operations were run.
 Live deployed Windows visual acceptance, native printing and real email remain
 unverified. Unrelated working-tree files remain excluded.
+
+
+## ProTrade Structural Modal Simplification - 10 December 2026
+
+Block add/edit dialogs show Block Name only. Level add/edit dialogs show Level Name
+only, with a datalist of existing level names that also accepts arbitrary new text.
+Parent context remains hidden and fixed. Component-only controls are hidden and
+disabled for Block/Level submissions. Modal-scoped hidden styling prevents Tailwind
+block display classes from exposing hidden component controls.
+
+Removed Shape Reference from the shared structural modal, including the component
+dialog. Dependency review found shape_reference stored/loaded in hierarchy records
+and copied into component/block summaries; measurement calculations use separate
+measurement references and dimensions. Existing update SQL preserves shape_reference
+when the field is omitted (CASE WHEN :update_shape), so no stored shape or measurement
+references are cleared. Existing legacy forms and server field support remain.
+Component catalogue/custom capture and activity association otherwise stay unchanged;
+Activity workspace, calculation logic and save handlers were not modified.
+
+Removed the Saved projects and historical documents section from the permanent
+register. No records, historical snapshots, project routes or database data were
+deleted. Existing explicit saved-project URLs still resolve with ownership checks.
+
+Focused checks: direct-hub/register/modal **13/13 passed**, dashboard cleanup
+**7/7 passed**, **20/20 total**; git diff --check passed. Chromium checks enforce
+one visible name field for Block/Level even with block display styling, saved level
+suggestions and free entry, disabled/omitted component fields, no structural shape
+field, and unchanged catalogue/custom modal saves. Existing local temporary-table
+checks confirm stored shape values survive omitted-field edits and measurements
+still recalculate. Saved-section absence and explicit active/archived/unlinked
+project access are checked without record changes. No migrations or full regression
+were run. Deployed Windows visual acceptance remains unverified. Unrelated
+working-tree files remain excluded.

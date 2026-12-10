@@ -98,14 +98,6 @@
 
       {% set permanent_register = true %}
       {% include 'program_mechanic/project_boq/_boq_register.html' %}
-      <details id="boq-saved-records" class="text-sm text-slate-700">
-        <summary class="cursor-pointer font-semibold">Saved projects and historical documents</summary>
-        {% if projects or historical_boq_quotes %}
-          {% include 'program_mechanic/project_boq/_main_project_register.html' %}
-        {% else %}
-          <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=pid, shop_id=selected_shop_id, show_saved='1') }}" class="text-blue-800 underline">View saved projects and history</a>
-        {% endif %}
-      </details>
       {% if active_tab == 'project_setup' %}
         <section id="workspace-project-setup" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
           <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold text-slate-900">Project Setup</h2><a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=pid, shop_id=selected_shop_id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">Close</a></div>

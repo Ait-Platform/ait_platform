@@ -5113,3 +5113,42 @@ recalculation, saved-record preservation and folder-independent shop checks pass
 No migrations, production database writes or full regression were run. Full
 regression and deployed Windows visual/print/email acceptance remain deferred.
 Unrelated working-tree files remain excluded.
+
+## ProTrade BOQ Unit-Driven Costing and Register Cleanup - 10 December 2026
+
+Supersedes the horizontal activity Cost workspace described above. Register activity
+rows display only the clickable permanent activity code; the existing category
+reference modal and saved legacy-code references remain. Cost has its own Action
+column. Register columns wrap within the available width.
+
+Cost opens one compact vertical activity costing form. Hours, Days, Each, Loads,
+kg, t and other count units use direct quantity times an editable rate. Sum uses a
+lump sum amount (manual quantity one). m, m2 and m3 support direct quantities plus
+an optional length/width/height calculator that explicitly applies its result to
+the direct quantity. New activities start in direct/manual capture, including
+spatial units; new Sum rows initialise quantity one. Existing records retain their
+saved units, rates, quantities, sources and linked calculation modes on load.
+
+The existing owned-shop Unified Price List adapter still supplies initial combined
+or material/labour rates and the editable rate picker. No catalogue/rate store or
+schema was added. Irrelevant parameters are hidden without clearing their stored
+values. Advanced linked modes retain linear/area/volume, volume allowances, sides
+and activity-specific dimensions. Shared component measurements remain available
+in an optional vertical advanced section for spatial/linked work; their existing
+save/recalculation contract is unchanged. The client shows a live quantity/total;
+server Decimal calculations remain authoritative. Scoped Save now returns to the
+fresh Register with updated totals; Close returns without saving. Earlier
+unscoped component workspaces and their direct-entry controls remain compatible.
+
+Focused verification: `scripts/run_regression.py --files
+ tests/test_protrade_boq_direct_hub.py --json tmp/boq_unit_checks.json`:
+**19/19 passed**, zero failed/skipped/blocked, guarded localhost/ait_local_db.
+Coverage includes all requested units, direct and dimensional totals, editable
+combined/split rates, parameter visibility, existing linked capabilities, code-only
+register/action cells, unchanged full consolidation, exact scoped quantity/rate
+saves in PostgreSQL temporary tables, cross-row/user/shop rejection and existing
+measurement recalculation. Headless Chromium verifies no script errors and no
+horizontal overflow in the compact workspace at 375px. `git diff --check` passed.
+No migrations or production database writes were run. Full regression is deferred
+as requested; deployed Windows visual acceptance remains unverified. Unrelated
+working-tree files are excluded.

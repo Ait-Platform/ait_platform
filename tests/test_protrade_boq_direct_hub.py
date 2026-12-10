@@ -332,13 +332,13 @@ class DirectShopBoqTests(unittest.TestCase):
         state['summaries']['project_total_cost_display']='350.00'
         self.compute.side_effect=lambda *a,**kw:state
         tree=html.fromstring(self.client.get('/mechanic/project-boq?shop_id=11').data)
-        self.assertEqual(tree.xpath('//*[@id="boq-register-table"]/thead/tr/th/text()'),['Block','Level','Component','Activities','Total'])
+        self.assertEqual(tree.xpath('//*[@id="boq-register-table"]/thead/tr/th/text()'),['Block','Level','Component','Activities','Action','Total'])
         self.assertEqual(len(tree.xpath('//button[normalize-space()="Block A"]')),1)
         self.assertEqual(len(tree.xpath('//button[normalize-space()="LGF"]')),1)
         self.assertEqual(len(tree.xpath('//button[normalize-space()="GF"]')),1)
         rows=tree.xpath('//tr[@data-component-id]')
         self.assertEqual([r.xpath('./td[3]/button/text()')[0] for r in rows],['Earthworks','Foundations','Masonry'])
-        self.assertEqual([r.xpath('./td[5]/text()')[0] for r in rows],['R100.00','R200.00','R50.00'])
+        self.assertEqual([r.xpath('./td[6]/text()')[0] for r in rows],['R100.00','R200.00','R50.00'])
         self.assertEqual(tree.get_element_by_id('boq-grand-total').text,'R350.00')
         for row,ident,parent in zip(rows,(41,42,43),(32,32,33)):
             href=row.xpath('./td[4]/a/@href')[0]
@@ -503,7 +503,7 @@ class DirectShopBoqTests(unittest.TestCase):
         self.assertIn('activity_id=61',tree.get_element_by_id('pboq-costing-form').get('action'))
         self.assertEqual(len(state['cost_items_by_component'][41]),2)
         register=html.fromstring(self.client.get(tree.xpath('//a[normalize-space()="Close"]')[0].get('href')).data)
-        self.assertEqual(register.xpath('//tr[@data-activity-id]/td[5]/text()'),['R10.00','R20.00'])
+        self.assertEqual(register.xpath('//tr[@data-activity-id]/td[6]/text()'),['R10.00','R20.00'])
         self.assertEqual(self.client.get('/mechanic/project-boq?shop_id=11&tab=activity_cost&component_id=41&activity_id=999').status_code,404)
         self.assertEqual(self.client.get('/mechanic/project-boq?shop_id=12&project_id=21&tab=activity_cost&component_id=41&activity_id=61').status_code,404)
 
@@ -528,11 +528,12 @@ class DirectShopBoqTests(unittest.TestCase):
                 conn.execute(text('CREATE TEMP TABLE protrade_project_cost_item (id integer,project_id integer,component_id integer,activity_id integer,user_id integer,measurement_id integer,description text,unit text,quantity_mode text,allowance_factor numeric,sides_count numeric,extra_length_m numeric,extra_width_m numeric,extra_height_m numeric,manual_quantity numeric,rate_mode text,combined_rate numeric,material_rate numeric,labour_rate numeric,price_list_source text,material_spec text,updated_at timestamp)'))
                 conn.execute(text('INSERT INTO protrade_project_cost_item (id,project_id,component_id,activity_id,user_id,combined_rate) VALUES (101,21,41,61,1,5),(102,21,41,62,1,9)'))
                 conn.commit();self.ns['db']=SimpleNamespace(session=conn)
-                values={'component_id':'41','activity_id':'61','cost_item_id[]':['101','102'],'item_101_combined_rate':'77','item_102_combined_rate':'88'}
+                values={'component_id':'41','activity_id':'61','cost_item_id[]':['101','102'],'item_101_combined_rate':'77','item_101_manual_quantity':'3','item_101_quantity_mode':'manual','item_101_unit':'Hours','item_102_combined_rate':'88'}
                 response=self.client.post('/test/project_boq_costing_save/21',data=values)
-                self.assertEqual(response.status_code,302);self.assertIn('activity_id=61',response.headers['Location'])
+                self.assertEqual(response.status_code,302);self.assertIn('tab=boq_register',response.headers['Location'])
                 rates=conn.execute(text('SELECT combined_rate FROM protrade_project_cost_item ORDER BY id')).scalars().all()
                 self.assertEqual(rates,[Decimal('77'),Decimal('9')])
+                self.assertEqual(conn.execute(text('SELECT manual_quantity,unit FROM protrade_project_cost_item WHERE id=101')).one(),(Decimal('3'),'Hours'))
                 for invalid in ('63','bad'):
                     values['activity_id']=invalid
                     self.assertEqual(self.client.post('/test/project_boq_costing_save/21',data=values).status_code,404)
@@ -590,7 +591,7 @@ class DirectShopBoqTests(unittest.TestCase):
                     saved=html.fromstring(self.client.get(response.headers['Location']).data)
                     close=saved.xpath('//a[normalize-space()="Close"]')[0]
                     register=html.fromstring(self.client.get(close.get('href')).data)
-                    self.assertEqual(register.xpath('//tr[@data-component-id]/td[5]/text()'),[total])
+                    self.assertEqual(register.xpath('//tr[@data-component-id]/td[6]/text()'),[total])
                 conn.rollback()
         finally:engine.dispose()
 
@@ -659,5 +660,71 @@ class DirectShopBoqTests(unittest.TestCase):
                 conn.rollback()
         finally:
             engine.dispose()
+
+
+    def test_unit_driven_costing_browser_quantity_sum_dimensions_rates_and_mobile(self):
+        import runpy
+        from playwright.sync_api import sync_playwright
+        catalogue=runpy.run_path(str(ROOT/'app/program_mechanic/project_boq_catalog.py'))
+        self.ns['PROJECT_BOQ_UNITS']=catalogue['PROJECT_BOQ_UNITS']
+        self.ns['QUANTITY_MODE_CHOICES']=catalogue['QUANTITY_MODE_CHOICES']
+        state=self.hierarchy_state(21)
+        component=dict(id=41,node_type='component',parent_id=32,name='Foundation',summary=dict(total_cost=Decimal('20'),total_cost_display='20.00',incomplete_count=0))
+        state['components']=[component];state['nodes_by_id'][41]=component
+        state['activities_by_component']={41:[dict(id=61,activity_code='BUILD-STD-001',activity_name='Saved work',unit='Hours',category='building')]}
+        state['cost_items_by_component']={41:[dict(id=101,activity_id=61,activity_name='Saved work',unit='Hours',quantity_mode='manual',manual_quantity=Decimal('2'),combined_rate=Decimal('10'),rate_mode='combined',is_incomplete=False,amount_exact=Decimal('20'),computed_qty=Decimal('2'),computed_qty_display='2.00')]}
+        self.compute.side_effect=lambda *a,**k:state
+        response=self.client.get('/mechanic/project-boq?shop_id=11&tab=activity_cost&component_id=41&activity_id=61')
+        self.assertEqual(response.status_code,200)
+        register=html.fromstring(self.client.get('/mechanic/project-boq?shop_id=11').data)
+        self.assertEqual(register.xpath('normalize-space(//tr[@data-activity-id]/td[4])'),'BUILD-STD-001')
+        self.assertEqual(register.xpath('normalize-space(//tr[@data-activity-id]/td[5])'),'Cost')
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            try:
+                page=browser.new_page(viewport=dict(width=375,height=850))
+                errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+                page.set_content(response.get_data(as_text=True))
+                page.add_script_tag(path=str(ROOT/'app/static/js/boq_unit_costing.js'))
+                unit=page.locator('[name="item_101_unit"]')
+                quantity=page.locator('[name="item_101_manual_quantity"]')
+                rate=page.locator('[name="item_101_combined_rate"]')
+                amount=page.locator('[data-amount-output]')
+                self.assertEqual(amount.inner_text(),'20.00')
+                self.assertEqual(quantity.input_value(),'2')
+                self.assertEqual(rate.input_value(),'10')
+                for u in ('Hours','Days','Each','Loads','kg','t'):
+                    unit.select_option(u);quantity.fill('3');rate.fill('12.50')
+                    self.assertEqual(amount.inner_text(),'37.50')
+                    self.assertFalse(page.locator('[name="item_101_allowance_factor"]').is_visible())
+                    self.assertFalse(page.locator('details:has([data-dimension])').is_visible())
+                unit.select_option('Sum');rate.fill('425')
+                self.assertFalse(quantity.is_visible());self.assertEqual(amount.inner_text(),'425.00')
+                for u,expected in (('m','20.00'),('m\u00b2','60.00'),('m\u00b3','240.00')):
+                    unit.select_option(u);rate.fill('10')
+                    calc=page.locator('details:has([data-dimension])');calc.locator('summary').click()
+                    calc.locator('[data-dimension="0"]').fill('2')
+                    if u != 'm':calc.locator('[data-dimension="1"]').fill('3')
+                    if u == 'm\u00b3':calc.locator('[data-dimension="2"]').fill('4')
+                    calc.get_by_role('button').click()
+                    self.assertEqual(amount.inner_text(),expected)
+                    calc.locator('summary').click()
+                page.locator('[name="item_101_rate_mode"][value="split"]').check()
+                page.locator('[name="item_101_material_rate"]').fill('2')
+                page.locator('[name="item_101_labour_rate"]').fill('3')
+                self.assertEqual(amount.inner_text(),'120.00')
+                self.assertFalse(rate.is_visible())
+                # Existing linked modes remain available and retain their parameters.
+                page.locator('[name="item_101_quantity_mode"]').select_option('activity_dimensions')
+                page.locator('[name="item_101_extra_length_m"]').fill('2')
+                page.locator('[name="item_101_extra_width_m"]').fill('4')
+                page.locator('[name="item_101_extra_height_m"]').fill('5')
+                self.assertEqual(amount.inner_text(),'200.00')
+                page.locator('[name="item_101_quantity_mode"]').select_option('volume_allowance')
+                self.assertTrue(page.locator('[name="item_101_allowance_factor"]').is_visible())
+                self.assertFalse(page.locator('[name="item_101_sides_count"]').is_visible())
+                self.assertTrue(page.locator('#workspace-activity-cost').evaluate('(el) => el.scrollWidth <= el.clientWidth'))
+                self.assertEqual(errors,[])
+            finally:browser.close()
 
 if __name__=='__main__':unittest.main(verbosity=2)

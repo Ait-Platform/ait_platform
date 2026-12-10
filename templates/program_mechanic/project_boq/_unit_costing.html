@@ -1,0 +1,185 @@
+{% set comp_meas = state.measurements_by_component.get(selected_component.id, []) %}
+{% set comp_costs = state.cost_items_by_component.get(selected_component.id, []) %}
+  <form id="pboq-costing-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_save', project_id=state.project.id, activity_id=scoped_activity.id if scoped_activity else none) }}" class="space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="component_id" value="{{ selected_component.id }}">
+
+    <div class="overflow-x-auto rounded-xl border border-slate-300 bg-white">
+      <table id="pboq-costing-table" class="min-w-full divide-y divide-slate-200 text-xs text-slate-900">
+
+        <tbody class="divide-y divide-slate-200">
+          {% for c in comp_costs %}
+          {% set pfx = 'item_' ~ c.id ~ '_' %}
+          <tr data-cost-card data-prefix="{{ pfx }}"  class="align-top {% if c.is_incomplete %}bg-amber-50/40{% else %}hover:bg-slate-50{% endif %}">
+            <td class="px-2.5 py-2.5 space-y-1"><strong class="boq-field-label">Activity / specification</strong>
+              <input type="hidden" name="cost_item_id[]" value="{{ c.id }}">
+              <div class="font-bold text-sm text-slate-950">{{ c.activity_name }}</div>
+              <input name="{{ pfx }}description" value="{{ c.description or '' }}" placeholder="Optional note / spec"
+                     class="pboq-input w-full rounded px-2 py-1 text-xs">
+              <input name="{{ pfx }}material_spec" value="{{ c.material_spec or '' }}" placeholder="Material group (e.g. Concrete 25MPa)"
+                     class="pboq-input w-full rounded px-2 py-1 text-xs">
+            </td>
+            <td class="px-2 py-2.5 space-y-1.5"><strong class="boq-field-label">Quantity source</strong>
+              <select name="{{ pfx }}quantity_mode" class="pboq-input w-full rounded px-2 py-1 text-xs font-semibold">
+                {% for mk, ml in quantity_modes %}
+                <option value="{{ mk }}" {% if c.quantity_mode == mk %}selected{% endif %}>{{ 'Direct quantity' if mk == 'manual' else ml }}</option>
+                {% endfor %}
+              </select>
+              <select name="{{ pfx }}measurement_id" class="pboq-input w-full rounded px-2 py-1 text-xs">
+                <option value="">All component measurements</option>
+                {% for m in comp_meas %}
+                <option value="{{ m.id }}" {% if c.measurement_id == m.id %}selected{% endif %}>Ref: {{ m.reference }} (V={{ m.volume_display }})</option>
+                {% endfor %}
+              </select>
+            </td>
+            <td class="px-2 py-2.5 space-y-1"><strong class="boq-field-label">Calculation parameters</strong>
+              <div class="grid grid-cols-2 gap-1">
+                <label class="text-[10px] font-semibold text-slate-600">Allowance (/m³)
+                  <input name="{{ pfx }}allowance_factor" type="number" step="any" min="0" value="{{ c.allowance_factor if c.allowance_factor is not none else '' }}" placeholder="e.g. 25" class="pboq-input w-full rounded px-1.5 py-1 text-right text-xs">
+                </label>
+                <label class="text-[10px] font-semibold text-slate-600">Sides
+                  <input name="{{ pfx }}sides_count" type="number" step="any" min="0" value="{{ c.sides_count if c.sides_count is not none else '' }}" placeholder="e.g. 2" class="pboq-input w-full rounded px-1.5 py-1 text-right text-xs">
+                </label>
+              </div>
+              <div class="grid grid-cols-3 gap-1">
+                <label class="text-[10px] font-semibold text-slate-600">Ex. L
+                  <input name="{{ pfx }}extra_length_m" type="number" step="any" min="0" value="{{ c.extra_length_m if c.extra_length_m is not none else '' }}" class="pboq-input w-full rounded px-1 py-1 text-right text-xs">
+                </label>
+                <label class="text-[10px] font-semibold text-slate-600">Ex. W
+                  <input name="{{ pfx }}extra_width_m" type="number" step="any" min="0" value="{{ c.extra_width_m if c.extra_width_m is not none else '' }}" class="pboq-input w-full rounded px-1 py-1 text-right text-xs">
+                </label>
+                <label class="text-[10px] font-semibold text-slate-600">Ex. H/D
+                  <input name="{{ pfx }}extra_height_m" type="number" step="any" min="0" value="{{ c.extra_height_m if c.extra_height_m is not none else '' }}" class="pboq-input w-full rounded px-1 py-1 text-right text-xs">
+                </label>
+              </div>
+              <label class="block text-[10px] font-semibold text-slate-600">Quantity
+                <input name="{{ pfx }}manual_quantity" type="number" step="any" min="0" value="{{ c.manual_quantity if c.manual_quantity is not none else '' }}" placeholder="Quantity" class="pboq-input w-full rounded px-1.5 py-1 text-right text-xs">
+              </label>
+            </td>
+            <td class="px-2 py-2.5"><strong class="boq-field-label">Unit</strong>
+              <select name="{{ pfx }}unit" class="pboq-input w-full rounded px-1.5 py-1 text-xs font-semibold">
+                {% if c.unit not in units %}<option value="{{ c.unit }}" selected>{{ c.unit }}</option>{% endif %}
+                {% for u in units %}
+                <option value="{{ u }}" {% if c.unit == u %}selected{% endif %}>{{ u }}</option>
+                {% endfor %}
+              </select>
+            </td>
+            <td class="px-2 py-2.5 text-right font-mono font-bold text-sm text-slate-950"><strong class="boq-field-label">Quantity</strong>
+              <output data-quantity-output>{{ c.computed_qty_display }}</output>
+              <div class="text-[10px] font-sans font-normal text-slate-600 mt-0.5">{{ c.formula_label }}</div>
+            </td>
+            <td class="px-2 py-2.5 space-y-1.5"><strong class="boq-field-label">Rate</strong>
+              {% if price_list_options %}
+              <select class="pboq-input pboq-pl-picker w-full rounded px-1.5 py-1 text-[11px]" data-prefix="{{ pfx }}">
+                <option value="">Pick from Price List (optional)...</option>
+                {% for opt in price_list_options %}
+                <option value="{{ opt.source_key }}"
+                        data-rate-mode="{{ opt.rate_mode }}"
+                        data-combined="{{ opt.combined_rate }}"
+                        data-mat="{{ opt.material_rate }}"
+                        data-lab="{{ opt.labour_rate }}"
+                        data-unit="{{ opt.unit }}">
+                  {{ opt.label }}
+                </option>
+                {% endfor %}
+              </select>
+              {% endif %}
+              <input type="hidden" name="{{ pfx }}price_list_source" value="{{ c.price_list_source or '' }}">
+              <div class="flex items-center gap-2 text-[11px]">
+                <label class="inline-flex items-center gap-1"><input type="radio" name="{{ pfx }}rate_mode" value="combined" {% if c.rate_mode != 'split' %}checked{% endif %}> Combined</label>
+                <label class="inline-flex items-center gap-1"><input type="radio" name="{{ pfx }}rate_mode" value="split" {% if c.rate_mode == 'split' %}checked{% endif %}> Mat+Lab</label>
+              </div>
+              <input name="{{ pfx }}combined_rate" type="number" step="0.01" min="0" value="{{ c.combined_rate if c.combined_rate is not none else '' }}"
+                     placeholder="Combined rate" class="pboq-input w-full rounded px-2 py-1 text-right text-xs font-semibold">
+              <div class="grid grid-cols-2 gap-1">
+                <input name="{{ pfx }}material_rate" type="number" step="0.01" min="0" value="{{ c.material_rate if c.material_rate is not none else '' }}" placeholder="Mat rate" class="pboq-input w-full rounded px-1.5 py-1 text-right text-[11px]">
+                <input name="{{ pfx }}labour_rate" type="number" step="0.01" min="0" value="{{ c.labour_rate if c.labour_rate is not none else '' }}" placeholder="Lab rate" class="pboq-input w-full rounded px-1.5 py-1 text-right text-[11px]">
+              </div>
+            </td>
+            <td class="px-2.5 py-2.5 text-right font-mono font-bold text-sm {% if c.is_incomplete %}text-slate-400{% else %}text-slate-950{% endif %}"><strong class="boq-field-label">Total</strong>
+              <output data-amount-output aria-live="polite">{{ c.amount_display }}</output>
+            </td>
+            <td class="px-2 py-2.5 text-center space-y-1"><strong class="boq-field-label">Status</strong>
+              {% if c.is_incomplete %}
+              <span class="inline-block rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-950">{{ c.incomplete_reason }}</span>
+              {% else %}
+              <span class="inline-block rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-900">Priced</span>
+              {% endif %}
+              <div>
+                <button type="submit" form="del-cost-{{ c.id }}" class="text-[11px] font-semibold text-rose-700 underline">Remove</button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+
+      </table>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="submit" class="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition">Save</button>
+
+
+      </div>
+      {% if not combined_workspace %}<a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100">Close</a>{% endif %}
+    </div>
+  </form>
+
+  <script>
+
+  document.querySelectorAll('.pboq-pl-picker').forEach(sel => {
+    sel.addEventListener('change', function () {
+      const opt = sel.options[sel.selectedIndex];
+      if (!opt || !opt.value) return;
+      const pfx = sel.dataset.prefix;
+      const form = document.getElementById('pboq-costing-form');
+      form.elements[pfx + 'price_list_source'].value = opt.value;
+      const rm = opt.dataset.rateMode || 'combined';
+      form.querySelectorAll('input[name="' + pfx + 'rate_mode"]').forEach(r => { r.checked = (r.value === rm); });
+      if (rm === 'split') {
+        form.elements[pfx + 'material_rate'].value = opt.dataset.mat || '';
+        form.elements[pfx + 'labour_rate'].value = opt.dataset.lab || '';
+        form.elements[pfx + 'combined_rate'].value = opt.dataset.combined || '';
+      } else {
+        form.elements[pfx + 'combined_rate'].value = opt.dataset.combined || '';
+      }
+    });
+  });
+  </script>
+<script type="application/json" id="boq-unit-measurements">[
+{% for m in comp_meas %}{"id":{{ m.id }},"quantity":{{ m.quantity_dec|string|tojson }},"linear":{{ m.linear_m|string|tojson }},"area":{{ m.area_m2|string|tojson }},"volume":{{ m.volume_m3|string|tojson }},"width":{{ m.width_dec|string|tojson }},"height":{{ m.height_dec|string|tojson }}}{% if not loop.last %},{% endif %}{% endfor %}
+]</script>
+<script src="{{ url_for('static', filename='js/boq_unit_costing.js') }}"></script>
+<style>
+#workspace-activity-cost {min-width:0}
+#pboq-costing-form {max-width:36rem;margin:auto}
+#pboq-costing-form .overflow-x-auto {overflow:visible}
+#pboq-costing-table,#pboq-costing-table tbody,#pboq-costing-table tr,#pboq-costing-table td {display:block;width:100%;min-width:0;box-sizing:border-box}
+#pboq-costing-table tr {padding:.5rem;border-bottom:1px solid #cbd5e1}
+#pboq-costing-table td {text-align:left}
+.boq-field-label {display:block;margin-bottom:.25rem;font-size:.75rem}
+#pboq-costing-table [hidden] {display:none!important}
+#pboq-costing-table td:nth-child(4) {order:-1}
+#pboq-costing-table tr {display:flex;flex-direction:column}
+#boq-shared-measurements .overflow-x-auto {overflow:visible}
+#boq-shared-measurements table,#boq-shared-measurements tbody,#boq-shared-measurements tr,#boq-shared-measurements td {display:block;width:100%;min-width:0}
+#boq-shared-measurements thead {display:none}
+#boq-shared-measurements td:has(input):before {content:attr(data-label);display:block}
+</style>
+
+{% for c in comp_costs %}<form id="del-cost-{{ c.id }}" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_delete', project_id=state.project.id, item_id=c.id, activity_id=scoped_activity.id if scoped_activity else none) }}" hidden><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"></form>{% endfor %}
+
+<style>
+#pboq-costing-form input:not([type=radio]):not([type=hidden]),#pboq-costing-form select {width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+#pboq-costing-form {overflow-wrap:anywhere}
+#boq-shared-measurements tbody td:nth-child(2):before {content:'Quantity'}
+#boq-shared-measurements tbody td:nth-child(3):before {content:'Length (m)'}
+#boq-shared-measurements tbody td:nth-child(4):before {content:'Width (m)'}
+#boq-shared-measurements tbody td:nth-child(5):before {content:'Height / depth (m)'}
+#boq-shared-measurements tbody td:nth-child(6):before {content:'Direct area (m²)'}
+#boq-shared-measurements tbody td:nth-child(7):before {content:'Direct volume (m³)'}
+#boq-shared-measurements tbody td:nth-child(8):before {content:'Calculated linear (m): '}
+#boq-shared-measurements tbody td:nth-child(9):before {content:'Calculated area (m²): '}
+#boq-shared-measurements tbody td:nth-child(10):before {content:'Calculated volume (m³): '}
+</style>

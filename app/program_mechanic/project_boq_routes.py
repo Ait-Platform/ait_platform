@@ -870,12 +870,12 @@ def register_project_boq_routes(bp) -> None:
             INSERT INTO protrade_project_activity (project_id,component_id,user_id,activity_code,activity_name,category,unit,is_custom,sort_order)
             VALUES (:pid,:cid,:uid,:code,:name,:cat,:unit,FALSE,:ord) RETURNING id
         """),dict(pid=project_id,cid=component_id,uid=uid,code=code,name=item["name"],cat=category,unit=unit,ord=order)).scalar_one())
-        mode = {"m":"linear", "m\u00b2":"area", "m\u00b3":"volume"}.get(unit,"manual")
+        mode = "manual"  # New activities start with direct capture; saved linked modes remain unchanged.
         db.session.execute(text("""
             INSERT INTO protrade_project_cost_item
-                (project_id,component_id,activity_id,user_id,unit,quantity_mode,rate_mode,combined_rate,material_rate,labour_rate,price_list_source)
-            VALUES (:pid,:cid,:aid,:uid,:unit,:mode,:rmode,:cr,:mr,:lr,:source)
-        """),dict(pid=project_id,cid=component_id,aid=aid,uid=uid,unit=unit,mode=mode,rmode=item["rate_mode"],
+                (project_id,component_id,activity_id,user_id,unit,quantity_mode,manual_quantity,rate_mode,combined_rate,material_rate,labour_rate,price_list_source)
+            VALUES (:pid,:cid,:aid,:uid,:unit,:mode,:mq,:rmode,:cr,:mr,:lr,:source)
+        """),dict(pid=project_id,cid=component_id,aid=aid,uid=uid,unit=unit,mode=mode,mq=1 if unit.lower() == "sum" else None,rmode=item["rate_mode"],
                    cr=item["combined_rate"],mr=item["material_rate"],lr=item["labour_rate"],source=item["source_key"]))
         db.session.commit()
         flash("Activity added to BOQ Register.", "success")
@@ -1000,7 +1000,7 @@ def register_project_boq_routes(bp) -> None:
         )
         db.session.commit()
         flash("Costing schedule saved and consolidated totals updated.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id, activity_id=scope_id))
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register" if scope_id else "costing", component_id=component_id, activity_id=None if scope_id else scope_id))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/costing/direct-add", methods=["POST"], endpoint="project_boq_costing_direct_add")
     @login_required

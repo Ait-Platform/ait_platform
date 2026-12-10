@@ -172,7 +172,7 @@ def initialise_shop_boq(user_id: int, shop_id: int, session=None):
     if not project_boq_schema_ready(sess):
         return None
     shop = sess.execute(text("""
-        SELECT id, business_id, business_name, currency, trade
+        SELECT id, business_id, business_name, trade
           FROM mech_shops WHERE id = :sid AND user_id = :uid FOR UPDATE
     """), {"sid": int(shop_id), "uid": int(user_id)}).mappings().first()
     if not shop or shop["trade"] != "boq":
@@ -183,13 +183,16 @@ def initialise_shop_boq(user_id: int, shop_id: int, session=None):
     """), {"sid": int(shop_id), "uid": int(user_id)}).scalar()
     if existing is not None:
         return int(existing)
+    currency = resolve_pt_local_currency(
+        user_id=int(user_id), prefer_enrollment=True, session=sess,
+    ).get("currency_code") or "ZAR"
     return int(sess.execute(text("""
         INSERT INTO protrade_project_boq
             (user_id, business_id, shop_id, name, currency_code)
         VALUES (:uid, :bid, :sid, :name, :currency) RETURNING id
     """), {"uid": int(user_id), "bid": shop["business_id"],
            "sid": int(shop_id), "name": (shop["business_name"] or "BOQ")[:160],
-           "currency": shop["currency"] or "ZAR"}).scalar_one())
+           "currency": currency}).scalar_one())
 
 
 def active_project_boq_business_and_shop_ids(user_id: int, session=None) -> Tuple[set[int], set[int]]:

@@ -528,10 +528,11 @@ class DirectShopBoqTests(unittest.TestCase):
         # Remove annotations to load the actual body without importing the application.
         node.returns=None
         for arg in node.args.args:arg.annotation=None
-        ns=dict(text=text,db=None,project_boq_schema_ready=lambda sess:True)
+        ns=dict(text=text,db=None,project_boq_schema_ready=lambda sess:True,resolve_pt_local_currency=Mock(return_value={'currency_code':'BWP'}))
         exec(compile(ast.Module(body=[node],type_ignores=[]),'actual_initialiser','exec'),ns)
-        shop=dict(id=11,trade='boq',business_id=5,business_name='First',currency='ZAR')
+        shop=dict(id=11,trade='boq',business_id=5,business_name='First')
         for existing in (None,21):
+            ns['resolve_pt_local_currency'].reset_mock()
             sess=Mock()
             sess.execute.return_value.mappings.return_value.first.return_value=shop
             sess.execute.return_value.scalar.side_effect=[existing]
@@ -539,6 +540,12 @@ class DirectShopBoqTests(unittest.TestCase):
             self.assertEqual(ns['initialise_shop_boq'](1,11,session=sess),existing or 25)
             calls=sess.execute.call_args_list
             self.assertIn('FOR UPDATE',str(calls[0].args[0]))
+            self.assertNotIn('currency',str(calls[0].args[0]))
+            if existing is None:
+                ns['resolve_pt_local_currency'].assert_called_once_with(user_id=1,prefer_enrollment=True,session=sess)
+                self.assertEqual(calls[-1].args[1]['currency'],'BWP')
+            else:
+                ns['resolve_pt_local_currency'].assert_not_called()
             self.assertEqual(len(calls),3 if existing is None else 2)
             self.assertTrue(all('UPDATE protrade_project' not in str(c.args[0]) for c in calls))
             sess.commit.assert_not_called()
@@ -560,17 +567,18 @@ class DirectShopBoqTests(unittest.TestCase):
         node=function('app/program_mechanic/project_boq.py','initialise_shop_boq')
         node.returns=None
         for arg in node.args.args:arg.annotation=None
-        ns=dict(text=text,db=None,project_boq_schema_ready=lambda sess:True)
+        ns=dict(text=text,db=None,project_boq_schema_ready=lambda sess:True,resolve_pt_local_currency=Mock(return_value={'currency_code':'BWP'}))
         exec(compile(ast.Module(body=[node],type_ignores=[]),'actual_initialiser','exec'),ns)
         engine=create_engine(url,poolclass=NullPool)
         try:
             with engine.connect() as conn:
-                conn.execute(text('CREATE TEMP TABLE mech_shops (id integer PRIMARY KEY, user_id integer, business_id integer, business_name text, currency text, trade text)'))
+                conn.execute(text('CREATE TEMP TABLE mech_shops (id integer PRIMARY KEY, user_id integer, business_id integer, business_name text, trade text)'))
                 conn.execute(text('CREATE TEMP TABLE protrade_project_boq (id serial PRIMARY KEY, user_id integer, business_id integer, shop_id integer, name text, currency_code text, is_archived boolean DEFAULT false)'))
-                conn.execute(text("INSERT INTO mech_shops VALUES (11,1,5,'First','ZAR','boq'),(12,2,6,'Foreign','ZAR','boq')"))
+                conn.execute(text("INSERT INTO mech_shops VALUES (11,1,5,'First','boq'),(12,2,6,'Foreign','boq')"))
                 conn.commit()
                 pid=ns['initialise_shop_boq'](1,11,session=conn)
                 conn.commit()
+                self.assertEqual(conn.execute(text('SELECT currency_code FROM protrade_project_boq WHERE id=:id'),dict(id=pid)).scalar(),'BWP')
                 self.assertEqual(ns['initialise_shop_boq'](1,11,session=conn),pid)
                 conn.execute(text('UPDATE protrade_project_boq SET is_archived=true WHERE id=:id'),dict(id=pid))
                 self.assertEqual(ns['initialise_shop_boq'](1,11,session=conn),pid)

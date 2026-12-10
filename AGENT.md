@@ -5036,3 +5036,26 @@ restoration are verified. Existing measurement-save/calculation and modal tests
 also pass. No migrations or full regression were run; full regression is deferred.
 Deployed Windows visual acceptance, native print and real email were not tested.
 Unrelated working-tree files remain excluded.
+
+
+## ProTrade Shop Setup BOQ Currency Query Fix - 10 December 2026
+
+The supplied production log shows POST /mechanic/onboarding/process failing with
+UndefinedColumn because initialise_shop_boq selected nonexistent mech_shops.currency.
+Removed that column assumption. New BOQs now obtain currency through the existing
+resolve_pt_local_currency(user_id, prefer_enrollment=True, session) resolver, using
+the same ZAR fallback as the existing project-create route. Currency resolution
+occurs only when creating a missing BOQ; existing and archived BOQs return unchanged.
+Ownership validation, shop-row locking and caller-owned transaction remain intact.
+No production schema change or migration is needed.
+
+Corrected the isolated shop fixture to omit currency, matching the model and supplied
+production failure. Tests verify initialisation without that column, use of a
+resolved non-ZAR currency (BWP), repeat-save idempotence, archived preservation and
+foreign-shop rejection. The earlier fixture incorrectly included the column and
+therefore failed to detect this defect.
+
+Focused checks: direct-hub/BOQ suite 15/15 and Shop Register suite 5/5, **20/20 passed**;
+git diff --check passed. No migrations, full regression or production database writes
+were run. Production Shop Setup must be retried after the code deploys; live success
+has not been verified in this task. Unrelated working-tree files remain excluded.

@@ -1,6 +1,7 @@
 """Focused BOQ navigation tests: actual route/template bodies, no DB or migrations."""
 import ast
 from pathlib import Path
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Optional
 from unittest.mock import Mock
@@ -47,11 +48,12 @@ class DirectShopBoqTests(unittest.TestCase):
             build_selective_report=lambda *a,**k:dict(presentation='detailed_client',report_type='detailed_boq',scope_type='project',totals=dict(cost='0.00',incomplete_count=0)),
             _pboq_signer=lambda:SimpleNamespace(dumps=lambda value:'signed'),
             secrets=SimpleNamespace(token_hex=lambda n:'nonce'),
-            PROJECT_HUB_TABS={'project_setup','project_info','structure','measurements','activities','costing','summary','output'},
+            Decimal=Decimal, fmt_money=lambda value:format(value,',.2f'),
+            PROJECT_HUB_TABS={'boq_register','row_components','row_activity','project_setup','project_info','structure','measurements','activities','costing','summary','output'},
             STRUCTURE_SUBTABS={'project_info','add_block','add_level','add_component','register'},
             COMPONENT_CATEGORIES=ast.literal_eval(next(n.value for n in ast.parse((ROOT/'app/program_mechanic/project_boq_catalog.py').read_text(encoding='utf-8')).body if isinstance(n, ast.AnnAssign) and n.target.id=='COMPONENT_CATEGORIES')), PROJECT_BOQ_UNITS=[], QUANTITY_MODE_CHOICES=[],
             REPORT_TYPES=[], SCOPE_TYPES=[], PRESENTATION_MODES=[])
-        for name in ('_int_arg','project_boq_hub'):
+        for name in ('_int_arg','_boq_register_rows','project_boq_hub'):
             node=function('app/program_mechanic/project_boq_routes.py',name)
             node.decorator_list=[]
             exec(compile(ast.Module(body=[node],type_ignores=[]),'actual_boq_route','exec'),self.ns)
@@ -71,12 +73,12 @@ class DirectShopBoqTests(unittest.TestCase):
                     components=[],blocks=[],levels=[],measurements=[],nodes_by_id={},
                     issued_snapshots=[], summaries=dict(project_total_cost_display='0.00',project_incomplete_count=0))
 
-    def test_direct_entry_preserves_distinct_records_and_has_five_buttons_five_indicators(self):
+    def test_direct_entry_preserves_distinct_records_and_has_three_buttons_five_indicators(self):
         before=[dict(p) for p in self.projects]
         response=self.client.get('/mechanic/project-boq?shop_id=11')
         self.assertEqual(response.status_code,200)
         tree=html.fromstring(response.data)
-        self.assertEqual(len(tree.xpath('//*[@id="project-boq-nav"]/a')),5)
+        self.assertEqual(len(tree.xpath('//*[@id="project-boq-nav"]/a')),3)
         self.assertEqual(len(tree.xpath('//*[@id="pboq-clean-hub"]/div/div')),5)
         self.assertFalse(tree.xpath('//*[@id="boq-main-nav"]'))
         self.assertTrue(tree.xpath('//h1[contains(.,"Existing A")]'))
@@ -110,8 +112,10 @@ class DirectShopBoqTests(unittest.TestCase):
             close=workspaces[0].xpath('./div[1]//a[normalize-space()="Close"]')[0]
             self.assertTrue(tree.xpath('//*[@id="project-boq-nav"]/following-sibling::*[starts-with(@id,"workspace-")]'))
             closed=html.fromstring(self.client.get(close.get('href')).data)
-            self.assertTrue(closed.xpath('//*[@id="pboq-clean-hub"]'))
-            self.assertFalse(closed.xpath('//*[starts-with(@id,"workspace-")]'))
+            if link.text.strip()=='BOQ Register':
+                self.assertTrue(closed.xpath('//*[@id="pboq-clean-hub"]'))
+            else:
+                self.assertTrue(closed.xpath('//*[@id="boq-register-table"]'))
 
     def install_mutation(self, name):
         for fname in ('_owned_project', name):
@@ -226,6 +230,140 @@ class DirectShopBoqTests(unittest.TestCase):
                 node=conn.execute(text('SELECT * FROM protrade_project_node WHERE id=31')).mappings().one()
                 self.assertEqual((node['name'],node['shape_reference'],node['component_category']),('Renamed','ABCDE','foundation'))
                 self.assertEqual(self.client.post('/test/project_boq_update/99',data=dict(name='Stolen')).status_code,404)
+                conn.rollback()
+        finally:engine.dispose()
+
+    def hierarchy_state(self,pid):
+        state=self.state(pid)
+        levels=[dict(id=32,node_type='level',parent_id=31,name='LGF',components=[]),
+                dict(id=33,node_type='level',parent_id=31,name='GF',components=[])]
+        block=dict(id=31,node_type='block',parent_id=None,name='Block A',levels=levels,direct_components=[])
+        state.update(blocks=[block],levels=levels,components=[],direct_project_components=[],
+                     nodes_by_id={31:block,32:levels[0],33:levels[1]},
+                     activities_by_component={}, measurements_by_component={},cost_items_by_component={})
+        return state
+
+    def test_register_rows_carry_context_and_recalculate_without_double_counting(self):
+        state=self.hierarchy_state(21)
+        self.compute.side_effect=lambda *a,**kw:state
+        register=html.fromstring(self.client.get('/mechanic/project-boq?shop_id=11&tab=boq_register').data)
+        self.assertEqual(register.xpath('//*[@id="boq-register-table"]/thead/tr/th/text()'),['Block','Level','Components','Activities','Total'])
+        rows=register.xpath('//*[@id="boq-register-table"]/tbody/tr')
+        self.assertEqual([r.xpath('./td[1]/text()')[0] for r in rows],['Block A','Block A'])
+        self.assertEqual([r.xpath('./td[2]/text()')[0] for r in rows],['LGF','GF'])
+        self.assertEqual([r.xpath('./td[5]/text()')[0] for r in rows],['R0.00','R0.00'])
+        capture=html.fromstring(self.client.get(rows[0].xpath('./td[3]/a/@href')[0]).data)
+        self.assertEqual(capture.xpath('//input[@name="parent_id"]/@value'),['32'])
+        self.assertFalse(capture.xpath('//select[@name="parent_id"]'))
+        self.assertEqual(len(capture.xpath('//a[normalize-space()="Close"]')),1)
+        self.assertEqual(self.client.get('/mechanic/project-boq?shop_id=11&tab=row_components&parent_id=999').status_code,404)
+        self.assertEqual(self.client.get('/mechanic/project-boq?shop_id=11&tab=row_components&parent_id=bad').status_code,404)
+        # The calculation engine supplies exact component totals; register reads them afresh.
+        component=dict(id=41,node_type='component',name='Foundation',parent_id=32,
+                       summary=dict(total_cost=Decimal('123.45')))
+        state['components']=[component]
+        state['nodes_by_id'][41]=component
+        updated=html.fromstring(self.client.get('/mechanic/project-boq?shop_id=11&tab=boq_register').data)
+        self.assertEqual(updated.xpath('//*[@id="boq-register-table"]/tbody/tr/td[5]/text()'),['R123.45','R0.00'])
+        self.assertEqual(self.client.get('/mechanic/project-boq?shop_id=11&tab=row_activity&parent_id=33&component_id=41').status_code,404)
+        self.db.execute.assert_not_called()
+
+    def test_combined_row_workspace_uses_one_component_and_close_returns_to_register(self):
+        import runpy
+        catalogue=runpy.run_path(str(ROOT/'app/program_mechanic/project_boq_catalog.py'))
+        self.ns.update(suggested_activities_for_component=catalogue['suggested_activities_for_component'],
+                       full_activity_catalogue_grouped=catalogue['full_activity_catalogue_grouped'])
+        state=self.hierarchy_state(21)
+        component=dict(id=41,node_type='component',parent_id=32,name='Foundation',component_category='foundation',
+                       breadcrumb='Block A / LGF / Foundation',category_label='Foundation',
+                       summary=dict(total_cost=Decimal('0'),measurement_count=0,total_linear_display='0',total_area_display='0',total_volume_display='0'))
+        state['components']=[component]
+        state['nodes_by_id'][41]=component
+        self.compute.side_effect=lambda *a,**kw:state
+        response=self.client.get('/mechanic/project-boq?shop_id=11&tab=row_activity&parent_id=32')
+        self.assertEqual(response.status_code,200)
+        tree=html.fromstring(response.data)
+        self.assertEqual(len(tree.xpath('//*[starts-with(@id,"workspace-")]')),1)
+        for name in ('activities','measurements','costing'):
+            self.assertTrue(tree.xpath('//*[@id=$id]',id='boq-'+name))
+        self.assertFalse(tree.xpath('//select[@name="component_id" or @name="parent_id" or @name="shop_id"]'))
+        self.assertEqual(set(tree.xpath('//input[@name="component_id"]/@value')),{'41'})
+        close=tree.xpath('//a[normalize-space()="Close"]')
+        self.assertEqual(len(close),1)
+        self.assertIn('boq-register-table',self.client.get(close[0].get('href')).get_data(as_text=True))
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as playwright:
+            browser=playwright.chromium.launch()
+            try:
+                page=browser.new_page()
+                errors=[]
+                page.on('pageerror',lambda error:errors.append(str(error)))
+                page.set_content(response.get_data(as_text=True))
+                before=page.locator('#pboq-meas-tbody tr').count()
+                page.locator('#pboq-add-meas-row').click()
+                self.assertEqual(page.locator('#pboq-meas-tbody tr').count(),before+1)
+                self.assertEqual(page.locator('#pboq-direct-cost-form input[name="component_id"]').input_value(),'41')
+                self.assertEqual(page.get_by_role('link',name='Close',exact=True).count(),1)
+                self.assertEqual(errors,[])
+            finally:browser.close()
+        # Earlier save redirects infer the saved parent from component_id, never a stale selection.
+        for tab in ('activities','measurements','costing'):
+            legacy=self.client.get(f'/mechanic/project-boq?project_id=21&tab={tab}&component_id=41')
+            self.assertEqual(legacy.status_code,200)
+            self.assertIn('Block A / LGF / Foundation',legacy.get_data(as_text=True))
+        self.assertEqual(self.client.get('/mechanic/project-boq?project_id=21&tab=row_activity&component_id=999').status_code,404)
+
+    def test_measurement_save_refreshes_row_total_using_existing_calculations(self):
+        from dotenv import dotenv_values
+        from sqlalchemy import create_engine
+        from sqlalchemy.engine import make_url
+        from sqlalchemy.pool import NullPool
+        from decimal import ROUND_HALF_UP, InvalidOperation
+        import os
+        url=make_url(os.environ.get('PM_LEASE_TEST_DATABASE_URL') or dotenv_values(ROOT/'.env').get('DATABASE_URL'))
+        self.assertIn(url.host,('localhost','127.0.0.1'))
+        self.assertEqual(url.database,'ait_local_db')
+        calc=dict(Decimal=Decimal,ROUND_HALF_UP=ROUND_HALF_UP,InvalidOperation=InvalidOperation,
+                  TWO_DP=Decimal('.01'),ZERO=Decimal('0'),ONE=Decimal('1'),QUANTITY_MODE_LABELS={})
+        for name in ('parse_decimal','round_2dp','fmt_money','fmt_qty','fmt_dim','evaluate_measurement_row','_measurement_quantity_contribution','evaluate_cost_item'):
+            node=function('app/program_mechanic/project_boq.py',name)
+            node.returns=None
+            for arg in node.args.args+node.args.kwonlyargs:arg.annotation=None
+            exec(compile(ast.Module(body=[node],type_ignores=[]),'existing_calculation','exec'),calc)
+        self.ns.update(parse_decimal=calc['parse_decimal'],ONE=Decimal('1'),
+                       suggested_activities_for_component=lambda *a:[],full_activity_catalogue_grouped=lambda:[])
+        self.install_mutation('project_boq_measurements_save')
+        engine=create_engine(url,poolclass=NullPool)
+        try:
+            with engine.connect() as conn:
+                conn.execute(text('CREATE TEMP TABLE protrade_project_boq (id integer PRIMARY KEY,user_id integer,business_id integer,shop_id integer,name text,updated_at timestamp)'))
+                conn.execute(text("INSERT INTO protrade_project_boq VALUES (21,1,5,11,'Saved Project',NULL)"))
+                conn.execute(text('CREATE TEMP TABLE protrade_project_node (id integer PRIMARY KEY, project_id integer, user_id integer, node_type text)'))
+                conn.execute(text("INSERT INTO protrade_project_node VALUES (41,21,1,'component')"))
+                conn.execute(text('CREATE TEMP TABLE protrade_project_measurement (id serial PRIMARY KEY, project_id integer, component_id integer,user_id integer,reference text,description text,quantity numeric,length_m numeric,width_m numeric,height_depth_m numeric,direct_linear_m numeric,direct_area_m2 numeric,direct_volume_m3 numeric,sort_order integer,updated_at timestamp)'))
+                conn.commit()
+                self.ns['db']=SimpleNamespace(session=conn)
+                def load_state(*args,**kwargs):
+                    state=self.hierarchy_state(21)
+                    measurements=[calc['evaluate_measurement_row'](dict(r,dependent_cost_count=1)) for r in conn.execute(text('SELECT * FROM protrade_project_measurement')).mappings()]
+                    item=calc['evaluate_cost_item'](dict(quantity_mode='volume',combined_rate='100'),measurements,{m['id']:m for m in measurements},dict(activity_name='Concrete',activity_code='TEST',category='foundation'))
+                    component=dict(id=41,node_type='component',name='Foundation',parent_id=32,component_category='foundation',
+                        breadcrumb='Block A / LGF / Foundation',category_label='Foundation',summary=dict(total_cost=item['amount_exact'] or Decimal('0'),measurement_count=len(measurements),total_linear_display='0',total_area_display='0',total_volume_display='0'))
+                    state['components']=[component]
+                    state['nodes_by_id'][41]=component
+                    state['measurements']=measurements
+                    state['measurements_by_component']={41:measurements}
+                    return state
+                self.compute.side_effect=load_state
+                for length,total in (('3','R300.00'),('4','R400.00')):
+                    conn.execute(text('DELETE FROM protrade_project_measurement'))
+                    conn.commit()
+                    response=self.client.post('/test/project_boq_measurements_save/21',data={'component_id':'41','reference[]':'AB','quantity[]':'2','length_m[]':length,'width_m[]':'1','height_depth_m[]':'0.5'})
+                    self.assertEqual(response.status_code,302)
+                    saved=html.fromstring(self.client.get(response.headers['Location']).data)
+                    close=saved.xpath('//a[normalize-space()="Close"]')[0]
+                    register=html.fromstring(self.client.get(close.get('href')).data)
+                    self.assertEqual(register.xpath('//*[@id="boq-register-table"]/tbody/tr/td[5]/text()'),[total,'R0.00'])
                 conn.rollback()
         finally:engine.dispose()
 

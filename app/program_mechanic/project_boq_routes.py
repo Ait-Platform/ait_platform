@@ -7,6 +7,7 @@ preserving read access, Preview, Print, and PDF downloads.
 from __future__ import annotations
 
 import secrets
+from decimal import Decimal
 from typing import Any, Dict, Optional
 
 from flask import (
@@ -35,6 +36,7 @@ from app.program_mechanic.project_boq import (
     SCOPE_TYPES,
     SCOPE_TYPE_LABELS,
     build_selective_report,
+    fmt_money,
     compute_project_state,
     issue_project_boq_snapshot,
     list_historical_standard_boq_quotes,
@@ -63,7 +65,7 @@ from app.program_mechanic.pt_pricing import (
     resolve_pt_local_currency,
 )
 
-PROJECT_HUB_TABS = frozenset({"project_setup", "project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
+PROJECT_HUB_TABS = frozenset({"boq_register", "row_components", "row_activity", "project_setup", "project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
 STRUCTURE_SUBTABS = frozenset({"project_info", "add_block", "add_level", "add_component", "register"})
 
 
@@ -112,6 +114,28 @@ def _int_arg(name: str, default: Optional[int] = None) -> Optional[int]:
         return int(raw)
     except (ValueError, TypeError):
         return default
+
+
+def _boq_register_rows(state):
+    """Group existing components once by their saved parent; reuse exact totals."""
+    rows = []
+    block_ids = {b["id"] for b in state["blocks"]}
+    def append(parent_id, block, level):
+        components = [c for c in state["components"] if (c.get("parent_id") or 0) == parent_id]
+        total = sum((c["summary"]["total_cost"] for c in components), Decimal("0"))
+        rows.append(dict(parent_id=parent_id, block=block, level=level,
+                         components=components, total_display=fmt_money(total)))
+    for block in state["blocks"]:
+        for level in block["levels"]:
+            append(level["id"], block["name"], level["name"])
+        if block["direct_components"] or not block["levels"]:
+            append(block["id"], block["name"], "")
+    for level in state["levels"]:
+        if level.get("parent_id") not in block_ids:
+            append(level["id"], "", level["name"])
+    if state.get("direct_project_components") or not state["blocks"]:
+        append(0, "", "")
+    return rows
 
 
 def register_project_boq_routes(bp) -> None:
@@ -204,6 +228,8 @@ def register_project_boq_routes(bp) -> None:
             raw_tab, raw_sub = "project_setup", "register"
         elif raw_tab == "structure":
             raw_tab = "project_setup"
+        if raw_tab in ("activities", "measurements", "costing"):
+            raw_tab = "row_activity"
         active_tab = raw_tab if state and raw_tab in PROJECT_HUB_TABS else ""
         if active_tab == "project_setup":
             active_sub = raw_sub if raw_sub in STRUCTURE_SUBTABS else "project_info"
@@ -216,15 +242,28 @@ def register_project_boq_routes(bp) -> None:
         shop_projects = list_user_projects(uid, include_archived=True,
                                            shop_id=selected_shop_id, session=db.session)
 
+        register_rows = _boq_register_rows(state) if state else []
         selected_component = None
         component_id = _int_arg("component_id")
-        if state and state["components"]:
-            if component_id is not None:
-                node = state["nodes_by_id"].get(component_id)
-                if node and node["node_type"] == "component":
-                    selected_component = node
-            if selected_component is None:
-                selected_component = state["components"][0]
+        if request.args.get("component_id") and component_id is None:
+            abort(404)
+        if state and component_id is not None:
+            selected_component = state["nodes_by_id"].get(component_id)
+            if not selected_component or selected_component["node_type"] != "component":
+                abort(404)
+        parent_id = _int_arg("parent_id")
+        if request.args.get("parent_id") is not None and parent_id is None:
+            abort(404)
+        if parent_id is None:
+            parent_id = (selected_component.get("parent_id") or 0) if selected_component else 0
+        row_context = next((r for r in register_rows if r["parent_id"] == parent_id), None)
+        if active_tab in ("row_components", "row_activity") and row_context is None:
+            abort(404)
+        if selected_component and row_context and selected_component not in row_context["components"]:
+            abort(404)
+        row_components = row_context["components"] if row_context else []
+        if selected_component is None and row_components:
+            selected_component = row_components[0]
 
         suggested_activities = []
         full_catalogue = []
@@ -236,15 +275,15 @@ def register_project_boq_routes(bp) -> None:
         resolved_pres, _, _ = resolve_presentation_mode(selected_report_type, raw_presentation)
 
         if state:
-            if active_tab == "activities" and selected_component:
+            if active_tab == "row_activity" and selected_component:
                 suggested_activities = suggested_activities_for_component(
                     selected_component["name"], selected_component.get("component_category")
                 )
                 full_catalogue = full_activity_catalogue_grouped()
-            elif active_tab == "costing":
+            if active_tab == "row_activity":
                 shop_for_prices = state["project"].get("shop_id") or selected_shop_id or (shops[0]["id"] if shops else None)
                 price_list_options = load_shop_price_list_options(uid, shop_for_prices, session=db.session)
-            elif active_tab == "output":
+            if active_tab == "output":
                 issue_id = _int_arg("issue_id")
                 report_type = selected_report_type
                 scope_type = request.args.get("scope_type") or "project"
@@ -285,6 +324,8 @@ def register_project_boq_routes(bp) -> None:
             schema_ready=True,
             projects=project_register_rows,
             shop_projects=shop_projects,
+            register_rows=register_rows, row_context=row_context,
+            row_components=row_components, row_parent_id=parent_id,
             historical_boq_quotes=historical_boq_quotes,
             include_archived=include_archived,
             state=state,
@@ -524,19 +565,10 @@ def register_project_boq_routes(bp) -> None:
         )
         db.session.commit()
         flash(f"{node_type.title()} '{name}' added.", "success")
-        next_tab = (request.form.get("next_tab") or "structure").strip()
-        if next_tab not in PROJECT_HUB_TABS:
-            next_tab = "structure"
-        next_sub = "register" if next_tab in ("structure", "project_setup") else None
-        return redirect(
-            url_for(
-                "mechanic_bp.project_boq_hub",
-                project_id=project_id,
-                tab=next_tab,
-                sub=next_sub,
-                component_id=nid if node_type == "component" else None,
-            )
-        )
+        if node_type == "component":
+            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id,
+                                    tab="row_components", parent_id=parent_id or 0, component_id=nid))
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register"))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/nodes/<int:node_id>/update", methods=["POST"], endpoint="project_boq_node_update")
     @login_required

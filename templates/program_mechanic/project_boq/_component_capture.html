@@ -1,0 +1,51 @@
+  <form id="pboq-form-add-component" method="POST" action="{{ url_for('mechanic_bp.project_boq_node_add', project_id=state.project.id) }}"
+        class="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="node_type" value="component">
+    <input type="hidden" name="next_tab" value="project_setup">
+    <h3 class="text-base font-bold text-slate-900">Add Component</h3>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div>
+        <label for="struct-comp-parent" class="block text-xs font-bold uppercase text-slate-700 mb-1">Place Under</label>
+        {% if row_context is defined and row_context and active_tab == 'row_components' %}
+        <input type="hidden" name="row_workspace" value="1">
+        <input type="hidden" name="parent_id" value="{{ row_parent_id if row_parent_id else '' }}">
+        <p class="text-sm font-semibold text-slate-900">{{ row_context.block or state.project.name }}{% if row_context.level %} / {{ row_context.level }}{% endif %}</p>
+        {% else %}
+        <select id="struct-comp-parent" name="parent_id" class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
+          <option value="">Directly under {{ state.project.name }}</option>
+          {% for blk in state.blocks %}
+          <option value="{{ blk.id }}">{{ blk.name }}</option>
+            {% for lvl in blk.levels %}
+            <option value="{{ lvl.id }}">&nbsp;&nbsp;↳ {{ blk.name }} — {{ lvl.name }}</option>
+            {% endfor %}
+          {% endfor %}
+        </select>
+        {% endif %}
+      </div>
+      <div>
+        <label for="struct-comp-name" class="block text-xs font-bold uppercase text-slate-700 mb-1">Component Name *</label>
+        <select id="struct-comp-name" name="component_choice" required autofocus
+                onchange="const custom=this.value==='custom';const box=document.getElementById('custom-component-name');box.hidden=!custom;const input=box.querySelector('input');input.disabled=!custom;input.required=custom;if(custom)input.focus();"
+                class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
+          <option value="">Select Component</option>
+          {% for ckey, clabel in component_categories %}<option value="{{ ckey }}">{{ clabel }}</option>{% endfor %}
+          <option value="custom">Custom Component</option>
+        </select>
+        <div id="custom-component-name" hidden class="mt-2">
+          <label for="custom-component-input" class="block text-xs font-bold text-slate-700 mb-1">Custom Component Name</label>
+          <input id="custom-component-input" name="custom_name" disabled maxlength="160" class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
+        </div>
+      </div>
+      <div>
+        <label for="struct-comp-shape" class="block text-xs font-bold uppercase text-slate-700 mb-1">Shape Reference</label>
+        <input id="struct-comp-shape" name="shape_reference" maxlength="120" placeholder="e.g. ABCDE"
+               class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
+      </div>
+
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
+      <button type="submit" class="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900">Save Component</button>
+
+    </div>
+  </form>

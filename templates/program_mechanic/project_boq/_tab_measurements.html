@@ -1,4 +1,5 @@
-<section id="workspace-measurements" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+<section id="{{ 'boq-measurements' if combined_workspace else 'workspace-measurements' }}" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+  {% if not combined_workspace %}
   <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
     <div>
       <h2 class="text-lg font-bold text-slate-900">
@@ -21,10 +22,12 @@
         </select>
       </form>
       {% endif %}
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none, shop_id=selected_shop_id) }}"
-         class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>
+      {% if not combined_workspace %}<a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none, shop_id=selected_shop_id) }}"
+         class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>{% endif %}
     </div>
   </div>
+
+  {% else %}<h3 class="text-lg font-bold text-slate-900">Measurements</h3>{% endif %}
 
   {% if not state or not selected_component %}
   <div class="rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-700">
@@ -128,7 +131,7 @@
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" id="pboq-add-meas-row" class="rounded-lg border border-teal-300 bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-900 hover:bg-teal-100 transition">Add Row</button>
         <button type="submit" class="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition">Save</button>
-        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>
+        {% if not combined_workspace %}<a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>{% endif %}
       </div>
       <div class="flex items-center gap-2 text-xs">
         <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='activities', component_id=selected_component.id) }}" class="font-semibold text-blue-800 underline">Go to Activities &rarr;</a>

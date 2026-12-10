@@ -1,0 +1,21 @@
+<section id="workspace-boq-register" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+    <h2 class="text-lg font-bold text-slate-900">BOQ Register</h2>
+    <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800">Close</a>
+  </div>
+  <div class="overflow-x-auto rounded-xl border border-slate-300 bg-white">
+    <table id="boq-register-table" class="w-full text-left text-sm text-slate-900">
+      <thead class="bg-slate-100"><tr><th class="p-3">Block</th><th class="p-3">Level</th><th class="p-3">Components</th><th class="p-3">Activities</th><th class="p-3 text-right">Total</th></tr></thead>
+      <tbody>
+      {% for row in register_rows %}
+        <tr class="border-t border-slate-200" data-parent-id="{{ row.parent_id }}">
+          <td class="p-3">{{ row.block or '?' }}</td><td class="p-3">{{ row.level or '?' }}</td>
+          <td class="p-3"><a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='row_components', parent_id=row.parent_id) }}" class="inline-flex rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 font-semibold">Component</a></td>
+          <td class="p-3"><a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='row_activity', parent_id=row.parent_id) }}" class="inline-flex rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 font-semibold">Activity</a></td>
+          <td class="p-3 text-right font-mono font-semibold">{{ state.project.currency_symbol }}{{ row.total_display }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>

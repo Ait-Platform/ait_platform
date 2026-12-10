@@ -1,4 +1,5 @@
-<section id="workspace-costing" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+<section id="{{ 'boq-costing' if combined_workspace else 'workspace-costing' }}" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+  {% if not combined_workspace %}
   <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
     <div>
       <h2 class="text-lg font-bold text-slate-900">
@@ -20,10 +21,12 @@
         </select>
       </form>
       {% endif %}
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none, shop_id=selected_shop_id) }}"
-         class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>
+      {% if not combined_workspace %}<a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none, shop_id=selected_shop_id) }}"
+         class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>{% endif %}
     </div>
   </div>
+
+  {% else %}<h3 class="text-lg font-bold text-slate-900">Costing</h3>{% endif %}
 
   {% if state %}
   <!-- Direct Quantity & Rate or Direct Lump-Sum Entry (No Compulsory Structure / Measurements) -->
@@ -47,6 +50,11 @@
       </div>
       <div>
         <label class="block text-[11px] font-bold uppercase text-slate-700 mb-1">Section / Component</label>
+        {% if combined_workspace and selected_component %}
+        <input type="hidden" name="component_id" value="{{ selected_component.id }}">
+        <p class="text-sm font-semibold">{{ selected_component.name }}</p>
+      </div>
+        {% else %}
         {% if state.components %}
         <select name="component_id" class="pboq-input w-full rounded-lg px-2.5 py-1.5 text-xs">
           <option value="">New section (enter below)</option>
@@ -58,6 +66,7 @@
         <input name="new_section_name" maxlength="160" placeholder="Or new section e.g. Painting"
                class="pboq-input w-full rounded-lg px-2.5 py-1.5 text-xs {% if state.components %}mt-1{% endif %}">
       </div>
+        {% endif %}
       <div>
         <label class="block text-[11px] font-bold uppercase text-slate-700 mb-1">Work Item Description *</label>
         <input name="item_name" maxlength="160" placeholder="e.g. Exterior painting"
@@ -258,7 +267,7 @@
         <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='activities', component_id=selected_component.id) }}" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-950">+ Add Activity</a>
         <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='output') }}" class="text-xs font-semibold text-blue-800 underline ml-2">Go to Output &rarr;</a>
       </div>
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100">Close</a>
+      {% if not combined_workspace %}<a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100">Close</a>{% endif %}
     </div>
   </form>
 

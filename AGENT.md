@@ -4869,3 +4869,50 @@ menu assertions were aligned but that suite was not run. No database migrations 
 full regression were executed. Deployed Windows visual acceptance, native printing
 and real email were not tested in this focused task. Unrelated working-tree files
 remain excluded.
+
+
+## ProTrade BOQ Register and Row Workspaces - 10 December 2026
+
+The main BOQ menu is now **Project Setup | BOQ Register | Output**. Existing shop
+and project resolution, separate saved projects and the five clean-hub indicators
+remain. Setup, component, combined activity and Output workspaces have heading-level,
+right-aligned Close returning to BOQ Register. Register itself can close to the hub.
+
+Block and Level are captured once through Project Setup. Successful block/level
+creation opens the freshly calculated BOQ Register automatically. Its columns are
+**Block | Level | Components | Activities | Total**, with a row for each saved level,
+a separate row for components directly under a block, and a project-root row for
+simple jobs without blocks/levels or with directly attached components. Legacy
+levels without blocks remain accessible. No hierarchy is generated or rewritten
+while browsing. Each component contributes to its saved parent's row once, using
+exact existing component totals and the existing money formatter.
+
+Component opens capture and saved-component selection for that row. It reuses the
+category/custom component form, carries the saved parent as a hidden context and
+retains component shape references. Activity opens one combined workspace containing
+the existing activity checklist, measurement schedule and costing forms. When a row
+has multiple components, visible component links stay within that row; records and
+costing are kept separate. Shop/Block/Level are displayed and carried forward, not
+selected again. Direct costing is fixed to the selected component. Invalid parent,
+component or cross-row context is rejected. Existing save redirects with component_id
+infer its saved row, retaining context after save/deletion and on older links.
+
+Register totals are recalculated on every load from the existing calculation state;
+after saving, Close returns to the refreshed register. Calculation functions,
+price-list lookup, output generation, historical records, immutable snapshots and
+financial processing remain unchanged. The combined workspace exposed a pre-existing
+Jinja dictionary-key collision in the full activity catalogue (grp.items); explicit
+key access now renders the same catalogue correctly.
+
+Focused checks: direct-hub/register suite **12/12 passed**, dashboard cleanup
+**7/7 passed**, **19/19 total**, with git diff --check passing. Checks include the
+three main buttons, saved Block A / LGF and GF rows, empty and populated row totals,
+row-parent capture, optional root jobs, rejected foreign/cross-row contexts, single
+Close and preserved record behaviour. Actual measurement saves in isolated
+localhost/ait_local_db temporary tables use the unchanged calculation functions:
+2 x 3 x 1 x 0.5 at R100 = R300, then length 4 = R400; Close shows the updated register.
+Headless Chromium verifies the combined forms, adding a measurement row, fixed
+component context and no script errors. Existing migration-based Project BOQ menu
+assertions were aligned but that suite was not run. No migrations or full regression
+were executed. Deployed Windows visual acceptance, native print and real email
+remain unverified. Unrelated working-tree files are excluded.

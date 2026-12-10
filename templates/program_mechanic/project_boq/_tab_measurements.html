@@ -37,7 +37,7 @@
   {% set comp_meas = state.measurements_by_component.get(selected_component.id, []) %}
   {% set comp_sum = selected_component.summary %}
 
-  <form id="pboq-measurements-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_measurements_save', project_id=state.project.id) }}" class="space-y-4">
+  <form id="pboq-measurements-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_measurements_save', project_id=state.project.id, activity_id=scoped_activity.id if scoped_activity else none) }}" class="space-y-4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="component_id" value="{{ selected_component.id }}">
 
@@ -142,7 +142,7 @@
 
   <!-- Separate delete forms (kept outside main form for valid HTML) -->
   {% for m in comp_meas %}
-  <form id="del-meas-{{ m.id }}" method="POST" action="{{ url_for('mechanic_bp.project_boq_measurement_delete', project_id=state.project.id, measurement_id=m.id) }}" class="hidden">
+  <form id="del-meas-{{ m.id }}" method="POST" action="{{ url_for('mechanic_bp.project_boq_measurement_delete', project_id=state.project.id, measurement_id=m.id, activity_id=scoped_activity.id if scoped_activity else none) }}" class="hidden">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="confirm_delete" value="yes">
   </form>

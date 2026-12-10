@@ -20,6 +20,13 @@
         <td class="p-3"><a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='row_activity', parent_id=row.parent_id, component_id=component.id) }}" class="inline-flex rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 font-semibold">Activity</a></td>
         <td class="p-3 text-right font-mono">{{ state.project.currency_symbol }}{{ component.summary.total_cost_display }}</td>
       </tr>
+      {% for activity in state.activities_by_component.get(component.id, []) %}
+      <tr class="border-t border-slate-100" data-activity-id="{{ activity.id }}"><td></td><td></td><td></td>
+        <td class="p-3"><button type="button" class="text-blue-800 underline font-semibold" data-code="{{ activity.activity_code }}" data-category="{{ activity.category }}" data-name="{{ activity.activity_name }}" data-unit="{{ activity.unit }}" onclick="openBoqActivityReference(this)">{{ activity.activity_code }}</button><span class="ml-2">{{ activity.activity_name }}</span>
+        <a class="ml-2 inline-flex rounded border border-slate-300 bg-white px-3 py-1 font-semibold" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',parent_id=row.parent_id,component_id=component.id,activity_id=activity.id) }}">Cost</a></td>
+        <td class="p-3 text-right font-mono">{{ state.project.currency_symbol }}{{ activity_total_display.get(activity.id, '0.00') }}</td>
+      </tr>
+      {% endfor %}
       {% endfor %}
       <tr class="border-t border-slate-200" data-add-parent="{{ row.parent_id }}">
         <td class="p-3">{% if not row.components and show_block %}{{ node_button(row.block, 'block', state.nodes_by_id[row.block_id]) }}{% endif %}</td>
@@ -37,3 +44,5 @@
   </table>
 </section>
 {% include 'program_mechanic/project_boq/_node_modal.html' %}
+
+{% include 'program_mechanic/project_boq/_activity_reference.html' %}

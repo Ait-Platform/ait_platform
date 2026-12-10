@@ -226,80 +226,42 @@ def active_project_boq_business_and_shop_ids(user_id: int, session=None) -> Tupl
 # ---------------------------------------------------------------------------
 
 
-def load_shop_price_list_options(user_id: int, shop_id: Optional[int], session=None) -> List[Dict[str, Any]]:
-    """Read existing unified Price List rates for the selected shop (read-only, never alters Standard BOQ)."""
-    sess = session or db.session
+def load_shop_activity_catalogue(user_id: int, shop_id: Optional[int], session=None):
+    """Adapt the existing Unified Price List, without another definition store."""
+    from app.models.mechanic import MechShop, ProTradeBoqItem, MechCatalogPart
+    from app.program_mechanic.routes import selected_price_list
+    from app.protrade_boq_catalog import quotation_catalogue, UNITS
     if not shop_id:
         return []
-    options: List[Dict[str, Any]] = []
-    try:
-        with sess.begin_nested():
-            if sess.execute(text("SELECT to_regclass('protrade_boq_items')")).scalar() is not None:
-                rows = sess.execute(
-                    text("""
-                        SELECT id, code, description, unit, trade, material_rate, labour_rate
-                          FROM protrade_boq_items
-                         WHERE user_id = :uid AND shop_id = :sid
-                         ORDER BY trade ASC, code ASC, id ASC
-                    """),
-                    {"uid": int(user_id), "sid": int(shop_id)},
-                ).mappings().all()
-                for r in rows:
-                    mat = Decimal(str(r["material_rate"] or "0"))
-                    lab = Decimal(str(r["labour_rate"] or "0"))
-                    tot = mat + lab
-                    options.append({
-                        "source_key": f"boq:{r['id']}",
-                        "code": r["code"] or f"ITEM-{r['id']}",
-                        "description": r["description"] or "",
-                        "unit": r["unit"] or "Each",
-                        "trade": r["trade"] or "",
-                        "rate_mode": "split",
-                        "material_rate": str(round_2dp(mat)),
-                        "labour_rate": str(round_2dp(lab)),
-                        "combined_rate": str(round_2dp(tot)),
-                        "label": f"{r['code']} — {r['description']} ({r['unit']}: Mat {fmt_money(mat)} + Lab {fmt_money(lab)} = {fmt_money(tot)})",
-                    })
-    except Exception:
-        logger.debug("Could not load protrade_boq_items for Project BOQ price lookup", exc_info=True)
+    shop = MechShop.query.filter_by(id=int(shop_id), user_id=int(user_id)).first()
+    if not shop:
+        raise LookupError("Shop not found.")
+    items, categories = quotation_catalogue(int(user_id), shop, ProTradeBoqItem,
+                                           MechShop, MechCatalogPart, selected_price_list(shop))
+    groups = []
+    for category in categories:
+        entries = []
+        for item in items:
+            if item.catalogue_key != category["key"]:
+                continue
+            source = f"boq:{item.id}" if isinstance(item.id, int) else str(item.id)
+            entries.append(dict(code=item.code, name=item.description, unit=item.unit,
+                source_key=source, category=item.catalogue_key,
+                rate_mode=item.rate_basis,
+                material_rate=str(item.material_rate) if item.material_rate is not None else None,
+                labour_rate=str(item.labour_rate) if item.labour_rate is not None else None,
+                combined_rate=str(item.combined_rate) if item.combined_rate is not None else None))
+        groups.append(dict(category=category["key"], label=category["label"], items=entries,
+                           units=list(dict.fromkeys(list(UNITS) + [i["unit"] for i in entries]))))
+    return groups
 
-    try:
-        with sess.begin_nested():
-            if sess.execute(text("SELECT to_regclass('mech_catalog_parts')")).scalar() is not None:
-                has_shop_col = sess.execute(
-                    text("""
-                        SELECT 1 FROM pg_attribute
-                         WHERE attrelid = to_regclass('mech_catalog_parts')
-                           AND attname = 'shop_id' AND NOT attisdropped LIMIT 1
-                    """)
-                ).scalar() is not None
-                if has_shop_col:
-                    rows = sess.execute(
-                        text("""
-                            SELECT id, part_name, default_price
-                              FROM mech_catalog_parts
-                             WHERE user_id = :uid AND (shop_id = :sid OR shop_id IS NULL)
-                             ORDER BY part_name ASC, id ASC
-                        """),
-                        {"uid": int(user_id), "sid": int(shop_id)},
-                    ).mappings().all()
-                    for r in rows:
-                        price = Decimal(str(r["default_price"] or "0"))
-                        options.append({
-                            "source_key": f"legacy:{r['id']}",
-                            "code": f"PL-{r['id']}",
-                            "description": r["part_name"] or "",
-                            "unit": "Each",
-                            "trade": "price_list",
-                            "rate_mode": "combined",
-                            "material_rate": "",
-                            "labour_rate": "",
-                            "combined_rate": str(round_2dp(price)),
-                            "label": f"PL-{r['id']} — {r['part_name']} (Combined {fmt_money(price)})",
-                        })
-    except Exception:
-        logger.debug("Could not load mech_catalog_parts for Project BOQ price lookup", exc_info=True)
-    return options
+
+def load_shop_price_list_options(user_id: int, shop_id: Optional[int], session=None):
+    """The costing rate picker uses the same shop-owned Unified Price List."""
+    return [dict(item, description=item["name"], trade=group["category"],
+                 label=f"{item['code']} - {item['name']} ({item['unit']})")
+            for group in load_shop_activity_catalogue(user_id, shop_id, session=session)
+            for item in group["items"]]
 
 
 # ---------------------------------------------------------------------------

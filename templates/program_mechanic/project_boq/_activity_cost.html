@@ -1,0 +1,9 @@
+<section id="workspace-activity-cost" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3"><div><h2 class="text-lg font-bold text-slate-900">Measurements &amp; Costing{% if scoped_activity %} - {{ scoped_activity.activity_code }} / {{ scoped_activity.activity_name }}{% endif %}</h2><p class="text-sm text-slate-700">{{ row_context.block or state.project.name }}{% if row_context.level %} / {{ row_context.level }}{% endif %}{% if selected_component %} / {{ selected_component.name }}{% endif %}</p></div><a href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='boq_register') }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold text-sm">Close</a></div>
+  {% if selected_component %}
+    {% if scoped_activity %}<p class="text-sm text-slate-700">Costing is limited to this activity. Measurements remain shared by the component and recalculate its linked activities.</p>{% endif %}
+    {% set combined_workspace = true %}
+    {% include 'program_mechanic/project_boq/_tab_measurements.html' %}
+    {% include 'program_mechanic/project_boq/_tab_costing.html' %}
+  {% endif %}
+</section>

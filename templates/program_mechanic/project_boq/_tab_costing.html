@@ -28,7 +28,7 @@
 
   {% else %}<h3 class="text-lg font-bold text-slate-900">Costing</h3>{% endif %}
 
-  {% if state %}
+  {% if state and not scoped_activity %}
   <!-- Direct Quantity & Rate or Direct Lump-Sum Entry (No Compulsory Structure / Measurements) -->
   <form id="pboq-direct-cost-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_direct_add', project_id=state.project.id) }}"
         class="rounded-xl border border-blue-200 bg-white p-4 space-y-3">
@@ -114,7 +114,7 @@
       <span>Area: <strong class="font-mono">{{ comp_sum.total_area_display }} m²</strong></span>
       <span>Volume: <strong class="font-mono">{{ comp_sum.total_volume_display }} m³</strong></span>
     </div>
-    <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='measurements', component_id=selected_component.id) }}" class="font-semibold text-teal-900 underline">Edit Measurements</a>
+    <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='measurements', component_id=selected_component.id, activity_id=scoped_activity.id if scoped_activity else none) }}" class="font-semibold text-teal-900 underline">Edit Measurements</a>
   </div>
 
   {% if not comp_costs %}
@@ -124,7 +124,7 @@
        class="inline-flex rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Select Activities</a>
   </div>
   {% else %}
-  <form id="pboq-costing-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_save', project_id=state.project.id) }}" class="space-y-4">
+  <form id="pboq-costing-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_save', project_id=state.project.id, activity_id=scoped_activity.id if scoped_activity else none) }}" class="space-y-4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="component_id" value="{{ selected_component.id }}">
 
@@ -249,7 +249,7 @@
         <tfoot>
           <tr class="bg-slate-100 font-bold text-slate-950 border-t-2 border-slate-300 text-sm">
             <td colspan="6" class="px-3 py-3">
-              Component Subtotal ({{ selected_component.name }})
+              {{ 'Activity' if scoped_activity else 'Component' }} Subtotal ({{ selected_component.name }})
               {% if comp_sum.incomplete_count > 0 %}
                 <span class="ml-2 text-xs font-semibold text-amber-900">&middot; {{ comp_sum.incomplete_count }} incomplete / unpriced item(s) excluded</span>
               {% endif %}
@@ -272,7 +272,7 @@
   </form>
 
   {% for c in comp_costs %}
-  <form id="del-cost-{{ c.id }}" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_delete', project_id=state.project.id, item_id=c.id) }}" class="hidden">
+  <form id="del-cost-{{ c.id }}" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_delete', project_id=state.project.id, item_id=c.id, activity_id=scoped_activity.id if scoped_activity else none) }}" class="hidden">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   </form>
   {% endfor %}

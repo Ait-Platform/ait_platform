@@ -5059,3 +5059,57 @@ Focused checks: direct-hub/BOQ suite 15/15 and Shop Register suite 5/5, **20/20 
 git diff --check passed. No migrations, full regression or production database writes
 were run. Production Shop Setup must be retried after the code deploys; live success
 has not been verified in this task. Unrelated working-tree files remain excluded.
+
+
+## ProTrade BOQ Activity Register and Unified Price List - 10 December 2026
+
+New BOQ activity selection now adapts the existing Unified Price List through
+app.protrade_boq_catalog.quotation_catalogue, category_options, work_items_for and
+the existing selected_price_list shop resolver. No new catalogue or rate store was
+created. The project-specific activity catalogue is no longer an activity-selection
+source; its existing component labels and captured historical records remain.
+The existing costing rate picker now uses the same canonical adapter, including
+unsplit combined rates, split material/labour rates and genuinely missing rates
+rather than converting missing values to zero.
+
+Category | Activity | Unit are dependent dropdowns. The selected catalogue unit is
+automatic but editable using canonical/registered units. Permanent existing Price
+List codes are reused unchanged, including its custom and legacy codes. New custom
+definitions are managed through Edit Unified Price List, not duplicated in BOQ.
+The activity-add endpoint accepts only an owned shop's canonical category/code and
+captures that shop's current rates/source into the existing activity/cost tables.
+Linear/area/volume units use the existing corresponding quantity modes; other units
+start in manual mode. Unit overrides do not perform a rate conversion. Existing
+component lump-sum double-count guards and code duplicate protection remain, with
+an owned component lock serialising concurrent adds. Successful Add returns to the
+fresh BOQ Register immediately.
+
+The grouped hierarchy remains. Each saved activity code now has a separate register
+row, Cost link and sum of its existing evaluated costing amounts. Grand Total still
+uses the full unchanged project consolidation. Code clicks open a category reference
+modal from the same shop's Unified Price List and highlight the selected code.
+Earlier codes absent from the current list appear as explicitly labelled saved BOQ
+activities in the modal; they are not renamed, converted, discarded or recatalogued.
+Existing captured quantities/rates and issued historical snapshots are not repriced.
+
+Cost hides the Register and opens the existing Measurements and Costing forms for
+the selected saved activity, with owned project/component/activity context verified.
+Cost rows are filtered to that activity; other component rows cannot be updated by
+a scoped save. Measurement forms retain the existing component measurement store,
+explicitly shared with its linked activities. Calculation functions and form layout
+are unchanged; only scope/navigation, the scoped subtotal and suppression of unrelated
+Quick Direct entry were added. Saves and deletes retain valid activity scope; Close
+restores the full Register. Earlier component-costing links remain compatible.
+
+Focused verification: BOQ direct-hub/integration 18/18, dashboard cleanup 7/7 and
+Shop Register 5/5: **30/30 passed**; git diff --check passed. Tests use the actual
+canonical assembler with shop-owned overrides, template/custom codes and combined
+versus split rates; verify selection/units, duplicate prevention, invalid source
+rejection, immediate register redirect and highlighted reference modal in Chromium.
+Scope checks verify filtered costing, unchanged full register totals, foreign and
+cross-row rejection and actual PostgreSQL temporary-table saves that update only
+the chosen activity even when other cost IDs are posted. Existing measurement
+recalculation, saved-record preservation and folder-independent shop checks pass.
+No migrations, production database writes or full regression were run. Full
+regression and deployed Windows visual/print/email acceptance remain deferred.
+Unrelated working-tree files remain excluded.

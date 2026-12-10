@@ -97,7 +97,7 @@
       </nav>
 
       {% set permanent_register = true %}
-      {% if active_tab != 'row_activity' %}
+      {% if active_tab not in ('row_activity', 'activity_cost') %}
       {% include 'program_mechanic/project_boq/_boq_register.html' %}
       {% endif %}
       {% if active_tab == 'project_setup' %}
@@ -107,6 +107,8 @@
         </section>
       {% elif active_tab == 'row_activity' %}
         {% include 'program_mechanic/project_boq/_row_activity.html' %}
+      {% elif active_tab == 'activity_cost' %}
+        {% include 'program_mechanic/project_boq/_activity_cost.html' %}
       {% elif active_tab == 'output' %}
         {% include 'program_mechanic/project_boq/_tab_output.html' %}
       {% endif %}

@@ -1,139 +1,50 @@
-<section id="{{ 'boq-activities' if combined_workspace else 'workspace-activities' }}" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-5">
-  {% if not combined_workspace %}
-  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-    <div>
-      <h2 class="text-lg font-bold text-slate-900">
-        Activities Checklist{% if selected_component %} — {{ selected_component.breadcrumb }}{% endif %}
-      </h2>
-      <p class="text-xs text-slate-700">
-        Comprehensive construction checklist to help avoid overlooked items. Selection is optional — only checked or custom activities appear in the costing schedule.
-      </p>
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
-      {% if state and state.components %}
-      <form method="GET" action="{{ url_for('mechanic_bp.project_boq_hub') }}" class="flex items-center gap-2">
-        <input type="hidden" name="project_id" value="{{ state.project.id }}">
-        <input type="hidden" name="tab" value="activities">
-        <select name="component_id" onchange="this.form.submit()" class="pboq-input rounded-lg px-3 py-1.5 text-sm font-semibold">
-          {% for comp in state.components %}
-          <option value="{{ comp.id }}" {% if selected_component and selected_component.id == comp.id %}selected{% endif %}>{{ comp.short_path }}</option>
-          {% endfor %}
-        </select>
-      </form>
-      {% endif %}
-      {% if not combined_workspace %}<a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none, shop_id=selected_shop_id) }}"
-         class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>{% endif %}
-    </div>
-  </div>
-
-  {% else %}<h3 class="text-lg font-bold text-slate-900">Activities</h3>{% endif %}
-
-  {% if not state or not selected_component %}
-  <div class="rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-700">
-    Add at least one component in <strong>Project Structure</strong> before selecting activities.
-  </div>
-  {% else %}
+<section id="{{ 'boq-activities' if combined_workspace else 'workspace-activities' }}" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+  <h3 class="text-lg font-bold text-slate-900">Activities</h3>
+  {% if selected_component %}
   {% set selected_acts = state.activities_by_component.get(selected_component.id, []) %}
   {% set selected_codes = selected_acts | map(attribute='activity_code') | list %}
-
-  <!-- Currently Selected Activities for this Component -->
-  <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
-    <h3 class="text-sm font-bold text-slate-900">Selected Activities ({{ selected_acts|length }})</h3>
-    {% if selected_acts %}
-    <div class="flex flex-wrap gap-2">
-      {% for a in selected_acts %}
-      <div class="inline-flex items-center gap-2 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-950">
-        <span>{{ a.activity_name }} <span class="text-emerald-700">({{ a.unit }})</span></span>
-        <form method="POST" action="{{ url_for('mechanic_bp.project_boq_activity_delete', project_id=state.project.id, activity_id=a.id) }}" class="inline">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="text-rose-700 hover:text-rose-900 font-bold" title="Remove">&times;</button>
-        </form>
-      </div>
-      {% endfor %}
-    </div>
-    {% else %}
-    <p class="text-xs text-slate-600">No activities selected for {{ selected_component.name }} yet. Tick any activities below or add a custom activity.</p>
-    {% endif %}
-  </div>
-
-  <!-- Checklist & Custom Activity Form -->
-  <form method="POST" action="{{ url_for('mechanic_bp.project_boq_activities_add', project_id=state.project.id) }}" class="space-y-4">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="component_id" value="{{ selected_component.id }}">
-
-    <!-- Suggested Activities for Selected Component -->
-    <div class="rounded-xl border border-amber-200 bg-white p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <h3 class="text-sm font-bold text-slate-900">Suggested Checklist — {{ selected_component.category_label }}</h3>
-        <span class="text-xs text-slate-600">Optional reminder list</span>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-        {% for item in suggested_activities %}
-        {% set already = item.code in selected_codes %}
-        <label class="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm {% if already %}border-emerald-200 bg-emerald-50/50 text-slate-500{% else %}border-slate-200 bg-slate-50 hover:bg-amber-50/50 cursor-pointer text-slate-900{% endif %}">
-          <input type="checkbox" name="activity_code[]" value="{{ item.code }}" {% if already %}disabled checked{% endif %} class="rounded border-slate-400">
-          <span class="font-medium">{{ item.name }}</span>
-          <span class="ml-auto text-xs text-slate-600">{{ item.unit }}</span>
-        </label>
-        {% endfor %}
-      </div>
-    </div>
-
-    <!-- Custom User-Defined Activity -->
-    <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-      <h3 class="text-sm font-bold text-slate-900">Add Custom Activity</h3>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Custom Activity Name</label>
-          <input name="custom_activity_name" maxlength="160" placeholder="e.g. Dewatering pump, Specialist piling" class="pboq-input w-full rounded-lg px-3 py-1.5 text-sm">
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Unit</label>
-          <select name="custom_activity_unit" class="pboq-input w-full rounded-lg px-3 py-1.5 text-sm">
-            {% for u in units %}<option value="{{ u }}">{{ u }}</option>{% endfor %}
-          </select>
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Default Calculation Basis</label>
-          <select name="custom_quantity_mode" class="pboq-input w-full rounded-lg px-3 py-1.5 text-sm">
-            {% for mk, ml in quantity_modes %}<option value="{{ mk }}">{{ ml }}</option>{% endfor %}
-          </select>
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Material Specification (Optional)</label>
-          <input name="custom_material_spec" maxlength="160" placeholder="e.g. Concrete 25MPa" class="pboq-input w-full rounded-lg px-3 py-1.5 text-sm">
-        </div>
-      </div>
-    </div>
-
-    <!-- Complete Construction Activity Catalogue (Expandable) -->
-    <details class="rounded-xl border border-slate-200 bg-white p-4">
-      <summary class="cursor-pointer text-sm font-bold text-slate-900">Browse Complete Construction Activity Catalogue (All Trades &amp; Components)</summary>
-      <div class="mt-4 space-y-4">
-        {% for grp in full_catalogue %}
-        <div>
-          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">{{ grp.label }}</h4>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {% for item in grp['items'] %}
-            {% set already = item.code in selected_codes %}
-            <label class="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-900 {% if already %}bg-emerald-50/50 text-slate-500{% else %}hover:bg-slate-50 cursor-pointer{% endif %}">
-              <input type="checkbox" name="activity_code[]" value="{{ item.code }}" {% if already %}disabled checked{% endif %}>
-              <span class="font-medium">{{ item.name }}</span>
-              <span class="ml-auto text-slate-500">{{ item.unit }}</span>
-            </label>
-            {% endfor %}
-          </div>
-        </div>
-        {% endfor %}
-      </div>
-    </details>
-
-    <!-- Action Bar: Add Activity | Continue | Close -->
-    <div class="flex flex-wrap items-center gap-2">
-      <button type="submit" name="next_action" value="stay" class="rounded-lg border border-amber-400 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-950 hover:bg-amber-100 transition">Add Activity</button>
-      <button type="submit" name="next_action" value="continue" class="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition">Continue</button>
-      {% if not combined_workspace %}<a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>{% endif %}
-    </div>
+  {% set default_category = selected_component.inferred_category or selected_component.component_category or (suggested_activities[0].category if suggested_activities else 'general') %}
+  <form id="boq-add-activity-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_activities_add', project_id=state.project.id) }}" class="flex flex-wrap items-end gap-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="component_id" value="{{ selected_component.id }}">
+    <label class="text-sm font-semibold text-slate-800">Category<select id="boq-activity-category" class="pboq-input mt-1 block rounded-lg px-3 py-2" autofocus>{% for group in full_catalogue %}<option value="{{ group.category }}" {% if group.category == default_category %}selected{% endif %}>{{ group.label }}</option>{% endfor %}</select></label>
+    <label class="text-sm font-semibold text-slate-800">Activity<select id="boq-activity-choice" name="activity_code[]" required class="pboq-input mt-1 block rounded-lg px-3 py-2"></select></label>
+    <div class="text-sm text-slate-700">Unit: <output id="boq-activity-unit" class="font-semibold"></output></div>
+    <button id="boq-add-activity" type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Add Activity</button>
+    <button type="button" onclick="document.getElementById('boq-custom-activity-modal').showModal();document.getElementById('boq-custom-activity-name').focus()" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">Add Custom Activity</button>
   </form>
+  <div class="overflow-x-auto rounded-lg border border-slate-300 bg-white">
+    <table id="boq-selected-activities" class="w-full text-left text-sm text-slate-900">
+      <thead class="bg-slate-100"><tr><th class="p-3">Activity</th><th class="p-3">Unit</th><th class="p-3 text-right">Remove</th></tr></thead>
+      <tbody>{% for activity in selected_acts %}<tr class="border-t border-slate-200"><td class="p-3">{{ activity.activity_name }}</td><td class="p-3">{{ activity.unit }}</td><td class="p-3 text-right"><form method="POST" action="{{ url_for('mechanic_bp.project_boq_activity_delete', project_id=state.project.id, activity_id=activity.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="text-rose-800 underline font-semibold">Remove</button></form></td></tr>{% else %}<tr><td colspan="3" class="p-3 text-slate-700">No activities selected yet.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <dialog id="boq-custom-activity-modal" aria-labelledby="boq-custom-activity-title" class="w-[94%] max-w-lg rounded-xl border border-slate-300 p-0 shadow-xl backdrop:bg-slate-900/50">
+    <form id="boq-custom-activity-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_activities_add', project_id=state.project.id) }}" class="p-5 space-y-4">
+      <div class="flex items-center justify-between gap-3"><h2 id="boq-custom-activity-title" class="text-lg font-bold text-slate-900">Add Custom Activity</h2><button type="button" onclick="document.getElementById('boq-custom-activity-modal').close()" aria-label="Close custom activity" class="rounded border border-slate-300 px-2 py-1">&times;</button></div>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="component_id" value="{{ selected_component.id }}">
+      <label class="block text-sm font-semibold text-slate-800">Activity Name<input id="boq-custom-activity-name" name="custom_activity_name" required maxlength="160" class="pboq-input mt-1 w-full rounded px-3 py-2"></label>
+      <label class="block text-sm font-semibold text-slate-800">Unit<select name="custom_activity_unit" class="pboq-input mt-1 w-full rounded px-3 py-2">{% for unit in units %}<option value="{{ unit }}" {% if unit == 'Each' %}selected{% endif %}>{{ unit }}</option>{% endfor %}</select></label>
+      <label class="block text-sm font-semibold text-slate-800">Calculation Basis<select name="custom_quantity_mode" class="pboq-input mt-1 w-full rounded px-3 py-2">{% for key,label in quantity_modes %}<option value="{{ key }}" {% if key == 'manual' %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <label class="block text-sm font-semibold text-slate-800">Material Specification (optional)<input name="custom_material_spec" maxlength="160" class="pboq-input mt-1 w-full rounded px-3 py-2"></label>
+      <div class="flex justify-end gap-2"><button type="button" onclick="document.getElementById('boq-custom-activity-modal').close()" class="rounded border border-slate-300 px-4 py-2 text-sm font-semibold">Cancel</button><button type="submit" class="rounded bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Add Activity</button></div>
+    </form>
+  </dialog>
+  <script id="boq-activity-catalogue" type="application/json">{{ full_catalogue | tojson }}</script>
+  <script>
+  (function () {
+    const catalogue=JSON.parse(document.getElementById('boq-activity-catalogue').textContent);
+    const selected=new Set({{ selected_codes | tojson }});
+    const category=document.getElementById('boq-activity-category'), activity=document.getElementById('boq-activity-choice');
+    const unit=document.getElementById('boq-activity-unit'), add=document.getElementById('boq-add-activity');
+    function updateUnit() { const option=activity.selectedOptions[0]; unit.textContent=option?option.dataset.unit||'':''; add.disabled=!activity.value; }
+    function updateActivities() {
+      activity.replaceChildren(); const group=catalogue.find(group=>group.category===category.value);
+      for(const item of group?group.items:[]) { if(selected.has(item.code))continue; const option=document.createElement('option');option.value=item.code;option.textContent=item.name;option.dataset.unit=item.unit;activity.appendChild(option); }
+      if(!activity.options.length) { const option=document.createElement('option');option.value='';option.textContent='No available activities';activity.appendChild(option); }
+      activity.disabled=!activity.value; updateUnit();
+    }
+    category.addEventListener('change',updateActivities);activity.addEventListener('change',updateUnit);updateActivities();
+  })();
+  </script>
   {% endif %}
 </section>

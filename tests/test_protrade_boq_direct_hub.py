@@ -393,6 +393,81 @@ class DirectShopBoqTests(unittest.TestCase):
             self.assertIn('Block A / LGF / Foundation',legacy.get_data(as_text=True))
         self.assertEqual(self.client.get('/mechanic/project-boq?project_id=21&tab=row_activity&component_id=999').status_code,404)
 
+    def test_activity_dropdowns_units_custom_modal_and_preserved_selected_register(self):
+        import runpy
+        from playwright.sync_api import sync_playwright
+        catalogue=runpy.run_path(str(ROOT/'app/program_mechanic/project_boq_catalog.py'))
+        self.ns.update(suggested_activities_for_component=catalogue['suggested_activities_for_component'],full_activity_catalogue_grouped=catalogue['full_activity_catalogue_grouped'],PROJECT_BOQ_UNITS=catalogue['PROJECT_BOQ_UNITS'],QUANTITY_MODE_CHOICES=catalogue['QUANTITY_MODE_CHOICES'])
+        state=self.hierarchy_state(21)
+        component=dict(id=41,node_type='component',parent_id=32,name='Foundations',component_category='foundation',inferred_category='foundation',breadcrumb='Block A / LGF / Foundations',category_label='Foundation',summary=dict(total_cost=Decimal('0'),measurement_count=0,total_linear_display='0',total_area_display='0',total_volume_display='0'))
+        state['components']=[component];state['nodes_by_id'][41]=component
+        state['activities_by_component']={41:[dict(id=61,activity_code='FND-001',activity_name='Saved Site Clearing',unit='m2'),dict(id=62,activity_code='CUSTOM-OLD',activity_name='Legacy Custom Work',unit='Days')]}
+        self.compute.side_effect=lambda *a,**kw:state
+        response=self.client.get('/mechanic/project-boq?shop_id=11&tab=row_activity&parent_id=32&component_id=41')
+        self.assertEqual(response.status_code,200)
+        tree=html.fromstring(response.data)
+        self.assertFalse(tree.xpath('//*[@id="boq-register-table"]'))
+        self.assertEqual(tree.xpath('//*[@id="boq-selected-activities"]/thead/tr/th/text()'),['Activity','Unit','Remove'])
+        self.assertIn('Legacy Custom Work',tree.text_content())
+        self.assertEqual(len(tree.xpath('//*[@id="boq-selected-activities"]//button[text()="Remove"]')),2)
+        close=tree.xpath('//a[normalize-space()="Close"]')[0]
+        self.assertIn('boq-register-table',self.client.get(close.get('href')).get_data(as_text=True))
+        with sync_playwright() as playwright:
+            browser=playwright.chromium.launch()
+            try:
+                page=browser.new_page();page.set_content(response.get_data(as_text=True))
+                self.assertEqual(page.locator('#boq-activity-category').input_value(),'foundation')
+                codes=page.locator('#boq-activity-choice option').evaluate_all('(options)=>options.map(o=>o.value)')
+                self.assertNotIn('FND-001',codes)
+                self.assertTrue(all(catalogue['CATALOGUE_BY_CODE'][code]['category']=='foundation' for code in codes))
+                code=page.locator('#boq-activity-choice').input_value()
+                self.assertEqual(page.locator('#boq-activity-unit').inner_text(),catalogue['CATALOGUE_BY_CODE'][code]['unit'])
+                page.locator('#boq-activity-category').select_option('electrical')
+                codes=page.locator('#boq-activity-choice option').evaluate_all('(options)=>options.map(o=>o.value)')
+                self.assertTrue(codes);self.assertTrue(all(catalogue['CATALOGUE_BY_CODE'][code]['category']=='electrical' for code in codes))
+                self.assertEqual(page.locator('#boq-activity-unit').inner_text(),catalogue['CATALOGUE_BY_CODE'][codes[0]]['unit'])
+                page.get_by_role('button',name='Add Custom Activity',exact=True).click()
+                self.assertTrue(page.locator('#boq-custom-activity-modal').is_visible())
+                page.locator('#boq-custom-activity-name').fill('Custom Survey')
+                self.assertEqual(page.locator('#boq-custom-activity-form input[name="component_id"]').input_value(),'41')
+                self.assertEqual(page.locator('#boq-custom-activity-form select[name="custom_quantity_mode"]').input_value(),'manual')
+                page.get_by_role('button',name='Cancel',exact=True).click()
+                self.assertFalse(page.locator('#boq-custom-activity-modal').is_visible())
+                self.assertIn('Block A / LGF / Foundations',page.locator('#workspace-row-activity').inner_text())
+            finally:browser.close()
+
+    def test_activity_saves_use_catalogue_units_keep_custom_and_enforce_ownership(self):
+        import runpy
+        catalogue=runpy.run_path(str(ROOT/'app/program_mechanic/project_boq_catalog.py'))
+        self.install_mutation('project_boq_activities_add')
+        self.ns.update(CATALOGUE_BY_CODE=catalogue['CATALOGUE_BY_CODE'],DIRECT_COMPONENT_LUMPSUM_CODE='DIRECT-COMPONENT-LUMPSUM',QUANTITY_MODE_CHOICES=catalogue['QUANTITY_MODE_CHOICES'])
+        self.ns['_owned_project']=lambda pid,uid:dict(id=21) if pid==21 else None
+        existing=[];inserted=[]
+        def execute(query,values=None):
+            sql=str(query);result=Mock()
+            if 'SELECT id FROM protrade_project_node' in sql:result.scalar.return_value=41 if values['cid']==41 else None
+            elif 'SELECT activity_code' in sql:result.all.return_value=[(code,) for code in existing]
+            elif 'MAX(sort_order)' in sql:result.scalar.return_value=0
+            elif 'INSERT INTO protrade_project_activity' in sql:
+                inserted.append(('activity',values));result.scalar_one.return_value=61
+            elif 'INSERT INTO protrade_project_cost_item' in sql:inserted.append(('cost',values))
+            return result
+        self.db.execute.side_effect=execute
+        response=self.client.post('/test/project_boq_activities_add/21',data={'component_id':'41','activity_code[]':'FND-001','unit':'TAMPER'})
+        self.assertEqual(response.status_code,302)
+        self.assertTrue(all(v['unit']==catalogue['CATALOGUE_BY_CODE']['FND-001']['unit'] for kind,v in inserted))
+        self.assertEqual(inserted[1][1]['qmode'],catalogue['CATALOGUE_BY_CODE']['FND-001']['quantity_mode'])
+        existing.append('FND-001');inserted.clear()
+        self.client.post('/test/project_boq_activities_add/21',data={'component_id':'41','activity_code[]':'FND-001'})
+        self.assertEqual(inserted,[])
+        self.client.post('/test/project_boq_activities_add/21',data=dict(component_id=41,custom_activity_name='Custom Survey',custom_activity_unit='Hours',custom_quantity_mode='manual'))
+        self.assertEqual(inserted[0][1]['name'],'Custom Survey')
+        self.assertEqual(inserted[1][1]['unit'],'Hours')
+        inserted.clear()
+        self.assertEqual(self.client.post('/test/project_boq_activities_add/21',data=dict(component_id=999)).status_code,404)
+        self.assertEqual(self.client.post('/test/project_boq_activities_add/999',data=dict(component_id=41)).status_code,404)
+        self.assertEqual(inserted,[])
+
     def test_measurement_save_refreshes_row_total_using_existing_calculations(self):
         from dotenv import dotenv_values
         from sqlalchemy import create_engine

@@ -97,7 +97,9 @@
       </nav>
 
       {% set permanent_register = true %}
+      {% if active_tab != 'row_activity' %}
       {% include 'program_mechanic/project_boq/_boq_register.html' %}
+      {% endif %}
       {% if active_tab == 'project_setup' %}
         <section id="workspace-project-setup" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
           <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold text-slate-900">Project Setup</h2><a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=pid, shop_id=selected_shop_id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">Close</a></div>

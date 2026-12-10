@@ -4999,3 +4999,40 @@ still recalculate. Saved-section absence and explicit active/archived/unlinked
 project access are checked without record changes. No migrations or full regression
 were run. Deployed Windows visual acceptance remains unverified. Unrelated
 working-tree files remain excluded.
+
+
+## ProTrade Simplified Activities Workspace - 10 December 2026
+
+Clicking Activity now hides the BOQ Register while the existing row workspace
+continues to show its selected Block, Level and Component context. Close restores
+the register through the existing context-preserving route. Project Setup and
+Output still retain register visibility. Measurements and Costing templates,
+calculation functions and save handlers are unchanged.
+
+Replaced Suggested Checklist, inline custom capture and the expanded catalogue
+interface with Category and dependent Activity dropdowns, a catalogue Unit display,
+Add Activity and an Add Custom Activity modal. Category defaults to the component's
+existing inferred/explicit category; the original full catalogue supplies the
+options for every category. Selected catalogue codes are omitted from available
+choices; Add is disabled when none remain. Units come directly from catalogue data
+and remain authoritative in the unchanged server save handler, along with its
+original default calculation basis. No catalogue records or financial data changed.
+
+Existing selected activities, including custom records and their saved units, now
+appear in an Activity | Unit | Remove register. Remove uses the existing owned
+activity deletion route. Custom capture retains name, unit, calculation basis and
+optional material specification in a small modal, using the existing authenticated,
+CSRF-protected add route and fixed component context. Custom calculation basis
+defaults to manual. No historical records are converted or rewritten.
+
+Focused verification: direct-hub/activities suite **15/15 passed** and dashboard
+cleanup **7/7 passed**, **22/22 total**; git diff --check passed. Chromium verifies
+component category defaults, category-filtered activity choices, catalogue units,
+selected-code omission and custom-modal capture/cancel. Actual add-route body checks
+verify server-authoritative catalogue units/calculation modes, duplicate-code
+protection, custom-unit capture and foreign component/project rejection. Existing
+selected records/Remove controls, retained context, hidden register and Close
+restoration are verified. Existing measurement-save/calculation and modal tests
+also pass. No migrations or full regression were run; full regression is deferred.
+Deployed Windows visual acceptance, native print and real email were not tested.
+Unrelated working-tree files remain excluded.

@@ -63,7 +63,6 @@ from app.program_mechanic.pt_pricing import (
     resolve_pt_local_currency,
 )
 
-MAIN_HUB_TABS = frozenset({"new_project", "project_register"})
 PROJECT_HUB_TABS = frozenset({"project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
 STRUCTURE_SUBTABS = frozenset({"add_block", "add_level", "add_component", "register"})
 
@@ -168,6 +167,16 @@ def register_project_boq_routes(bp) -> None:
         if request.args.get("project_id") not in (None, "") and project_id is None:
             abort(404)
 
+        # Resolve this shop directly without writing during navigation. Keep every
+        # saved project separate and expose alternatives in Project Information.
+        shop_projects = list_user_projects(uid, include_archived=True,
+                                           shop_id=selected_shop_id, session=db.session)
+        if project_id is None and selected_shop_id is not None:
+            candidates = [p for p in shop_projects if p.get("shop_id") == selected_shop_id]
+            candidates.sort(key=lambda p: (bool(p.get("is_archived")), int(p["id"])))
+            if candidates:
+                project_id = int(candidates[0]["id"])
+
         state = None
         if project_id is not None:
             state = compute_project_state(project_id, uid, session=db.session)
@@ -189,30 +198,22 @@ def register_project_boq_routes(bp) -> None:
         historical_boq_quotes = []
         active_sub = ""
 
-        if state is None:
-            # Main BOQ Hub (New Project | Project Register; clean hub initially)
-            if raw_tab == "project_details" and request.args.get("new_project") == "1":
-                raw_tab = "new_project"
-            active_tab = raw_tab if raw_tab in MAIN_HUB_TABS else ""
-            if active_tab == "project_register":
-                project_register_rows = list_user_projects_with_totals(
-                    uid,
-                    include_archived=include_archived,
-                    shop_id=selected_shop_id,
-                    session=db.session,
-                )
-                historical_boq_quotes = list_historical_standard_boq_quotes(
-                    uid,
-                    shop_id=selected_shop_id,
-                    session=db.session,
-                )
-        else:
-            # Active Project Hub (Project Information | Project Structure | Measurements / Activities | Costing | Output)
-            if raw_tab == "project_details":
-                raw_tab = "project_info"
-            active_tab = raw_tab if raw_tab in PROJECT_HUB_TABS else ""
-            if active_tab == "structure":
-                active_sub = raw_sub if raw_sub in STRUCTURE_SUBTABS else ""
+        if raw_tab == "project_details":
+            raw_tab = "project_info"
+        if raw_tab in ("new_project", "project_register"):
+            raw_tab = "project_info"
+        active_tab = raw_tab if state and raw_tab in PROJECT_HUB_TABS else ""
+        if active_tab == "structure":
+            active_sub = raw_sub if raw_sub in STRUCTURE_SUBTABS else ""
+
+        # Existing records remain available inside the hub, never on a landing page.
+        if not state or active_tab == "project_info":
+            project_register_rows = list_user_projects_with_totals(
+                uid, include_archived=True, shop_id=selected_shop_id, session=db.session)
+            historical_boq_quotes = list_historical_standard_boq_quotes(
+                uid, shop_id=selected_shop_id, session=db.session)
+        shop_projects = list_user_projects(uid, include_archived=True,
+                                           shop_id=selected_shop_id, session=db.session)
 
         selected_component = None
         component_id = _int_arg("component_id")
@@ -282,6 +283,7 @@ def register_project_boq_routes(bp) -> None:
             "program_mechanic/project_boq/hub.html",
             schema_ready=True,
             projects=project_register_rows,
+            shop_projects=shop_projects,
             historical_boq_quotes=historical_boq_quotes,
             include_archived=include_archived,
             state=state,

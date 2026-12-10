@@ -55,4 +55,7 @@
          class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100">Close</a>
     </div>
   </form>
+  {% if projects or historical_boq_quotes %}
+  {% include 'program_mechanic/project_boq/_main_project_register.html' %}
+  {% endif %}
 </section>

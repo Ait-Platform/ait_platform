@@ -176,6 +176,7 @@ GROUP_E_FILES = [
     "tests/test_protrade_boq_time_browser.py",
     "tests/test_protrade_boq_trade.py",
     "tests/test_protrade_project_boq.py",
+    "tests/test_protrade_boq_direct_hub.py",
     "tests/test_protrade_carpentry_boq.py",
     "tests/test_protrade_carpentry_catalog.py",
     "tests/test_protrade_carpentry_quote_hub.py",

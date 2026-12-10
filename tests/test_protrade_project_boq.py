@@ -706,9 +706,8 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         # Dashboard renders single unified BOQ entry bar (no separate Standard BOQ vs Project BOQ split)
         dash_resp = self.client.get(f"/mechanic/dashboard?shop_id={self.shop10_id}")
         self.assertEqual(dash_resp.status_code, 200)
-        self.assertIn(b"Bill of Quantities (BOQ)", dash_resp.data)
-        self.assertIn(b'id="boq-open-btn"', dash_resp.data)
-        self.assertIn(b"/mechanic/project-boq", dash_resp.data)
+        self.assertNotIn(b'id="protrade-boq-mode-bar"', dash_resp.data)
+        self.assertNotIn(b'id="boq-open-btn"', dash_resp.data)
         self.assertNotIn(b'id="boq-enter-standard"', dash_resp.data)
         self.assertNotIn(b'id="boq-enter-project"', dash_resp.data)
 
@@ -1570,18 +1569,15 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         self.assertIn("Almond BOQ Shop", std_html)
         self.assertNotIn("protrade-boq-mode-switcher", std_html)
 
-        # Main BOQ Hub opens clean with preserved shop context, New Project | Project Register menu, Back -> Dashboard
+        # Shop Setup initialises the shop BOQ; navigation itself never creates records.
+        from app.program_mechanic.project_boq import initialise_shop_boq
+        initialise_shop_boq(10, boq_shop_id, session=db.session)
+        db.session.commit()
         pboq_resp = self.client.get(f"/mechanic/project-boq?shop_id={boq_shop_id}")
         self.assertEqual(pboq_resp.status_code, 200)
         pboq_html = pboq_resp.get_data(as_text=True)
-        self.assertIn("Bill of Quantities (BOQ)", pboq_html)
-        self.assertIn("Active Shop: <strong class=\"text-slate-900\">Almond BOQ Shop</strong>", pboq_html)
-        self.assertIn("New Project", pboq_html)
-        self.assertIn("Project Register", pboq_html)
-        self.assertIn('id="boq-main-clean-hub"', pboq_html)
-        self.assertNotIn('id="workspace-new-project"', pboq_html)
-        self.assertNotIn('id="workspace-project-register"', pboq_html)
-        self.assertNotIn("protrade-boq-mode-switcher", pboq_html)
+        self.assertIn('id="pboq-clean-hub"', pboq_html)
+        self.assertNotIn('id="boq-main-nav"', pboq_html)
         self.assertIn(f"/mechanic/dashboard?shop_id={boq_shop_id}", pboq_html)
 
         # Foreign shop_id rejected with 404 (isolation)
@@ -1878,7 +1874,8 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         np_resp = self.client.get(f"/mechanic/project-boq?shop_id={boq_shop_id}&tab=new_project")
         self.assertEqual(np_resp.status_code, 200)
         np_html = np_resp.get_data(as_text=True)
-        self.assertIn('id="workspace-new-project"', np_html)
+        self.assertIn('id="boq-setup-notice"', np_html)
+        self.assertNotIn('id="workspace-new-project"', np_html)
         self.assertNotIn('id="workspace-project-register"', np_html)
 
         # Create 'Almond' -> opens Active Project Hub directly
@@ -1907,7 +1904,7 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         act_html = act_hub.get_data(as_text=True)
         self.assertIn("BOQ — Almond", act_html)
         self.assertIn('id="pboq-clean-hub"', act_html)
-        self.assertIn(f'id="boq-project-back-btn" href="/mechanic/project-boq?shop_id={boq_shop_id}"', act_html)
+        self.assertIn(f'id="boq-project-back-btn" href="/mechanic/dashboard?shop_id={boq_shop_id}"', act_html)
         for label in ("Project Information", "Project Structure", "Measurements", "Activities", "Costing", "Output"):
             self.assertIn(label, act_html)
 

@@ -162,6 +162,36 @@ def project_boq_schema_ready(session=None) -> bool:
         return False
 
 
+def initialise_shop_boq(user_id: int, shop_id: int, session=None):
+    """Initialise on Shop Setup POST only; serialise on the owned shop row.
+
+    Existing projects, including archived projects, are never changed or merged.
+    The caller owns the transaction.
+    """
+    sess = session or db.session
+    if not project_boq_schema_ready(sess):
+        return None
+    shop = sess.execute(text("""
+        SELECT id, business_id, business_name, currency, trade
+          FROM mech_shops WHERE id = :sid AND user_id = :uid FOR UPDATE
+    """), {"sid": int(shop_id), "uid": int(user_id)}).mappings().first()
+    if not shop or shop["trade"] != "boq":
+        raise LookupError("BOQ shop not found.")
+    existing = sess.execute(text("""
+        SELECT id FROM protrade_project_boq
+         WHERE user_id = :uid AND shop_id = :sid ORDER BY id LIMIT 1
+    """), {"sid": int(shop_id), "uid": int(user_id)}).scalar()
+    if existing is not None:
+        return int(existing)
+    return int(sess.execute(text("""
+        INSERT INTO protrade_project_boq
+            (user_id, business_id, shop_id, name, currency_code)
+        VALUES (:uid, :bid, :sid, :name, :currency) RETURNING id
+    """), {"uid": int(user_id), "bid": shop["business_id"],
+           "sid": int(shop_id), "name": (shop["business_name"] or "BOQ")[:160],
+           "currency": shop["currency"] or "ZAR"}).scalar_one())
+
+
 def active_project_boq_business_and_shop_ids(user_id: int, session=None) -> Tuple[set[int], set[int]]:
     """Return ``(business_ids, shop_ids)`` with active (non-archived) Project BOQs for Comprehensive tiering.
 

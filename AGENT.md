@@ -4783,3 +4783,48 @@ shop_id is ownership-validated and sets the active shop. git diff --check passed
 No migrations or full regression run. New BOQ placement was verified in rendered
 HTML; deployed Windows visual interaction and end-to-end BOQ navigation were not
 live-tested. Unrelated working-tree files remain excluded.
+
+
+## ProTrade Direct Shop BOQ Hub - 10 December 2026
+
+Supersedes the intermediate New Project / Project Register landing page. Open BOQ
+resolves the selected owned shop directly to its existing BOQ hub. When multiple
+projects exist, the oldest active project opens by default (oldest archived if all
+are archived). The heading identifies the open project and a visible notice directs
+users to Project Information for separate saved projects, archived records and
+historical Standard BOQ access. No project is merged, relinked, renamed or discarded.
+Unlinked owned projects retain access in the saved-record listing; no shop is
+silently assigned to them. Existing explicit project URLs remain supported.
+
+Shop Setup POST now initialises one empty BOQ using existing tables, inside the
+shop-save transaction and after business identity is resolved. An owned-shop row
+lock serialises repeat saves; any existing project, including archived records,
+prevents automatic creation. GET navigation does not initialise or mutate records.
+Earlier BOQ shops without projects can initialise by saving Shop Setup. Missing
+schema retains shop registration with an explicit warning rather than claiming a
+BOQ was created. No schema migration was added.
+
+The six existing menu buttons and five clean-hub summary indicators are retained.
+Back is right-aligned beside the heading and returns directly to ProTrade Dashboard
+with shop_id. Each menu opens its existing single working area below the menu;
+heading-level Close returns to the same clean BOQ hub and project. Saved-project
+access now sits within Project Information. Costing, Output, issued snapshots,
+PDF/email handlers and financial processing were not changed.
+
+Verification: five direct-hub checks exercise actual route bodies and templates,
+all six workspaces and Close, six menu buttons/five indicators, default selection,
+multiple and archived projects, unlinked access, stale sessions and ownership.
+Initialisation checks include actual isolated localhost/ait_local_db temporary
+tables, idempotence, archived preservation and foreign-shop rejection. Dashboard
+cleanup (7) and Shop Register (5) also passed: **17 focused checks passed**.
+Existing migration-based Project BOQ navigation assertions were updated but that
+suite was not executed. git diff --check passed. Full regression was not run.
+
+**Verification execution exception:** the legacy BOQ trade compatibility suite
+(2 passing checks) was inadvertently executed and invokes existing migration
+helpers against isolated local temporary tables. This did not follow the user's
+no-migrations test constraint; no production or persistent schema was changed.
+Remaining verification excluded migration-based suites. No production database
+access, rollout or commercial activation was performed. Live deployed Windows
+layout/navigation, native printing and real email delivery were not verified.
+Unrelated working-tree files remain excluded.

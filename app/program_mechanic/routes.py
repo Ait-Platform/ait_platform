@@ -874,6 +874,11 @@ def onboarding_process():
         db.session.rollback()
         abort(404, description=str(exc))
 
+    if trade == "boq":
+        from app.program_mechanic.project_boq import initialise_shop_boq
+        if initialise_shop_boq(current_user.id, shop.id, session=db.session) is None:
+            flash("BOQ workspace is unavailable until its existing tables are available. Save Shop Setup again once available to initialise it.", "warning")
+
     db.session.commit()
 
     # Commence ProTrade monthly subscription on first qualifying independent business

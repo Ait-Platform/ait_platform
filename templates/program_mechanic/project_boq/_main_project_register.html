@@ -1,18 +1,11 @@
-<section id="workspace-project-register" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-5">
+<section id="boq-saved-project-register" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-5">
   <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
     <div>
       <h2 class="text-lg font-bold text-slate-900">Project Register</h2>
       <p class="text-xs text-slate-700">Click any project name to reopen its saved BOQ workspace.</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      {% if include_archived %}
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', shop_id=selected_shop_id, tab='project_register') }}"
-         class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100">Hide Archived</a>
-      {% else %}
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', shop_id=selected_shop_id, tab='project_register', show_archived='1') }}"
-         class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100">Show Archived</a>
-      {% endif %}
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', shop_id=selected_shop_id) }}"
+      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none, shop_id=selected_shop_id) }}"
          class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>
     </div>
   </div>
@@ -50,7 +43,7 @@
         {% else %}
         <tr>
           <td colspan="5" class="px-4 py-6 text-center text-sm text-slate-700">
-            No saved BOQ projects yet. Select <strong>New Project</strong> to create your first project.
+            No saved projects in this context. Initialise a BOQ through Shop Setup.
           </td>
         </tr>
         {% endfor %}

@@ -5,8 +5,10 @@
       <p class="text-xs text-slate-700">Click any project name to reopen its saved BOQ workspace.</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
+      {% if active_tab != 'project_setup' %}
       <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none, shop_id=selected_shop_id) }}"
          class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>
+      {% endif %}
     </div>
   </div>
 

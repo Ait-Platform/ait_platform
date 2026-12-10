@@ -4828,3 +4828,44 @@ Remaining verification excluded migration-based suites. No production database
 access, rollout or commercial activation was performed. Live deployed Windows
 layout/navigation, native printing and real email delivery were not verified.
 Unrelated working-tree files remain excluded.
+
+
+## ProTrade Combined Project Setup - 10 December 2026
+
+Combines Project Information and Project Structure into one **Project Setup** main
+menu item. The hub now has five main actions; its five summary indicators remain.
+Project Setup contains **Project Information | Add Block | Add Level | Add Component
+| Show Register**, displaying one selected capture/register area and one
+right-aligned Close in the workspace heading. Close returns to the clean BOQ hub.
+Earlier project_info / structure links remain compatible aliases. Separate saved
+projects, archived projects and historical access remain under Show Register.
+
+Capture is simplified to Project Name, read-only automatic Project Code and Location;
+Block Name only; Block selection and Level Name; or applicable parent and Component
+Name selection. Existing project codes remain unchanged. Blank codes display the
+stable BOQ-<zero-padded project ID> value and persist on explicit Project Information
+Save; GET navigation does not write records. Hidden linked shop, business identity,
+debtor and Notes / Scope values are preserved on save rather than cleared or relinked.
+No existing project codes are rewritten in bulk.
+
+Component Name uses the existing category labels plus Custom Component. Standard
+choices save the matching name/category so existing suggested-activity lookup works
+automatically. Custom Component reveals a required custom-name field and retains
+existing name-based suggestion inference. No activities or costs are silently added.
+Blocks/levels remain optional: a component can attach directly to its project or an
+owned block/level. Shape references remain available for component measurement work;
+existing block/level references are preserved when omitted from simplified rename
+forms. Existing hierarchy records, categories, measurements, costing and outputs
+are retained; no migration, commercial change or other-programme change was made.
+
+Focused verification: direct-hub/setup suite **9/9 passed** and dashboard cleanup
+**7/7 passed** (**16/16 total**), including actual route/template dispatch, all five
+setup choices, single heading Close, blank and legacy project codes, preserved hidden
+fields and shape references in isolated localhost/ait_local_db temporary tables,
+all category suggestions, invalid category/parent and foreign-project rejection,
+optional flat components, and Custom Component show/hide/required behaviour in
+headless Chromium. git diff --check passed. Existing migration-based Project BOQ
+menu assertions were aligned but that suite was not run. No database migrations or
+full regression were executed. Deployed Windows visual acceptance, native printing
+and real email were not tested in this focused task. Unrelated working-tree files
+remain excluded.

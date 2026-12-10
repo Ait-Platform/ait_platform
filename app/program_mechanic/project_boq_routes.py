@@ -63,8 +63,8 @@ from app.program_mechanic.pt_pricing import (
     resolve_pt_local_currency,
 )
 
-PROJECT_HUB_TABS = frozenset({"project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
-STRUCTURE_SUBTABS = frozenset({"add_block", "add_level", "add_component", "register"})
+PROJECT_HUB_TABS = frozenset({"project_setup", "project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
+STRUCTURE_SUBTABS = frozenset({"project_info", "add_block", "add_level", "add_component", "register"})
 
 
 def _pboq_signer() -> URLSafeTimedSerializer:
@@ -198,16 +198,17 @@ def register_project_boq_routes(bp) -> None:
         historical_boq_quotes = []
         active_sub = ""
 
-        if raw_tab == "project_details":
-            raw_tab = "project_info"
-        if raw_tab in ("new_project", "project_register"):
-            raw_tab = "project_info"
+        if raw_tab in ("project_info", "project_details", "new_project"):
+            raw_tab, raw_sub = "project_setup", "project_info"
+        elif raw_tab == "project_register":
+            raw_tab, raw_sub = "project_setup", "register"
+        elif raw_tab == "structure":
+            raw_tab = "project_setup"
         active_tab = raw_tab if state and raw_tab in PROJECT_HUB_TABS else ""
-        if active_tab == "structure":
-            active_sub = raw_sub if raw_sub in STRUCTURE_SUBTABS else ""
+        if active_tab == "project_setup":
+            active_sub = raw_sub if raw_sub in STRUCTURE_SUBTABS else "project_info"
 
-        # Existing records remain available inside the hub, never on a landing page.
-        if not state or active_tab == "project_info":
+        if not state or (active_tab == "project_setup" and active_sub == "register"):
             project_register_rows = list_user_projects_with_totals(
                 uid, include_archived=True, shop_id=selected_shop_id, session=db.session)
             historical_boq_quotes = list_historical_standard_boq_quotes(
@@ -426,45 +427,18 @@ def register_project_boq_routes(bp) -> None:
             flash("Project name cannot be empty.", "error")
             return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="project_info"))
 
-        shop_id = _int_arg("shop_id")
-        business_id = _int_arg("business_id")
-        if shop_id is not None:
-            has_biz = business_identity_schema_ready(db.session)
-            sel = "id, business_id" if has_biz else "id, NULL::int AS business_id"
-            srow = db.session.execute(
-                text(f"SELECT {sel} FROM mech_shops WHERE id = :sid AND user_id = :uid LIMIT 1"),
-                {"sid": shop_id, "uid": uid},
-            ).mappings().first()
-            if not srow:
-                abort(404)
-            if business_id is None and srow.get("business_id") is not None:
-                business_id = int(srow["business_id"])
-        if business_id is not None and business_identity_schema_ready(db.session):
-            if not db.session.execute(
-                text("SELECT id FROM protrade_business WHERE id = :bid AND user_id = :uid LIMIT 1"),
-                {"bid": business_id, "uid": uid},
-            ).scalar():
-                abort(404)
-
         db.session.execute(
             text("""
                 UPDATE protrade_project_boq
                    SET name = :name,
-                       project_code = :code,
+                       project_code = COALESCE(NULLIF(project_code, ''), 'BOQ-' || lpad(id::text, GREATEST(6, length(id::text)), '0')),
                        location = :loc,
-                       description = :desc,
-                       shop_id = :sid,
-                       business_id = :bid,
                        updated_at = CURRENT_TIMESTAMP
                  WHERE id = :pid AND user_id = :uid
             """),
             {
                 "name": name[:160],
-                "code": (request.form.get("project_code") or "").strip()[:60] or None,
                 "loc": (request.form.get("location") or "").strip()[:255] or None,
-                "desc": (request.form.get("description") or "").strip() or None,
-                "sid": shop_id,
-                "bid": business_id,
                 "pid": project_id,
                 "uid": uid,
             },
@@ -481,6 +455,17 @@ def register_project_boq_routes(bp) -> None:
             abort(404)
         node_type = (request.form.get("node_type") or "").strip().lower()
         name = (request.form.get("name") or "").strip()
+        component_category = (request.form.get("component_category") or "").strip().lower() or None
+        if node_type == "component" and "component_choice" in request.form:
+            choice = (request.form.get("component_choice") or "").strip()
+            if choice == "custom":
+                name = (request.form.get("custom_name") or "").strip()
+                component_category = None  # Preserve existing name-based activity inference.
+            elif choice in dict(COMPONENT_CATEGORIES):
+                name = dict(COMPONENT_CATEGORIES)[choice]
+                component_category = choice
+            else:
+                abort(400, description="Select a valid Component Name.")
         if node_type not in ("block", "level", "component") or not name:
             flash("Enter a valid element type and name.", "error")
             return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="structure", sub=f"add_{node_type}" if node_type in ("block", "level", "component") else "add_block"))
@@ -503,6 +488,9 @@ def register_project_boq_routes(bp) -> None:
                 flash("Components may be placed directly under the project, a Block, or a Level.", "error")
                 return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="structure", sub="add_component"))
 
+        if node_type == "level" and parent_id is None:
+            abort(400, description="Select a Block for this Level.")
+
         max_sort = int(
             db.session.execute(
                 text("SELECT COALESCE(MAX(sort_order), 0) FROM protrade_project_node WHERE project_id = :pid"),
@@ -510,7 +498,7 @@ def register_project_boq_routes(bp) -> None:
             ).scalar()
             or 0
         )
-        cat = (request.form.get("component_category") or "").strip().lower() or None
+        cat = component_category
         nid = int(
             db.session.execute(
                 text("""
@@ -539,7 +527,7 @@ def register_project_boq_routes(bp) -> None:
         next_tab = (request.form.get("next_tab") or "structure").strip()
         if next_tab not in PROJECT_HUB_TABS:
             next_tab = "structure"
-        next_sub = "register" if next_tab == "structure" else None
+        next_sub = "register" if next_tab in ("structure", "project_setup") else None
         return redirect(
             url_for(
                 "mechanic_bp.project_boq_hub",
@@ -564,13 +552,14 @@ def register_project_boq_routes(bp) -> None:
             text("""
                 UPDATE protrade_project_node
                    SET name = :name,
-                       shape_reference = :shape,
+                       shape_reference = CASE WHEN :update_shape THEN :shape ELSE shape_reference END,
                        component_category = COALESCE(:cat, component_category),
                        updated_at = CURRENT_TIMESTAMP
                  WHERE id = :nid AND project_id = :pid AND user_id = :uid
             """),
             {
                 "name": name[:160],
+                "update_shape": "shape_reference" in request.form,
                 "shape": (request.form.get("shape_reference") or "").strip()[:120] or None,
                 "cat": (request.form.get("component_category") or "").strip()[:60] or None,
                 "nid": node_id,

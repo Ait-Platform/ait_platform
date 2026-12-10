@@ -75,16 +75,15 @@
       </div>
 
       {% if shop_projects|length > 1 %}
-      <p id="boq-saved-project-context" class="text-sm text-slate-700">Separate saved projects are preserved. Open Project Information to select another saved project, including archived records.</p>
+      <p id="boq-saved-project-context" class="text-sm text-slate-700">Separate saved projects are preserved. Open Project Setup, then Show Register, to select another saved project, including archived records.</p>
       {% endif %}
 
-      <!-- Active Project Two-Row Main Menu (6 Clear Pastel Actions) -->
+      <!-- Active Project Two-Row Main Menu (5 Clear Pastel Actions) -->
       {% set pid = state.project.id %}
       {% set cid = selected_component.id if selected_component else none %}
       <nav aria-label="Active Project BOQ" id="project-boq-nav" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 border-b border-slate-200 pb-4">
         {% set project_tabs = [
-          ('project_info', 'Project Information', '#f0f9ff', '#7dd3fc'),
-          ('structure', 'Project Structure', '#eef2ff', '#a5b4fc'),
+          ('project_setup', 'Project Setup', '#f0f9ff', '#7dd3fc'),
           ('measurements', 'Measurements', '#f0fdfa', '#5eead4'),
           ('activities', 'Activities', '#fefce8', '#fde047'),
           ('costing', 'Costing', '#fff7ed', '#fdba74'),
@@ -101,9 +100,7 @@
       </nav>
 
       <!-- Single Active Working Area (Only ONE workspace open at a time) -->
-      {% if active_tab == 'project_info' %}
-        {% include 'program_mechanic/project_boq/_tab_project_info.html' %}
-      {% elif active_tab == 'structure' %}
+      {% if active_tab == 'project_setup' %}
         {% include 'program_mechanic/project_boq/_tab_structure.html' %}
       {% elif active_tab == 'measurements' %}
         {% include 'program_mechanic/project_boq/_tab_measurements.html' %}
@@ -141,7 +138,7 @@
             </div>
           </div>
           <p class="text-sm text-slate-700">
-            Measure, cost and consolidate: select any workspace above to work freely in any order. Use <strong>Costing</strong> directly for simple quantities or lump sums, or add <strong>Project Structure</strong> and <strong>Measurements</strong> for detailed construction costing.
+            Measure, cost and consolidate: select any workspace above to work freely in any order. Use <strong>Costing</strong> directly for simple quantities or lump sums, or add <strong>Project Setup</strong> and <strong>Measurements</strong> for detailed construction costing.
           </p>
         </div>
       {% endif %}

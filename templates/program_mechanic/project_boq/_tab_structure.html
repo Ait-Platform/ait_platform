@@ -1,23 +1,24 @@
-<section id="workspace-structure" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-5">
+<section id="workspace-project-setup" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-5">
   <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
     <div>
-      <h2 class="text-lg font-bold text-slate-900">Project Structure — {{ state.project.name }}</h2>
+      <h2 class="text-lg font-bold text-slate-900">Project Setup — {{ state.project.name }}</h2>
       <p class="text-xs text-slate-700">Define optional blocks, levels and components freely, or view the saved structure register on demand.</p>
     </div>
     <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id) }}"
        class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>
   </div>
 
-  <!-- Secondary Menu: Add Block | Add Level | Add Component | Show Register -->
-  <nav aria-label="Project Structure Actions" id="pboq-structure-nav" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+  <!-- Secondary Menu: Project Information | Add Block | Add Level | Add Component | Show Register -->
+  <nav aria-label="Project Setup Actions" id="pboq-structure-nav" class="grid grid-cols-2 sm:grid-cols-5 gap-2">
     {% set struct_actions = [
+      ('project_info', 'Project Information', '#f0f9ff', '#7dd3fc'),
       ('add_block', 'Add Block', '#f0f9ff', '#7dd3fc'),
       ('add_level', 'Add Level', '#f0fdfa', '#5eead4'),
       ('add_component', 'Add Component', '#fefce8', '#fde047'),
       ('register', 'Show Register', '#f5f3ff', '#c4b5fd'),
     ] %}
     {% for sk, sl, sbg, sborder in struct_actions %}
-    <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='structure', sub=sk) }}"
+    <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='project_setup', sub=sk) }}"
        {% if active_sub == sk %}aria-current="page"{% endif %}
        class="inline-flex items-center justify-center rounded-lg border px-3 py-2.5 text-sm font-semibold text-slate-900 transition hover:opacity-90"
        style="background-color:{{ sbg }};border-color:{{ sborder }};{% if active_sub == sk %}box-shadow:inset 0 -3px #1e293b;{% endif %}">
@@ -27,29 +28,26 @@
   </nav>
 
   <!-- Only ONE secondary working area open at a time (never permanently rendering the register under forms) -->
-  {% if active_sub == 'add_block' %}
+  {% if active_sub == 'project_info' %}
+  {% include 'program_mechanic/project_boq/_tab_project_info.html' %}
+  {% elif active_sub == 'add_block' %}
   <form id="pboq-form-add-block" method="POST" action="{{ url_for('mechanic_bp.project_boq_node_add', project_id=state.project.id) }}"
         class="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="node_type" value="block">
-    <input type="hidden" name="next_tab" value="structure">
-    <h3 class="text-base font-bold text-slate-900">Add Block / Zone</h3>
+    <input type="hidden" name="next_tab" value="project_setup">
+    <h3 class="text-base font-bold text-slate-900">Add Block</h3>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
-        <label for="struct-block-name" class="block text-xs font-bold uppercase text-slate-700 mb-1">Block / Zone Name *</label>
+        <label for="struct-block-name" class="block text-xs font-bold uppercase text-slate-700 mb-1">Block Name *</label>
         <input id="struct-block-name" name="name" required maxlength="160" autofocus placeholder="e.g. Block A, Warehouse, Pool"
                class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
       </div>
-      <div>
-        <label for="struct-block-shape" class="block text-xs font-bold uppercase text-slate-700 mb-1">Shape Reference (Optional)</label>
-        <input id="struct-block-shape" name="shape_reference" maxlength="120" placeholder="e.g. ABCDE"
-               class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
-      </div>
+
     </div>
     <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
       <button type="submit" class="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900">Save Block</button>
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='structure') }}"
-         class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100">Close</a>
+
     </div>
   </form>
 
@@ -58,7 +56,7 @@
         class="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="node_type" value="level">
-    <input type="hidden" name="next_tab" value="structure">
+    <input type="hidden" name="next_tab" value="project_setup">
     <h3 class="text-base font-bold text-slate-900">Add Level</h3>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
@@ -72,7 +70,7 @@
       </div>
       <div>
         <label for="struct-level-name" class="block text-xs font-bold uppercase text-slate-700 mb-1">Level Name *</label>
-        <input id="struct-level-name" name="name" required maxlength="160" placeholder="e.g. LGF, Ground Floor, Level 1"
+        <input id="struct-level-name" name="name" required autofocus maxlength="160" placeholder="e.g. LGF, Ground Floor, Level 1"
                class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
       </div>
     </div>
@@ -81,8 +79,7 @@
     {% endif %}
     <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
       <button type="submit" {% if not state.blocks %}disabled{% endif %} class="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900 disabled:opacity-50">Save Level</button>
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='structure') }}"
-         class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100">Close</a>
+
     </div>
   </form>
 
@@ -91,7 +88,7 @@
         class="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="node_type" value="component">
-    <input type="hidden" name="next_tab" value="structure">
+    <input type="hidden" name="next_tab" value="project_setup">
     <h3 class="text-base font-bold text-slate-900">Add Component</h3>
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <div>
@@ -108,38 +105,38 @@
       </div>
       <div>
         <label for="struct-comp-name" class="block text-xs font-bold uppercase text-slate-700 mb-1">Component Name *</label>
-        <input id="struct-comp-name" name="name" required maxlength="160" autofocus placeholder="e.g. Foundations, Retaining Walls"
-               class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
+        <select id="struct-comp-name" name="component_choice" required autofocus
+                onchange="const custom=this.value==='custom';const box=document.getElementById('custom-component-name');box.hidden=!custom;const input=box.querySelector('input');input.disabled=!custom;input.required=custom;if(custom)input.focus();"
+                class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
+          <option value="">Select Component</option>
+          {% for ckey, clabel in component_categories %}<option value="{{ ckey }}">{{ clabel }}</option>{% endfor %}
+          <option value="custom">Custom Component</option>
+        </select>
+        <div id="custom-component-name" hidden class="mt-2">
+          <label for="custom-component-input" class="block text-xs font-bold text-slate-700 mb-1">Custom Component Name</label>
+          <input id="custom-component-input" name="custom_name" disabled maxlength="160" class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
+        </div>
       </div>
       <div>
         <label for="struct-comp-shape" class="block text-xs font-bold uppercase text-slate-700 mb-1">Shape Reference</label>
         <input id="struct-comp-shape" name="shape_reference" maxlength="120" placeholder="e.g. ABCDE"
                class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
       </div>
-      <div>
-        <label for="struct-comp-cat" class="block text-xs font-bold uppercase text-slate-700 mb-1">Activity Suggestion Group</label>
-        <select id="struct-comp-cat" name="component_category" class="pboq-input w-full rounded-lg px-3 py-2 text-sm">
-          <option value="">Auto-suggest from name</option>
-          {% for ckey, clabel in component_categories %}
-          <option value="{{ ckey }}">{{ clabel }}</option>
-          {% endfor %}
-        </select>
-      </div>
+
     </div>
     <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
       <button type="submit" class="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900">Save Component</button>
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='structure') }}"
-         class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100">Close</a>
+
     </div>
   </form>
 
   {% elif active_sub == 'register' %}
+  {% if projects or historical_boq_quotes %}{% include 'program_mechanic/project_boq/_main_project_register.html' %}{% endif %}
   <!-- Project Structure Register (Displayed strictly on demand) -->
   <div id="pboq-hierarchy-tree" class="rounded-xl border border-slate-200 bg-white p-5 space-y-3 text-sm">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
       <h3 class="text-sm font-bold uppercase tracking-wide text-slate-800">Project Structure Register — {{ state.project.name }}</h3>
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='structure') }}"
-         class="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-100">Close</a>
+
     </div>
     {% if not state.blocks and not state.direct_project_components %}
       <p class="text-sm text-slate-600">No blocks, levels, or components defined yet. Use <strong>Add Block</strong> or <strong>Add Component</strong> above.</p>
@@ -172,7 +169,6 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <span class="text-xs font-bold uppercase text-sky-800 bg-sky-50 border border-sky-200 rounded px-2 py-0.5">Block</span>
             <input name="name" value="{{ blk.name }}" class="pboq-input rounded px-2 py-1 text-sm font-bold w-44">
-            <input name="shape_reference" value="{{ blk.shape_reference or '' }}" placeholder="Shape ref" class="pboq-input rounded px-2 py-1 text-xs w-28">
             <button type="submit" class="rounded bg-slate-100 border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-800">Rename</button>
           </form>
           <div class="flex items-center gap-3">

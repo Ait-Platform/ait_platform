@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from typing import Optional
 from unittest.mock import Mock
 import unittest
-from flask import Flask, request, session, abort, url_for, render_template
+from flask import Flask, request, session, abort, url_for, render_template, redirect, flash
 from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
 from lxml import html
 from sqlalchemy import text
@@ -35,7 +35,7 @@ class DirectShopBoqTests(unittest.TestCase):
         self.compute = Mock(side_effect=lambda pid, uid, **kw: self.state(pid))
         self.ns = dict(Optional=Optional, request=request, session=session, abort=abort, url_for=url_for,
             render_template=render_template, current_user=SimpleNamespace(id=1),
-            db=SimpleNamespace(session=self.db), _user_shops=lambda uid:self.shops,
+            db=SimpleNamespace(session=self.db), text=text, redirect=redirect, flash=flash, _user_shops=lambda uid:self.shops,
             list_user_businesses=lambda *a,**k:[], _standard_boq_url=lambda *a:'/debtors',
             project_boq_schema_ready=lambda *a:True,
             list_user_projects=lambda *a,**k:[p for p in self.projects if k.get('shop_id') is None or p['shop_id'] in (None,k['shop_id'])],
@@ -47,9 +47,9 @@ class DirectShopBoqTests(unittest.TestCase):
             build_selective_report=lambda *a,**k:dict(presentation='detailed_client',report_type='detailed_boq',scope_type='project',totals=dict(cost='0.00',incomplete_count=0)),
             _pboq_signer=lambda:SimpleNamespace(dumps=lambda value:'signed'),
             secrets=SimpleNamespace(token_hex=lambda n:'nonce'),
-            PROJECT_HUB_TABS={'project_info','structure','measurements','activities','costing','summary','output'},
-            STRUCTURE_SUBTABS={'add_block','add_level','add_component','register'},
-            COMPONENT_CATEGORIES=[], PROJECT_BOQ_UNITS=[], QUANTITY_MODE_CHOICES=[],
+            PROJECT_HUB_TABS={'project_setup','project_info','structure','measurements','activities','costing','summary','output'},
+            STRUCTURE_SUBTABS={'project_info','add_block','add_level','add_component','register'},
+            COMPONENT_CATEGORIES=ast.literal_eval(next(n.value for n in ast.parse((ROOT/'app/program_mechanic/project_boq_catalog.py').read_text(encoding='utf-8')).body if isinstance(n, ast.AnnAssign) and n.target.id=='COMPONENT_CATEGORIES')), PROJECT_BOQ_UNITS=[], QUANTITY_MODE_CHOICES=[],
             REPORT_TYPES=[], SCOPE_TYPES=[], PRESENTATION_MODES=[])
         for name in ('_int_arg','project_boq_hub'):
             node=function('app/program_mechanic/project_boq_routes.py',name)
@@ -71,12 +71,12 @@ class DirectShopBoqTests(unittest.TestCase):
                     components=[],blocks=[],levels=[],measurements=[],nodes_by_id={},
                     issued_snapshots=[], summaries=dict(project_total_cost_display='0.00',project_incomplete_count=0))
 
-    def test_direct_entry_preserves_distinct_records_and_has_six_buttons_five_indicators(self):
+    def test_direct_entry_preserves_distinct_records_and_has_five_buttons_five_indicators(self):
         before=[dict(p) for p in self.projects]
         response=self.client.get('/mechanic/project-boq?shop_id=11')
         self.assertEqual(response.status_code,200)
         tree=html.fromstring(response.data)
-        self.assertEqual(len(tree.xpath('//*[@id="project-boq-nav"]/a')),6)
+        self.assertEqual(len(tree.xpath('//*[@id="project-boq-nav"]/a')),5)
         self.assertEqual(len(tree.xpath('//*[@id="pboq-clean-hub"]/div/div')),5)
         self.assertFalse(tree.xpath('//*[@id="boq-main-nav"]'))
         self.assertTrue(tree.xpath('//h1[contains(.,"Existing A")]'))
@@ -85,7 +85,7 @@ class DirectShopBoqTests(unittest.TestCase):
         self.db.execute.assert_not_called()
         for pid in (21,22,23):
             self.assertEqual(self.client.get(f'/mechanic/project-boq?shop_id=11&project_id={pid}').status_code,200)
-        info=self.client.get('/mechanic/project-boq?shop_id=11&tab=project_info').get_data(as_text=True)
+        info=self.client.get('/mechanic/project-boq?shop_id=11&tab=project_setup&sub=register').get_data(as_text=True)
         for label in ('Existing A','Existing B','Archived','Unlinked'):
             self.assertIn(label,info)
 
@@ -112,6 +112,122 @@ class DirectShopBoqTests(unittest.TestCase):
             closed=html.fromstring(self.client.get(close.get('href')).data)
             self.assertTrue(closed.xpath('//*[@id="pboq-clean-hub"]'))
             self.assertFalse(closed.xpath('//*[starts-with(@id,"workspace-")]'))
+
+    def install_mutation(self, name):
+        for fname in ('_owned_project', name):
+            node=function('app/program_mechanic/project_boq_routes.py',fname)
+            node.decorator_list=[]
+            node.returns=None
+            for arg in node.args.args:arg.annotation=None
+            exec(compile(ast.Module(body=[node],type_ignores=[]),'actual_mutation','exec'),self.ns)
+        if name != 'project_boq_node_update':
+            self.app.add_url_rule('/test/'+name+'/<int:project_id>',name,self.ns[name],methods=['POST'])
+
+    def test_project_setup_submenus_and_simplified_fields_have_one_close(self):
+        expected=dict(project_info={'name','location'},add_block={'name'},
+                      add_level={'parent_id','name'},add_component={'parent_id','component_choice','custom_name','shape_reference'})
+        for sub,fields in expected.items():
+            response=self.client.get('/mechanic/project-boq?shop_id=11&tab=project_setup&sub='+sub)
+            self.assertEqual(response.status_code,200)
+            tree=html.fromstring(response.data)
+            workspace=tree.get_element_by_id('workspace-project-setup')
+            self.assertEqual(workspace.xpath('.//nav/a/text()')[0].strip(),'Project Information')
+            self.assertEqual(len(workspace.xpath('.//nav/a')),5)
+            self.assertEqual(len(workspace.xpath('.//a[normalize-space()="Close"]')),1)
+            self.assertEqual(set(workspace.xpath('.//form//input[@name and @type!="hidden"]/@name')+workspace.xpath('.//form//input[@name and not(@type)]/@name')+workspace.xpath('.//form//select/@name')),fields)
+            if sub=='project_info':
+                self.assertEqual(workspace.xpath('.//input[@readonly]/@value'),['BOQ-000021'])
+                self.assertFalse(workspace.xpath('.//*[@name="shop_id" or @name="description" or @name="project_code"]'))
+            if sub=='add_component':
+                self.assertEqual(len(workspace.xpath('.//select[@name="component_choice"]/option')),len(self.ns['COMPONENT_CATEGORIES'])+2)
+                self.assertTrue(workspace.xpath('.//option[@value="custom" and text()="Custom Component"]'))
+                self.assertFalse(workspace.xpath('.//*[@name="component_category"]'))
+        tree=html.fromstring(self.client.get('/mechanic/project-boq?shop_id=11&tab=project_setup&sub=register').data)
+        self.assertEqual(len(tree.xpath('//*[@id="workspace-project-setup"]//a[normalize-space()="Close"]')),1)
+        self.assertTrue(tree.xpath('//*[@id="boq-saved-project-register"]'))
+        self.assertFalse(tree.xpath('//*[@id="pboq-form-add-block"]'))
+
+    def test_custom_component_capture_in_browser(self):
+        from playwright.sync_api import sync_playwright
+        content=self.client.get('/mechanic/project-boq?shop_id=11&tab=project_setup&sub=add_component').get_data(as_text=True)
+        with sync_playwright() as playwright:
+            browser=playwright.chromium.launch()
+            try:
+                page=browser.new_page()
+                page.set_content(content)
+                page.locator('#struct-comp-name').select_option('custom')
+                custom=page.locator('#custom-component-input')
+                self.assertTrue(custom.is_visible())
+                self.assertTrue(custom.is_enabled())
+                self.assertTrue(custom.evaluate('(el) => el.required'))
+                custom.fill('Custom Pool')
+                page.locator('#struct-comp-name').select_option('foundation')
+                self.assertFalse(custom.is_visible())
+                self.assertFalse(custom.is_enabled())
+                self.assertFalse(custom.evaluate('(el) => el.required'))
+            finally:browser.close()
+
+    def test_component_selection_associates_category_and_validates_parent(self):
+        self.install_mutation('project_boq_node_add')
+        self.ns['_owned_project']=lambda pid,uid: dict(id=21) if pid==21 else None
+        self.db.execute.return_value.scalar.return_value=0
+        self.db.execute.return_value.scalar_one.return_value=51
+        import runpy
+        catalogue=runpy.run_path(str(ROOT/'app/program_mechanic/project_boq_catalog.py'))
+        for key,label in self.ns['COMPONENT_CATEGORIES']:
+            self.db.reset_mock()
+            response=self.client.post('/test/project_boq_node_add/21',data=dict(node_type='component',component_choice=key,next_tab='project_setup',shape_reference='ABCDE'))
+            self.assertEqual(response.status_code,302)
+            values=self.db.execute.call_args.args[1]
+            self.assertEqual((values['name'],values['cat'],values['par'],values['shape']),(label,key,None,'ABCDE'))
+            suggestions=catalogue['suggested_activities_for_component'](values['name'],values['cat'])
+            self.assertTrue(suggestions)
+            self.assertTrue(all(a['category']==key for a in suggestions))
+        self.client.post('/test/project_boq_node_add/21',data=dict(node_type='component',component_choice='custom',custom_name='Custom Pool'))
+        self.assertEqual(self.db.execute.call_args.args[1]['name'],'Custom Pool')
+        self.assertIsNone(self.db.execute.call_args.args[1]['cat'])
+        self.assertEqual(self.client.post('/test/project_boq_node_add/21',data=dict(node_type='component',component_choice='foreign')).status_code,400)
+        self.assertEqual(self.client.post('/test/project_boq_node_add/21',data=dict(node_type='level',name='Level 1')).status_code,400)
+        self.db.execute.return_value.mappings.return_value.first.return_value=None
+        self.assertEqual(self.client.post('/test/project_boq_node_add/21',data=dict(node_type='component',component_choice='foundation',parent_id=999)).status_code,404)
+        self.assertEqual(self.client.post('/test/project_boq_node_add/999',data=dict(node_type='block',name='Foreign')).status_code,404)
+
+    def test_project_save_preserves_hidden_values_and_generates_code_in_temp_tables(self):
+        from dotenv import dotenv_values
+        from sqlalchemy import create_engine
+        from sqlalchemy.engine import make_url
+        from sqlalchemy.pool import NullPool
+        import os
+        url=make_url(os.environ.get('PM_LEASE_TEST_DATABASE_URL') or dotenv_values(ROOT/'.env').get('DATABASE_URL'))
+        self.assertIn(url.host,('localhost','127.0.0.1'))
+        self.assertEqual(url.database,'ait_local_db')
+        self.install_mutation('project_boq_update')
+        self.install_mutation('project_boq_node_update')
+        engine=create_engine(url,poolclass=NullPool)
+        try:
+            with engine.connect() as conn:
+                conn.execute(text('CREATE TEMP TABLE protrade_project_boq (id integer PRIMARY KEY, user_id integer, business_id integer, shop_id integer, name text, project_code text, location text, description text, updated_at timestamp)'))
+                conn.execute(text("INSERT INTO protrade_project_boq VALUES (21,1,5,11,'Old',NULL,'Old Location','Keep notes',NULL),(22,1,5,11,'Other','LEGACY-001',NULL,'Other notes',NULL),(99,2,6,12,'Foreign',NULL,NULL,NULL,NULL)"))
+                conn.execute(text('CREATE TEMP TABLE protrade_project_node (id integer PRIMARY KEY, user_id integer, project_id integer, name text, shape_reference text, component_category text, updated_at timestamp)'))
+                conn.execute(text("INSERT INTO protrade_project_node VALUES (31,1,21,'Old Block','ABCDE','foundation',NULL)"))
+                conn.commit()
+                self.ns['db']=SimpleNamespace(session=conn)
+                for pid,code in ((21,'BOQ-000021'),(22,'LEGACY-001')):
+                    response=self.client.post(f'/test/project_boq_update/{pid}',data=dict(name='Updated',location='New Location',project_code='TAMPER',shop_id='12',description='discard'))
+                    self.assertEqual(response.status_code,302)
+                    row=conn.execute(text('SELECT * FROM protrade_project_boq WHERE id=:id'),dict(id=pid)).mappings().one()
+                    self.assertEqual(row['project_code'],code)
+                    self.assertEqual(row['shop_id'],11)
+                    self.assertEqual(row['business_id'],5)
+                    self.assertEqual(row['description'],'Keep notes' if pid==21 else 'Other notes')
+                    self.assertEqual(row['location'],'New Location')
+                with self.app.test_request_context('/', method='POST', data=dict(name='Renamed')):
+                    self.ns['project_boq_node_update'](21,31)
+                node=conn.execute(text('SELECT * FROM protrade_project_node WHERE id=31')).mappings().one()
+                self.assertEqual((node['name'],node['shape_reference'],node['component_category']),('Renamed','ABCDE','foundation'))
+                self.assertEqual(self.client.post('/test/project_boq_update/99',data=dict(name='Stolen')).status_code,404)
+                conn.rollback()
+        finally:engine.dispose()
 
     def test_initialisation_is_locked_idempotent_and_never_commits(self):
         node=function('app/program_mechanic/project_boq.py','initialise_shop_boq')

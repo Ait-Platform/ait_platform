@@ -33,6 +33,28 @@ class DashboardCleanupTests(unittest.TestCase):
         self.assertNotIn('Private Foreign Shop',table.text_content())
         self.assertEqual(self.conn.exec_driver_sql('SELECT * FROM mech_shops ORDER BY id').all(),before)
 
+    def test_boq_links_belong_to_each_service_cell(self):
+        first=self.shop(name='First BOQ',trade='boq',status='active')
+        second=self.shop(name='Second BOQ',trade='boq',status='active')
+        generic=self.shop(name='Other Service',trade='generic',status='active')
+        self.shop(owner=2,name='Foreign BOQ',trade='boq',status='active')
+        for active in (first,second,generic):
+            tree=html.fromstring(self.client.get(f'/mechanic/dashboard?shop_id={active.id}').data)
+            self.assertFalse(tree.xpath('//*[@id="protrade-boq-mode-bar"]'))
+            table=tree.get_element_by_id('client-register-table')
+            self.assertEqual(len(table.xpath('.//a[text()="Open BOQ"]')),2)
+            for shop in (first,second,generic):
+                row=table.xpath('.//tr[td[1]/a[text()=$name]]',name=shop.business_name)[0]
+                links=row.xpath('./td[3]/div/a')
+                if shop.trade=='boq':
+                    self.assertIn('Bill of Quantities',row.xpath('./td[3]')[0].text)
+                    self.assertEqual([a.text for a in links],['Open BOQ'])
+                    self.assertEqual(urlsplit(links[0].get('href')).query,f'shop_id={shop.id}')
+                    self.assertEqual(self.app.url_map.bind('').match(urlsplit(links[0].get('href')).path)[0], 'mechanic_bp.project_boq_hub')
+                else:
+                    self.assertEqual(links,[])
+                self.assertEqual(row.xpath('./td[4]/a/text()'),['Price List','Debtor Register'])
+
     def test_dashboard_menu_has_foundation_actions(self):
         carpentry,_,_=self.fixtures()
         source=(base.ROOT/'templates/program_mechanic/menu.html').read_text(encoding='utf-8')

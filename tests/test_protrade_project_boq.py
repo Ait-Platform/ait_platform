@@ -1550,16 +1550,16 @@ class ProTradeProjectBoqTests(unittest.TestCase):
         self.assertEqual(dash.status_code, 200)
         body = dash.get_data(as_text=True)
 
-        # Placement order: Shop Setup bar -> Unified Bill of Quantities (BOQ) bar -> Client Register table
-        idx_setup = body.index('id="protrade-shop-setup-bar"')
-        idx_boq = body.index('id="protrade-boq-mode-bar"')
-        idx_register = body.index('id="client-register-table"')
-        self.assertLess(idx_setup, idx_boq)
-        self.assertLess(idx_boq, idx_register)
-
-        # Single unified BOQ entry button preserves the selected shop context (NO upfront Standard vs Project split)
-        self.assertIn('id="boq-open-btn"', body)
-        self.assertIn(f'href="/mechanic/project-boq?shop_id={boq_shop_id}"', body)
+        # BOQ opens from the corresponding row's Service cell, below its label.
+        from lxml import html
+        tree = html.fromstring(body)
+        self.assertNotIn('id="protrade-boq-mode-bar"', body)
+        row = tree.xpath('//table[@id="client-register-table"]//tr[td[1]/a[text()="Almond BOQ Shop"]]')[0]
+        service = row.xpath('./td[3]')[0]
+        self.assertIn("Bill of Quantities", service.text_content())
+        self.assertEqual(service.xpath('./div/a/text()'), ["Open BOQ"])
+        self.assertEqual(service.xpath('./div/a/@href'), [f"/mechanic/project-boq?shop_id={boq_shop_id}"])
+        self.assertEqual(row.xpath('./td[4]/a/text()'), ["Price List", "Debtor Register"])
         self.assertNotIn('id="boq-enter-standard"', body)
         self.assertNotIn('id="boq-enter-project"', body)
 

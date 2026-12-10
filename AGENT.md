@@ -4763,3 +4763,23 @@ This section supersedes the earlier two-entry Standard BOQ / Project BOQ navigat
 - **Focused verification:** `scripts/run_regression.py --files` across Project BOQ (10), Output (24), dashboard cleanup (6), debtor foundation (10), BOQ trade (2), BOQ quantity (7), business identity (11), Stage 3 subscriptions (5): **75/75 passed, 0 failed/skipped/blocked**, 97.93s on guarded `localhost/ait_local_db`. After final shop-context and register-control refinements, affected Project BOQ/dashboard suites: **16/16 passed**, 18.63s. Includes saved-project reauthentication, one-area rendering, hierarchy capture, direct/detailed combined costing, anti-double-counting, R900 presentations, recalculation, isolation, historical access, PDF/preview/email mocks, immutable snapshots and commercial guards. `git diff --check` passed. Full regression intentionally not run.
 - **Live verification still required:** deployed Windows/browser interaction and layout, actual browser/native print dialog and printer output, real email delivery, and production smoke verification. Automated PDF/print markup and mocked email checks do not establish physical printing or external delivery. Local WeasyPrint GTK is unavailable; existing platform PDF fallback and ReportLab tests passed; Linux/Render rendering was not independently exercised.
 - PM, RCM, Franchise financial functionality, shared scheduler, Folder Management (HOLD), R2 migration, Render persistent disk removal, country architecture, Gunicorn/hosting and the separate Render memory investigation remain unchanged. Unrelated pre-existing working-tree files are excluded from the commit.
+
+
+## ProTrade Dashboard BOQ Row Placement - 10 December 2026
+
+Supersedes the earlier above-register BOQ placement only. Removed the separate
+Bill of Quantities block above Client Register. Each BOQ shop now has Open BOQ
+directly below Bill of Quantities in its Service cell, using that row's shop_id
+with the existing mechanic_bp.project_boq_hub endpoint. Price List and Debtor
+Register markup and navigation remain unchanged. No other application behaviour
+changed.
+
+Focused verification: dashboard cleanup suite **7/7 passed**, including two BOQ
+shops, a non-BOQ shop, foreign-shop exclusion, row-specific shop_id regardless of
+active selection, Service-cell placement and unchanged Action links. Existing
+Project BOQ navigation assertion updated to the row placement; that larger suite
+was not run because it exercises migrations. Existing BOQ route reviewed: explicit
+shop_id is ownership-validated and sets the active shop. git diff --check passed.
+No migrations or full regression run. New BOQ placement was verified in rendered
+HTML; deployed Windows visual interaction and end-to-end BOQ navigation were not
+live-tested. Unrelated working-tree files remain excluded.

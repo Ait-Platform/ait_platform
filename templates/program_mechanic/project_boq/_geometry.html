@@ -1,5 +1,6 @@
 <section id="workspace-geometry" class="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-3">
   <div class="flex justify-between gap-3"><h2 class="text-lg font-bold">Measurements{% if geometry_node %} &mdash; {{ geometry_node.name }}{% endif %}</h2><a class="rounded border bg-white p-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id) }}">Close</a></div>
+  {% set workspace_node=geometry_node %}{% include 'program_mechanic/project_boq/_node_name_form.html' %}
   {% if not geometry_ready %}<p>Measurements are not yet available. Manual costing remains available.</p>{% else %}
   <label class="block">Layout<select id="boq-geometry-select"><option value="">+ New layout</option>{% for g in geometry_records %}<option value="{{ g.id }}">{{ g.label }}</option>{% endfor %}</select></label>
   <div id="boq-geometry-results" class="space-y-2 text-sm" aria-live="polite"></div>

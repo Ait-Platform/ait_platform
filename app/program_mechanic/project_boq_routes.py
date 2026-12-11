@@ -367,7 +367,8 @@ def register_project_boq_routes(bp) -> None:
             cid = selected_component["id"]
             # Keep saved source-code labels even when an earlier source is no longer selectable.
             item_codes = {o["source_key"]: o.get("code", "") for o in price_list_options}
-            price_list_options = activity_price_options(price_list_options,scoped_activity["activity_code"],scoped_activity["category"])
+            linked_sources={c.get('price_list_source') for c in state['cost_items_by_component'].get(cid,[]) if c['activity_id']==activity_id}
+            price_list_options = activity_price_options(price_list_options,scoped_activity["activity_code"],scoped_activity["category"],linked_sources=linked_sources)
             costs = [dict(c,item_code=item_codes.get(c.get("price_list_source"),"")) for c in state["cost_items_by_component"].get(cid, []) if c["activity_id"] == activity_id]
             summary = dict(selected_component["summary"], total_cost_display=activity_total_display.get(activity_id, "0.00"),
                            incomplete_count=sum(bool(c.get("is_incomplete")) for c in costs))
@@ -640,6 +641,11 @@ def register_project_boq_routes(bp) -> None:
         uid = int(current_user.id)
         if not _owned_project(project_id, uid):
             abort(404)
+        workspace_tab=request.form.get('workspace_tab')
+        if workspace_tab:
+            kind=db.session.execute(text('SELECT node_type FROM protrade_project_node WHERE id=:nid AND project_id=:pid AND user_id=:uid'),dict(nid=node_id,pid=project_id,uid=uid)).scalar()
+            if kind is None:abort(404)
+            if workspace_tab not in ('geometry','footprint') or (workspace_tab=='footprint')!=(kind=='level'):abort(400)
         name = (request.form.get("name") or "").strip()
         if "component_choice" in request.form:
             kind = db.session.execute(text("SELECT node_type FROM protrade_project_node WHERE id=:nid AND project_id=:pid AND user_id=:uid"),
@@ -680,6 +686,8 @@ def register_project_boq_routes(bp) -> None:
             abort(404)
         db.session.commit()
         flash(f"Updated '{name}'.", "success")
+        if workspace_tab:
+            return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,tab=workspace_tab,measurement_node_id=node_id))
         return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register"))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/nodes/<int:node_id>/delete", methods=["POST"], endpoint="project_boq_node_delete")
@@ -1114,7 +1122,8 @@ def register_project_boq_routes(bp) -> None:
             abort(409, description="A component lump sum cannot overlap individual costing items.")
         options = load_shop_price_list_options(uid, project.get("shop_id"), session=db.session) if project.get("shop_id") else []
         scope = db.session.execute(text("SELECT activity_code,category FROM protrade_project_activity WHERE id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid"),dict(aid=aid,pid=project_id,cid=cid,uid=uid)).mappings().one()
-        options = activity_price_options(options,scope["activity_code"],scope["category"])
+        linked_sources=set(db.session.execute(text('SELECT price_list_source FROM protrade_project_cost_item WHERE project_id=:pid AND component_id=:cid AND activity_id=:aid AND user_id=:uid'),dict(pid=project_id,cid=cid,aid=aid,uid=uid)).scalars())
+        options = activity_price_options(options,scope["activity_code"],scope["category"],linked_sources=linked_sources)
         source = (request.form.get("price_list_source") or "").strip()
         custom = source in ("", "__custom__")
         selected = next((o for o in options if o["source_key"] == source), None)

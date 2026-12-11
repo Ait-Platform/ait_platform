@@ -20,6 +20,29 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class WorkflowFixTests(FootprintBrowserTests):
+    def test_fnd_002_exact_segment_example_opens_without_generic_forms(self):
+        capture=footprint()
+        for segment in capture['segments']:segment['length_mm']=''
+        capture['segments'][0]['length_mm']='10234'
+        capture['activities']['61']['dimensions']['stable-AB']=dict(width_mm='600',thickness_mm='250')
+        self.record=json.loads(json.dumps(ENGINE['evaluate_geometry']([dict(id=7,node_id=32,structural_id='unchanged',inherits_id=None,label='ABCDE',revision=1,data=dict(sections=[],footprint=capture))])[7],default=str))
+        state=self.compute.side_effect();state['activities_by_component'][41][0]['activity_code']='FND-002'
+        response=self.client.get('/mechanic/project-boq?shop_id=11&tab=activity_measure&component_id=41&activity_id=61')
+        self.assertEqual(response.status_code,200)
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            try:
+                page=browser.new_page();page.set_content(response.get_data(as_text=True));page.add_script_tag(path=str(ROOT/'app/static/js/boq_footprint.js'))
+                self.assertIn('FND-002',page.locator('#workspace-footprint h2').inner_text())
+                self.assertEqual(page.locator('#boq-footprint-segments tbody tr').first.locator('output').inner_text(),'1.54')
+                self.assertEqual(page.locator('#boq-footprint-segments tbody td:first-child').all_text_contents(),['AB','BC','CD','DE','EA'])
+                self.assertEqual(page.locator('#boq-geometry-form').count(),0)
+                self.assertEqual(page.get_by_role('button',name='Save',exact=True).count(),1)
+                self.assertEqual(page.get_by_role('link',name='Close',exact=True).count(),1)
+                self.assertEqual(page.locator('#boq-footprint-segments tfoot output').inner_text(),'Incomplete')
+            finally:browser.close()
+
     def test_dashboard_boq_action_replaces_price_list_without_changing_other_shops(self):
         source=(ROOT/'templates/program_mechanic/dashboard.html').read_text(encoding='utf-8')
         start=source.index('<table id="client-register-table"');table=source[start:source.index('</table>',start)+len('</table>')]
@@ -49,7 +72,8 @@ class WorkflowFixTests(FootprintBrowserTests):
                 response=self.client.get(url);self.assertEqual(response.status_code,200)
                 page.set_content(response.get_data(as_text=True));page.add_script_tag(path=str(ROOT/'app/static/js/boq_footprint.js'))
                 self.assertEqual(page.locator('#boq-register-table').count(),0)
-                self.assertIn('F-01 / Concrete Strip Foundations',page.locator('#workspace-footprint h2').inner_text())
+                self.assertIn('F-01',page.locator('#workspace-footprint h2').inner_text())
+                self.assertIn('Foundation',page.locator('#workspace-footprint h2').inner_text())
                 self.assertFalse(page.locator('.footprint-selectors').is_visible())
                 self.assertEqual(page.locator('#boq-footprint-segments thead th').all_text_contents(),['Segment','Length (mm)','Width (mm)','Thickness (mm)','Volume (m³)'])
                 self.assertEqual(page.locator('#boq-footprint-segments input[data-field=length_mm][readonly]').count(),5)
@@ -92,22 +116,22 @@ class ActivityCodeAllocationTests(DirectShopBoqTests):
                 self.ns['load_shop_activity_catalogue']=lambda *a,**k:[dict(category='boq',units=['m³'],items=items)]
                 def add(pid,cid,code):return self.client.post('/test/project_boq_activities_add/'+str(pid),data={'component_id':cid,'price_category':'boq','activity_code[]':code,'activity_unit':'m³'})
                 self.assertEqual(add(21,41,'BOQ-STD-001').status_code,302)
-                row=conn.exec_driver_sql('SELECT id,activity_code FROM protrade_project_activity').one();self.assertEqual(row.activity_code,'FND-001')
-                root=conn.exec_driver_sql("SELECT id FROM protrade_boq_items WHERE code='FND-001'").scalar()
+                row=conn.exec_driver_sql('SELECT id,activity_code FROM protrade_project_activity').one();self.assertEqual(row.activity_code,'FND-002')
+                root=conn.exec_driver_sql("SELECT id FROM protrade_boq_items WHERE code='FND-002'").scalar()
                 self.assertEqual(conn.exec_driver_sql('SELECT price_list_source FROM protrade_project_cost_item').scalar(),'boq:'+str(root))
                 self.assertEqual(add(21,41,'BOQ-STD-001').status_code,302);self.assertEqual(conn.exec_driver_sql('SELECT count(*) FROM protrade_project_activity').scalar(),1)
                 self.assertEqual(add(21,41,'BOQ-STD-002').status_code,302)
-                conn.exec_driver_sql("DELETE FROM protrade_project_cost_item WHERE activity_id IN (SELECT id FROM protrade_project_activity WHERE activity_code='FND-001'); DELETE FROM protrade_project_activity WHERE activity_code='FND-001'")
+                conn.exec_driver_sql("DELETE FROM protrade_project_cost_item WHERE activity_id IN (SELECT id FROM protrade_project_activity WHERE activity_code='FND-002'); DELETE FROM protrade_project_activity WHERE activity_code='FND-002'")
                 self.assertEqual(add(21,41,'BOQ-STD-003').status_code,302)
-                self.assertIn('FND-003',conn.exec_driver_sql('SELECT activity_code FROM protrade_project_activity').scalars().all())
+                self.assertIn('FND-007',conn.exec_driver_sql('SELECT activity_code FROM protrade_project_activity').scalars().all())
                 self.assertEqual(add(21,42,'BOQ-STD-001').status_code,302)
                 self.assertEqual(conn.exec_driver_sql('SELECT activity_code FROM protrade_project_activity WHERE component_id=42').scalar(),'EWK-001')
-                items.append(item('FND-001','Concrete Strip Foundations','boq:'+str(root)))
-                self.assertEqual(add(21,42,'FND-001').status_code,302)
+                items.append(item('FND-002','Concrete Strip Foundations','boq:'+str(root)))
+                self.assertEqual(add(21,42,'FND-002').status_code,302)
                 self.assertEqual(conn.exec_driver_sql('SELECT count(*) FROM protrade_project_activity WHERE component_id=42').scalar(),1)
-                self.assertEqual(conn.execute(text('SELECT code FROM protrade_boq_items WHERE id=:id'),dict(id=root)).scalar(),'FND-001')
+                self.assertEqual(conn.execute(text('SELECT code FROM protrade_boq_items WHERE id=:id'),dict(id=root)).scalar(),'FND-002')
                 self.assertEqual(add(22,43,'BOQ-STD-001').status_code,302)
-                self.assertEqual(conn.exec_driver_sql('SELECT activity_code FROM protrade_project_activity WHERE project_id=22').scalar(),'FND-001')
+                self.assertEqual(conn.exec_driver_sql('SELECT activity_code FROM protrade_project_activity WHERE project_id=22').scalar(),'FND-002')
                 self.assertEqual(add(21,41,'KEEP-001').status_code,302)
                 self.assertEqual(conn.exec_driver_sql("SELECT code,combined_rate FROM protrade_boq_items WHERE id=1").one(),('KEEP-001',Decimal('12.34')))
                 self.assertEqual(add(23,44,'BOQ-STD-001').status_code,404)

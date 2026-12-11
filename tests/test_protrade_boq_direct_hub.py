@@ -151,14 +151,8 @@ class DirectShopBoqTests(unittest.TestCase):
             try:
                 page=browser.new_page();page.set_content(content)
                 page.add_style_tag(content='.block { display:block; }')
-                page.get_by_role('button',name='Edit Block Block A',exact=True).click()
-                self.assertEqual(page.locator('#boq-modal-name').input_value(),'Block A')
-                self.assertEqual(page.locator('#boq-node-modal-title').inner_text(),'Edit Block')
-                self.assertEqual(page.locator('#boq-node-modal input:not([type=hidden]):visible, #boq-node-modal select:visible').count(),1)
-                self.assertEqual(page.locator('#boq-modal-name').get_attribute('list'),None)
-                self.assertEqual(page.locator('#boq-node-modal [name=shape_reference]').count(),0)
-                self.assertTrue(page.locator('#boq-modal-category').is_disabled())
-                page.get_by_role('button',name='Cancel',exact=True).click()
+                self.assertEqual(page.get_by_role('button',name='Edit Block Block A',exact=True).count(),0)
+                self.assertIn('tab=geometry',page.get_by_role('link',name='Block A',exact=True).get_attribute('href'))
                 page.get_by_role('button',name='+ Add Level',exact=True).click()
                 self.assertEqual(page.locator('#boq-modal-parent').input_value(),'31')
                 self.assertFalse(page.locator('#boq-modal-choice').is_visible())
@@ -220,6 +214,7 @@ class DirectShopBoqTests(unittest.TestCase):
             else:result.mappings.return_value.first.return_value=state['nodes_by_id'].get(values.get('nid'))
             return result
         self.db.execute.side_effect=execute
+        self.ns['geometry_context']=lambda *a,**k:dict(geometry_ready=False,geometry_node=state['nodes_by_id'].get(k.get('workspace_node_id')))
         with sync_playwright() as playwright:
             browser=playwright.chromium.launch()
             try:
@@ -238,12 +233,13 @@ class DirectShopBoqTests(unittest.TestCase):
                 page.get_by_role('button',name='Save',exact=True).click();page.wait_for_load_state()
                 page.locator('tr[data-add-parent="51"] button[data-kind="component"]').click();page.locator('#boq-modal-choice').select_option('foundation')
                 page.get_by_role('button',name='Save',exact=True).click();page.wait_for_load_state()
-                component=page.get_by_role('button',name='Edit Component Foundation / Footings',exact=True)
-                self.assertTrue(component.is_visible());component.click()
-                page.locator('#boq-modal-choice').select_option('custom');page.locator('#boq-modal-custom').fill('Custom Earthworks')
-                page.get_by_role('button',name='Save',exact=True).click();page.wait_for_load_state()
+                page.get_by_role('link',name='Foundation / Footings',exact=True).click()
+                name=page.locator('#workspace-geometry input[name=name]');self.assertEqual(name.input_value(),'Foundation / Footings')
+                name.fill('Custom Earthworks');page.get_by_role('button',name='Save Name',exact=True).click();page.wait_for_load_state()
+                self.assertEqual(page.locator('#workspace-geometry input[name=name]').input_value(),'Custom Earthworks')
+                page.locator('#workspace-geometry').get_by_role('link',name='Close',exact=True).click();page.wait_for_load_state()
                 self.assertTrue(page.get_by_role('link',name='Custom Earthworks',exact=True).is_visible())
-                self.assertFalse(page.locator('#boq-node-modal').is_visible())
+                self.assertEqual(page.get_by_role('button',name='Edit',exact=True).count(),0)
                 self.assertEqual(page.get_by_role('link',name='Block Alpha',exact=True).count(),1)
                 self.assertEqual(page.get_by_role('link',name='LGF',exact=True).count(),1)
                 self.assertIn('parent_id=51',page.get_by_role('link',name='Activity',exact=True).get_attribute('href'))

@@ -1,9 +1,10 @@
-{% if activity_measure_level %}
+{% if activity_measure_level and footprint_record %}
   {% include 'program_mechanic/project_boq/_footprint.html' %}
 {% else %}
 <section id="workspace-activity-measure" class="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-3">
-  <div class="flex justify-between gap-3"><h2 class="text-lg font-bold">{{ scoped_activity.activity_code }} / {{ scoped_activity.activity_name }}</h2><a class="rounded border bg-white p-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id) }}">Close</a></div>
-  <p>Use a Level footprint for segment measurements, or retain the existing component measurements.</p>
-  <a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='geometry',measurement_node_id=selected_component.id) }}">{{ selected_component.name }}</a>
+  <div class="flex justify-between gap-3"><h2 class="text-lg font-bold">{{ selected_component.name }} &mdash; {{ scoped_activity.activity_code }}</h2><a class="rounded border bg-white p-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id) }}">Close</a></div>
+  <p>{{ scoped_activity.activity_name }}</p>
+  <table class="w-full text-sm"><thead><tr><th>Segment</th><th>Length (mm)</th>{% if scoped_activity.unit in ('m\u00b2','m\u00b3') %}<th>Width (mm)</th>{% endif %}{% if scoped_activity.unit=='m\u00b3' %}<th>{{ 'Thickness' if 'concrete' in scoped_activity.activity_name|lower else 'Depth' }} (mm)</th>{% endif %}<th>Quantity ({{ scoped_activity.unit }})</th></tr></thead><tbody><tr><td colspan="5">No saved Level footprint segments are available.</td></tr></tbody><tfoot><tr><th colspan="4">Total</th><td>&mdash;</td></tr></tfoot></table>
+  <button disabled class="rounded bg-slate-300 px-4 py-2">Save</button>
 </section>
 {% endif %}

@@ -5817,3 +5817,75 @@ activity-specific saved-segment capture, read-only shared dimensions, activity-o
 save/Costing availability, code reservations/reuse/non-recycling, established
 codes/rates/source preservation and shop isolation. Python compilation and git
 diff --check passed. No schema changes, production operation or full regression.
+
+## ProTrade BOQ Three Workflow Corrections — 11 December 2026
+
+This section supersedes the preceding separate Edit actions and generic-code
+preservation rules only within the correction scope below. Block, Level and
+Component names open their contextual workspace, which contains Save Name. Do not
+restore separate Edit links. Close restores the Register context.
+
+Permanent component coding convention:
+
+| Component | Prefix |
+| --- | --- |
+| Earthworks | EWK |
+| Foundation / Footings | FND |
+| Columns | COL |
+| Beams | BEM |
+| Floor slabs | SLB |
+| Retaining walls | RTW |
+| Roofing | ROF |
+
+| Foundation code | Activity |
+| --- | --- |
+| FND-001 | Trench excavation |
+| FND-002 | Concrete strip foundations |
+| FND-003 | Column bases |
+| FND-004 | Reinforcement |
+| FND-005 | Formwork |
+| FND-006 | Backfilling |
+
+Reserve these six numbers regardless of capture order; additional Foundation
+activities start at 007. Other component sequences start at 001, padded to at
+least three digits. Use owned shop locks and the existing Unified Price List
+definitions/reservations; never create a parallel catalogue or recycle codes.
+The new BEM, RTW and ROF prefixes supersede BM, RET and ROOF for new definitions.
+Preserve already established non-generic codes, including GEN-P03. The same
+definition can be reused across levels; a code must not describe different work.
+
+Existing generic BOQ-STD activities require the explicit data-only repair described
+in docs/protrade_boq_code_convention.md. Map actual component category (or exact
+recognised component name) and activity description. Foundation aliases are
+explicit, not inferred specifications. Unclassified descriptions, semantic code
+collisions, duplicate activities in one component and ambiguous Price List parent
+references abort the transaction for review. Preserve activity IDs, measurement
+bindings, costing rows/source IDs, Item Codes, rates, quantities, Output snapshots
+and unrelated shops. Only activity codes and unambiguous Price List parent-code
+metadata are corrected; reserve missing definitions in the existing Price List.
+The owned Costing source remains selectable after correction. No schema or Alembic
+revision change is required. Production repair has NOT been executed.
+
+Use scripts/protrade_boq_code_repair.py --plan for a read-only reviewed plan. Its
+explicit --apply --backup-confirmed mode is for an authorised operator after a
+current backup and successful verified service-identity/ancestry checks. It reuses
+the production protocol, checks configured/driver host and actual login/runtime
+role, and retains every Alembic head. No SET ROLE, credential fallback or stamping.
+The complete manual Render SQL and separate verification SQL are supplied beside
+the procedure. Do not run either production write path without authorisation.
+
+Clicking an activity code opens its scoped segment measurement register directly:
+saved footprint segment references and shared lengths, applicable dimensions,
+automatic quantities, Save and Close. No generic geometry or intermediate screen.
+Without saved segments show an inline missing-footprint notice, not fabricated
+measurements. Activity saves preserve shared lengths and other activity captures;
+quantities continue into existing Costing. Develop no additional components here.
+Full regression remains deferred; use focused BOQ checks and local PostgreSQL only.
+
+Focused verification for the three corrections: 85/85 unique checks passed
+across code convention, workflow fixes, hub, footprints, foundation measurements,
+dynamic prices, geometry, Output and migration-027 verification. Local PostgreSQL
+covered complete data repair, idempotency, collision/ambiguity rollback and
+unrelated Alembic heads. The exact 10,234 x 600 x 250 mm segment displays 1.54 m3.
+Python compilation and git diff --check passed. No production operation, permanent
+schema change or full regression was performed.

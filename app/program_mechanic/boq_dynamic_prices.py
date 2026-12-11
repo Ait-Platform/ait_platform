@@ -7,12 +7,12 @@ UNIT_IDS = {'Each':'UNIT-001','m':'UNIT-002','m\u00b2':'UNIT-003','m\u00b3':'UNI
             'Hour':'UNIT-005','Hours':'UNIT-006','Days':'UNIT-007','kg':'UNIT-008','t':'UNIT-009',
             'Loads':'UNIT-010','Sum':'UNIT-011','Item':'UNIT-012','Bags':'UNIT-013','Litres':'UNIT-014'}
 
-def activity_price_options(options, activity_code, category=None):
+def activity_price_options(options, activity_code, category=None, linked_sources=()):
     """Scope already shop-owned choices; unassigned rows belong only to their own code."""
     return sorted((item for item in options
-                   if (item.get('parent_activity_code') == activity_code
+                   if (item.get('source_key') and item['source_key'] in linked_sources) or ((item.get('parent_activity_code') == activity_code
                        or (not item.get('parent_activity_code') and item.get('code') == activity_code))
-                   and (category is None or item.get('trade',item.get('category')) == category)),
+                   and (category is None or item.get('trade',item.get('category')) == category))),
                   key=lambda item: (item.get('description','').casefold(),item.get('unit','').casefold()))
 
 

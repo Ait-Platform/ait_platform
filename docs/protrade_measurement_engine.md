@@ -313,3 +313,14 @@ the target component's canonical definition without recoding the original row.
 Unclassified saved legacy codes remain unchanged. Focused verification passed
 80/80 checks; the final affected allocation/workspace suite passed 3/3. No schema
 change, production operation or full regression was performed.
+
+
+## Three workflow corrections ? 11 December 2026
+
+Contextual Block, Level and Component workspaces contain name editing; the
+Register has no separate Edit links. Activity codes open their scoped saved-segment
+register directly, with applicable columns, Save and Close; missing footprints
+are reported inline. See AGENT.md for the permanent seven-prefix convention and
+fixed FND-001 through FND-006 sequence, and [the code repair procedure](protrade_boq_code_convention.md)
+for the guarded data-only correction of existing generic codes. No schema changes
+or additional component calculations; production repair remains unexecuted.

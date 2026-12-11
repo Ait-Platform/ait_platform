@@ -1,0 +1,7 @@
+{% if workspace_node %}
+<form class="flex flex-wrap items-end gap-2" method="POST" action="{{ url_for('mechanic_bp.project_boq_node_update',project_id=state.project.id,node_id=workspace_node.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="workspace_tab" value="{{ 'footprint' if workspace_node.node_type=='level' else 'geometry' }}">
+  <label class="flex-1 text-sm">{{ workspace_node.node_type|title }} name<input name="name" value="{{ workspace_node.name }}" maxlength="160" required autofocus class="pboq-input block w-full rounded px-3 py-2"></label>
+  <button class="rounded border border-slate-300 bg-white px-3 py-2 text-sm">Save Name</button>
+</form>
+{% endif %}

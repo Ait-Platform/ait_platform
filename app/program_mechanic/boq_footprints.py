@@ -10,12 +10,13 @@ from .boq_geometry import load_geometry, schema_ready
 from .boq_measurement_engine import footprint_references, segment_activity_profile, SEGMENT_PROFILES, validate_data
 
 
-def footprint_context(session, pid, uid, state, node_id, selected_id=None):
+def footprint_context(session, pid, uid, state, node_id, selected_id=None, activity_id=None):
     level=state['nodes_by_id'].get(node_id)
     if not level or level['node_type']!='level':abort(404)
     ready=schema_ready(session)
     records=[r for r in load_geometry(session,pid,uid).values() if r['node_id']==node_id and 'footprint' in r['data']] if ready else []
-    selected=next((r for r in records if str(r['id'])==str(selected_id)),None) if selected_id else next(iter(records),None)
+    matches=[r for r in records if str(activity_id) in r['data']['footprint'].get('activities',{})] if activity_id else []
+    selected=next((r for r in records if str(r['id'])==str(selected_id)),None) if selected_id else matches[0] if len(matches)==1 else next(iter(records),None)
     if selected_id and not selected:abort(404)
     components=[dict(c) for c in state['components'] if c.get('parent_id')==node_id]
     choices=[]
@@ -47,6 +48,8 @@ def register_footprint_routes(bp):
             records=load_geometry(db.session,project_id,uid)
             old=records.get(gid)
             if gid and (not old or old['node_id']!=node_id or 'footprint' not in old['data']):abort(404)
+            activity_register=request.form.get('activity_register')=='1'
+            if activity_register and not old:abort(409,description='Capture the Level footprint first.')
             if not gid and any(r['node_id']==node_id and 'footprint' in r['data'] for r in records.values()):
                 abort(409,description='This level already has a footprint. Reload before saving.')
             labels=request.form.get('footprint_labels','')
@@ -54,6 +57,8 @@ def register_footprint_routes(bp):
             data=deepcopy(old['data']) if old else dict(sections=[],measurement_type='general')
             footprint=deepcopy(data.get('footprint',{}))
             known={s['reference']:s for s in footprint.get('retired_segments',[])+footprint.get('segments',[])}
+            if activity_register and refs!=[s['reference'] for s in footprint['segments']]:
+                abort(400,description='Edit footprint labels from the Level.')
             submitted=json.loads(request.form.get('segments','[]'))
             if not isinstance(submitted,list) or len(submitted)>100:raise ValueError('Invalid segments.')
             incoming={s.get('reference'):s for s in submitted if isinstance(s,dict)}
@@ -62,13 +67,22 @@ def register_footprint_routes(bp):
             segments=[]
             for ref in refs:
                 row=deepcopy(known.get(ref,dict(id=str(uuid.uuid4()),reference=ref)))
-                for field in ('length_mm','x_mm','y_mm'):row[field]=incoming[ref].get(field,'')
+                if not activity_register:
+                    for field in ('length_mm','x_mm','y_mm'):row[field]=incoming[ref].get(field,'')
                 segments.append(row)
             footprint.update(labels=''.join(points) if all(len(p)==1 for p in points) else ', '.join(points),segments=segments,
                 retired_segments=[s for ref,s in known.items() if ref not in refs])
             activities=footprint.setdefault('activities',{})
             submitted_activities=json.loads(request.form.get('activities','{}'))
             if not isinstance(submitted_activities,dict) or len(submitted_activities)>500:raise ValueError('Invalid activity measurements.')
+            if activity_register:
+                selected_aid=request.form.get('selected_activity','')
+                if not selected_aid.isdigit() or set(submitted_activities)-{selected_aid}:
+                    abort(400,description='Save measurements for the selected activity only.')
+                selected=db.session.execute(text('''SELECT a.component_id FROM protrade_project_activity a
+                    JOIN protrade_project_node n ON n.id=a.component_id AND n.project_id=a.project_id AND n.user_id=a.user_id
+                    WHERE a.id=:aid AND a.project_id=:pid AND a.user_id=:uid AND n.parent_id=:nid'''),dict(aid=int(selected_aid),pid=project_id,uid=uid,nid=node_id)).scalar()
+                if selected is None or str(selected)!=request.form.get('selected_component'):abort(404)
             for aid,dimensions in submitted_activities.items():
                 if not str(aid).isdigit() or not isinstance(dimensions,dict):raise ValueError('Invalid activity dimensions.')
                 owned=db.session.execute(text('''SELECT a.id,a.component_id,a.activity_name,a.unit,n.name,n.component_category
@@ -106,5 +120,5 @@ def register_footprint_routes(bp):
             db.session.rollback()
             abort(400,description=str(exc))
         flash('Footprint and segment measurements saved.','success')
-        return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,tab='footprint',measurement_node_id=node_id,geometry_id=gid,
+        return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,tab='activity_measure' if activity_register else 'footprint',measurement_node_id=node_id if not activity_register else None,geometry_id=gid,
             component_id=request.form.get('selected_component') or None,activity_id=request.form.get('selected_activity') or None))

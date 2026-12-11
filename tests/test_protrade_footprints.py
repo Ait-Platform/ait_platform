@@ -134,6 +134,15 @@ class FootprintPersistenceTests(unittest.TestCase):
                 saved=ns['load_geometry'](conn,21,1)[gid];self.assertEqual([s['id'] for s in saved['data']['footprint']['segments']],ids)
                 self.assertEqual(saved['segment_activities']['quantities']['activity_61']['gross'],Decimal('.6'))
                 self.assertEqual(saved['data']['cost_quantities']['201'],'activity_61')
+                locked=dict(values,revision=saved['revision'],activity_register='1',selected_component='41',selected_activity='61',
+                    activities=json.dumps({'61':{s['reference']:dict(width_mm='600',thickness_mm='200') for s in segments}}))
+                forged=deepcopy(segments);forged[0]['length_mm']='99999';locked['segments']=json.dumps(forged)
+                response=client.post(path,data=locked);self.assertEqual(response.status_code,302);self.assertIn('tab=activity_measure',response.headers['Location'])
+                saved=ns['load_geometry'](conn,21,1)[gid]
+                self.assertEqual(saved['data']['footprint']['segments'][0]['length_mm'],'2000')
+                self.assertEqual(saved['segment_activities']['quantities']['activity_61']['gross'],Decimal('.72'))
+                self.assertEqual(saved['segment_activities']['quantities']['activity_62']['gross'],Decimal('4.8'))
+                self.assertEqual(client.post(path,data=dict(locked,revision=saved['revision'],activities=json.dumps({'62':{}}))).status_code,400)
                 for patch in (dict(node_id=52),dict(activities=json.dumps({'65':{}})),dict(activities=json.dumps({'71':{}}))):
                     self.assertEqual(client.post(path,data=dict(values,revision=saved['revision'],**patch)).status_code,404)
                 self.assertEqual(client.post('/mechanic/project-boq/23/footprint/save',data=values).status_code,404)

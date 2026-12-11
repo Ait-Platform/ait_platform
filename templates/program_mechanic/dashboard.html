@@ -242,14 +242,14 @@
               <td class="p-3 text-slate-700 break-words whitespace-normal">{{ row.contact or '—' }}</td>
               <td class="p-3 text-slate-700 break-words whitespace-normal">
                 {{ row.service or '—' }}
-                {% if row.shop is defined and row.shop.trade == 'boq' %}
-                <div class="mt-2">
-                  <a href="{{ url_for('mechanic_bp.project_boq_hub', shop_id=row.shop.id) }}" class="inline-flex rounded-lg bg-slate-800 px-3 py-2 font-semibold text-white">Open BOQ</a>
-                </div>
-                {% endif %}
+
               </td>
               <td class="shop-actions p-3 text-right">
+                {% if row.shop is defined and row.shop.trade == 'boq' %}
+                <a href="{{ url_for('mechanic_bp.project_boq_hub', shop_id=row.shop.id) }}" class="inline-flex rounded-lg bg-slate-800 px-3 py-2 font-semibold text-white">Open BOQ</a>
+                {% else %}
                 <a href="{{ url_for('mechanic_bp.catalog_manage', shop_id=row.shop.id) }}" class="inline-flex rounded-lg border border-amber-300 bg-yellow-50 px-3 py-2 font-semibold text-slate-900">Price List</a>
+                {% endif %}
                 <a href="{{ url_for('mechanic_bp.shop_debtor_register', shop_id=row.shop.id) }}" class="inline-flex rounded-lg bg-slate-800 px-3 py-2 font-semibold text-white">Debtor Register</a>
               </td>
             </tr>

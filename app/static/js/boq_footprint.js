@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   const form=document.getElementById('boq-footprint-form');if(!form)return;
+  const activityRegister=Boolean(form.elements.activity_register);
   const data=JSON.parse(document.getElementById('boq-footprint-data').textContent),saved=data.record?.data.footprint || {};
   const labels=form.elements.footprint_labels,component=document.getElementById('boq-footprint-component'),activity=document.getElementById('boq-footprint-activity');
   const table=document.getElementById('boq-footprint-segments'),directions=document.getElementById('boq-footprint-directions');
@@ -36,10 +37,12 @@
   function numberCell(row,value,field,ref,write,signed=false){
     const cell=document.createElement('td'),input=document.createElement('input');input.type='number';input.step='any';if(!signed)input.min='0';
     input.value=value ?? '';input.dataset.field=field;input.dataset.segment=ref;input.setAttribute('aria-label',ref+' '+field.replaceAll('_',' '));format(input);
+    if(activityRegister && (field==='length_mm' || signed))input.readOnly=true;
     input.addEventListener('input',()=>{rawNumbers.delete(input);write(input.value);updateTotals();});input.addEventListener('blur',()=>format(input));cell.append(input);row.append(cell);
   }
   function render(){
     const p=profile(),chosen=selected(),group=data.components.find(c=>String(c.id)===component.value);
+    if(activityRegister){table.hidden=!chosen?.profile;form.querySelector('button[type=submit]').hidden=!chosen?.profile;}
     note.textContent=!data.components.length ? 'Add the Component and Activity in the Register.':group && !group.activities.length ? 'Select activities for this component in the Register.':chosen && !chosen.profile ? 'Use Item Costing for this activity.':'';
     table.tHead.replaceChildren();const header=table.tHead.insertRow();['Segment',...p.labels,p.result].forEach(label=>text('th',label,header));
     table.tBodies[0].replaceChildren();directions.tBodies[0].replaceChildren();
@@ -75,9 +78,10 @@
     if(!valid){event.preventDefault();labels.reportValidity();return;}
     const chosen=selected();if(chosen?.profile)changed.add(String(chosen.id));
     const entries={};for(const aid of changed){entries[aid]={};for(const s of segments)entries[aid][s.reference]=drafts[aid]?.[s.reference] || {};}
-    form.elements.segments.value=JSON.stringify(segments.map(s=>({reference:s.reference,length_mm:s.length_mm || '',x_mm:s.x_mm || '',y_mm:s.y_mm || ''})));
+    form.elements.segments.value=JSON.stringify(segments.map(s=>({reference:s.reference,length_mm:s.length_mm ?? '',x_mm:s.x_mm ?? '',y_mm:s.y_mm ?? ''})));
     form.elements.activities.value=JSON.stringify(entries);form.elements.selected_component.value=component.value;form.elements.selected_activity.value=activity.value;
   });
   document.getElementById('boq-footprint-record')?.addEventListener('change',event=>{const url=new URL(location.href);url.searchParams.set('geometry_id',event.target.value);location.href=url.href;});
   if(labels.value)generate();else render();
+  if(activityRegister)table.querySelector('input:not([readonly])')?.focus();
 })();

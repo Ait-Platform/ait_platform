@@ -5755,3 +5755,65 @@ of segment identities, stale/duplicate/foreign-scope rejection, unchanged old
 geometry and exact activity-to-cost bindings. Python compilation and git diff
 --check passed. Existing migration files, execution wrapper and PostgreSQL scripts
 are unchanged. No additional component, production operation or full regression.
+
+
+## ProTrade BOQ Five Workflow Fixes - 11 December 2026
+
+For BOQ shops the dashboard Action cell now contains Open BOQ and Debtor Register;
+Open BOQ replaces Price List and is absent from the Service cell. Other shops retain
+Price List and Debtor Register. Do not remove Unified Price List access from its
+existing activity-management/costing paths or change non-BOQ shop behaviour.
+
+The Register has no repeated Measurements links. Block and Component names open
+contextual measurements; Level names open their footprints. Separate Edit actions
+retain name/category editing. Keep activity codes on the component row, with
+Activity and Cost side by side in the Action cell. Multiple activity codes remain
+on that component row with correctly paired actions and preserved activity IDs.
+The component total remains aggregated; Grand Total remains the whole project.
+
+Clicking an activity code opens its activity_measure workspace, not the reference
+modal. Resolve the owned component/activity and parent Level server-side. Use saved
+footprint segments and the selected activity's applicable measurement columns;
+prefer its uniquely saved footprint if multiple records exist. Hide component/
+activity selectors and footprint-setup controls in this activity-specific view.
+Lengths and directional dimensions come from the saved Level footprint and cannot
+be overwritten by an activity save. Save accepts dimensions for that selected
+activity only and returns to that activity's register. Quantities remain ready for
+existing Item Costing through the activity_ID binding. Close restores the Register
+and stored filter/scroll context. If no Level footprint exists, direct the user to
+capture it; retain existing component/manual measurement paths without inventing
+quantities or developing additional component calculations.
+
+New, previously unsaved template activity definitions receive shop-scoped component
+codes such as FND-001 (Foundation / Footings), EWK-001, COL-001, BM-001 and SLB-001.
+Use the existing Unified Price List as the permanent definition/reservation store;
+no second catalogue, code table or migration. Serialise allocation with the owned
+shop lock before the component lock. Scan existing shop codes/activities for the
+next sequence, materialise once, and reuse the definition/source for repeated adds.
+Retain its row even if a BOQ activity is deleted so a permanent code is not recycled.
+Existing persisted Price List codes and previously registered legacy template codes
+remain established and unchanged; never recode existing activities, price items,
+cost sources, footprint activity IDs or issued snapshots. Initial costing keeps the
+canonical owned source and current rates. New captures retain independent units and
+existing Price List update behaviour.
+
+Scope is only these five workflow fixes. Migration 027/schema/verification and
+production scripts are unchanged. No production operation or full regression is
+authorised/performed. Existing calculations, manual costing, records, shop isolation
+and measurement infrastructure remain preserved.
+
+
+An existing generated component definition selected for a different component type
+resolves that target component's canonical code; its original Price List row and
+all earlier associations remain unchanged. Reuse an existing target definition
+rather than issuing a duplicate. Unclassified legacy saved codes remain established.
+
+Focused verification: 80/80 unique BOQ checks passed across workflow fixes, footprint,
+hub, geometry, foundation take-off, dynamic prices, Output and migration-027
+verification. The final affected allocation/workspace suite also passed 3/3 after
+checking cross-component definition reuse. Coverage includes dashboard placement,
+contextual names/no Measurements links, component-row codes and paired actions,
+activity-specific saved-segment capture, read-only shared dimensions, activity-only
+save/Costing availability, code reservations/reuse/non-recycling, established
+codes/rates/source preservation and shop isolation. Python compilation and git
+diff --check passed. No schema changes, production operation or full regression.

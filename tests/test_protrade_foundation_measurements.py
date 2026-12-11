@@ -167,7 +167,7 @@ class FoundationWorkflowTests(DirectShopBoqTests):
                 page.goto('http://boq.test/register');self.assertEqual(page.locator('#project-boq-nav a').all_text_contents()[0].strip(),'Project Setup')
                 self.assertNotIn('Geometry',page.locator('#project-boq-nav').inner_text())
                 page.locator('#boq-show-block').select_option('31')
-                link=page.locator('tr[data-component-id="41"] td:nth-child(3) a',has_text='Measurements')
+                link=page.locator('tr[data-component-id="41"] td:nth-child(3) a')
                 url=link.get_attribute('href');self.assertIn('measurement_node_id=41',url)
                 page.route('**/mechanic/project-boq?*',lambda route:route.fulfill(body=self.client.get(route.request.url.replace('http://boq.test','')).get_data(as_text=True),content_type='text/html'))
                 link.click();self.assertEqual(page.locator('#boq-register-table').count(),0)

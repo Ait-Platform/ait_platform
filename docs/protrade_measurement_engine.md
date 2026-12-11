@@ -279,3 +279,37 @@ Footprint verification result: 77/77 unique focused checks passed, including the
 new footprint suite plus existing hub/geometry/foundation/pricing/Output and 027
 verification checks. Compilation and diff checks passed. Existing migration 027
 and production scripts are unchanged; no new schema migration is required.
+
+
+## Register activity entry and permanent codes - 11 December 2026
+
+The BOQ dashboard's Action cell shows Open BOQ beside Debtor Register; ordinary
+shops retain Price List. The Service cell no longer contains Open BOQ.
+
+Use clickable Block/Level/Component names for measurements. Repeated Measurements
+links are removed. Edit remains separate. Each component row displays its activity
+codes and paired Activity | Cost actions; additional activities do not create a
+second set of component/context rows. Component/project totals remain unchanged.
+
+An activity code opens the selected activity's measurement register directly.
+It reuses the owned Level footprint and applicable dimension columns. The selected
+component/activity and footprint setup are fixed in this view; segment lengths are
+read-only. Save persists only that activity's dimensions, preserves shared lengths,
+X/Y and other activity sizes, and makes calculated quantities available to Costing.
+Close restores the Register. Missing footprints must be captured at Level first;
+unsupported/manual activities retain their existing paths.
+
+New unsaved template definitions are materialised with component-prefixed codes
+in the existing Unified Price List. Foundation / Footings uses FND-001, FND-002,
+etc. Allocation is shop-scoped, reserves codes permanently in that same store,
+reuses an existing definition and locks shop before component. It does not replace
+codes on saved definitions or activities; earlier BOQ-STD/BUILD-STD/custom codes
+and all ID/source associations remain intact. Deleting an activity does not recycle
+its reserved code. No schema migration or duplicate catalogue is introduced.
+
+
+If a generated definition is selected under a different component, reuse or create
+the target component's canonical definition without recoding the original row.
+Unclassified saved legacy codes remain unchanged. Focused verification passed
+80/80 checks; the final affected allocation/workspace suite passed 3/3. No schema
+change, production operation or full regression was performed.

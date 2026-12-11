@@ -28,6 +28,7 @@ from sqlalchemy import text
 
 from app.extensions import db
 from app.program_mechanic.boq_geometry import context as geometry_context, bind_cost, register_routes as register_geometry_routes
+from app.program_mechanic.boq_activity_codes import materialise_component_activity
 from app.program_mechanic.boq_footprints import footprint_context, register_footprint_routes
 from app.program_mechanic.boq_dynamic_prices import capture_price, UNIT_IDS, activity_price_options
 from app.program_mechanic.project_boq import (
@@ -67,7 +68,7 @@ from app.program_mechanic.pt_pricing import (
     resolve_pt_local_currency,
 )
 
-PROJECT_HUB_TABS = frozenset({"footprint", "geometry", "activity_cost", "boq_register", "row_components", "row_activity", "project_setup", "project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
+PROJECT_HUB_TABS = frozenset({"activity_measure", "footprint", "geometry", "activity_cost", "boq_register", "row_components", "row_activity", "project_setup", "project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
 STRUCTURE_SUBTABS = frozenset({"project_info", "add_block", "add_level", "add_component", "register"})
 
 
@@ -297,6 +298,12 @@ def register_project_boq_routes(bp) -> None:
                                     if int(a["id"]) == activity_id), None) if state and selected_component else None
             if scoped_activity is None:
                 abort(404)
+        activity_measure_level = None
+        if active_tab == "activity_measure":
+            if scoped_activity is None or selected_component is None:abort(404)
+            parent = state['nodes_by_id'].get(selected_component.get('parent_id'))
+            if parent and parent['node_type']=='level':activity_measure_level=parent['id']
+        activity_register = active_tab == 'activity_measure'
         price_catalogue = load_shop_activity_catalogue(uid, selected_shop_id, session=db.session) if state and selected_shop_id else []
         activity_totals = {}
         for costs in (state.get("cost_items_by_component", {}).values() if state else []):
@@ -382,6 +389,8 @@ def register_project_boq_routes(bp) -> None:
             state=view_state, scoped_activity=scoped_activity,
             price_catalogue=price_catalogue, activity_total_display=activity_total_display,
             active_tab=active_tab,
+            activity_register=activity_register,activity_measure_level=activity_measure_level,
+            **(footprint_context(db.session,state['project']['id'],uid,state,activity_measure_level,request.args.get('geometry_id'),activity_id=activity_id) if activity_register and activity_measure_level else {}),
             active_sub=active_sub,
             selected_component=view_component,
             suggested_activities=suggested_activities,
@@ -876,15 +885,21 @@ def register_project_boq_routes(bp) -> None:
         choices = [item for group in groups if group["category"] == category for item in group["items"] if item["code"] == code]
         if len(choices) != 1:
             abort(400, description="Select an activity from this shop's Unified Price List. Add custom definitions through Price List.")
-        item = choices[0]
+        item = dict(choices[0],category=category)
         unit = (request.form.get("activity_unit") or item["unit"]).strip()
         allowed_units = {u for group in groups for u in group["units"]}
         if unit not in allowed_units:
             abort(400, description="Select a valid unit.")
+        if shop_id:
+            if not db.session.execute(text('SELECT id FROM mech_shops WHERE id=:sid AND user_id=:uid FOR UPDATE'),dict(sid=shop_id,uid=uid)).scalar():abort(404)
         # Lock the owned component to serialise duplicate adds across tabs.
         locked = db.session.execute(text("SELECT id FROM protrade_project_node WHERE id=:cid AND project_id=:pid AND user_id=:uid FOR UPDATE"),dict(cid=component_id,pid=project_id,uid=uid)).scalar()
         if locked is None:
             abort(404)
+        try:
+            item = materialise_component_activity(db.session,uid,shop_id,project_id,component_id,item)
+        except ValueError as exc:abort(400,description=str(exc))
+        code=item['code']
         existing = db.session.execute(text("SELECT activity_code, category FROM protrade_project_activity WHERE project_id=:pid AND component_id=:cid AND user_id=:uid"),dict(pid=project_id,cid=component_id,uid=uid)).all()
         if any(r[0] == DIRECT_COMPONENT_LUMPSUM_CODE for r in existing):
             abort(409, description="Remove the component lump sum before adding activities to prevent double-counting.")

@@ -36,7 +36,7 @@ class DirectShopBoqTests(unittest.TestCase):
         self.compute = Mock(side_effect=lambda pid, uid, **kw: self.state(pid))
         import runpy
         dynamic=runpy.run_path(str(ROOT/'app/program_mechanic/boq_dynamic_prices.py'))
-        self.ns = dict(geometry_context=lambda *a,**k:dict(geometry_ready=False),bind_cost=lambda *a,**k:None,activity_price_options=dynamic['activity_price_options'],UNIT_IDS=dynamic['UNIT_IDS'],capture_price=lambda *a,**k:dict(source_key='boq:5',code='BUILD-STD-001-001'),Optional=Optional, request=request, session=session, abort=abort, url_for=url_for,
+        self.ns = dict(materialise_component_activity=lambda *a:a[-1],geometry_context=lambda *a,**k:dict(geometry_ready=False),bind_cost=lambda *a,**k:None,activity_price_options=dynamic['activity_price_options'],UNIT_IDS=dynamic['UNIT_IDS'],capture_price=lambda *a,**k:dict(source_key='boq:5',code='BUILD-STD-001-001'),Optional=Optional, request=request, session=session, abort=abort, url_for=url_for,
             render_template=render_template, current_user=SimpleNamespace(id=1),
             db=SimpleNamespace(session=self.db), text=text, redirect=redirect, flash=flash, _user_shops=lambda uid:self.shops,
             list_user_businesses=lambda *a,**k:[], _standard_boq_url=lambda *a:'/debtors',
@@ -51,7 +51,7 @@ class DirectShopBoqTests(unittest.TestCase):
             _pboq_signer=lambda:SimpleNamespace(dumps=lambda value:'signed'),
             secrets=SimpleNamespace(token_hex=lambda n:'nonce'),
             Decimal=Decimal, fmt_money=lambda value:format(value,',.2f'),
-            PROJECT_HUB_TABS={'geometry','activity_cost','boq_register','row_components','row_activity','project_setup','project_info','structure','measurements','activities','costing','summary','output'},
+            PROJECT_HUB_TABS={'activity_measure','footprint','geometry','activity_cost','boq_register','row_components','row_activity','project_setup','project_info','structure','measurements','activities','costing','summary','output'},
             STRUCTURE_SUBTABS={'project_info','add_block','add_level','add_component','register'},
             COMPONENT_CATEGORIES=ast.literal_eval(next(n.value for n in ast.parse((ROOT/'app/program_mechanic/project_boq_catalog.py').read_text(encoding='utf-8')).body if isinstance(n, ast.AnnAssign) and n.target.id=='COMPONENT_CATEGORIES')), PROJECT_BOQ_UNITS=[], QUANTITY_MODE_CHOICES=[],
             REPORT_TYPES=[], SCOPE_TYPES=[], PRESENTATION_MODES=[])
@@ -151,7 +151,7 @@ class DirectShopBoqTests(unittest.TestCase):
             try:
                 page=browser.new_page();page.set_content(content)
                 page.add_style_tag(content='.block { display:block; }')
-                page.get_by_role('button',name='Block A',exact=True).click()
+                page.get_by_role('button',name='Edit Block Block A',exact=True).click()
                 self.assertEqual(page.locator('#boq-modal-name').input_value(),'Block A')
                 self.assertEqual(page.locator('#boq-node-modal-title').inner_text(),'Edit Block')
                 self.assertEqual(page.locator('#boq-node-modal input:not([type=hidden]):visible, #boq-node-modal select:visible').count(),1)
@@ -238,13 +238,13 @@ class DirectShopBoqTests(unittest.TestCase):
                 page.get_by_role('button',name='Save',exact=True).click();page.wait_for_load_state()
                 page.locator('tr[data-add-parent="51"] button[data-kind="component"]').click();page.locator('#boq-modal-choice').select_option('foundation')
                 page.get_by_role('button',name='Save',exact=True).click();page.wait_for_load_state()
-                component=page.get_by_role('button',name='Foundation / Footings',exact=True)
+                component=page.get_by_role('button',name='Edit Component Foundation / Footings',exact=True)
                 self.assertTrue(component.is_visible());component.click()
                 page.locator('#boq-modal-choice').select_option('custom');page.locator('#boq-modal-custom').fill('Custom Earthworks')
                 page.get_by_role('button',name='Save',exact=True).click();page.wait_for_load_state()
-                self.assertTrue(page.get_by_role('button',name='Custom Earthworks',exact=True).is_visible())
+                self.assertTrue(page.get_by_role('link',name='Custom Earthworks',exact=True).is_visible())
                 self.assertFalse(page.locator('#boq-node-modal').is_visible())
-                self.assertEqual(page.get_by_role('button',name='Block Alpha',exact=True).count(),1)
+                self.assertEqual(page.get_by_role('link',name='Block Alpha',exact=True).count(),1)
                 self.assertEqual(page.get_by_role('link',name='LGF',exact=True).count(),1)
                 self.assertIn('parent_id=51',page.get_by_role('link',name='Activity',exact=True).get_attribute('href'))
                 self.assertEqual(state['nodes_by_id'][52]['component_category'],'foundation')
@@ -337,15 +337,15 @@ class DirectShopBoqTests(unittest.TestCase):
         self.compute.side_effect=lambda *a,**kw:state
         tree=html.fromstring(self.client.get('/mechanic/project-boq?shop_id=11').data)
         self.assertEqual(tree.xpath('//*[@id="boq-register-table"]/thead/tr/th/text()'),['Block','Level','Component','Activities','Action','Total'])
-        self.assertEqual(len(tree.xpath('//button[normalize-space()="Block A"]')),1)
+        self.assertEqual(len(tree.xpath('//a[normalize-space()="Block A"]')),1)
         self.assertEqual(len(tree.xpath('//a[normalize-space()="LGF"]')),1)
         self.assertEqual(len(tree.xpath('//a[normalize-space()="GF"]')),1)
         rows=tree.xpath('//tr[@data-component-id]')
-        self.assertEqual([r.xpath('./td[3]/button/text()')[0] for r in rows],['Earthworks','Foundations','Masonry'])
+        self.assertEqual([r.xpath('./td[3]/a/text()')[0] for r in rows],['Earthworks','Foundations','Masonry'])
         self.assertEqual([r.xpath('./td[6]/text()')[0] for r in rows],['R100.00','R200.00','R50.00'])
         self.assertEqual(tree.get_element_by_id('boq-grand-total').text,'R350.00')
         for row,ident,parent in zip(rows,(41,42,43),(32,32,33)):
-            href=row.xpath('./td[4]/a/@href')[0]
+            href=row.xpath('./td[5]//a/@href')[0]
             self.assertIn(f'component_id={ident}',href);self.assertIn(f'parent_id={parent}',href);self.assertIn('shop_id=11',href)
         self.assertTrue(tree.xpath('//tr[@data-add-parent="0"]'))
         self.assertEqual(self.client.get('/mechanic/project-boq?shop_id=11&tab=row_activity&parent_id=33&component_id=41').status_code,404)
@@ -431,12 +431,10 @@ class DirectShopBoqTests(unittest.TestCase):
                 page.set_content(register.get_data(as_text=True))
                 component_names=page.locator('#boq-modal-choice option').all_text_contents()[1:-1]
                 self.assertEqual(component_names,sorted(component_names,key=str.casefold))
-                page.get_by_role('button',name='OLD-CODE',exact=True).click()
-                self.assertTrue(page.locator('#boq-activity-reference').is_visible())
-                self.assertEqual(page.locator('#boq-reference-rows tr[aria-selected=true] td').first.inner_text(),'OLD-CODE')
-                self.assertIn('BUILD-STD-001',page.locator('#boq-reference-rows').inner_text())
-                reference_names=page.locator('#boq-reference-rows tr td:nth-child(2)').all_text_contents()
-                self.assertEqual(reference_names,sorted(reference_names,key=str.casefold))
+                code=page.get_by_role('link',name='OLD-CODE',exact=True)
+                self.assertIn('tab=activity_measure',code.get_attribute('href'))
+                self.assertIn('activity_id=61',code.get_attribute('href'))
+                self.assertFalse(page.locator('#boq-activity-reference').is_visible())
                 self.assertTrue(page.get_by_role('link',name='Cost',exact=True).is_visible())
             finally:browser.close()
 
@@ -515,7 +513,7 @@ class DirectShopBoqTests(unittest.TestCase):
         self.assertIn('activity_id=61',tree.get_element_by_id('boq-add-item-form').get('data-save-url'))
         self.assertEqual(len(state['cost_items_by_component'][41]),2)
         register=html.fromstring(self.client.get(tree.xpath('//a[normalize-space()="Close"]')[0].get('href')).data)
-        self.assertEqual(register.xpath('//tr[@data-activity-id]/td[6]/text()'),['R10.00','R20.00'])
+        self.assertEqual(register.xpath('//tr[@data-component-id]/td[6]/text()'),['R30.00'])
         self.assertEqual(self.client.get('/mechanic/project-boq?shop_id=11&tab=activity_cost&component_id=41&activity_id=999').status_code,404)
         self.assertEqual(self.client.get('/mechanic/project-boq?shop_id=12&project_id=21&tab=activity_cost&component_id=41&activity_id=61').status_code,404)
 
@@ -898,7 +896,7 @@ class DirectShopBoqTests(unittest.TestCase):
                 state['summaries']['project_total_cost_display']='60.00'
                 self.compute.side_effect=lambda *a,**k:state
                 register=html.fromstring(self.client.get('/mechanic/project-boq?shop_id=11').data)
-                self.assertEqual(register.xpath('//tr[@data-activity-id]/td[6]/text()'),['R60.00'])
+                self.assertEqual(register.xpath('//tr[@data-component-id]/td[6]/text()'),['R60.00'])
                 self.assertEqual(register.get_element_by_id('boq-grand-total').text,'R60.00')
 
                 self.assertEqual(prices,before)

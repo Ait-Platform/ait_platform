@@ -1,28 +1,34 @@
 <section id="workspace-footprint" class="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-4">
-  <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold">{{ footprint_heading }} &mdash; Footprint</h2><a class="rounded border border-slate-300 bg-white px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id) }}">Close</a></div>
+  <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold">{% if activity_register %}{{ scoped_activity.activity_code }} / {{ scoped_activity.activity_name }}{% else %}{{ footprint_heading }} &mdash; Footprint{% endif %}</h2><a class="rounded border border-slate-300 bg-white px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id) }}">Close</a></div>
   {% if not footprint_ready %}<p>Measurements are not yet available. Manual costing remains available.</p>{% else %}
+  {% if activity_register and not footprint_record %}
+  <p>Capture the Level footprint first.</p><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='footprint',measurement_node_id=footprint_level.id) }}">{{ footprint_heading }}</a>
+  {% else %}
   <form id="boq-footprint-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_footprint_save',project_id=pid) }}" class="space-y-4" data-component="{{ request.args.get('component_id','') }}" data-activity="{{ request.args.get('activity_id','') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="node_id" value="{{ footprint_level.id }}">
     <input type="hidden" name="geometry_id" value="{{ footprint_record.id if footprint_record else '' }}"><input type="hidden" name="revision" value="{{ footprint_record.revision if footprint_record else '' }}">
     <input type="hidden" name="segments"><input type="hidden" name="activities"><input type="hidden" name="selected_component"><input type="hidden" name="selected_activity">
+    {% if activity_register %}<input type="hidden" name="activity_register" value="1"><p>{{ footprint_heading }} / {{ selected_component.name }}</p>{% endif %}
     {% if footprint_records|length>1 %}<label>Footprint<select id="boq-footprint-record">{% for record in footprint_records %}<option value="{{ record.id }}" {% if footprint_record.id==record.id %}selected{% endif %}>{{ record.label }}</option>{% endfor %}</select></label>{% endif %}
-    <label class="block max-w-md">Footprint labels<input name="footprint_labels" maxlength="400" placeholder="ABCDE" value="{{ footprint_record.data.footprint.labels if footprint_record else '' }}" required autofocus autocomplete="off"></label>
+    <label class="block max-w-md" {% if activity_register %}hidden{% endif %}>Footprint labels<input name="footprint_labels" maxlength="400" placeholder="ABCDE" value="{{ footprint_record.data.footprint.labels if footprint_record else '' }}" required {% if not activity_register %}autofocus{% endif %} autocomplete="off"></label>
     <p id="boq-footprint-error" class="text-sm text-rose-800" role="alert"></p>
-    <div class="footprint-selectors">
+    <div class="footprint-selectors" {% if activity_register %}hidden{% endif %}>
       <label>Component<select id="boq-footprint-component"><option value="">Select Component</option>{% for component in footprint_components %}<option value="{{ component.id }}">{{ component.name }}</option>{% endfor %}</select></label>
       <label>Activity<select id="boq-footprint-activity"><option value="">Select Activity</option></select></label>
     </div>
     <p id="boq-footprint-activity-note" class="text-sm text-slate-700"></p>
     <table id="boq-footprint-segments" class="w-full text-sm"><thead></thead><tbody></tbody><tfoot></tfoot></table>
-    <details><summary>Directional X/Y dimensions (mm)</summary><table id="boq-footprint-directions" class="w-full text-sm"><thead><tr><th>Segment</th><th>X (mm)</th><th>Y (mm)</th></tr></thead><tbody></tbody></table></details>
+    <details {% if activity_register %}hidden{% endif %}><summary>Directional X/Y dimensions (mm)</summary><table id="boq-footprint-directions" class="w-full text-sm"><thead><tr><th>Segment</th><th>X (mm)</th><th>Y (mm)</th></tr></thead><tbody></tbody></table></details>
     <button type="submit" class="rounded bg-slate-800 px-4 py-2 text-white">Save</button>
   </form>
   <script id="boq-footprint-data" type="application/json">{{ dict(record=footprint_record,components=footprint_components,profiles=footprint_profiles)|tojson }}</script>
   <script src="{{ url_for('static',filename='js/boq_footprint.js') }}"></script>
   {% endif %}
+  {% endif %}
 </section>
 <style>
 #workspace-footprint{min-width:0;overflow-wrap:anywhere}#workspace-footprint label{min-width:0}
+#workspace-footprint [hidden]{display:none!important}
 #workspace-footprint input:not([type=hidden]),#workspace-footprint select{display:block;box-sizing:border-box;width:100%;min-width:0;border:1px solid #94a3b8;border-radius:.3rem;padding:.4rem;background:white}
 #workspace-footprint table{table-layout:fixed;border-collapse:collapse;text-align:right}#workspace-footprint td,#workspace-footprint th{padding:.35rem;overflow-wrap:anywhere;border-bottom:1px solid #cbd5e1}#workspace-footprint th:first-child,#workspace-footprint td:first-child{text-align:left;width:14%}
 #workspace-footprint input[aria-invalid=true]{border:2px solid #d97706;background:#fffbeb}

@@ -217,3 +217,65 @@ Verification for this refinement: 71/71 unique focused checks passed across
 The final affected save/navigation suites passed 15/15 after the saved-layout
 return refinement. Compilation and diff checks passed. No full regression or
 production migration was run; migration 027 artefacts remain unchanged.
+
+
+## Level footprints and activity segment capture - 11 December 2026
+
+Click a Level name, for example **Block A / LGF**, to open its footprint. The
+existing Edit action remains available. Enter **ABCDE** to generate **AB, BC, CD,
+DE and EA** automatically. Enter shared lengths in mm, then select an existing
+Component and Activity assigned to that Level. Save retains the footprint and the
+activity dimensions; Close restores the Register context. On mobile the same rows
+become labelled segment cards so capture does not require horizontal scrolling.
+
+Foundation / Footings -> Concrete Strip Foundations displays:
+
+| Segment | Length (mm) | Width (mm) | Thickness (mm) | Volume (m3) |
+| --- | ---: | ---: | ---: | ---: |
+| AB, BC, CD, DE, EA | shared | activity-specific | activity-specific | automatic |
+| Total | | | | automatic |
+
+Row volume is L x W x T / 1e9. Other supported foundation segment activities adapt
+columns by their dimensional unit: volume/depth, surface/width or linear length.
+No new component calculator or structural assumptions are introduced. Column-base
+point quantities, formwork contact-face schedules and manual/hire units retain
+their existing paths. Missing or zero required dimensions are highlighted; an
+incomplete row leaves the activity total incomplete rather than displaying a
+misleading partial quotation quantity.
+
+Widths/thicknesses/depths stay independent by actual Activity ID. Shared lengths
+are read directly from the Level's segment records. Switching Activity retains
+unsaved drafts. Save uses authoritative Activity ownership, unit and profile from
+the existing database, not client-provided identities or formulas. Existing Item
+Costing can use the exact captured activity quantity; another activity cannot bind
+it. Shared length changes recalculate dependent activity totals without updating
+prices or duplicating measurements.
+
+Directional X/Y dimensions are optional signed mm values under a collapsed section.
+They are retained exactly for later area/closure calculations; labels alone imply
+neither orientation nor a closed geometric polygon. This stage does not derive
+length from X/Y, calculate footprint area/FAR, verify geometric closure or detect
+spatial overlaps. Existing FAR and inheritance mechanisms are preserved.
+
+Storage remains the migration-027 geometry JSON: footprint.labels,
+footprint.segments and footprint.activities. No schema change is required. New
+footprints get permanent segment IDs. Changed labels archive removed segments;
+restoring a reference restores its ID and activity dimensions. Old measurements
+and unknown JSON fields remain intact. The existing cost link and server-managed
+cost_quantities map hold per-item quantity selection; the new key is activity_ID.
+Project locking and optimistic revisions prevent duplicate/stale saves. A legacy
+geometry edit cannot overwrite a footprint; edit it through its Level.
+
+Focused checks cover label/closing-segment generation, precision and signed X/Y,
+missing dimensions, independent activity profiles, shared-length recalculation,
+local PostgreSQL save/reload, changed-label restoration, duplicate/stale requests,
+foreign level/shop/activity rejection, preservation of old geometry and costing,
+activity-specific links, level navigation, responsive tables and save payloads.
+No production connection/migration or full regression is part of this work.
+Further component development stays deferred until this workflow is tested.
+
+
+Footprint verification result: 77/77 unique focused checks passed, including the
+new footprint suite plus existing hub/geometry/foundation/pricing/Output and 027
+verification checks. Compilation and diff checks passed. Existing migration 027
+and production scripts are unchanged; no new schema migration is required.

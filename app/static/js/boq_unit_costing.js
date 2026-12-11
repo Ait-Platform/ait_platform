@@ -146,9 +146,13 @@
     const geometryOptions=JSON.parse(document.getElementById('boq-geometry-options')?.textContent || '[]');
     const metricForUnit=()=>({'m':'linear','m\u00b2':'area','m\u00b3':'volume'})[unit.value];
     let manualMeasurementChoice=false,autoMeasurement=false,measureSignature='';
+    const quantitiesFor=g=>({...g?.foundation?.quantities,...Object.fromEntries(Object.entries(g?.segment_activities?.quantities || {}).filter(([,q])=>String(q.activity_id)===String(context.id)))});
     const compatible=(key,q)=>q.unit===unit.value || q.unit==='kg' && unit.value==='t';
     function suggestedQuantity(){
       if(/\b(hire|tlb|bobcat|plant rental)\b/.test(description.value.toLowerCase()))return '';
+      if(/blinding/.test(description.value.toLowerCase()))return '';
+      const captured='activity_'+context.id;
+      if(geometryOptions.some(g=>quantitiesFor(g)[captured]))return captured;
       if(/blinding/.test(description.value.toLowerCase()))return ''; // Separate layer dimensions have not been captured.
       const purpose=name=>/column bases?/.test(name) ? 'base':/trench|strip foot/.test(name) ? 'trench':'';
       const scope=purpose(description.value.toLowerCase()) || purpose((context.name || '').toLowerCase());
@@ -166,7 +170,7 @@
       const control=capture.querySelector('#boq-capture-measurements');if(!control)return;
       const source=field('geometry_id'),selector=field('geometry_quantity'),signature=description.value+'|'+unit.value;
       if(signature!==measureSignature){manualMeasurementChoice=false;measureSignature=signature;}
-      const available=geometryOptions.filter(g=>metricForUnit() || Object.entries(g.foundation?.quantities || {}).some(([key,q])=>compatible(key,q)));
+      const available=geometryOptions.filter(g=>metricForUnit() || Object.entries(quantitiesFor(g)).some(([key,q])=>compatible(key,q)));
       const previous=source.value;
       [...source.options].slice(1).forEach(o=>o.remove());
       available.forEach(g=>source.add(new Option(g.label,String(g.id))));
@@ -174,22 +178,22 @@
       source.value=previous;
       const suggested=suggestedQuantity();
       if(!editing && !manualMeasurementChoice){
-        const matches=available.filter(g=>g.foundation?.quantities?.[suggested] && compatible(suggested,g.foundation.quantities[suggested]));
+        const matches=available.filter(g=>quantitiesFor(g)[suggested] && compatible(suggested,quantitiesFor(g)[suggested]));
         if(matches.length===1){source.value=String(matches[0].id);selector.dataset.autoQuantity=suggested;autoMeasurement=true;}else if(autoMeasurement){source.value='';autoMeasurement=false;}
       }
       if(!editing && /\b(hire|tlb|bobcat)\b/.test(description.value.toLowerCase())){source.value='';autoMeasurement=false;}
       const g=geometryOptions.find(g=>String(g.id)===source.value),oldKey=selector.dataset.autoQuantity || selector.value;
       selector.replaceChildren();if(metricForUnit())selector.add(new Option('Measured geometry',''));
-      Object.entries(g?.foundation?.quantities || {}).filter(([key,q])=>compatible(key,q)).forEach(([key,q])=>selector.add(new Option(q.label,key)));
+      Object.entries(quantitiesFor(g)).filter(([key,q])=>compatible(key,q)).forEach(([key,q])=>selector.add(new Option(q.label,key)));
       if([...selector.options].some(o=>o.value===oldKey))selector.value=oldKey;
       delete selector.dataset.autoQuantity;
-      selector.closest('label').hidden=!g?.foundation?.quantities;
+      selector.closest('label').hidden=!Object.keys(quantitiesFor(g)).length;
       control.hidden=!available.length || (!metricForUnit() && !suggested && !editing?.geometry_id) || /\b(hire|tlb|bobcat)\b/.test(description.value.toLowerCase());
       if(source.value)control.open=true;
     }
     function selectedMeasurement(){
       const g=geometryOptions.find(g=>String(g.id)===field('geometry_id')?.value);if(!g)return null;
-      const key=field('geometry_quantity')?.value,q=key ? g.foundation?.quantities[key] : null;
+      const key=field('geometry_quantity')?.value,q=key ? quantitiesFor(g)[key] : null;
       const metric=metricForUnit(),factor=q?.unit==='kg' && unit.value==='t' ? .001:1;
       const get=basis=>{const value=q ? (compatible(key,q) ? q[basis]:null):metric ? g[basis][metric]:null;return value==null ? null:Number(value)*factor;};
       return {quantity:get(field('geometry_basis').value),overlap:get('overlap'),warnings:q ? q.warnings:g.warnings};

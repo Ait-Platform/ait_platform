@@ -26,7 +26,8 @@
       <label>Quantity<select name="geometry_quantity"><option value="">Measured geometry</option></select></label>
       <label>Basis<select name="geometry_basis"><option value="gross">Gross</option><option value="net">Net</option></select></label>
     </div><p data-geometry-warning class="text-sm text-amber-900"></p>
-    <a class="underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='geometry',measurement_node_id=selected_component.id) }}">Capture measurements</a>
+    {% set parent_node=state.nodes_by_id.get(selected_component.parent_id) %}
+    <a class="underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='footprint' if parent_node and parent_node.node_type=='level' else 'geometry',measurement_node_id=parent_node.id if parent_node and parent_node.node_type=='level' else selected_component.id,component_id=selected_component.id,activity_id=scoped_activity.id) }}">Capture measurements</a>
   </details>
   <script id="boq-geometry-options" type="application/json">{{ geometry_options|tojson }}</script>
   {% endif %}

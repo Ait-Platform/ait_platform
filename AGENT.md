@@ -5682,3 +5682,76 @@ binding preservation, stale/foreign-scope rejection, filter restoration and mobi
 width. Python compilation and git diff --check passed. No full regression or
 production verification/execution was performed. Migration 027 DDL, source hashes,
 execution wrapper and PostgreSQL scripts have not changed.
+
+
+## ProTrade Level Footprint and Segment Register - 11 December 2026
+
+Click the Level name (for example Block A / LGF) to open its footprint workspace.
+Keep the separate Edit Level action and existing contextual Measurements access.
+There is one workspace open; Close restores the BOQ Register and its saved filter/
+scroll context. No new main-menu entry is introduced. Reuse the Level's existing
+assigned Component and Activity records; do not create another construction or
+price catalogue. The footprint screen does not add component records implicitly.
+
+Footprint labels ABCDE generate AB, BC, CD, DE and EA, including the closing edge.
+Use distinct labels; comma/space-separated labels such as A1, B1, C1 are supported.
+Persist shared segment lengths in mm once at Level scope. Each segment retains a
+permanent internal ID; readable references are displayed. Changing labels retains
+removed segments and their measurements in the existing JSON for safe restoration;
+unchanged or restored references retain their IDs and dimensions. Do not silently
+delete old activity dimensions or recode existing geometry.
+
+Use migration 027's existing protrade_boq_geometry JSON footprint object. Its
+segments hold length_mm and signed optional x_mm/y_mm. Its activities map uses
+existing activity IDs, server-verified component ownership and applicable dimension
+profiles; activity dimensions refer to permanent segment IDs and contain widths/
+thicknesses/depths, never copies of the shared length. Keep cost_quantities and
+unknown saved JSON intact. Save is transactional with the existing optimistic
+revision; project locking prevents duplicate new footprints from stale tabs.
+Legacy geometry capture rejects editing a footprint and directs it to its Level,
+so segment lengths cannot acquire a second source of truth. Existing non-footprint
+measurements remain unchanged and accessible.
+
+For Foundation / Footings -> Concrete Strip Foundations, display Segment, Length
+(mm), Width (mm), Thickness (mm), Volume (m3), and Total. Calculate each row as
+length x width x thickness / 1e9 with Decimal precision on the server. Supported
+foundation trench/volume activities use Depth; surface activities use Width/Area;
+linear activities use Length. Only adapt segment columns within this workflow.
+Column bases, formwork face schedules, hire/manual units and other construction
+components are not newly developed by this task; retain their existing Item
+Costing/measurement paths. Do not assume dimensions or engineering specifications.
+
+Switching activities retains their independent captured widths/thicknesses/depths
+and immediately reuses current shared lengths. Preserve unsaved activity drafts
+until Save. Highlight absent/zero required dimensions and leave the affected row
+and overall activity total incomplete; do not price a partial subtotal. Numerical
+displays use two decimals while raw capture precision is retained. Directional
+X/Y dimensions allow signs and remain separately captured for later footprint
+area/closure work. No area, orientation, right angles, vector length or closure is
+inferred from labels or scalar lengths. No new spatial overlap calculation.
+
+Existing Item Costing can select the exact captured activity quantity from the
+Level footprint, with gross as default. Validate the activity/component identity
+as well as project/user/shop ownership and compatible units when binding. A shared
+length edit recalculates dependent captured activity quantities and their linked
+BOQ totals through the existing engine; rates, Unified Price List and Output paths
+remain intact. An item's activity cannot borrow another activity's captured sizes.
+No historical rate locking or new catalogue is added.
+
+Scope is restricted to this footprint/segment workflow. Migration 027, its SQL,
+identity/source guards, other records, inheritance and FAR infrastructure are
+preserved. No schema migration or production operation is required or authorised.
+Full regression remains deferred. Test this workflow before adding more components.
+See docs/protrade_measurement_engine.md for capture semantics and limitations.
+
+
+Focused verification for the footprint workflow: 77/77 unique checks passed across
+footprints, direct BOQ hub, shared geometry, existing foundation take-off, dynamic
+prices, Output and migration-027 verification (scripts/run_regression.py --files).
+The new checks cover closing-segment generation, exact Decimal volumes, missing
+sizes, signed X/Y and precision-preserving save, activity switching, responsive
+capture, live shared-length updates, local PostgreSQL save/reload, archive/restore
+of segment identities, stale/duplicate/foreign-scope rejection, unchanged old
+geometry and exact activity-to-cost bindings. Python compilation and git diff
+--check passed. Existing migration files, execution wrapper and PostgreSQL scripts
+are unchanged. No additional component, production operation or full regression.

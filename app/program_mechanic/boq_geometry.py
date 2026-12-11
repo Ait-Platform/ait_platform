@@ -31,7 +31,9 @@ def apply_links(session, pid, uid, costs):
             record = geometry.get(link['geometry_id'])
             metric = UNIT_METRIC.get(cost['unit'])
             key=record['data'].get('cost_quantities',{}).get(str(cost['id'])) if record else None
-            takeoff=record.get('foundation',{}).get('quantities',{}).get(key) if record and key else None
+            takeoff=(record.get('segment_activities',{}).get('quantities',{}).get(key) or record.get('foundation',{}).get('quantities',{}).get(key)) if record and key else None
+            if takeoff and takeoff.get('activity_id') is not None and takeoff['activity_id']!=cost.get('activity_id'):
+                takeoff=None
             compatible=takeoff and (takeoff['unit']==cost['unit'] or takeoff['unit']=='kg' and cost['unit']=='t')
             factor=Decimal('0.001') if compatible and cost['unit']=='t' else Decimal(1)
             def quantity(basis):
@@ -62,7 +64,7 @@ def context(session, pid, uid, component_id=None, workspace_node_id=None):
         return json.loads(json.dumps(dict(record,node_name=next((n['name'] for n in nodes if n['id']==record['node_id']),'')), default=str))
     workspace=next((n for n in nodes if n['id']==workspace_node_id),None)
     return dict(geometry_ready=ready, geometry_nodes=nodes,
-                geometry_records=[serial(r) for r in records.values() if workspace_node_id is None or r['node_id']==workspace_node_id],
+                geometry_records=[serial(r) for r in records.values() if 'footprint' not in r['data'] and (workspace_node_id is None or r['node_id']==workspace_node_id)],
                 geometry_inheritance_options=[serial(r) for r in records.values() if workspace_node_id is None or r['node_id']!=workspace_node_id],
                 geometry_options=[serial(r) for r in records.values() if r['node_id'] in allowed],
                 geometry_component_scope=COMPONENT_SCOPE,geometry_node=workspace)
@@ -91,7 +93,11 @@ def bind_cost(session, pid, uid, cid, item_id, form):
     if record is None:
         abort(400, description='Geometry must belong to this component, its level or block.')
     if key:
-        takeoff=record.get('foundation',{}).get('quantities',{}).get(key)
+        takeoff=record.get('segment_activities',{}).get('quantities',{}).get(key) or record.get('foundation',{}).get('quantities',{}).get(key)
+        if takeoff and takeoff.get('activity_id') is not None:
+            aid=session.execute(text('SELECT activity_id FROM protrade_project_cost_item WHERE id=:iid AND project_id=:pid AND user_id=:uid AND component_id=:cid'),dict(iid=item_id,pid=pid,uid=uid,cid=cid)).scalar()
+            if aid!=takeoff['activity_id'] or cid!=takeoff.get('component_id'):
+                abort(400,description='Select measurements for this activity.')
         if not takeoff or not (owned==takeoff['unit'] or takeoff['unit']=='kg' and owned=='t'):
             abort(400,description='Select a measurement quantity compatible with the item unit.')
     # Quantity selection fits the existing owned JSON record; migration 027 is unchanged.
@@ -130,6 +136,8 @@ def register_routes(bp):
             old = records.get(gid)
             if gid and not old:
                 abort(404)
+            if 'footprint' in data or old and 'footprint' in old['data']:
+                abort(409,description='Edit this footprint from its Level.')
             data.pop('cost_quantities',None)
             if old and 'cost_quantities' in old['data']:
                 data['cost_quantities']=old['data']['cost_quantities']

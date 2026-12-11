@@ -17,7 +17,7 @@
 </table>
 <script type="application/json" id="boq-specifications">{{ saved_specifications|default([])|tojson }}</script>
 <script type="application/json" id="boq-price-descriptions">{{ price_list_options|tojson }}</script>
-<script type="application/json" id="boq-spec-context">{{ dict(category=scoped_activity.category, code=scoped_activity.activity_code, name=scoped_activity.activity_name)|tojson }}</script>
+<script type="application/json" id="boq-spec-context">{{ dict(id=scoped_activity.id,category=scoped_activity.category, code=scoped_activity.activity_code, name=scoped_activity.activity_name)|tojson }}</script>
 <script type="application/json" id="boq-unit-measurements">[
 {% for m in comp_meas %}{"id":{{ m.id }},"quantity":{{ m.quantity_dec|string|tojson }},"linear":{{ m.linear_m|string|tojson }},"area":{{ m.area_m2|string|tojson }},"volume":{{ m.volume_m3|string|tojson }},"width":{{ m.width_dec|string|tojson }},"height":{{ m.height_dec|string|tojson }}}{% if not loop.last %},{% endif %}{% endfor %}
 ]</script>

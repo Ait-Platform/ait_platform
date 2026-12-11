@@ -97,7 +97,7 @@
       </nav>
 
       {% set permanent_register = true %}
-      {% if active_tab not in ('row_activity', 'activity_cost', 'geometry', 'project_setup', 'output') %}
+      {% if active_tab not in ('row_activity', 'activity_cost', 'geometry', 'footprint', 'project_setup', 'output') %}
       {% include 'program_mechanic/project_boq/_boq_register.html' %}
       {% endif %}
       {% if active_tab == 'project_setup' %}
@@ -111,6 +111,8 @@
         {% include 'program_mechanic/project_boq/_activity_cost.html' %}
       {% elif active_tab == 'geometry' %}
         {% include 'program_mechanic/project_boq/_geometry.html' %}
+      {% elif active_tab == 'footprint' %}
+        {% include 'program_mechanic/project_boq/_footprint.html' %}
       {% elif active_tab == 'output' %}
         {% include 'program_mechanic/project_boq/_tab_output.html' %}
       {% endif %}

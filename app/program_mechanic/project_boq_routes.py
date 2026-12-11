@@ -28,6 +28,7 @@ from sqlalchemy import text
 
 from app.extensions import db
 from app.program_mechanic.boq_geometry import context as geometry_context, bind_cost, register_routes as register_geometry_routes
+from app.program_mechanic.boq_footprints import footprint_context, register_footprint_routes
 from app.program_mechanic.boq_dynamic_prices import capture_price, UNIT_IDS, activity_price_options
 from app.program_mechanic.project_boq import (
     DIRECT_COMPONENT_LUMPSUM_CODE,
@@ -66,7 +67,7 @@ from app.program_mechanic.pt_pricing import (
     resolve_pt_local_currency,
 )
 
-PROJECT_HUB_TABS = frozenset({"geometry", "activity_cost", "boq_register", "row_components", "row_activity", "project_setup", "project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
+PROJECT_HUB_TABS = frozenset({"footprint", "geometry", "activity_cost", "boq_register", "row_components", "row_activity", "project_setup", "project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
 STRUCTURE_SUBTABS = frozenset({"project_info", "add_block", "add_level", "add_component", "register"})
 
 
@@ -150,6 +151,7 @@ def _activity_scope(project_id, component_id, activity_id):
 
 def register_project_boq_routes(bp) -> None:
     register_geometry_routes(bp)
+    register_footprint_routes(bp)
     # ------------------------------------------------------------------
     # Main Project BOQ Hub (clean hub; at most ONE working area open)
     # ------------------------------------------------------------------
@@ -259,8 +261,10 @@ def register_project_boq_routes(bp) -> None:
         measurement_node_id = _int_arg("measurement_node_id")
         if request.args.get("measurement_node_id") and (measurement_node_id is None or not state or measurement_node_id not in state["nodes_by_id"]):
             abort(404)
-        if active_tab == "geometry" and measurement_node_id is None:
+        if active_tab in ("geometry","footprint") and measurement_node_id is None:
             return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=selected_shop_id))
+        if active_tab=='footprint' and state['nodes_by_id'][measurement_node_id]['node_type']!='level':
+            abort(404)
 
         selected_component = None
         component_id = _int_arg("component_id")
@@ -386,6 +390,7 @@ def register_project_boq_routes(bp) -> None:
             edit_items=edit_items,
             geometry_default_type="foundations" if measurement_node_id and state["nodes_by_id"][measurement_node_id].get("component_category")=="foundation" else None,
             **(geometry_context(db.session,state["project"]["id"],uid,selected_component["id"] if selected_component else None,workspace_node_id=measurement_node_id) if state else {}),
+            **(footprint_context(db.session,state['project']['id'],uid,state,measurement_node_id,request.args.get('geometry_id')) if active_tab=='footprint' else {}),
             unit_identifiers=UNIT_IDS,
             saved_specifications=[s for s in load_shop_boq_specifications(uid, selected_shop_id, session=db.session) if s["activity_code"] == scoped_activity["activity_code"] and s["category"] == scoped_activity["category"]] if scoped_activity else [],
             report_preview=report_preview,

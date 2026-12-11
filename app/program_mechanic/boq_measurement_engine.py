@@ -1,6 +1,7 @@
 """Shared millimetre geometry. No structural specifications or rates are inferred."""
 from decimal import Decimal, InvalidOperation
 from copy import deepcopy
+import re
 
 METRICS = ('linear', 'area', 'volume')
 UNIT_METRIC = {'m': 'linear', 'm²': 'area', 'm³': 'volume'}
@@ -19,6 +20,89 @@ COMPONENT_SCOPE = {
 }
 # Extensions receive resolved geometry and explicit specifications; no engineering defaults.
 COMPONENT_CALCULATORS = {}
+SEGMENT_PROFILES = {
+    'strip_concrete': dict(unit='m³',fields=('length_mm','width_mm','thickness_mm'),labels=('Length (mm)','Width (mm)','Thickness (mm)'),result='Volume (m³)'),
+    'volume_depth': dict(unit='m³',fields=('length_mm','width_mm','depth_mm'),labels=('Length (mm)','Width (mm)','Depth (mm)'),result='Volume (m³)'),
+    'area': dict(unit='m²',fields=('length_mm','width_mm'),labels=('Length (mm)','Width (mm)'),result='Area (m²)'),
+    'linear': dict(unit='m',fields=('length_mm',),labels=('Length (mm)',),result='Length (m)'),
+}
+
+
+def footprint_references(labels):
+    if not isinstance(labels,str) or len(labels)>400:
+        raise ValueError('Enter footprint point labels, for example ABCDE.')
+    text=labels.strip().upper()
+    points=re.split(r'[\s,;]+',text) if re.search(r'[\s,;]',text) else list(text)
+    if not 3<=len(points)<=100 or len(set(points))!=len(points) or any(not re.fullmatch(r'[A-Z][A-Z0-9]{0,7}',p) for p in points):
+        raise ValueError('Use 3 to 100 distinct point labels, without repeating the first point.')
+    refs=[points[i]+points[(i+1)%len(points)] for i in range(len(points))]
+    if len(set(refs))!=len(refs):
+        raise ValueError('These point labels produce ambiguous segment references.')
+    return points,refs
+
+
+def segment_activity_profile(component,activity):
+    category=component.get('component_category') or ''
+    name=(component.get('name') or '').lower()
+    if category!='foundation' and 'foundation' not in name and 'footing' not in name:
+        return None
+    title=(activity.get('activity_name') or '').lower()
+    if re.search(r'\b(column|bases?)\b',title):
+        return None  # Point bases are not perimeter segments.
+    unit=activity.get('unit')
+    if re.search(r'formwork|shutter',title):return None  # Faces/contact heights remain in the existing foundation calculator.
+    if unit=='m³':return 'strip_concrete' if 'concrete' in title else 'volume_depth'
+    return {'m²':'area','m':'linear'}.get(unit)
+
+
+def evaluate_footprint(footprint):
+    """Shared segment lengths, signed direction capture and activity-owned dimensions."""
+    if not isinstance(footprint,dict):raise ValueError('Invalid footprint.')
+    points,refs=footprint_references(footprint.get('labels',''))
+    segments=footprint.get('segments',[])
+    if not isinstance(segments,list) or [s.get('reference') for s in segments if isinstance(s,dict)]!=refs:
+        raise ValueError('Footprint segments must follow the point labels and include the closing segment.')
+    ids=[s.get('id') for s in segments]
+    if any(not isinstance(key,str) or not key or len(key)>80 for key in ids) or len(set(ids))!=len(ids):
+        raise ValueError('Footprint segments need permanent distinct identities.')
+    lengths={}
+    for s in segments:
+        lengths[s['id']]=number(s.get('length_mm'))
+        for key in ('x_mm','y_mm'):
+            raw=s.get(key)
+            if raw not in ('',None):
+                try:value=Decimal(str(raw))
+                except InvalidOperation as exc:raise ValueError('Enter valid signed X/Y dimensions.') from exc
+                if not value.is_finite() or abs(value)>Decimal('1e12'):
+                    raise ValueError('Enter finite signed X/Y dimensions within 1e12 mm.')
+    activities=footprint.get('activities',{})
+    if not isinstance(activities,dict) or len(activities)>500:raise ValueError('Invalid activity measurements.')
+    quantities={}
+    for aid,activity in activities.items():
+        if not str(aid).isdigit() or not isinstance(activity,dict) or activity.get('profile') not in SEGMENT_PROFILES:
+            raise ValueError('Invalid segment activity.')
+        profile=SEGMENT_PROFILES[activity['profile']]
+        dims=activity.get('dimensions',{})
+        if not isinstance(dims,dict):raise ValueError('Invalid segment dimensions.')
+        rows=[]
+        for segment in segments:
+            dimensions=dims.get(segment['id'],{})
+            if not isinstance(dimensions,dict):raise ValueError('Invalid segment dimensions.')
+            for field in ('width_mm','thickness_mm','depth_mm'):number(dimensions.get(field))
+            values={field:lengths[segment['id']] if field=='length_mm' else number(dimensions.get(field)) for field in profile['fields']}
+            missing=[field for field,value in values.items() if value is None or value<=0]
+            quantity=None
+            if not missing:
+                quantity=Decimal(1)
+                for value in values.values():quantity*=value/1000
+            rows.append(dict(reference=segment['reference'],id=segment['id'],quantity=quantity,missing=missing,**values))
+        complete=all(row['quantity'] is not None for row in rows)
+        total=sum((row['quantity'] for row in rows),Decimal(0)) if complete else None
+        quantities['activity_'+str(aid)]=dict(label=activity.get('name','Activity'),unit=profile['unit'],activity_id=int(aid),
+            component_id=activity.get('component_id'),profile=activity['profile'],rows=rows,gross=total,
+            overlap=None,deductions=None,net=None,warnings=[row['reference']+': enter '+', '.join(k.replace('_',' ') for k in row['missing']) for row in rows if row['missing']])
+    total_length=sum(lengths.values(),Decimal(0))/1000 if all(v is not None and v>0 for v in lengths.values()) else None
+    return dict(points=points,references=refs,quantities=quantities,total_length=total_length)
 
 
 def register_component_calculator(component, calculator, required_specifications=()):
@@ -58,6 +142,7 @@ def validate_data(data):
         raise ValueError('Use at most 200 sections per structural element.')
     if data.get('measurement_type','general') not in ('general','foundations'):
         raise ValueError('Select a supported measurement type.')
+    if 'footprint' in data:evaluate_footprint(data['footprint'])
     ids = set()
     for section in data.get('sections', []):
         if not isinstance(section, dict):
@@ -237,7 +322,10 @@ def evaluate_geometry(records):
         heights.update({k: v for k, v in data.get('heights', {}).items() if v not in ('', None)})
         warnings = [w for w in parent['warnings'] if w.startswith('Modification target is missing:')] if parent else []
         invalid_modification = parent.get('invalid_modification', False) if parent else False
-        for patch in data.get('sections', []):
+        patches=data.get('sections', [])
+        if 'footprint' in data:
+            patches=[dict(id=s['id'],reference=s['reference'],length_mm=s.get('length_mm'),shape='line') for s in data['footprint']['segments']]
+        for patch in patches:
             patch = deepcopy(patch)
             if patch.get('operation') == 'modify':
                 target = patch.get('target')
@@ -296,6 +384,7 @@ def evaluate_geometry(records):
                       warnings=list(dict.fromkeys(warnings)))
         result['measurement_type']=data.get('measurement_type',parent.get('measurement_type','general') if parent else 'general')
         result['foundation']=calculate_foundations(result) if result['measurement_type']=='foundations' else {}
+        result['segment_activities']=evaluate_footprint(data['footprint']) if 'footprint' in data else {}
         results[key] = result
         visiting.remove(key)
         return result

@@ -1,9 +1,10 @@
 {% macro node_button(label, kind, node=none, parent=0) -%}
+{% if node and kind=='level' %}<a class="text-blue-800 underline font-semibold" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='footprint',measurement_node_id=node.id) }}">{{ label }}</a>{% endif %}
 <button type="button" class="text-blue-800 underline font-semibold text-left" onclick="openBoqNodeModal(this)"
  data-kind="{{ kind }}" data-parent="{{ parent }}" data-name="{{ node.name if node else '' }}"
  data-category="{{ node.component_category or '' if node else '' }}"
  data-edit="{{ '1' if node else '0' }}"
- data-url="{{ url_for('mechanic_bp.project_boq_node_update', project_id=state.project.id, node_id=node.id) if node else url_for('mechanic_bp.project_boq_node_add', project_id=state.project.id) }}">{{ label }}</button>
+ data-url="{{ url_for('mechanic_bp.project_boq_node_update', project_id=state.project.id, node_id=node.id) if node else url_for('mechanic_bp.project_boq_node_add', project_id=state.project.id) }}" {% if node and kind=='level' %}aria-label="Edit Level {{ label }}"{% endif %}>{{ 'Edit' if node and kind=='level' else label }}</button>
 {% if node %}<a class="block text-xs text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='geometry',measurement_node_id=node.id) }}">Measurements</a>{% endif %}
 {%- endmacro %}
 <section id="boq-permanent-register" class="rounded-xl border border-slate-200 bg-white boq-register-wrap">

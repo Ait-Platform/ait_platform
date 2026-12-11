@@ -20,12 +20,13 @@
     <label data-add-rate>Rate<input name="rate" type="number" min="0" step="any" required></label>
   </div>
   {% if geometry_ready %}
-  <details class="mt-3"><summary>Reuse geometry measurements</summary>
+  <details class="mt-3" id="boq-capture-measurements" hidden><summary>Measurements</summary>
     <div class="boq-item-inputs">
-      <label>Geometry<select name="geometry_id"><option value="">Manual / existing calculation</option>{% for g in geometry_options %}<option value="{{ g.id }}">{{ g.label }} — {{ g.structural_id }}</option>{% endfor %}</select></label>
-      <label>Quantity basis<select name="geometry_basis"><option value="gross">Gross (quotation default)</option><option value="net">Net (explicit deduction)</option></select></label>
+      <label>Measured layout<select name="geometry_id"><option value="">Manual quantity</option>{% for g in geometry_options %}<option value="{{ g.id }}">{{ g.label }}</option>{% endfor %}</select></label>
+      <label>Quantity<select name="geometry_quantity"><option value="">Measured geometry</option></select></label>
+      <label>Basis<select name="geometry_basis"><option value="gross">Gross</option><option value="net">Net</option></select></label>
     </div><p data-geometry-warning class="text-sm text-amber-900"></p>
-    <a class="underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,tab='geometry') }}">Geometry &amp; Measurements Register</a>
+    <a class="underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='geometry',measurement_node_id=selected_component.id) }}">Capture measurements</a>
   </details>
   <script id="boq-geometry-options" type="application/json">{{ geometry_options|tojson }}</script>
   {% endif %}

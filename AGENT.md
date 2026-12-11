@@ -5610,3 +5610,75 @@ failure; preflight must verify it. See docs/protrade_geometry_027_verification_f
 for the precise comparison, test evidence and execution instructions. Complete
 Render SQL: docs/protrade_geometry_027_render.sql. Separate verification SQL:
 docs/protrade_geometry_027_verify.sql. Production execution remains with the user.
+
+
+## ProTrade Contextual Measurements and Foundation Take-off - 11 December 2026
+
+The current workflow supersedes the earlier main-menu Geometry & Measurements
+entry. Keep only Project Setup and Output on the main BOQ menu. Access Measurements
+from the relevant Block, Level or Component. Hide the BOQ Register whenever a
+workspace opens; Close restores it, retaining the block filter and scroll context
+in project-scoped session storage. Invalid/foreign measurement-node context is
+rejected. Context-free old measurement links return to the Register.
+
+Keep technical geometry/section IDs internal and permanent. Display editable
+references such as AB, BC, CD, EA and B1, including inherited-section selections.
+Show results first and keep inheritance, height references, FAR classifications,
+exclusions and section operations under contextual options. Preserve unknown saved
+JSON fields and existing measurements; do not recreate records to simplify the UI.
+
+Foundation / Footings is the first enabled component take-off. Capture rectangular
+trench layout segments and column-base counts/dimensions in mm. Derive excavation,
+concrete, reinforcement, formwork and backfill only from sufficient explicit inputs.
+Concrete needs its own dimensions unless the user chooses the measured segment
+length. Reinforcement needs each bar group's count, length and specified kg/m;
+never invent a density, kg/m3 allowance, bar spacing, cover or lap/bend length.
+Formwork needs explicit formed length, height and faces. Backfill needs excavation,
+concrete and entered other displaced volume (including explicit zero if none).
+Bar counts and formed faces are whole numbers. Missing specifications/dimensions
+remain incomplete; negative residuals/net and inconsistent volumes are flagged.
+
+Keep Gross, Overlap, Deductions and Net separate. Gross is the quotation default;
+overlap sections are declared, not automatically detected/deducted. Net requires
+review and complete measurements. Gross backfill is the physical excavation less
+known displacement before declared overlap adjustments. Include separate trench
+and column-base quantities so one activity cannot automatically borrow the other's
+concrete/excavation/steel/formwork/backfill totals. The concise summary shows totals,
+with the trench/base breakdown expandable. FAR remains independent.
+
+Ordinary items such as TLB hire use the simple unit/quantity/rate form, hiding
+measurement controls. Applicable items may automatically use a unique compatible
+captured quantity; explicit item descriptions take precedence over the activity.
+Multiple layouts require selection, and ambiguous descriptions/blinding layers are
+not guessed. Keep manual override and existing manually entered items on edit.
+Existing advanced calculations remain available where applicable. Retain permanent
+Item Codes, the existing Unified Price List and unit-specific rate updates. Live
+measurement changes recalculate quantities/activity totals/Output without changing
+prices. Incomplete linked quantities never silently use a manual fallback.
+
+Migration 027 and its schema/identity/verifier guards remain unchanged. No new
+migration is required. Store per-item quantity choices in the existing geometry
+JSON cost_quantities map alongside the existing cost-link association/basis. This
+map is server managed; geometry capture cannot overwrite it. Changes increment
+the existing revision and stale saves fail. Preserve shop/project/user ownership,
+level inheritance, records, snapshots and existing Output.
+
+Automatic spatial overlap detection, coordinate closure/union and drawing import
+remain OUTSTANDING; measured sections and declared overlaps require review. More
+detailed foundation engineering and other components remain progressive against
+actual BOQs. Do not infer missing structural specifications. See
+docs/protrade_measurement_engine.md for formulas, scope and remaining work.
+Production has not been accessed or changed. Full regression remains deferred.
+
+
+Focused verification completed: 71/71 unique checks passed across BOQ direct hub,
+shared geometry, foundation measurements, dynamic prices, Output and migration 027
+verification. Final affected save/navigation suites passed 15/15 after ensuring
+Save reopens the saved layout/results. Coverage includes rectangular trench/base
+formulas, multiple bar groups, missing specifications, separate trench/base scope,
+manual override/hire simplicity, ambiguous sources, explicit overlap/net review,
+precision, inherited changes, live costing totals, kg/t conversion, reserved JSON
+binding preservation, stale/foreign-scope rejection, filter restoration and mobile
+width. Python compilation and git diff --check passed. No full regression or
+production verification/execution was performed. Migration 027 DDL, source hashes,
+execution wrapper and PostgreSQL scripts have not changed.

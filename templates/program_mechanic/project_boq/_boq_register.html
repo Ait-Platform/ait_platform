@@ -4,6 +4,7 @@
  data-category="{{ node.component_category or '' if node else '' }}"
  data-edit="{{ '1' if node else '0' }}"
  data-url="{{ url_for('mechanic_bp.project_boq_node_update', project_id=state.project.id, node_id=node.id) if node else url_for('mechanic_bp.project_boq_node_add', project_id=state.project.id) }}">{{ label }}</button>
+{% if node %}<a class="block text-xs text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='geometry',measurement_node_id=node.id) }}">Measurements</a>{% endif %}
 {%- endmacro %}
 <section id="boq-permanent-register" class="rounded-xl border border-slate-200 bg-white boq-register-wrap">
   <label class="block p-3 text-sm font-semibold">Show Block
@@ -54,4 +55,14 @@
 
 <style>#boq-register-table {table-layout:fixed;width:100%} #boq-register-table button {max-width:100%;overflow-wrap:anywhere} #boq-register-table th,#boq-register-table td {overflow-wrap:anywhere;padding:.5rem} #boq-register-table a {max-width:100%;white-space:normal;padding:.25rem} </style>
 
-<script>document.getElementById('boq-show-block').addEventListener('change',function(){document.querySelectorAll('#boq-register-table tbody tr[data-block-id]').forEach(row=>{row.hidden=Boolean(this.value && row.dataset.blockId!==this.value);});});</script>
+<script>
+(()=>{
+ const select=document.getElementById('boq-show-block'),key='boq-register-context-{{ state.project.id }}';
+ let context={};try{context=JSON.parse(sessionStorage.getItem(key)||'{}')}catch(e){}
+ if([...select.options].some(o=>o.value===context.block))select.value=context.block;
+ const filter=()=>document.querySelectorAll('#boq-register-table tbody tr[data-block-id]').forEach(row=>{row.hidden=Boolean(select.value && row.dataset.blockId!==select.value)});
+ filter();select.addEventListener('change',filter);
+ document.addEventListener('click',event=>{if(event.target.closest('a')){try{sessionStorage.setItem(key,JSON.stringify({block:select.value,scroll:window.scrollY}))}catch(e){}}});
+ if(Number.isFinite(context.scroll))requestAnimationFrame(()=>window.scrollTo(0,context.scroll));
+})();
+</script>

@@ -256,6 +256,12 @@ def register_project_boq_routes(bp) -> None:
                                            shop_id=selected_shop_id, session=db.session)
 
         register_rows = _boq_register_rows(state) if state else []
+        measurement_node_id = _int_arg("measurement_node_id")
+        if request.args.get("measurement_node_id") and (measurement_node_id is None or not state or measurement_node_id not in state["nodes_by_id"]):
+            abort(404)
+        if active_tab == "geometry" and measurement_node_id is None:
+            return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=selected_shop_id))
+
         selected_component = None
         component_id = _int_arg("component_id")
         if request.args.get("component_id") and component_id is None:
@@ -356,7 +362,7 @@ def register_project_boq_routes(bp) -> None:
                            incomplete_count=sum(bool(c.get("is_incomplete")) for c in costs))
             view_component = dict(selected_component, summary=summary)
             view_state = dict(state, cost_items_by_component={cid: costs})
-        edit_fields = ("geometry_id","geometry_basis","id","description","activity_name","unit","item_code","quantity_mode","measurement_id","manual_quantity","computed_qty","effective_rate","rate_mode","combined_rate","material_rate","labour_rate","allowance_factor","sides_count","extra_length_m","extra_width_m","extra_height_m","price_list_source","material_spec")
+        edit_fields = ("geometry_quantity_key","geometry_id","geometry_basis","id","description","activity_name","unit","item_code","quantity_mode","measurement_id","manual_quantity","computed_qty","effective_rate","rate_mode","combined_rate","material_rate","labour_rate","allowance_factor","sides_count","extra_length_m","extra_width_m","extra_height_m","price_list_source","material_spec")
         edit_items = [{key: str(c.get(key)) if isinstance(c.get(key),Decimal) else c.get(key) for key in edit_fields}
                       for c in (view_state.get("cost_items_by_component",{}).get(selected_component["id"],[]) if scoped_activity else [])]
 
@@ -378,7 +384,8 @@ def register_project_boq_routes(bp) -> None:
             full_catalogue=full_catalogue,
             price_list_options=price_list_options,
             edit_items=edit_items,
-            **(geometry_context(db.session,state["project"]["id"],uid,selected_component["id"] if selected_component else None) if state else {}),
+            geometry_default_type="foundations" if measurement_node_id and state["nodes_by_id"][measurement_node_id].get("component_category")=="foundation" else None,
+            **(geometry_context(db.session,state["project"]["id"],uid,selected_component["id"] if selected_component else None,workspace_node_id=measurement_node_id) if state else {}),
             unit_identifiers=UNIT_IDS,
             saved_specifications=[s for s in load_shop_boq_specifications(uid, selected_shop_id, session=db.session) if s["activity_code"] == scoped_activity["activity_code"] and s["category"] == scoped_activity["category"]] if scoped_activity else [],
             report_preview=report_preview,

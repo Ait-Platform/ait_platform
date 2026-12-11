@@ -144,12 +144,58 @@
       return quantities.length ? quantities.reduce((a,b)=>a+b,0) : null;
     }
     const geometryOptions=JSON.parse(document.getElementById('boq-geometry-options')?.textContent || '[]');
-    function geometryQuantity() {
-      const selected=geometryOptions.find(g=>String(g.id)===field('geometry_id')?.value);
-      const metric=({'m':'linear','m\u00b2':'area','m\u00b3':'volume'})[unit.value];
-      return selected && metric ? number(selected[field('geometry_basis').value][metric]) : null;
+    const metricForUnit=()=>({'m':'linear','m\u00b2':'area','m\u00b3':'volume'})[unit.value];
+    let manualMeasurementChoice=false,autoMeasurement=false,measureSignature='';
+    const compatible=(key,q)=>q.unit===unit.value || q.unit==='kg' && unit.value==='t';
+    function suggestedQuantity(){
+      if(/\b(hire|tlb|bobcat|plant rental)\b/.test(description.value.toLowerCase()))return '';
+      if(/blinding/.test(description.value.toLowerCase()))return ''; // Separate layer dimensions have not been captured.
+      const purpose=name=>/column bases?/.test(name) ? 'base':/trench|strip foot/.test(name) ? 'trench':'';
+      const scope=purpose(description.value.toLowerCase()) || purpose((context.name || '').toLowerCase());
+      const rules=[['backfill',/backfill/],['formwork',/formwork|shutter/],['reinforcement',/reinforc|steel|rebar/],
+        ['concrete',/concrete/],['excavation',/excavat/]];
+      for(const name of [description.value,context.name]){
+        const matches=rules.filter(([,pattern])=>pattern.test((name || '').toLowerCase()));
+        if(matches.length>1)return '';
+        if(matches.length===1)return (scope ? scope+'_':'')+matches[0][0];
+      }
+      if(scope==='base' && unit.value==='Each')return 'bases';
+      return '';
+    }
+    function measurementControls(){
+      const control=capture.querySelector('#boq-capture-measurements');if(!control)return;
+      const source=field('geometry_id'),selector=field('geometry_quantity'),signature=description.value+'|'+unit.value;
+      if(signature!==measureSignature){manualMeasurementChoice=false;measureSignature=signature;}
+      const available=geometryOptions.filter(g=>metricForUnit() || Object.entries(g.foundation?.quantities || {}).some(([key,q])=>compatible(key,q)));
+      const previous=source.value;
+      [...source.options].slice(1).forEach(o=>o.remove());
+      available.forEach(g=>source.add(new Option(g.label,String(g.id))));
+      if(previous && !available.some(g=>String(g.id)===previous) && editing?.geometry_id){const old=geometryOptions.find(g=>String(g.id)===previous);if(old)source.add(new Option(old.label,previous));}
+      source.value=previous;
+      const suggested=suggestedQuantity();
+      if(!editing && !manualMeasurementChoice){
+        const matches=available.filter(g=>g.foundation?.quantities?.[suggested] && compatible(suggested,g.foundation.quantities[suggested]));
+        if(matches.length===1){source.value=String(matches[0].id);selector.dataset.autoQuantity=suggested;autoMeasurement=true;}else if(autoMeasurement){source.value='';autoMeasurement=false;}
+      }
+      if(!editing && /\b(hire|tlb|bobcat)\b/.test(description.value.toLowerCase())){source.value='';autoMeasurement=false;}
+      const g=geometryOptions.find(g=>String(g.id)===source.value),oldKey=selector.dataset.autoQuantity || selector.value;
+      selector.replaceChildren();if(metricForUnit())selector.add(new Option('Measured geometry',''));
+      Object.entries(g?.foundation?.quantities || {}).filter(([key,q])=>compatible(key,q)).forEach(([key,q])=>selector.add(new Option(q.label,key)));
+      if([...selector.options].some(o=>o.value===oldKey))selector.value=oldKey;
+      delete selector.dataset.autoQuantity;
+      selector.closest('label').hidden=!g?.foundation?.quantities;
+      control.hidden=!available.length || (!metricForUnit() && !suggested && !editing?.geometry_id) || /\b(hire|tlb|bobcat)\b/.test(description.value.toLowerCase());
+      if(source.value)control.open=true;
+    }
+    function selectedMeasurement(){
+      const g=geometryOptions.find(g=>String(g.id)===field('geometry_id')?.value);if(!g)return null;
+      const key=field('geometry_quantity')?.value,q=key ? g.foundation?.quantities[key] : null;
+      const metric=metricForUnit(),factor=q?.unit==='kg' && unit.value==='t' ? .001:1;
+      const get=basis=>{const value=q ? (compatible(key,q) ? q[basis]:null):metric ? g[basis][metric]:null;return value==null ? null:Number(value)*factor;};
+      return {quantity:get(field('geometry_basis').value),overlap:get('overlap'),warnings:q ? q.warnings:g.warnings};
     }
     function updateCapture() {
+      measurementControls();
       const linked=Boolean(field('geometry_id')?.value);
       const manual=!linked && (!editing || field('quantity_mode').value==='manual');
       const sum=unit.value.toLowerCase()==='sum' && manual;
@@ -160,7 +206,7 @@
       dimensions.hidden=count===0 || linked;
       dimensionInputs.forEach((el,i)=>el.closest('label').hidden=i>=count);
       capture.elements.unit_id.value=unit.selectedOptions[0]?.dataset.unitId || '';
-      advanced.hidden=!editing || linked;
+      advanced.hidden=!editing || linked || (manual && field('rate_mode').value!=='split' && count===0);
       field('measurement_id').closest('label').hidden=manual;
       capture.querySelectorAll('[data-parameter]').forEach(label=>{
         const name=label.dataset.parameter,mode=field('quantity_mode').value;
@@ -169,29 +215,30 @@
       const split=editing && field('rate_mode').value==='split';
       capture.querySelectorAll('[data-split-rate]').forEach(label=>label.hidden=!split);
       if (split) setNumber(rate,value('material_rate')===null && value('labour_rate')===null ? '' : String((value('material_rate') ?? 0)+(value('labour_rate') ?? 0)));
-      const q=linked ? geometryQuantity() : quantity();
+      const q=linked ? selectedMeasurement()?.quantity ?? null : quantity();
       const geometryWarning=capture.querySelector('[data-geometry-warning]');
       if (geometryWarning) {
-        const selected=geometryOptions.find(g=>String(g.id)===field('geometry_id').value);
-        const metric=({'m':'linear','m\u00b2':'area','m\u00b3':'volume'})[unit.value];
-        geometryWarning.textContent=selected ? 'Declared overlap: '+(metric && selected.overlap[metric]!=null ? money(Number(selected.overlap[metric]))+' '+unit.value : 'incomplete')+'. '+selected.warnings.join(' ') : '';
+        const selected=selectedMeasurement();
+        geometryWarning.textContent=selected ? 'Overlap: '+(selected.overlap==null ? 'incomplete':money(selected.overlap)+' '+unit.value)+'. '+selected.warnings.join(' ') : '';
       }
       if (!manual) setNumber(qty,q===null ? '' : String(q));
       const r=number(precise(rate));
       capture.querySelector('output').textContent=q===null || r===null ? '\u2014' : money(q*r);
       const shared=document.getElementById('boq-shared-measurements');
-      if (shared) shared.hidden=!editing || (count===0 && manual);
+      if (shared) shared.hidden=!editing || linked || (count===0 && manual);
     }
     description.addEventListener('input', () => {
       lookupDescription();updateCapture();renderChoices(true);
     });
     unit.addEventListener('change', () => {lookupDescription();updateCapture();});
     capture.addEventListener('input',event=>{
+      if(event.target===field('geometry_id') || event.target===field('geometry_quantity'))return;
       if (editing && event.target===rate) field('rate_mode').value='combined';
       updateCapture();
     });
     advanced.addEventListener('change',updateCapture);
-    field('geometry_id')?.addEventListener('change',updateCapture);
+    field('geometry_id')?.addEventListener('change',()=>{manualMeasurementChoice=true;autoMeasurement=false;field('geometry_quantity').dataset.autoQuantity=suggestedQuantity();updateCapture();});
+    field('geometry_quantity')?.addEventListener('change',()=>{manualMeasurementChoice=true;autoMeasurement=false;updateCapture();});
     field('geometry_basis')?.addEventListener('change',updateCapture);
     capture.querySelector('#boq-use-add-dimensions').addEventListener('click', () => {
       const count = ['m','m\u00b2','m\u00b3'].indexOf(unit.value)+1;
@@ -201,7 +248,7 @@
     });
     function clearPayload() {capture.querySelectorAll('[data-edit-payload]').forEach(el=>el.remove());}
     function resetCapture() {
-      editing=null;clearPayload();capture.reset();capture.action=addAction;
+      editing=null;manualMeasurementChoice=false;autoMeasurement=false;measureSignature='';clearPayload();capture.reset();capture.action=addAction;
       capture.querySelectorAll('input[type=number]').forEach(el=>{rawNumbers.delete(el);formatNumber(el);});
       field('editing_item_id').value='';priceSelect.value='';submit.textContent='+ Add Item';cancel.hidden=true;advanced.open=false;
       closeChoices();updateCapture();
@@ -210,7 +257,7 @@
       const item=items.find(item=>String(item.id)===button.dataset.editItem);
       if (!item) return;
       resetCapture();editing=item;capture.action=capture.dataset.saveUrl;
-      if (field('geometry_id')) {field('geometry_id').value=item.geometry_id || '';field('geometry_basis').value=item.geometry_basis || 'gross';}
+      if (field('geometry_id')) {field('geometry_id').value=item.geometry_id || '';field('geometry_basis').value=item.geometry_basis || 'gross';field('geometry_quantity').dataset.autoQuantity=item.geometry_quantity_key || '';}
       field('editing_item_id').value=String(item.id);itemCode.value=item.item_code || '';
       description.value=item.description || item.activity_name || '';priceSelect.value=item.price_list_source || '';
       if (![...unit.options].some(option=>option.value===item.unit)) unit.add(new Option(item.unit,item.unit));

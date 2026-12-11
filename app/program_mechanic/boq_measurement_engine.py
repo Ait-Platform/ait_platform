@@ -4,6 +4,9 @@ from copy import deepcopy
 
 METRICS = ('linear', 'area', 'volume')
 UNIT_METRIC = {'m': 'linear', 'm²': 'area', 'm³': 'volume'}
+FOUNDATION_FIELDS = ('concrete_length_mm','concrete_width_mm','concrete_depth_mm',
+                     'bar_count','bar_length_mm','bar_mass_kg_m','formed_length_mm',
+                     'formed_height_mm','formed_faces','other_displacement_m3')
 HEIGHTS = ('floor_to_floor', 'underside_slab', 'underside_beam', 'finished_ceiling')
 COMPONENT_SCOPE = {
     'Earthworks': 'Excavation, filling, compaction and soil removal',
@@ -53,6 +56,8 @@ def validate_data(data):
         raise ValueError('Invalid geometry data.')
     if len(data.get('sections', [])) > 200:
         raise ValueError('Use at most 200 sections per structural element.')
+    if data.get('measurement_type','general') not in ('general','foundations'):
+        raise ValueError('Select a supported measurement type.')
     ids = set()
     for section in data.get('sections', []):
         if not isinstance(section, dict):
@@ -67,6 +72,23 @@ def validate_data(data):
             raise ValueError('Select a supported shape; divide other geometry into sections.')
         for name in ('length_mm', 'width_mm', 'height_mm', 'count'):
             number(section.get(name))
+        for name in FOUNDATION_FIELDS:
+            numeric=number(section.get(name))
+            if name in ('bar_count','formed_faces') and numeric is not None and numeric!=numeric.to_integral_value():
+                raise ValueError('Bar counts and formed faces must be whole numbers.')
+        bars=section.get('bars',[])
+        if not isinstance(bars,list) or len(bars)>100:
+            raise ValueError('Use at most 100 reinforcement groups per section.')
+        for bar in bars:
+            if not isinstance(bar,dict):raise ValueError('Invalid reinforcement group.')
+            for key in ('bar_count','bar_length_mm','bar_mass_kg_m'):number(bar.get(key))
+            count=number(bar.get('bar_count'))
+            if count is not None and count!=count.to_integral_value():
+                raise ValueError('Bar counts must be whole numbers.')
+        if section.get('purpose','trench') not in ('trench','base'):
+            raise ValueError('Select a trench or column base.')
+        if not isinstance(section.get('reference',''),str) or len(section.get('reference',''))>40:
+            raise ValueError('Use a section reference of up to 40 characters.')
         if number(section.get('count', 1)) == 0:
             raise ValueError('Section count must be greater than zero.')
         if section.get('height_reference', '') not in ('',) + HEIGHTS:
@@ -82,6 +104,89 @@ def validate_data(data):
     if not isinstance(exclusions, list) or len(exclusions) > 100 or any(not isinstance(x, str) or len(x) > 80 for x in exclusions):
         raise ValueError('Invalid FAR classifications.')
     return data
+
+
+def section_reference(section, index=0):
+    return section.get('reference') or chr(65+(index%26))+chr(65+((index+1)%26))
+
+
+def calculate_foundations(geometry, specifications=None):
+    """Explicit take-off, not structural design. Overlaps are declared sections."""
+    definitions={'excavation':('Excavation','m³'),'concrete':('Concrete','m³'),
+                 'reinforcement':('Reinforcement','kg'),'formwork':('Formwork','m²'),
+                 'backfill':('Backfilling','m³'),'bases':('Column bases','Each')}
+    quantities={key:dict(label=label,unit=unit,gross=Decimal(0),overlap=Decimal(0),deductions=Decimal(0),net=None,warnings=[])
+                for key,(label,unit) in definitions.items()}
+    sections=geometry.get('sections',[])
+    for index,s in enumerate(sections):
+        ref=section_reference(s,index)
+        def value(key):return number(s.get(key))
+        def product(keys, scale, label):
+            values=[value(k) for k in keys]
+            if any(v is None for v in values):
+                missing=', '.join(k.replace('_',' ') for k,v in zip(keys,values) if v is None)
+                return None,ref+': enter '+label+' ('+missing+').'
+            result=Decimal(1)
+            for v in values:result*=v
+            return result/Decimal(scale),None
+        count=value('count') or Decimal(1)
+        excavation,exc_warning=product(('length_mm','width_mm','height_mm'),'1000000000','trench / base excavation dimensions')
+        concrete_keys=('length_mm' if s.get('concrete_follows_segment') is True else 'concrete_length_mm','concrete_width_mm','concrete_depth_mm')
+        concrete,con_warning=product(concrete_keys,'1000000000','concrete dimensions')
+        reinforcement,bar_warning=product(('bar_count','bar_length_mm','bar_mass_kg_m'),'1000','bar count, length and specified kg/m')
+        if s.get('bars'):
+            reinforcement=Decimal(0)
+            bar_warning=None
+            for bar in s['bars']:
+                dims=[number(bar.get(k)) for k in ('bar_count','bar_length_mm','bar_mass_kg_m')]
+                if any(v is None for v in dims):
+                    reinforcement=None
+                    bar_warning=ref+': complete each reinforcement group (count, length and specified kg/m).'
+                    break
+                reinforcement+=dims[0]*dims[1]*dims[2]/1000
+        formwork,form_warning=product(('formed_length_mm','formed_height_mm','formed_faces'),'1000000','formed length, height and number of faces')
+        displacement=value('other_displacement_m3')
+        backfill=None
+        back_warning=None
+        if excavation is None or concrete is None or displacement is None:
+            back_warning=ref+': backfill needs excavation, concrete and other displaced volume (enter 0 if none).'
+        elif concrete+displacement>excavation:
+            back_warning=ref+': concrete and other displaced volume exceed excavation.'
+        else:backfill=excavation-concrete-displacement
+        # A non-rectangular legacy shape is never silently treated as a foundation prism.
+        if s.get('shape','rectangle')!='rectangle':
+            excavation=concrete=backfill=None
+            exc_warning=con_warning=back_warning=ref+': divide foundation geometry into rectangular segments.'
+        values={'excavation':(excavation,exc_warning),'concrete':(concrete,con_warning),
+                'reinforcement':(reinforcement,bar_warning),'formwork':(formwork,form_warning),
+                'backfill':(backfill,back_warning),'bases':(Decimal(1) if s.get('purpose')=='base' else Decimal(0),None)}
+        bucket={'deduct':'deductions','overlap':'overlap'}.get(s.get('operation'),'gross')
+        for key,(v,warning) in values.items():
+            q=quantities[key]
+            if v is None:q[bucket]=None
+            elif q[bucket] is not None:q[bucket]+=v*count
+            if warning:q['warnings'].append(warning)
+        if concrete is not None and excavation is not None and concrete>excavation:
+            quantities['concrete']['warnings'].append(ref+': concrete volume exceeds excavation; check dimensions.')
+    for q in quantities.values():
+        if not sections or not any(s.get('operation','add')=='add' for s in sections) or geometry.get('invalid_modification'):
+            q['gross']=None
+            q['warnings'].append('Add complete measured foundation sections.')
+        if geometry.get('data',{}).get('overlap_reviewed') is True and all(q[b] is not None for b in ('gross','overlap','deductions')):
+            net=q['gross']-q['overlap']-q['deductions']
+            if net>=0:q['net']=net
+            else:q['warnings'].append('Overlap and deductions exceed gross '+q['label'].lower()+'.')
+        else:q['warnings'].append('Net is unavailable until dimensions and overlap review are complete.')
+        q['warnings']=list(dict.fromkeys(q['warnings']))
+    if not (specifications or {}).get('_subset'):
+        for purpose,label in (('trench','Trenches'),('base','Column bases')):
+            subset=[s for s in sections if s.get('purpose','trench')==purpose]
+            if not subset:continue
+            grouped=calculate_foundations(dict(geometry,sections=subset),{'_subset':True})['quantities']
+            for key,q in grouped.items():
+                if key=='bases':continue
+                quantities[purpose+'_'+key]=dict(q,label=label+' / '+q['label'],scope=purpose)
+    return dict(quantities=quantities,warnings=[])
 
 
 def section_quantities(section, heights):
@@ -138,7 +243,7 @@ def evaluate_geometry(records):
                 target = patch.get('target')
                 index = next((i for i, s in enumerate(sections) if s['id'] == target), None)
                 if index is None:
-                    warnings.append('Modification target is missing: '+str(target))
+                    warnings.append('Modification target is missing: select an inherited section.')
                     invalid_modification = True
                     continue
                 patch['id'] = target
@@ -154,14 +259,14 @@ def evaluate_geometry(records):
         if not sections:
             warnings.append('Incomplete geometry: add measured sections.')
             buckets['gross'] = dict.fromkeys(METRICS)
-        for section in sections:
+        for index,section in enumerate(sections):
             values = section_quantities(section, heights)
             op = section.get('operation', 'add')
             bucket = 'gross' if op == 'add' else 'deductions' if op == 'deduct' else 'overlap'
             for metric, value in values.items():
                 if value is None:
                     buckets[bucket][metric] = None
-                    warnings.append(f"{section['id']}: incomplete {metric} dimensions.")
+                    warnings.append(f"{section_reference(section,index)}: incomplete {metric} dimensions.")
                 elif buckets[bucket][metric] is not None:
                     buckets[bucket][metric] += value
             if op == 'add' and section.get('classification', '') not in exclusions:
@@ -189,9 +294,14 @@ def evaluate_geometry(records):
         result = dict(row, sections=sections, heights=heights, **buckets, net=net,
                       far_area=far, far_exclusions=sorted(exclusions), invalid_modification=invalid_modification,
                       warnings=list(dict.fromkeys(warnings)))
+        result['measurement_type']=data.get('measurement_type',parent.get('measurement_type','general') if parent else 'general')
+        result['foundation']=calculate_foundations(result) if result['measurement_type']=='foundations' else {}
         results[key] = result
         visiting.remove(key)
         return result
     for key in by_id:
         resolve(key)
     return results
+
+
+register_component_calculator('Foundations',calculate_foundations)

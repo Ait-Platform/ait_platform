@@ -28,10 +28,10 @@ def record(key=1, parent=None, sections=None, **data):
 class GeometryEngineTests(unittest.TestCase):
     def test_component_extension_requires_explicit_specifications(self):
         engine=runpy.run_path(str(ROOT/'app/program_mechanic/boq_measurement_engine.py'))
-        self.assertEqual(engine['calculate_component']('Foundations',{})['quantities'],{})
-        engine['register_component_calculator']('Foundations',lambda geometry,spec:dict(quantities={'test':spec['explicit']},warnings=[]),('explicit',))
-        self.assertTrue(engine['calculate_component']('Foundations',{})['warnings'])
-        self.assertEqual(engine['calculate_component']('Foundations',{},dict(explicit=7))['quantities'],{'test':7})
+        self.assertEqual(engine['calculate_component']('Beams',{})['quantities'],{})
+        engine['register_component_calculator']('Beams',lambda geometry,spec:dict(quantities={'test':spec['explicit']},warnings=[]),('explicit',))
+        self.assertTrue(engine['calculate_component']('Beams',{})['warnings'])
+        self.assertEqual(engine['calculate_component']('Beams',{},dict(explicit=7))['quantities'],{'test':7})
 
     def test_mm_precision_gross_overlap_net_and_far_independence(self):
         sections=[dict(id='A',length_mm='3000.123456',width_mm='2000',height_mm='100',classification='garage'),
@@ -118,7 +118,7 @@ class GeometryEngineTests(unittest.TestCase):
                 self.assertEqual(conn.exec_driver_sql('SELECT count(*) FROM protrade_project_cost_item').scalar(),2)
                 # Execute actual persistence helpers without importing the application factory.
                 from flask import Flask, abort
-                ns=dict(text=text,json=json,evaluate_geometry=evaluate,UNIT_METRIC=ENGINE['UNIT_METRIC'],COMPONENT_SCOPE=ENGINE['COMPONENT_SCOPE'],abort=abort)
+                ns=dict(Decimal=Decimal,text=text,json=json,evaluate_geometry=evaluate,UNIT_METRIC=ENGINE['UNIT_METRIC'],COMPONENT_SCOPE=ENGINE['COMPONENT_SCOPE'],abort=abort)
                 tree=ast.parse((ROOT/'app/program_mechanic/boq_geometry.py').read_text(encoding='utf-8'))
                 for fn in tree.body:
                     if isinstance(fn,ast.FunctionDef) and fn.name!='register_routes':
@@ -155,7 +155,8 @@ class GeometryEngineTests(unittest.TestCase):
                 client=app.test_client();path='/mechanic/project-boq/1/geometry/save'
                 values=dict(geometry_id=gid,node_id=1,label='Updated',revision=0,geometry_data=json.dumps(updated))
                 self.assertEqual(client.post(path,data=values).status_code,409)
-                values['revision']=1;self.assertEqual(client.post(path,data=values).status_code,302)
+                values['revision']=1;saved_response=client.post(path,data=values);self.assertEqual(saved_response.status_code,302)
+                self.assertIn('geometry_id='+str(gid),saved_response.headers['Location'])
                 self.assertEqual(conn.exec_driver_sql('SELECT revision FROM protrade_boq_geometry').scalar(),2)
                 self.assertEqual(client.post('/mechanic/project-boq/3/geometry/save',data=values).status_code,404)
                 inherited=dict(node_id=2,label='Upper slab',inherits_id=gid,geometry_data=json.dumps(dict(sections=[],overlap_reviewed=True)))
@@ -164,6 +165,37 @@ class GeometryEngineTests(unittest.TestCase):
                 self.assertEqual(len(saved),2);self.assertEqual(len({g['structural_id'] for g in saved.values()}),1)
                 self.assertEqual(client.post(path,data=dict(inherited,node_id=3)).status_code,400)
                 self.assertEqual(client.post(path,data=inherited).status_code,400)
+                foundation=json.loads(json.dumps(updated))
+                foundation['measurement_type']='foundations'
+                foundation['sections'][0].update(reference='AB',purpose='trench',concrete_follows_segment=True,
+                    concrete_width_mm='1000',concrete_depth_mm='200',
+                    bars=[dict(bar_count='5',bar_length_mm='4000',bar_mass_kg_m='1.58')])
+                values.update(revision=2,geometry_data=json.dumps(foundation))
+                self.assertEqual(client.post(path,data=values).status_code,302)
+                conn.exec_driver_sql("UPDATE protrade_project_cost_item SET unit='m³' WHERE id=1")
+                ns['bind_cost'](conn,1,1,2,1,dict(geometry_id=str(gid),geometry_quantity='concrete'))
+                costs=[dict(id=1,unit='m³')];ns['apply_links'](conn,1,1,costs)
+                self.assertEqual(costs[0]['geometry_quantity'],Decimal('.8'))
+                conn.exec_driver_sql("UPDATE protrade_project_cost_item SET unit='kg' WHERE id=1")
+                ns['bind_cost'](conn,1,1,2,1,dict(geometry_id=str(gid),geometry_quantity='reinforcement'))
+                costs=[dict(id=1,unit='kg')];ns['apply_links'](conn,1,1,costs)
+                self.assertEqual(costs[0]['geometry_quantity'],Decimal('31.6'))
+                conn.exec_driver_sql("UPDATE protrade_project_cost_item SET unit='t' WHERE id=1")
+                costs=[dict(id=1,unit='t')];ns['apply_links'](conn,1,1,costs)
+                self.assertEqual(costs[0]['geometry_quantity'],Decimal('.0316'))
+                revision=conn.execute(text('SELECT revision FROM protrade_boq_geometry WHERE id=:id'),dict(id=gid)).scalar()
+                foundation['sections'][0]['bars'][0]['bar_length_mm']='5000'
+                foundation['cost_quantities']={str(1):'excavation'}  # Capture cannot overwrite server-owned cost bindings.
+                values.update(revision=revision,geometry_data=json.dumps(foundation))
+                self.assertEqual(client.post(path,data=values).status_code,302)
+                costs=[dict(id=1,unit='t')];ns['apply_links'](conn,1,1,costs)
+                self.assertEqual(costs[0]['geometry_quantity'],Decimal('.0395'))
+                self.assertEqual(ns['load_geometry'](conn,1,1)[gid]['data']['cost_quantities']['1'],'reinforcement')
+                self.assertEqual(conn.exec_driver_sql('SELECT count(*) FROM protrade_project_cost_item').scalar(),2)
+                with Flask(__name__).app_context():
+                    with self.assertRaises(Exception) as invalid:
+                        ns['bind_cost'](conn,1,1,2,1,dict(geometry_id=str(gid),geometry_quantity='concrete'))
+                    self.assertEqual(invalid.exception.code,400)  # A concrete volume cannot feed a tonne item.
                 # Rehearse the delivered SQL's schema/revision transaction body, then rerun it.
                 conn.exec_driver_sql('DROP TABLE protrade_boq_geometry_cost_link; DROP TABLE protrade_boq_geometry')
                 conn.exec_driver_sql('DROP FUNCTION '+schema+'.protrade_boq_geometry_guard(); DROP FUNCTION '+schema+'.protrade_boq_geometry_link_guard()')

@@ -143,17 +143,24 @@
       }).filter(v=>v!==null);
       return quantities.length ? quantities.reduce((a,b)=>a+b,0) : null;
     }
+    const geometryOptions=JSON.parse(document.getElementById('boq-geometry-options')?.textContent || '[]');
+    function geometryQuantity() {
+      const selected=geometryOptions.find(g=>String(g.id)===field('geometry_id')?.value);
+      const metric=({'m':'linear','m\u00b2':'area','m\u00b3':'volume'})[unit.value];
+      return selected && metric ? number(selected[field('geometry_basis').value][metric]) : null;
+    }
     function updateCapture() {
-      const manual=!editing || field('quantity_mode').value==='manual';
+      const linked=Boolean(field('geometry_id')?.value);
+      const manual=!linked && (!editing || field('quantity_mode').value==='manual');
       const sum=unit.value.toLowerCase()==='sum' && manual;
       qty.closest('label').hidden=sum;qty.required=manual && !sum;qty.readOnly=!manual;
       if (sum) setNumber(qty,'1');
       capture.querySelector('[data-add-rate]').firstChild.textContent=sum ? 'Lump sum amount' : 'Rate';
       const count=['m','m\u00b2','m\u00b3'].indexOf(unit.value)+1;
-      dimensions.hidden=count===0;
+      dimensions.hidden=count===0 || linked;
       dimensionInputs.forEach((el,i)=>el.closest('label').hidden=i>=count);
       capture.elements.unit_id.value=unit.selectedOptions[0]?.dataset.unitId || '';
-      advanced.hidden=!editing;
+      advanced.hidden=!editing || linked;
       field('measurement_id').closest('label').hidden=manual;
       capture.querySelectorAll('[data-parameter]').forEach(label=>{
         const name=label.dataset.parameter,mode=field('quantity_mode').value;
@@ -162,7 +169,13 @@
       const split=editing && field('rate_mode').value==='split';
       capture.querySelectorAll('[data-split-rate]').forEach(label=>label.hidden=!split);
       if (split) setNumber(rate,value('material_rate')===null && value('labour_rate')===null ? '' : String((value('material_rate') ?? 0)+(value('labour_rate') ?? 0)));
-      const q=quantity();
+      const q=linked ? geometryQuantity() : quantity();
+      const geometryWarning=capture.querySelector('[data-geometry-warning]');
+      if (geometryWarning) {
+        const selected=geometryOptions.find(g=>String(g.id)===field('geometry_id').value);
+        const metric=({'m':'linear','m\u00b2':'area','m\u00b3':'volume'})[unit.value];
+        geometryWarning.textContent=selected ? 'Declared overlap: '+(metric && selected.overlap[metric]!=null ? money(Number(selected.overlap[metric]))+' '+unit.value : 'incomplete')+'. '+selected.warnings.join(' ') : '';
+      }
       if (!manual) setNumber(qty,q===null ? '' : String(q));
       const r=number(precise(rate));
       capture.querySelector('output').textContent=q===null || r===null ? '\u2014' : money(q*r);
@@ -178,6 +191,8 @@
       updateCapture();
     });
     advanced.addEventListener('change',updateCapture);
+    field('geometry_id')?.addEventListener('change',updateCapture);
+    field('geometry_basis')?.addEventListener('change',updateCapture);
     capture.querySelector('#boq-use-add-dimensions').addEventListener('click', () => {
       const count = ['m','m\u00b2','m\u00b3'].indexOf(unit.value)+1;
       const values = dimensionInputs.slice(0,count).map(el => number(precise(el)));
@@ -195,6 +210,7 @@
       const item=items.find(item=>String(item.id)===button.dataset.editItem);
       if (!item) return;
       resetCapture();editing=item;capture.action=capture.dataset.saveUrl;
+      if (field('geometry_id')) {field('geometry_id').value=item.geometry_id || '';field('geometry_basis').value=item.geometry_basis || 'gross';}
       field('editing_item_id').value=String(item.id);itemCode.value=item.item_code || '';
       description.value=item.description || item.activity_name || '';priceSelect.value=item.price_list_source || '';
       if (![...unit.options].some(option=>option.value===item.unit)) unit.add(new Option(item.unit,item.unit));

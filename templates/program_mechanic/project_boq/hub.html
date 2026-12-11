@@ -81,9 +81,10 @@
       <!-- Main BOQ Menu -->
       {% set pid = state.project.id %}
       {% set cid = selected_component.id if selected_component else none %}
-      <nav aria-label="Active Project BOQ" id="project-boq-nav" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-b border-slate-200 pb-4">
+      <nav aria-label="Active Project BOQ" id="project-boq-nav" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 border-b border-slate-200 pb-4">
         {% set project_tabs = [
           ('project_setup', 'Project Setup', '#f0f9ff', '#7dd3fc'),
+          ('geometry', 'Geometry & Measurements', '#eff6ff', '#93c5fd'),
           ('output', 'Output', '#ecfdf5', '#6ee7b7'),
         ] %}
         {% for key, label, bg, border in project_tabs %}
@@ -109,6 +110,8 @@
         {% include 'program_mechanic/project_boq/_row_activity.html' %}
       {% elif active_tab == 'activity_cost' %}
         {% include 'program_mechanic/project_boq/_activity_cost.html' %}
+      {% elif active_tab == 'geometry' %}
+        {% include 'program_mechanic/project_boq/_geometry.html' %}
       {% elif active_tab == 'output' %}
         {% include 'program_mechanic/project_boq/_tab_output.html' %}
       {% endif %}

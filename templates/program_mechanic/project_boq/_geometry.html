@@ -1,0 +1,33 @@
+<section id="workspace-geometry" class="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-3">
+  <div class="flex justify-between gap-3"><h2 class="text-lg font-bold">Geometry &amp; Measurements Register</h2><a class="rounded border bg-white p-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid) }}">Close</a></div>
+  {% if not geometry_ready %}<p>Measurement Engine migration <code>protrade_geometry_027</code> is required. Existing measurements and manual costing remain available.</p>{% else %}
+  <p class="text-sm">Capture once in millimetres. Reuse on the same component, level or block. Gross quantities are used by default; overlaps and deductions are disclosed separately.</p>
+  <label class="block">Structural element<select id="boq-geometry-select"><option value="">+ New structural element</option>{% for g in geometry_records %}<option value="{{ g.id }}">{{ g.label }} — {{ g.structural_id }}</option>{% endfor %}</select></label>
+  <div id="boq-geometry-results" class="space-y-2 text-sm" aria-live="polite"></div>
+  <form id="boq-geometry-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_geometry_save',project_id=pid) }}" class="space-y-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="geometry_id"><input type="hidden" name="revision"><input type="hidden" name="geometry_data">
+    <div class="geometry-grid">
+      <label>Label<input name="label" maxlength="160" required autofocus></label>
+      <label>Block / Level / Component<select name="node_id" required>{% for n in geometry_nodes %}<option value="{{ n.id }}">{{ n.name }} ({{ n.node_type }})</option>{% endfor %}</select></label>
+      <label>Inherit measured geometry<select name="inherits_id"><option value="">None</option>{% for g in geometry_records %}<option value="{{ g.id }}">{{ g.label }} — {{ g.structural_id }}</option>{% endfor %}</select></label>
+      <label>FAR exclusions (classification names, comma separated)<input data-far-exclusions placeholder="No exclusions unless entered"></label>
+    </div>
+    <details><summary>Height references (mm)</summary><div class="geometry-grid">{% for key,label in [('floor_to_floor','Floor-to-floor'),('underside_slab','Underside of slab'),('underside_beam','Underside of beam'),('finished_ceiling','Finished ceiling')] %}<label>{{ label }}<input type="number" step="any" min="0" data-height="{{ key }}"></label>{% endfor %}</div></details>
+    <p class="text-sm">Divide complex geometry into measured sections. Each section has a permanent identifier. Linear quantity is line length or shape boundary; shared boundaries are not automatically deducted. Triangle means right triangle; circle length is its diameter.</p>
+    <div id="boq-geometry-sections" class="space-y-2"></div>
+    <button type="button" id="boq-add-section" class="rounded border bg-white p-2">+ Add Section</button>
+    <label class="block"><input type="checkbox" data-overlap-reviewed> Overlaps reviewed (including confirmation of no overlap). Enables net quantities.</label>
+    <div class="flex gap-2"><button class="rounded bg-slate-800 px-4 py-2 text-white">Save Measurements</button><button type="button" id="boq-inherit-element" class="rounded border bg-white p-2" hidden>Inherit at another level</button></div>
+  </form>
+  <details><summary>Progressive component calculations</summary><p class="text-sm">Common geometry is available now. Component specifications and engineering calculations will be added against actual BOQs; none are assumed.</p>{% for name,scope in geometry_component_scope.items() %}<p class="text-sm"><strong>{{ name }}</strong>: {{ scope }} — progressive development pending.</p>{% endfor %}</details>
+  <script type="application/json" id="boq-geometry-records">{{ geometry_records|tojson }}</script>
+  <script src="{{ url_for('static',filename='js/boq_geometry.js') }}"></script>
+  {% endif %}
+</section>
+<style>
+#workspace-geometry {min-width:0;overflow-wrap:anywhere}
+#workspace-geometry input:not([type=checkbox]),#workspace-geometry select {display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;border:1px solid #94a3b8;border-radius:.3rem;padding:.4rem;background:white}
+.geometry-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+.geometry-section {border:1px solid #93c5fd;padding:.6rem;border-radius:.4rem;background:white}
+@media(max-width:600px){.geometry-grid{grid-template-columns:minmax(0,1fr)}}
+</style>

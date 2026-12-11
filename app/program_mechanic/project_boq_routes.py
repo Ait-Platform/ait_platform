@@ -27,6 +27,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import text
 
 from app.extensions import db
+from app.program_mechanic.boq_geometry import context as geometry_context, bind_cost, register_routes as register_geometry_routes
 from app.program_mechanic.boq_dynamic_prices import capture_price, UNIT_IDS, activity_price_options
 from app.program_mechanic.project_boq import (
     DIRECT_COMPONENT_LUMPSUM_CODE,
@@ -65,7 +66,7 @@ from app.program_mechanic.pt_pricing import (
     resolve_pt_local_currency,
 )
 
-PROJECT_HUB_TABS = frozenset({"activity_cost", "boq_register", "row_components", "row_activity", "project_setup", "project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
+PROJECT_HUB_TABS = frozenset({"geometry", "activity_cost", "boq_register", "row_components", "row_activity", "project_setup", "project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
 STRUCTURE_SUBTABS = frozenset({"project_info", "add_block", "add_level", "add_component", "register"})
 
 
@@ -148,6 +149,7 @@ def _activity_scope(project_id, component_id, activity_id):
 
 
 def register_project_boq_routes(bp) -> None:
+    register_geometry_routes(bp)
     # ------------------------------------------------------------------
     # Main Project BOQ Hub (clean hub; at most ONE working area open)
     # ------------------------------------------------------------------
@@ -354,7 +356,7 @@ def register_project_boq_routes(bp) -> None:
                            incomplete_count=sum(bool(c.get("is_incomplete")) for c in costs))
             view_component = dict(selected_component, summary=summary)
             view_state = dict(state, cost_items_by_component={cid: costs})
-        edit_fields = ("id","description","activity_name","unit","item_code","quantity_mode","measurement_id","manual_quantity","computed_qty","effective_rate","rate_mode","combined_rate","material_rate","labour_rate","allowance_factor","sides_count","extra_length_m","extra_width_m","extra_height_m","price_list_source","material_spec")
+        edit_fields = ("geometry_id","geometry_basis","id","description","activity_name","unit","item_code","quantity_mode","measurement_id","manual_quantity","computed_qty","effective_rate","rate_mode","combined_rate","material_rate","labour_rate","allowance_factor","sides_count","extra_length_m","extra_width_m","extra_height_m","price_list_source","material_spec")
         edit_items = [{key: str(c.get(key)) if isinstance(c.get(key),Decimal) else c.get(key) for key in edit_fields}
                       for c in (view_state.get("cost_items_by_component",{}).get(selected_component["id"],[]) if scoped_activity else [])]
 
@@ -376,6 +378,7 @@ def register_project_boq_routes(bp) -> None:
             full_catalogue=full_catalogue,
             price_list_options=price_list_options,
             edit_items=edit_items,
+            **(geometry_context(db.session,state["project"]["id"],uid,selected_component["id"] if selected_component else None) if state else {}),
             unit_identifiers=UNIT_IDS,
             saved_specifications=[s for s in load_shop_boq_specifications(uid, selected_shop_id, session=db.session) if s["activity_code"] == scoped_activity["activity_code"] and s["category"] == scoped_activity["category"]] if scoped_activity else [],
             report_preview=report_preview,
@@ -985,7 +988,7 @@ def register_project_boq_routes(bp) -> None:
                     if request.form.get(prefix + "material_rate") or request.form.get(prefix + "labour_rate") else None)
                 if not desc or len(request.form.get(prefix + "description", "")) > 255 or unit not in UNIT_IDS or effective is None:
                     abort(400,description="Enter a description, registered unit and valid rate.")
-                if qmode == "manual" and parse_decimal(request.form.get(prefix + "manual_quantity")) is None:
+                if qmode == "manual" and not request.form.get("geometry_id") and parse_decimal(request.form.get(prefix + "manual_quantity")) is None:
                     abort(400,description="Enter a valid quantity.")
                 if raw_mid and meas_id is None:
                     abort(400,description="Select measurements belonging to this component.")
@@ -1055,6 +1058,8 @@ def register_project_boq_routes(bp) -> None:
                 },
             )
 
+        if editing_id:
+            bind_cost(db.session,project_id,uid,component_id,int(editing_id),request.form)
         db.session.execute(
             text("UPDATE protrade_project_boq SET updated_at = CURRENT_TIMESTAMP WHERE id = :pid AND user_id = :uid"),
             {"pid": project_id, "uid": uid},
@@ -1097,6 +1102,8 @@ def register_project_boq_routes(bp) -> None:
             abort(400, description="Enter an item description of up to 255 characters.")
         quantity = Decimal("1") if unit.lower() == "sum" else parse_decimal(request.form.get("quantity"))
         rate = parse_decimal(request.form.get("rate"))
+        if request.form.get("geometry_id"):
+            quantity = Decimal("0")  # Placeholder only; authoritative live geometry is evaluated on read.
         if quantity is None or rate is None:
             abort(400, description="Enter a non-negative quantity and rate.")
         rmode, material, labour = "combined", None, None
@@ -1134,11 +1141,13 @@ def register_project_boq_routes(bp) -> None:
                  WHERE id=:iid AND project_id=:pid AND component_id=:cid AND activity_id=:aid AND user_id=:uid
             """),dict(params,iid=empty_id))
         else:
-            db.session.execute(text("""
+            empty_id = db.session.execute(text("""
                 INSERT INTO protrade_project_cost_item
                     (project_id,component_id,activity_id,user_id,description,unit,quantity_mode,manual_quantity,rate_mode,combined_rate,material_rate,labour_rate,price_list_source)
                 VALUES (:pid,:cid,:aid,:uid,:description,:unit,'manual',:quantity,:rmode,:rate,:material,:labour,:source)
-            """),params)
+                RETURNING id
+            """),params).scalar_one()
+        bind_cost(db.session,project_id,uid,cid,empty_id,request.form)
         db.session.execute(text("UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid"),dict(pid=project_id,uid=uid))
         db.session.commit()
         flash("Costing item added. Activity and BOQ totals updated.", "success")

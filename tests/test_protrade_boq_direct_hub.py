@@ -36,7 +36,7 @@ class DirectShopBoqTests(unittest.TestCase):
         self.compute = Mock(side_effect=lambda pid, uid, **kw: self.state(pid))
         import runpy
         dynamic=runpy.run_path(str(ROOT/'app/program_mechanic/boq_dynamic_prices.py'))
-        self.ns = dict(activity_price_options=dynamic['activity_price_options'],UNIT_IDS=dynamic['UNIT_IDS'],capture_price=lambda *a,**k:dict(source_key='boq:5',code='BUILD-STD-001-001'),Optional=Optional, request=request, session=session, abort=abort, url_for=url_for,
+        self.ns = dict(geometry_context=lambda *a,**k:dict(geometry_ready=False),bind_cost=lambda *a,**k:None,activity_price_options=dynamic['activity_price_options'],UNIT_IDS=dynamic['UNIT_IDS'],capture_price=lambda *a,**k:dict(source_key='boq:5',code='BUILD-STD-001-001'),Optional=Optional, request=request, session=session, abort=abort, url_for=url_for,
             render_template=render_template, current_user=SimpleNamespace(id=1),
             db=SimpleNamespace(session=self.db), text=text, redirect=redirect, flash=flash, _user_shops=lambda uid:self.shops,
             list_user_businesses=lambda *a,**k:[], _standard_boq_url=lambda *a:'/debtors',
@@ -51,7 +51,7 @@ class DirectShopBoqTests(unittest.TestCase):
             _pboq_signer=lambda:SimpleNamespace(dumps=lambda value:'signed'),
             secrets=SimpleNamespace(token_hex=lambda n:'nonce'),
             Decimal=Decimal, fmt_money=lambda value:format(value,',.2f'),
-            PROJECT_HUB_TABS={'activity_cost','boq_register','row_components','row_activity','project_setup','project_info','structure','measurements','activities','costing','summary','output'},
+            PROJECT_HUB_TABS={'geometry','activity_cost','boq_register','row_components','row_activity','project_setup','project_info','structure','measurements','activities','costing','summary','output'},
             STRUCTURE_SUBTABS={'project_info','add_block','add_level','add_component','register'},
             COMPONENT_CATEGORIES=ast.literal_eval(next(n.value for n in ast.parse((ROOT/'app/program_mechanic/project_boq_catalog.py').read_text(encoding='utf-8')).body if isinstance(n, ast.AnnAssign) and n.target.id=='COMPONENT_CATEGORIES')), PROJECT_BOQ_UNITS=[], QUANTITY_MODE_CHOICES=[],
             REPORT_TYPES=[], SCOPE_TYPES=[], PRESENTATION_MODES=[])
@@ -80,7 +80,7 @@ class DirectShopBoqTests(unittest.TestCase):
         response=self.client.get('/mechanic/project-boq?shop_id=11')
         self.assertEqual(response.status_code,200)
         tree=html.fromstring(response.data)
-        self.assertEqual([t.strip() for t in tree.xpath('//*[@id="project-boq-nav"]/a/text()')],['Project Setup','Output'])
+        self.assertEqual([t.strip() for t in tree.xpath('//*[@id="project-boq-nav"]/a/text()')],['Project Setup','Geometry & Measurements','Output'])
         self.assertTrue(tree.xpath('//*[@id="boq-register-table"]'))
         self.assertFalse(tree.xpath('//*[@id="boq-main-nav"]'))
         self.assertTrue(tree.xpath('//h1[contains(.,"First") and contains(.,"Register")]'))
@@ -693,6 +693,48 @@ class DirectShopBoqTests(unittest.TestCase):
         self.compute.side_effect=lambda *a,**k:state
         self.ns['load_shop_price_list_options']=lambda *a,**k:[dict(source_key=source,code='BUILD-STD-001-001',parent_activity_code='BUILD-STD-001',description='Saved work description',trade='building',unit=unit,label='Saved work',rate_mode='combined',combined_rate=value,material_rate=None,labour_rate=None) for source,unit,value in [('boq:5','Hours',rate),('boq:6','Days','20')]]
         return self.client.get('/mechanic/project-boq?shop_id=11&tab=activity_cost&component_id=41&activity_id=61')
+
+    def test_geometry_capture_reuse_and_block_filter_browser(self):
+        import json,runpy
+        from playwright.sync_api import sync_playwright
+        engine=runpy.run_path(str(ROOT/'app/program_mechanic/boq_measurement_engine.py'))
+        record=dict(id=1,node_id=32,structural_id='STRUCT-001',inherits_id=None,label='Floor plan',revision=1,
+                    data=dict(sections=[dict(id='S1',length_mm='3000.12345',width_mm='2000',height_mm='100')],overlap_reviewed=True))
+        record=json.loads(json.dumps(engine['evaluate_geometry']([record])[1],default=str))
+        self.ns['geometry_context']=lambda *a,**k:dict(geometry_ready=True,geometry_records=[record],geometry_options=[record],geometry_nodes=[dict(id=32,name='GF',node_type='level')],geometry_component_scope=engine['COMPONENT_SCOPE'])
+        response=self.inline_edit_fixture()
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            try:
+                page=browser.new_page(viewport=dict(width=375,height=850));errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                page.set_content(response.get_data(as_text=True));page.add_style_tag(path=str(ROOT/'app/static/css/boq_unit_costing.css'));page.add_script_tag(path=str(ROOT/'app/static/js/boq_unit_costing.js'))
+                form=page.locator('#boq-add-item-form')
+                self.assertFalse(form.locator('[name=item_code]').is_visible())
+                form.locator('summary',has_text='Reuse geometry').click()
+                form.locator('[name=unit]').select_option('m²');form.locator('[name=geometry_id]').select_option('1');form.locator('[name=rate]').fill('10')
+                self.assertEqual(form.locator('[name=quantity]').input_value(),'6.00')
+                self.assertTrue(form.locator('[name=quantity]').evaluate('(e)=>e.readOnly'))
+                self.assertEqual(form.locator('output').inner_text(),'60.00')
+                self.assertIn('Declared overlap',form.locator('[data-geometry-warning]').inner_text())
+                self.assertTrue(form.locator('.boq-description-picker').evaluate('(e)=>e.offsetWidth>e.parentElement.clientWidth*.9'))
+                page.set_content(self.client.get('/mechanic/project-boq?shop_id=11&tab=geometry').get_data(as_text=True));page.add_script_tag(path=str(ROOT/'app/static/js/boq_geometry.js'))
+                page.locator('#boq-geometry-select').select_option('1')
+                self.assertIn('Gross 6.00',page.locator('#boq-geometry-results').inner_text())
+                self.assertEqual(page.locator('[data-key=length_mm]').input_value(),'3000.12')
+                payload=page.evaluate("""()=>{const f=document.getElementById('boq-geometry-form');f.addEventListener('submit',e=>e.preventDefault());f.dispatchEvent(new Event('submit',{cancelable:true}));return JSON.parse(f.elements.geometry_data.value)}""")
+                self.assertEqual(payload['sections'][0]['length_mm'],'3000.12345')
+                page.get_by_role('button',name='Inherit at another level').click()
+                self.assertEqual(page.locator('[name=inherits_id]').input_value(),'1',str(errors));self.assertEqual(page.locator('.geometry-section').count(),0)
+                self.assertTrue(page.locator('#workspace-geometry').evaluate('(e)=>e.scrollWidth<=e.clientWidth'))
+                page.set_content(self.client.get('/mechanic/project-boq?shop_id=11').get_data(as_text=True))
+                select=page.locator('#boq-show-block');self.assertEqual(select.input_value(),'')
+                self.assertEqual(page.locator('#boq-register-table th:visible').count(),6)
+                select.select_option('31')
+                self.assertEqual(page.locator('#boq-register-table tbody tr[data-block-id="0"]:visible').count(),0)
+                self.assertEqual(page.locator('#boq-register-table th:visible').count(),6)
+                select.select_option('');self.assertGreater(page.locator('#boq-register-table tbody tr[data-block-id="0"]:visible').count(),0)
+                self.assertEqual(errors,[])
+            finally:browser.close()
 
     def test_unit_driven_costing_browser_quantity_sum_dimensions_rates_and_mobile(self):
         from playwright.sync_api import sync_playwright

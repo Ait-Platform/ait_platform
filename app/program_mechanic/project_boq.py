@@ -417,7 +417,10 @@ def evaluate_cost_item(
     computed_qty: Optional[Decimal] = None
     quantity_source_label = QUANTITY_MODE_LABELS.get(mode, mode)
 
-    if mode == "manual":
+    if item.get("geometry_id"):
+        computed_qty = item.get("geometry_quantity")
+        quantity_source_label = "Geometry: " + item.get("geometry_basis", "gross")
+    elif mode == "manual":
         mq = Decimal(str(item["manual_quantity"])) if item.get("manual_quantity") is not None else None
         computed_qty = mq
         if mq is not None and meas_id is not None and int(meas_id) in measurements_by_id:
@@ -520,6 +523,12 @@ def evaluate_cost_item(
         else:
             linked_ref = "Independent (direct)"
 
+    if item.get("geometry_id"):
+        linked_ref = "Geometry: " + item.get("geometry_label", "")
+        overlap = item.get("geometry_overlap")
+        formula_parts = ["Shared geometry " + item.get("geometry_basis", "gross"),
+                         "Declared overlap: " + (fmt_qty(overlap, 2) if overlap is not None else "incomplete") + " " + str(item.get("unit", ""))]
+        formula_parts.extend(item.get("geometry_warnings", []))
     mat_spec = (item.get("material_spec") or activity_row.get("material_group") or "").strip()
 
     return {
@@ -857,6 +866,8 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
             {"pid": int(project_id), "uid": int(user_id)},
         ).mappings().all()
     ]
+    from app.program_mechanic.boq_geometry import apply_links
+    apply_links(sess, project_id, user_id, cost_rows_raw)
     cost_items_by_component: Dict[int, List[Dict[str, Any]]] = {}
     all_cost_items: List[Dict[str, Any]] = []
     measurement_dependent_counts: Dict[int, int] = {}
@@ -1540,6 +1551,13 @@ def build_selective_report(
         "client_detailed_rows": client_detailed_rows,
         "measurements": serialised_measurements,
         "cost_items": serialised_cost_items,
+        "geometry_disclosures": [
+            str(c.get('description') or c['activity_name']) + ' — ' + c.get('geometry_label','') +
+            ': ' + c.get('geometry_basis','gross') + ' quantity basis; ' +
+            '; '.join(label + ' ' + fmt_qty(c.get(key),2) + ' ' + c['unit'] for label,key in
+                      [('Gross','geometry_gross'),('Declared overlap','geometry_overlap'),('Deductions','geometry_deductions'),('Net','geometry_net')]) +
+            '. ' + ' '.join(c.get('geometry_warnings',[]))
+            for c in cost_items if c.get('geometry_id')],
         "materials": serialised_materials,
         "activities": serialised_activities,
         "blocks": serialised_blocks,
@@ -1760,6 +1778,11 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
             )
         )
         story.append(Spacer(1, 3 * mm))
+
+    from xml.sax.saxutils import escape
+    for disclosure in report.get('geometry_disclosures', []):
+        story.append(Paragraph(escape(disclosure), warn_s))
+        story.append(Spacer(1, 2 * mm))
 
     base_style = TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e2e8f0")),

@@ -8,7 +8,7 @@
 <table id="boq-captured-items" class="w-full text-sm">
   <thead><tr><th>Description</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Total</th><th>Actions</th></tr></thead>
   <tbody>{% for c in comp_costs %}<tr data-captured-id="{{ c.id }}">
-    <td data-label="Description">{% if c.item_code %}<small class="block">{{ c.item_code }}</small>{% endif %}<span data-item-description>{{ c.description or c.activity_name }}</span></td>
+    <td data-label="Description">{% if c.item_code %}<small class="block">{{ c.item_code }}</small>{% endif %}<span data-item-description>{{ c.description or c.activity_name }}</span>{% if c.geometry_id %}<small class="block">{{ c.geometry_label }} · {{ c.geometry_basis }} · Declared overlap {{ c.geometry_overlap_display }} {{ c.unit }}</small>{% endif %}</td>
     <td data-label="Unit" data-item-unit>{{ c.unit }}</td><td data-label="Qty" data-item-qty>{{ c.computed_qty_display }}</td>
     <td data-label="Rate" data-item-rate>{{ c.effective_rate_display }}</td><td data-label="Total" data-item-total>{{ c.amount_display }}</td>
     <td data-label="Actions"><button type="button" data-edit-item="{{ c.id }}" class="text-blue-800 underline">Edit</button> <button type="submit" form="del-cost-{{ c.id }}" class="text-rose-700 underline">Remove</button></td>

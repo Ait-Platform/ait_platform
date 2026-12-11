@@ -27,6 +27,7 @@
   </div>
 
   <div id="pboq-preview-sheet" class="rounded-xl border border-slate-300 bg-white p-6 space-y-4">
+    {% for disclosure in report.get('geometry_disclosures', []) %}<p class="text-sm text-amber-900">{{ disclosure }}</p>{% endfor %}
     {% if is_internal %}
     <div id="pboq-internal-banner" class="rounded-lg border-2 border-rose-500 bg-rose-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wide text-rose-900">
       INTERNAL WORKING COPY — NOT FOR CLIENT DISTRIBUTION

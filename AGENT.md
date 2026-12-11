@@ -5495,3 +5495,74 @@ duplicate prevention, preserved other-unit rates/notes/parameters, conflict reje
 and cross-shop/multi-row/foreign-measurement rejection. Existing Output checks pass.
 git diff --check passed. No production writes or full regression ran. Full regression
 and live Windows acceptance remain deferred; unrelated working-tree files excluded.
+
+
+## ProTrade BOQ Shared Measurement Engine - 11 December 2026
+
+The agreed architecture is **Capture once -> Reuse measurements -> Calculate
+quantities -> Apply rates -> Produce BOQ**. Preserve the existing Block -> Level ->
+Component -> Activity -> Item Costing hierarchy, legacy metre-based measurements,
+manual costing, advanced calculations, records, issued snapshots and shop isolation.
+
+New geometry lives in the shared Geometry & Measurements Register on existing
+block/level/component nodes. Capture dimensions in millimetres and compute using
+Decimal precision; format inputs and results to two decimals without rounding
+stored inputs. Rectangle, right-triangle, circle and line sections retain permanent
+section IDs. Geometry inheritance keeps a permanent structural UUID across levels,
+reuses current parent measurements and permits explicit additions, deductions,
+modifications and height-reference overrides. Saved identity/node/parent cannot be
+reassigned; stale revisions are rejected. Missing dimensions/targets, height
+inconsistencies, unreviewed overlaps and invalid net quantities produce warnings.
+
+Keep gross, declared overlaps, deductions and net separate. Gross is the default
+quotation quantity; no automatic overlap or deduction reduction. Net requires
+explicit overlap review and complete inputs. Sections currently stitch declared
+quantities, not a spatial union; shared boundaries, alignment and overlaps need
+review. Do not claim coordinate-based overlap detection or infer missing geometry.
+Floor-to-floor, underside-of-slab, underside-of-beam and finished-ceiling heights
+are independent explicit references. FAR area classifications and configurable
+exclusions remain independent of construction quantities; no statutory exclusions
+or site-area ratios are assumed.
+
+Cost items explicitly reuse compatible ancestor/component geometry through m,
+m2 or m3 metrics; linked quantities and activity/project totals resolve live.
+Descriptions/rates still use the existing Unified Price List with permanent codes
+and independent unit rates. Geometry saving never changes rates. Output discloses
+quantity basis, gross/overlap/deduction/net and applicable warnings; existing issued
+snapshots stay immutable. Show Block defaults to All Blocks and filters only rows,
+keeping all Register columns and the full-project Grand Total. Item Code is absent
+from visible capture, remains automatic/in the Item Register, and Description
+spans the capture width.
+
+The pure engine and component extension contract are in
+app/program_mechanic/boq_measurement_engine.py. Persistence, ownership and cost
+bindings are in boq_geometry.py. Register component calculators with explicit
+required specifications; never invent engineering values. Progressively develop
+Earthworks, Foundations, Columns, Beams, Floor slabs, Retaining walls and Roof level
+against actual BOQs. Their specialised concrete/steel/formwork/waterproofing/
+drainage/etc. calculations remain pending; the common geometry foundation is
+available now. Coordinate/polygon union and drawing import are future extensions.
+See docs/protrade_measurement_engine.md for exact semantics and extension scope.
+
+Migration **protrade_geometry_027**, after protrade_dynamic_prices_026, adds only
+the shared geometry and geometry-cost-link tables, indexes, constraints and scope/
+identity triggers. No existing measurement, price or financial rows are rewritten.
+Existing BOQ remains usable before migration; new geometry capture is gated.
+Provide docs/protrade_geometry_027_render.sql (complete PostgreSQL transaction,
+revision tracking, identity/revision guards and rerun protection), separate
+verification SQL in docs/protrade_geometry_027_verify.sql and the guarded manual
+Render Shell script scripts/protrade_geometry_027_execute.py. Follow the verified
+production protocol above; the deployed service and SQL editor remain distinct
+connection contexts. Do not weaken identity guards or use SET ROLE. Production
+execution remains paused and requires separate authorisation/current backup.
+No production connection or migration is part of this task. Full regression is
+deferred until progressive measurement-engine development is complete.
+
+Focused verification completed: 59/59 checks passed via scripts/run_regression.py
+--files tests/test_protrade_boq_geometry.py tests/test_protrade_boq_direct_hub.py
+tests/test_protrade_boq_dynamic_prices.py tests/test_protrade_output.py. This covers
+local PostgreSQL schema/ownership/revision/rerun/rollback and live quantity helpers,
+engine precision/inheritance/FAR/warnings, Chromium capture/filter/mobile checks,
+and existing Price List/Output. Python compilation and git diff --check passed.
+No full regression, production migration or live Render/browser verification was
+performed. Local rehearsal is not a restored-production-database rehearsal.

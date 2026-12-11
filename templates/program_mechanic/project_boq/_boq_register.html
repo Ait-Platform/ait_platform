@@ -6,6 +6,11 @@
  data-url="{{ url_for('mechanic_bp.project_boq_node_update', project_id=state.project.id, node_id=node.id) if node else url_for('mechanic_bp.project_boq_node_add', project_id=state.project.id) }}">{{ label }}</button>
 {%- endmacro %}
 <section id="boq-permanent-register" class="rounded-xl border border-slate-200 bg-white boq-register-wrap">
+  <label class="block p-3 text-sm font-semibold">Show Block
+    <select id="boq-show-block" class="rounded border border-slate-300 p-2"><option value="">All Blocks</option>
+    {% set blocks = namespace(seen=[]) %}{% for row in register_rows %}{% if row.block_id not in blocks.seen %}
+    <option value="{{ row.block_id or 0 }}">{{ row.block or 'Unassigned' }}</option>{% set blocks.seen = blocks.seen + [row.block_id] %}{% endif %}{% endfor %}</select>
+  </label>
   <table id="boq-register-table" class="w-full text-left text-sm text-slate-900">
     <thead class="bg-slate-100"><tr><th class="p-3">Block</th><th class="p-3">Level</th><th class="p-3">Component</th><th class="p-3">Activities</th><th class="p-3">Action</th><th class="p-3 text-right">Total</th></tr></thead>
     <tbody>
@@ -13,7 +18,7 @@
     {% for row in register_rows %}
       {% set show_block = row.block_id and grouping.block != row.block_id %}
       {% for component in row.components %}
-      <tr class="border-t border-slate-200" data-parent-id="{{ row.parent_id }}" data-component-id="{{ component.id }}">
+      <tr class="border-t border-slate-200" data-block-id="{{ row.block_id or 0 }}" data-parent-id="{{ row.parent_id }}" data-component-id="{{ component.id }}">
         <td class="p-3">{% if loop.first and show_block %}{{ node_button(row.block, 'block', state.nodes_by_id[row.block_id]) }}{% endif %}</td>
         <td class="p-3">{% if loop.first and row.level_id %}{{ node_button(row.level, 'level', state.nodes_by_id[row.level_id]) }}{% endif %}</td>
         <td class="p-3">{{ node_button(component.name, 'component', component, row.parent_id) }}</td>
@@ -21,21 +26,21 @@
         <td></td><td class="p-3 text-right font-mono">{{ state.project.currency_symbol }}{{ component.summary.total_cost_display }}</td>
       </tr>
       {% for activity in state.activities_by_component.get(component.id, []) %}
-      <tr class="border-t border-slate-100" data-activity-id="{{ activity.id }}"><td></td><td></td><td></td>
+      <tr class="border-t border-slate-100" data-block-id="{{ row.block_id or 0 }}" data-activity-id="{{ activity.id }}"><td></td><td></td><td></td>
         <td class="p-3"><button type="button" class="text-blue-800 underline font-semibold" data-code="{{ activity.activity_code }}" data-category="{{ activity.category }}" data-name="{{ activity.activity_name }}" data-unit="{{ activity.unit }}" onclick="openBoqActivityReference(this)">{{ activity.activity_code }}</button></td><td class="p-3">
         <a class="inline-flex rounded border border-slate-300 bg-white px-3 py-1 font-semibold" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',parent_id=row.parent_id,component_id=component.id,activity_id=activity.id) }}">Cost</a></td>
         <td class="p-3 text-right font-mono">{{ state.project.currency_symbol }}{{ activity_total_display.get(activity.id, '0.00') }}</td>
       </tr>
       {% endfor %}
       {% endfor %}
-      <tr class="border-t border-slate-200" data-add-parent="{{ row.parent_id }}">
+      <tr class="border-t border-slate-200" data-block-id="{{ row.block_id or 0 }}" data-add-parent="{{ row.parent_id }}">
         <td class="p-3">{% if not row.components and show_block %}{{ node_button(row.block, 'block', state.nodes_by_id[row.block_id]) }}{% endif %}</td>
         <td class="p-3">{% if not row.components and row.level_id %}{{ node_button(row.level, 'level', state.nodes_by_id[row.level_id]) }}{% endif %}</td>
         <td class="p-3">{{ node_button('+ Add Component', 'component', parent=row.parent_id) }}</td><td></td><td></td><td></td>
       </tr>
       {% set grouping.block = row.block_id %}
       {% if row.block_id and (loop.last or register_rows[loop.index].block_id != row.block_id) %}
-      <tr data-add-level="{{ row.block_id }}"><td></td><td class="p-3">{{ node_button('+ Add Level', 'level', parent=row.block_id) }}</td><td></td><td></td><td></td><td></td></tr>
+      <tr data-block-id="{{ row.block_id }}" data-add-level="{{ row.block_id }}"><td></td><td class="p-3">{{ node_button('+ Add Level', 'level', parent=row.block_id) }}</td><td></td><td></td><td></td><td></td></tr>
       {% endif %}
     {% endfor %}
       <tr><td class="p-3">{{ node_button('+ Add Block', 'block') }}</td><td></td><td></td><td></td><td></td><td></td></tr>
@@ -48,3 +53,5 @@
 {% include 'program_mechanic/project_boq/_activity_reference.html' %}
 
 <style>#boq-register-table {table-layout:fixed;width:100%} #boq-register-table button {max-width:100%;overflow-wrap:anywhere} #boq-register-table th,#boq-register-table td {overflow-wrap:anywhere;padding:.5rem} #boq-register-table a {max-width:100%;white-space:normal;padding:.25rem} </style>
+
+<script>document.getElementById('boq-show-block').addEventListener('change',function(){document.querySelectorAll('#boq-register-table tbody tr[data-block-id]').forEach(row=>{row.hidden=Boolean(this.value && row.dataset.blockId!==this.value);});});</script>

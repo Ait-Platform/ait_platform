@@ -33,7 +33,7 @@
 }
 
 #workspace-activity-cost,#boq-add-item-form {background-color:#eaf5ff}
-.boq-description-picker {position:relative;min-width:0}
+.boq-description-picker {position:relative;min-width:0;grid-column:1 / -1}
 .boq-description-control {display:grid;grid-template-columns:minmax(0,1fr) 2rem}
 #boq-add-item-form [data-description-toggle] {border:1px solid #94a3b8;border-left:0;border-radius:0 .3rem .3rem 0;background:white;color:#0f172a;font-size:1rem}
 #boq-add-item-form #boq-description-input {border-radius:.3rem 0 0 .3rem}

@@ -92,7 +92,7 @@
               <td class="p-3 font-semibold">{{ item.code }}</td><td class="p-3">{{ item.description }}</td><td class="p-3 whitespace-nowrap">{{ item.unit }}</td>
               <td class="p-3 text-right">{{ '%.2f'|format(item.material_rate) if item.material_rate is not none else '—' }}</td>
               <td class="p-3 text-right">{{ '%.2f'|format(item.labour_rate) if item.labour_rate is not none else '—' }}</td>
-              <td class="p-3 text-right font-semibold">{{ item.total_rate if item.total_rate is not none else '—' }}{% if item.combined_rate is not none %}<span class="block text-xs font-normal">Combined legacy rate</span>{% endif %}</td>
+              <td class="p-3 text-right font-semibold">{{ item.total_rate if item.total_rate is not none else '—' }}{% if item.combined_rate is not none %}<span class="block text-xs font-normal">Combined rate</span>{% endif %}</td>
               <td class="p-3">{% if item.id is defined %}<a href="{{ url_for('mechanic_bp.catalog_manage',shop_id=shop.id,category=category,edit_id=item.id) }}" class="font-semibold text-blue-700 underline" aria-label="Edit {{ item.code }}">Edit</a>{% else %}<button type="button" class="set-price font-semibold text-blue-700 underline" data-code="{{ item.code }}">Set Rates</button>{% endif %}</td>
             </tr>{% else %}<tr><td colspan="7" class="p-6 text-center text-slate-700">Add a client-specific item above.</td></tr>{% endfor %}
           </tbody>

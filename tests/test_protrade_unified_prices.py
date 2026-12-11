@@ -206,10 +206,12 @@ class UnifiedPricesTests(unittest.TestCase):
             self.assertEqual(self.conn.exec_driver_sql('SELECT * FROM '+table+' ORDER BY id').all(),rows,table)
         migrated=self.conn.exec_driver_sql('SELECT code,combined_rate,material_rate,labour_rate,legacy_part_id FROM protrade_boq_items WHERE legacy_part_id IS NOT NULL').one()
         self.assertEqual(tuple(migrated),('PLUM-OLD',Decimal('19.995'),None,None,part.id))
+        # Legacy 021 preservation is asserted above; current ORM additionally requires 026.
+        self.run_migration('protrade_dynamic_prices_026.py')
         self.db_session.expire_all()
         response=self.client.get('/mechanic/catalog',query_string={'shop_id':plumbing.id})
         self.assertIn('19.995',response.get_data(as_text=True))
-        self.assertIn('Combined legacy rate',response.get_data(as_text=True))
+        self.assertIn('Combined rate',response.get_data(as_text=True))
         item=base.ProTradeBoqItem.query.filter_by(legacy_part_id=part.id).one()
         edit=self.client.get('/mechanic/catalog',query_string={'shop_id':plumbing.id,'edit_id':item.id})
         self.assertIn('replace_combined',edit.get_data(as_text=True))

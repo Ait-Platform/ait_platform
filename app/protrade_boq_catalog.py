@@ -104,7 +104,7 @@ BOQ_WORK_ITEMS.update({
     'boq': (('BOQ-STD-001','Measured work allowance','Each'),),
 })
 BOQ_CODE_PREFIXES = dict(TRADE_CATALOGUES)
-UNITS = ('Each','m','m\u00b2','m\u00b3','Hour')
+UNITS = ('Each','m','m\u00b2','m\u00b3','Hour','Hours','Days','kg','t','Loads','Sum','Item','Bags','Litres')
 
 
 def unified_shop(shop):
@@ -177,17 +177,21 @@ def quotation_catalogue(user_id, shop, item_model, shop_model, part_model=None, 
     for category in catalogues:
         trade = category['key']
         saved = client_price_rows(user_id,shop,trade,item_model,legacy_parts)
-        by_code = {item.code:item for item in saved}
         definitions = work_items_for(trade)
-        definitions += [dict(code=item.code,description=item.description,unit=item.unit) for item in saved if item.code not in {entry['code'] for entry in definitions}]
+        known={entry['code'] for entry in definitions}
+        for item in saved:
+            if item.code not in known:
+                definitions.append(dict(code=item.code,description=item.description,unit=item.unit));known.add(item.code)
         for definition in definitions:
-            item = by_code.get(definition['code'])
-            combined = item.combined_rate if item else None
-            items.append(SimpleNamespace(id=item.id if item else ('template:'+definition['code'] if trade==shop.trade else f'template:{trade}:{definition["code"]}'),
-                code=definition['code'],description=item.description if item else definition['description'],
-                unit=item.unit if item else definition['unit'],material_rate=item.material_rate if item else None,
-                labour_rate=item.labour_rate if item else None,combined_rate=combined,
-                rate_basis='combined' if combined is not None else 'split',catalogue_key=trade,catalogue_trade=trade))
+            variants=[item for item in saved if item.code==definition['code']] or [None]
+            for item in variants:
+                combined = item.combined_rate if item else None
+                items.append(SimpleNamespace(id=item.id if item else ('template:'+definition['code'] if trade==shop.trade else f'template:{trade}:{definition["code"]}'),
+                    code=definition['code'],description=item.description if item else definition['description'],
+                    unit=item.unit if item else definition['unit'],material_rate=item.material_rate if item else None,
+                    labour_rate=item.labour_rate if item else None,combined_rate=combined,
+                    activity_code=getattr(item,'activity_code',None),unit_id=getattr(item,'unit_id',None),
+                    rate_basis='combined' if combined is not None else 'split',catalogue_key=trade,catalogue_trade=trade))
     return items,catalogues
 
 

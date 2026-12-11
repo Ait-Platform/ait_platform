@@ -80,6 +80,8 @@ class ProTradeBoqItem(db.Model):
     shop_id = db.Column(db.Integer, db.ForeignKey('mech_shops.id'), nullable=False)
     trade = db.Column(db.String(50), nullable=False)
     code = db.Column(db.String(50), nullable=False)
+    activity_code = db.Column(db.String(50), nullable=True)
+    unit_id = db.Column(db.String(24), nullable=True)
     description = db.Column(db.Text, nullable=False)
     unit = db.Column(db.String(8), nullable=False)
     material_rate = db.Column(db.Numeric(14, 2), nullable=True)
@@ -91,13 +93,13 @@ class ProTradeBoqItem(db.Model):
     total_amount = db.Column(db.Numeric(28, 2), db.Computed('round(quantity * coalesce(combined_rate, material_rate + labour_rate), 2)', persisted=True))
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     __table_args__ = (
-        db.UniqueConstraint('shop_id', 'trade', 'code', name='uq_protrade_boq_shop_trade_code'),
+        db.UniqueConstraint('shop_id', 'trade', 'code', 'unit', name='uq_protrade_boq_shop_trade_code_unit'),
         db.UniqueConstraint('legacy_part_id', name='uq_protrade_legacy_part'),
         db.CheckConstraint('quantity > 0 AND quantity <= 99999999999.999', name='ck_protrade_boq_quantity'),
         db.CheckConstraint("unit <> 'Each' OR quantity = trunc(quantity)", name='ck_protrade_boq_each_quantity'),
         db.CheckConstraint("code = upper(trim(code)) AND length(code) > 0", name='ck_protrade_boq_code'),
         db.CheckConstraint("length(trim(description)) > 0", name='ck_protrade_boq_description'),
-        db.CheckConstraint("unit IN ('Each', 'm', 'm\u00b2', 'm\u00b3', 'Hour')", name='ck_protrade_boq_unit'),
+        db.CheckConstraint("unit IN ('Each', 'm', 'm\u00b2', 'm\u00b3', 'Hour','Hours','Days','kg','t','Loads','Sum','Item','Bags','Litres')", name='ck_protrade_boq_unit'),
         db.CheckConstraint("(combined_rate IS NOT NULL AND combined_rate >= 0 AND combined_rate <= 999999999999.99 AND material_rate IS NULL AND labour_rate IS NULL) OR (combined_rate IS NULL AND material_rate IS NOT NULL AND labour_rate IS NOT NULL)", name='ck_protrade_price_basis'),
         db.CheckConstraint('material_rate BETWEEN 0 AND 999999999999.99 AND labour_rate BETWEEN 0 AND 999999999999.99', name='ck_protrade_boq_rates'),
     )

@@ -1,6 +1,6 @@
 <dialog id="boq-activity-reference" aria-labelledby="boq-reference-title" class="w-[94%] max-w-3xl rounded-xl border border-slate-300 p-5 shadow-xl backdrop:bg-slate-900/50">
   <div class="flex items-center justify-between gap-3 mb-4"><h2 id="boq-reference-title" class="font-bold text-lg"></h2><button type="button" class="rounded border border-slate-300 px-3 py-1" onclick="document.getElementById('boq-activity-reference').close()">Close</button></div>
-  <div class="max-h-[65vh] overflow-auto"><table class="w-full text-left text-sm"><thead><tr><th class="p-2">Code</th><th class="p-2">Activity</th><th class="p-2">Unit</th></tr></thead><tbody id="boq-reference-rows"></tbody></table></div>
+  <div class="max-h-[65vh] overflow-auto"><table class="w-full text-left text-sm"><thead><tr><th class="p-2">Code</th><th class="p-2">Activity</th></tr></thead><tbody id="boq-reference-rows"></tbody></table></div>
 </dialog>
 <script id="boq-reference-data" type="application/json">{{ price_catalogue | tojson }}</script>
 <script>
@@ -10,7 +10,7 @@ function openBoqActivityReference(button) {
  if(!items.some(item=>item.code===data.code))items.push({code:data.code,name:data.name+' (saved BOQ activity)',unit:data.unit});
  document.getElementById('boq-reference-title').textContent=group?group.label:data.category+' - saved activity';
  const body=document.getElementById('boq-reference-rows');body.replaceChildren();
- for(const item of items){const row=document.createElement('tr');for(const value of [item.code,item.name,item.unit]){const cell=document.createElement('td');cell.className='p-2 border-t border-slate-200';cell.textContent=value;row.appendChild(cell);}if(item.code===data.code){row.className='bg-amber-100 font-bold';row.setAttribute('aria-selected','true');}body.appendChild(row);}
+ for(const item of items.filter((item,i,all)=>all.findIndex(other=>other.code===item.code)===i)){const row=document.createElement('tr');for(const value of [item.code,item.name]){const cell=document.createElement('td');cell.className='p-2 border-t border-slate-200';cell.textContent=value;row.appendChild(cell);}if(item.code===data.code){row.className='bg-amber-100 font-bold';row.setAttribute('aria-selected','true');}body.appendChild(row);}
  document.getElementById('boq-activity-reference').showModal();body.querySelector('[aria-selected=true]').scrollIntoView({block:'nearest'});
 }
 </script>

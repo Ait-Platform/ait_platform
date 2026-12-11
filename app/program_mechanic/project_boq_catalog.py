@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 COMPONENT_CATEGORIES: List[Tuple[str, str]] = [
+    ("earthworks", "Earthworks"),
     ("foundation", "Foundation / Footings"),
     ("retaining_wall", "Retaining Walls"),
     ("column", "Columns"),

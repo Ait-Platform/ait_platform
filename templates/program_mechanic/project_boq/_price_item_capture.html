@@ -1,13 +1,13 @@
 ﻿<form id="boq-add-item-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_cost_item_add',project_id=state.project.id) }}" class="rounded-lg border border-slate-300 bg-white p-4">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="component_id" value="{{ selected_component.id }}">
+  <input type="hidden" name="unit_id">
   <input type="hidden" name="activity_id" value="{{ scoped_activity.id }}">
-  <label class="boq-field-label" for="boq-item-search">Select from Price List</label>
-  <input id="boq-item-search" type="search" placeholder="Search Price List" autocomplete="off">
-  <select id="boq-add-price" name="price_list_source" required aria-label="Select from Price List"><option value="">Description | Unit | Rate</option></select>
+  <input type="hidden" name="price_list_source">
   <div class="boq-item-inputs">
-    <label>Description<input name="description" maxlength="255" required></label>
-    <label>Unit<select name="unit" required>{% for u in units %}<option value="{{ u }}">{{ u }}</option>{% endfor %}</select></label>
+    <label>Item Code<input name="item_code" readonly placeholder="Generated on save"></label>
+    <label>Description<input name="description" list="boq-description-choices" maxlength="255" required autocomplete="off" placeholder="Search or enter a new description"><datalist id="boq-description-choices"></datalist></label>
+    <label>Unit<select name="unit" required>{% for u in units %}<option value="{{ u }}" data-unit-id="{{ unit_identifiers.get(u, '') }}">{{ u }}</option>{% endfor %}</select></label>
     <label data-add-quantity>Quantity<input name="quantity" type="number" min="0" step="any" value="1.00" required></label>
     <label data-add-rate>Rate<input name="rate" type="number" min="0" step="any" required></label>
   </div>

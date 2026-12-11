@@ -147,7 +147,7 @@ def _dec_str(value: Optional[Decimal]) -> Optional[str]:
 
 
 def project_boq_schema_ready(session=None) -> bool:
-    """Return True when Project BOQ tables (migration protrade_project_boq_025) exist."""
+    """Return True when BOQ tables and dynamic Unified Price List columns exist."""
     sess = session or db.session
     try:
         with sess.begin_nested():
@@ -157,7 +157,8 @@ def project_boq_schema_ready(session=None) -> bool:
             ok_act = sess.execute(text("SELECT to_regclass('protrade_project_activity')")).scalar() is not None
             ok_cost = sess.execute(text("SELECT to_regclass('protrade_project_cost_item')")).scalar() is not None
             ok_iss = sess.execute(text("SELECT to_regclass('protrade_project_boq_issue')")).scalar() is not None
-        return bool(ok_proj and ok_node and ok_meas and ok_act and ok_cost and ok_iss)
+            ok_prices = sess.execute(text("SELECT count(*) FROM pg_attribute WHERE attrelid=to_regclass('protrade_boq_items') AND attname IN ('activity_code','unit_id') AND NOT attisdropped")).scalar() == 2
+        return bool(ok_proj and ok_node and ok_meas and ok_act and ok_cost and ok_iss and ok_prices)
     except Exception:
         return False
 
@@ -226,7 +227,7 @@ def active_project_boq_business_and_shop_ids(user_id: int, session=None) -> Tupl
 # ---------------------------------------------------------------------------
 
 
-def load_shop_activity_catalogue(user_id: int, shop_id: Optional[int], session=None):
+def load_shop_activity_catalogue(user_id: int, shop_id: Optional[int], session=None, include_items=False):
     """Adapt the existing Unified Price List, without another definition store."""
     from app.models.mechanic import MechShop, ProTradeBoqItem, MechCatalogPart
     from app.program_mechanic.routes import selected_price_list
@@ -242,11 +243,11 @@ def load_shop_activity_catalogue(user_id: int, shop_id: Optional[int], session=N
     for category in categories:
         entries = []
         for item in items:
-            if item.catalogue_key != category["key"]:
+            if item.catalogue_key != category["key"] or (not include_items and (getattr(item,"activity_code",None) or any(e["code"] == item.code for e in entries))):
                 continue
             source = f"boq:{item.id}" if isinstance(item.id, int) else str(item.id)
             entries.append(dict(code=item.code, name=item.description, unit=item.unit,
-                source_key=source, category=item.catalogue_key,
+                source_key=source, category=item.catalogue_key, parent_activity_code=getattr(item,"activity_code",None), unit_id=getattr(item,"unit_id",None),
                 rate_mode=item.rate_basis,
                 material_rate=str(item.material_rate) if item.material_rate is not None else None,
                 labour_rate=str(item.labour_rate) if item.labour_rate is not None else None,
@@ -263,7 +264,7 @@ def load_shop_price_list_options(user_id: int, shop_id: Optional[int], session=N
                     if item["rate_mode"] == "split" and (item["material_rate"] is not None or item["labour_rate"] is not None)
                     else item["combined_rate"]),
                  label=f"{item['code']} - {item['name']} ({item['unit']})")
-            for group in load_shop_activity_catalogue(user_id, shop_id, session=session)
+            for group in load_shop_activity_catalogue(user_id, shop_id, session=session, include_items=True)
             for item in group["items"]]
 
 

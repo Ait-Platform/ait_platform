@@ -1,0 +1,105 @@
+"""Focused dynamic capture/migration tests using guarded local PostgreSQL temporary tables."""
+from decimal import Decimal
+from pathlib import Path
+import os
+import runpy
+from types import SimpleNamespace
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.pool import NullPool
+from dotenv import dotenv_values
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from tests.test_protrade_boq_direct_hub import DirectShopBoqTests
+
+ROOT=Path(__file__).resolve().parents[1]
+
+class DynamicBoqPriceTests(DirectShopBoqTests):
+    def test_dynamic_capture_existing_codes_unit_variants_latest_rates_and_isolation(self):
+        url=make_url(os.environ.get('PM_LEASE_TEST_DATABASE_URL') or dotenv_values(ROOT/'.env').get('DATABASE_URL'))
+        self.assertIn(url.host,('localhost','127.0.0.1'));self.assertEqual(url.database,'ait_local_db')
+        self.install_mutation('project_boq_cost_item_add');self.install_mutation('project_boq_costing_save')
+        dynamic=runpy.run_path(str(ROOT/'app/program_mechanic/boq_dynamic_prices.py'))
+        self.ns.update(capture_price=dynamic['capture_price'],UNIT_IDS=dynamic['UNIT_IDS'],DIRECT_COMPONENT_LUMPSUM_CODE='DIRECT-COMPONENT-LUMPSUM',PROJECT_BOQ_UNITS=list(dynamic['UNIT_IDS']),parse_decimal=lambda v:Decimal(v) if v and Decimal(v).is_finite() and Decimal(v)>=0 else None)
+        engine=create_engine(url,poolclass=NullPool)
+        try:
+            with engine.connect() as conn:
+                conn.execute(text('CREATE TEMP TABLE mech_shops (id integer,user_id integer)'))
+                conn.execute(text('INSERT INTO mech_shops VALUES (11,1),(12,1),(13,2)'))
+                conn.execute(text('CREATE TEMP TABLE protrade_project_boq (id integer PRIMARY KEY,user_id integer,business_id integer,shop_id integer,name text,updated_at timestamp)'))
+                conn.execute(text("INSERT INTO protrade_project_boq VALUES (21,1,1,11,'Own',NULL),(22,1,1,12,'Other shop',NULL),(23,2,2,13,'Foreign',NULL)"))
+                conn.execute(text('CREATE TEMP TABLE protrade_project_node (id integer,project_id integer,user_id integer,node_type text)'))
+                conn.execute(text("INSERT INTO protrade_project_node VALUES (41,21,1,'component'),(42,22,1,'component'),(43,23,2,'component')"))
+                conn.execute(text('CREATE TEMP TABLE protrade_project_activity (id integer,project_id integer,component_id integer,user_id integer,activity_code text,category text)'))
+                conn.execute(text("INSERT INTO protrade_project_activity VALUES (61,21,41,1,'GEN-P03','general'),(62,22,42,1,'GEN-P03','general'),(63,23,43,2,'GEN-P03','general')"))
+                conn.execute(text('CREATE TEMP TABLE protrade_project_measurement (id integer,project_id integer,component_id integer,user_id integer)'))
+                conn.execute(text('''CREATE TEMP TABLE protrade_boq_items (id serial PRIMARY KEY,user_id integer,shop_id integer,trade varchar(50),code varchar(50),description text,unit varchar(8),quantity numeric DEFAULT 1,combined_rate numeric,material_rate numeric,labour_rate numeric,created_at timestamp,
+                    CONSTRAINT uq_protrade_boq_shop_trade_code UNIQUE (shop_id,trade,code), CONSTRAINT ck_protrade_boq_unit CHECK (unit IN ('Each','m','Hour')))'''))
+                conn.execute(text("INSERT INTO protrade_boq_items (user_id,shop_id,trade,code,description,unit,combined_rate) VALUES (1,11,'general','KEEP-LEGACY','Earlier item','Hour',10)"))
+                migration=runpy.run_path(str(ROOT/'migrations/versions/protrade_dynamic_prices_026.py'))
+                migration['upgrade'].__globals__['op']=Operations(MigrationContext.configure(conn))
+                migration['upgrade']()
+                self.assertEqual(conn.execute(text('SELECT id,code,unit_id,combined_rate FROM protrade_boq_items WHERE id=1')).one(),(1,'KEEP-LEGACY','UNIT-005',Decimal('10')))
+                with self.assertRaises(RuntimeError):migration['downgrade']()
+                conn.execute(text('CREATE TEMP TABLE protrade_project_cost_item (id serial,project_id integer,component_id integer,activity_id integer,user_id integer,measurement_id integer,description text,unit text,quantity_mode text,manual_quantity numeric,rate_mode text,combined_rate numeric,material_rate numeric,labour_rate numeric,price_list_source text,allowance_factor numeric,sides_count numeric,extra_length_m numeric,extra_width_m numeric,extra_height_m numeric,material_spec text,notes text,updated_at timestamp)'))
+                conn.commit();self.ns['db']=SimpleNamespace(session=conn)
+                def prices(uid,sid,**kw):
+                    rows=conn.execute(text('SELECT * FROM protrade_boq_items WHERE user_id=:uid AND shop_id=:sid'),dict(uid=uid,sid=sid)).mappings().all()
+                    return [dict(row,source_key='boq:'+str(row['id']),rate_mode='combined',parent_activity_code=row['activity_code']) for row in rows]
+                self.ns['load_shop_price_list_options']=prices
+                def add(description,unit,rate,**extra):
+                    values=dict(component_id=41,activity_id=61,description=description,unit=unit,quantity='2',rate=rate)
+                    values.update(extra)
+                    return self.client.post('/test/project_boq_cost_item_add/21',data=values)
+                self.assertEqual(add('TLB  hire','Hours','100').status_code,302)
+                self.assertEqual(add('  tlb hire  ','Days','500').status_code,302)
+                self.assertEqual(add('TLB hire','Hours','125').status_code,302)
+                self.assertEqual(add('Bobcat hire','Hours','80').status_code,302)
+                self.assertEqual(add('Roller hire','Hours','60').status_code,302)
+                rows=conn.execute(text('SELECT code,unit,unit_id,combined_rate FROM protrade_boq_items WHERE activity_code IS NOT NULL ORDER BY id')).all()
+                self.assertEqual(rows,[('GEN-P03-001','Hours','UNIT-006',Decimal('125')),('GEN-P03-001','Days','UNIT-007',Decimal('500')),('GEN-P03-002','Hours','UNIT-006',Decimal('80')),('GEN-P03-003','Hours','UNIT-006',Decimal('60'))])
+                self.assertEqual(conn.execute(text('SELECT count(*) FROM protrade_project_cost_item WHERE activity_id=61')).scalar(),5)
+                hourly=next(p for p in prices(1,11) if p['code']=='GEN-P03-001' and p['unit']=='Hours')
+                self.assertEqual(add('TLB hire','Days','600',price_list_source=hourly['source_key']).status_code,400)
+                self.assertEqual(add('TLB hire','Days','600',price_list_source=hourly['source_key'],rate_confirmed='1').status_code,302)
+                self.assertEqual(add('Unsafe','Days','1',unit_id='UNIT-006').status_code,400)
+                self.assertEqual(add('Unsafe','Hours','1',price_list_source='boq:99999').status_code,400)
+                other=dict(component_id=42,activity_id=62,description='TLB hire',unit='Hours',quantity='1',rate='9')
+                self.assertEqual(self.client.post('/test/project_boq_cost_item_add/22',data=other).status_code,302)
+                self.assertEqual(prices(1,12)[0]['code'],'GEN-P03-001')
+                self.assertEqual(prices(1,12)[0]['combined_rate'],Decimal('9'))
+                self.assertEqual(add('Unsafe','Hours','1',activity_id=63,component_id=43).status_code,404)
+                self.assertEqual(add('Unsafe','Hours','1',price_list_source=prices(1,12)[0]['source_key']).status_code,400)
+                first=conn.execute(text('SELECT id FROM protrade_project_cost_item WHERE activity_id=61 ORDER BY id LIMIT 1')).scalar()
+                values={'component_id':41,'activity_id':61,'cost_item_id[]':[str(first)],f'item_{first}_description':'TLB hire',f'item_{first}_unit':'Hours',f'item_{first}_quantity_mode':'manual',f'item_{first}_manual_quantity':'2',f'item_{first}_rate_mode':'combined',f'item_{first}_combined_rate':'150'}
+                self.assertEqual(self.client.post('/test/project_boq_costing_save/21',data=values).status_code,302)
+                self.assertEqual(conn.execute(text("SELECT combined_rate FROM protrade_boq_items WHERE shop_id=11 AND code='GEN-P03-001' AND unit='Hours'")).scalar(),Decimal('150'))
+                self.assertEqual(conn.execute(text("SELECT combined_rate FROM protrade_boq_items WHERE shop_id=11 AND code='GEN-P03-001' AND unit='Days'")).scalar(),Decimal('600'))
+                self.assertEqual(len(set(dynamic['UNIT_IDS'].values())),len(dynamic['UNIT_IDS']))
+                conn.rollback()
+        finally:engine.dispose()
+
+    def test_existing_unified_adapter_retains_all_unit_rates_without_activity_duplicates(self):
+        import ast
+        from tests.test_protrade_boq_direct_hub import function
+        canonical=runpy.run_path(str(ROOT/'app/protrade_boq_catalog.py'))
+        class Query:
+            def __init__(self,rows):self.rows=rows
+            def filter_by(self,**values):return Query([row for row in self.rows if all(getattr(row,k)==v for k,v in values.items())])
+            def first(self):return self.rows[0] if self.rows else None
+            def order_by(self,*args):return self
+            def all(self):return list(self.rows)
+        shop=SimpleNamespace(id=11,user_id=1,trade='boq')
+        rows=[SimpleNamespace(id=i,user_id=1,shop_id=11,trade='general',code='GEN-P03-001',description='TLB hire',unit=unit,combined_rate=rate,material_rate=None,labour_rate=None,legacy_part_id=None,activity_code='GEN-P03',unit_id=identifier) for i,unit,rate,identifier in [(1,'Hours',Decimal('100'),'UNIT-006'),(2,'Days',Decimal('500'),'UNIT-007')]]
+        ns=dict(MechShop=SimpleNamespace(query=Query([shop])),ProTradeBoqItem=SimpleNamespace(query=Query(rows),id='id'),MechCatalogPart=None,selected_price_list=lambda shop:[],quotation_catalogue=canonical['quotation_catalogue'],UNITS=canonical['UNITS'],Optional=object)
+        node=function('app/program_mechanic/project_boq.py','load_shop_activity_catalogue')
+        node.body=[n for n in node.body if not isinstance(n,ast.ImportFrom)]
+        for arg in node.args.args:arg.annotation=None
+        exec(compile(ast.Module(body=[node],type_ignores=[]),'actual_catalogue','exec'),ns)
+        activities=ns['load_shop_activity_catalogue'](1,11)
+        self.assertFalse(any(i['code']=='GEN-P03-001' for g in activities for i in g['items']))
+        choices=ns['load_shop_activity_catalogue'](1,11,include_items=True)
+        captured=[i for g in choices for i in g['items'] if i['code']=='GEN-P03-001']
+        self.assertEqual({(i['unit_id'],i['combined_rate']) for i in captured},{('UNIT-006','100'),('UNIT-007','500')})
+        self.assertEqual({i['source_key'] for i in captured},{'boq:1','boq:2'})
+        self.assertEqual(len(rows),2)

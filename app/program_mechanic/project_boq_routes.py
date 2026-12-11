@@ -27,6 +27,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import text
 
 from app.extensions import db
+from app.program_mechanic.boq_dynamic_prices import capture_price, UNIT_IDS
 from app.program_mechanic.project_boq import (
     DIRECT_COMPONENT_LUMPSUM_CODE,
     ONE,
@@ -187,7 +188,7 @@ def register_project_boq_routes(bp) -> None:
                 standard_boq_url=standard_boq_url,
                 selected_shop_id=selected_shop_id,
                 component_categories=COMPONENT_CATEGORIES,
-                units=PROJECT_BOQ_UNITS,
+                units=list(dict.fromkeys(list(PROJECT_BOQ_UNITS)+list(UNIT_IDS))),
                 quantity_modes=QUANTITY_MODE_CHOICES,
                 report_types=REPORT_TYPES,
                 scope_types=SCOPE_TYPES,
@@ -345,7 +346,9 @@ def register_project_boq_routes(bp) -> None:
         view_component = selected_component
         if scoped_activity and active_tab == "activity_cost":
             cid = selected_component["id"]
-            costs = [c for c in state["cost_items_by_component"].get(cid, []) if c["activity_id"] == activity_id]
+            price_list_options = [o for o in price_list_options if not o.get("parent_activity_code") or o["parent_activity_code"] == scoped_activity["activity_code"]]
+            item_codes = {o["source_key"]: o.get("code", "") for o in price_list_options}
+            costs = [dict(c,item_code=item_codes.get(c.get("price_list_source"),"")) for c in state["cost_items_by_component"].get(cid, []) if c["activity_id"] == activity_id]
             summary = dict(selected_component["summary"], total_cost_display=activity_total_display.get(activity_id, "0.00"),
                            incomplete_count=sum(bool(c.get("is_incomplete")) for c in costs))
             view_component = dict(selected_component, summary=summary)
@@ -368,6 +371,7 @@ def register_project_boq_routes(bp) -> None:
             suggested_activities=suggested_activities,
             full_catalogue=full_catalogue,
             price_list_options=price_list_options,
+            unit_identifiers=UNIT_IDS,
             saved_specifications=load_shop_boq_specifications(uid, selected_shop_id, session=db.session) if scoped_activity else [],
             report_preview=report_preview,
             email_token=email_token,
@@ -384,7 +388,7 @@ def register_project_boq_routes(bp) -> None:
             standard_boq_url=standard_boq_url,
             selected_shop_id=selected_shop_id,
             component_categories=COMPONENT_CATEGORIES,
-            units=PROJECT_BOQ_UNITS,
+            units=list(dict.fromkeys(list(PROJECT_BOQ_UNITS)+list(UNIT_IDS))),
             quantity_modes=QUANTITY_MODE_CHOICES,
             report_types=REPORT_TYPES,
             scope_types=SCOPE_TYPES,
@@ -919,6 +923,9 @@ def register_project_boq_routes(bp) -> None:
         if component_id is None:
             abort(400)
 
+        if scope_id is not None:
+            project = _owned_project(project_id,uid)
+            db.session.execute(text("SELECT id FROM mech_shops WHERE id=:sid AND user_id=:uid FOR UPDATE"),dict(sid=project.get("shop_id"),uid=uid))
         valid_meas_ids = {
             int(r[0])
             for r in db.session.execute(
@@ -959,6 +966,20 @@ def register_project_boq_routes(bp) -> None:
             mat_spec = (request.form.get(prefix + "material_spec") or "").strip()[:160] or None
             pl_src = (request.form.get(prefix + "price_list_source") or "").strip()[:80] or None
 
+            if scope_id is not None and desc:
+                cr = parse_decimal(request.form.get(prefix + "combined_rate"))
+                mr = parse_decimal(request.form.get(prefix + "material_rate"))
+                lr = parse_decimal(request.form.get(prefix + "labour_rate"))
+                captured_rate = (mr or Decimal("0")) + (lr or Decimal("0")) if rmode == "split" and (mr is not None or lr is not None) else cr
+                if captured_rate is not None:
+                    # Ignore forged/unowned row IDs before creating or updating catalogue entries.
+                    owned_item = db.session.execute(text("SELECT id FROM protrade_project_cost_item WHERE id=:iid AND project_id=:pid AND component_id=:cid AND activity_id=:aid AND user_id=:uid"),dict(iid=iid,pid=project_id,cid=component_id,aid=scope_id,uid=uid)).scalar()
+                    if owned_item:
+                        try:
+                            price = capture_price(db.session,uid,_owned_project(project_id,uid).get("shop_id"),project_id,component_id,scope_id,desc,unit,captured_rate)
+                        except ValueError as exc:
+                            abort(400,description=str(exc))
+                        pl_src = price["source_key"]
             db.session.execute(
                 text("""
                     UPDATE protrade_project_cost_item
@@ -1025,6 +1046,7 @@ def register_project_boq_routes(bp) -> None:
         if cid is None or aid is None:
             abort(404)
         _activity_scope(project_id, cid, aid)
+        db.session.execute(text("SELECT id FROM mech_shops WHERE id=:sid AND user_id=:uid FOR UPDATE"),dict(sid=project.get("shop_id"),uid=uid))
         # Serialise additions against the component lump-sum guard.
         if not db.session.execute(text("SELECT id FROM protrade_project_node WHERE id=:cid AND project_id=:pid AND user_id=:uid AND node_type='component' FOR UPDATE"),dict(cid=cid,pid=project_id,uid=uid)).scalar():
             abort(404)
@@ -1032,13 +1054,13 @@ def register_project_boq_routes(bp) -> None:
             abort(409, description="A component lump sum cannot overlap individual costing items.")
         options = load_shop_price_list_options(uid, project.get("shop_id"), session=db.session) if project.get("shop_id") else []
         source = (request.form.get("price_list_source") or "").strip()
-        custom = source == "__custom__"
+        custom = source in ("", "__custom__")
         selected = next((o for o in options if o["source_key"] == source), None)
         if not custom and selected is None:
             abort(400, description="Select an item from this shop's Price List, or + Custom.")
         unit = (request.form.get("unit") or (selected["unit"] if selected else "")).strip()
         allowed = set(PROJECT_BOQ_UNITS) | {o["unit"] for o in options}
-        if unit not in allowed:
+        if unit not in allowed or (request.form.get("unit_id") and request.form["unit_id"] != UNIT_IDS.get(unit)):
             abort(400, description="Select a valid unit.")
         if selected and unit != selected["unit"] and request.form.get("rate_confirmed") != "1":
             abort(400, description="Confirm the rate for the amended unit.")
@@ -1057,6 +1079,12 @@ def register_project_boq_routes(bp) -> None:
                 rmode = "split"
             else:
                 material, labour = None, None
+        try:
+            price_item = capture_price(db.session,uid,project.get("shop_id"),project_id,cid,aid,description,unit,rate)
+        except ValueError as exc:
+            abort(400,description=str(exc))
+        custom = False
+        source = price_item["source_key"]
         params = dict(pid=project_id,cid=cid,aid=aid,uid=uid,description=description,unit=unit,quantity=quantity,rmode=rmode,
                       rate=rate if rmode == "combined" else None,material=material,labour=labour,source=None if custom else source)
         # Fill the activity's untouched initial capture slot, preserving its ID.

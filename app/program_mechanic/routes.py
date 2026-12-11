@@ -1963,14 +1963,14 @@ def carpentry_boq_price_list(shop):
                 rates = dict(material_rate=None,labour_rate=None,combined_rate=decimal_value(values['combined_rate'],combined=True))
             else:
                 rates = dict(material_rate=decimal_value(values['material_rate']),labour_rate=decimal_value(values['labour_rate']),combined_rate=None)
-            duplicate = query.filter_by(code=code)
+            duplicate = query.filter_by(code=code,unit=values["unit"])
             if item is not None and not legacy_item:
                 duplicate = duplicate.filter(ProTradeBoqItem.id!=item.id)
             if duplicate.first() is not None:
                 error,status = 'That catalogue code already exists. Edit the existing item.',409
             else:
                 from sqlalchemy import func
-                named = query.filter(func.lower(func.trim(ProTradeBoqItem.description))==values['description'].lower())
+                named = query.filter(func.lower(func.trim(ProTradeBoqItem.description))==values['description'].lower(),ProTradeBoqItem.unit==values['unit'])
                 if item is not None and not legacy_item:
                     named = named.filter(ProTradeBoqItem.id!=item.id)
                 if named.first() is not None:
@@ -1979,6 +1979,8 @@ def carpentry_boq_price_list(shop):
                     source_id = item.legacy_part_id if legacy_item else None
                     item = ProTradeBoqItem(user_id=current_user.id,shop_id=shop.id,trade=category,code=code,legacy_part_id=source_id)
                     db.session.add(item)
+                from app.program_mechanic.boq_dynamic_prices import UNIT_IDS
+                item.unit_id = UNIT_IDS[values['unit']]
                 item.description,item.unit,item.quantity = values['description'],values['unit'],quantity
                 for key,value in rates.items():
                     setattr(item,key,value)
@@ -1992,7 +1994,7 @@ def carpentry_boq_price_list(shop):
             error,status = 'This item could not be saved. Check for an existing code and try again.',409
     saved = client_price_rows(current_user.id,shop,category,ProTradeBoqItem,selected_price_list(shop))
     by_code = {entry.code:entry for entry in saved}
-    rows = [by_code.get(entry['code']) or dict(entry,material_rate=None,labour_rate=None,total_rate=None,combined_rate=None) for entry in definitions]
+    rows = [variant for entry in definitions for variant in ([row for row in saved if row.code==entry['code']] or [dict(entry,material_rate=None,labour_rate=None,total_rate=None,combined_rate=None)])]
     rows += [entry for entry in saved if entry.code not in {definition['code'] for definition in definitions}]
     return render_template('program_mechanic/boq_price_list.html',shop=shop,category=category,categories=options,
         boq_items=rows,edit_item=item,values=values,units=UNITS,work_items=definitions,error=error),status

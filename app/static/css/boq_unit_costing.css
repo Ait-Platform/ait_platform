@@ -49,3 +49,5 @@
   .boq-item-inputs {grid-template-columns:minmax(0,1fr)}
   #boq-captured-items th,#boq-captured-items td {padding:.25rem;font-size:.7rem}
 }
+
+#workspace-activity-cost,#boq-add-item-form {background-color:#eaf5ff}

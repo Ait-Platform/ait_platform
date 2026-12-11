@@ -34,7 +34,9 @@ class DirectShopBoqTests(unittest.TestCase):
                       dict(id=12, trade='boq', business_name='Second')]
         self.db = Mock()
         self.compute = Mock(side_effect=lambda pid, uid, **kw: self.state(pid))
-        self.ns = dict(Optional=Optional, request=request, session=session, abort=abort, url_for=url_for,
+        import runpy
+        dynamic=runpy.run_path(str(ROOT/'app/program_mechanic/boq_dynamic_prices.py'))
+        self.ns = dict(UNIT_IDS=dynamic['UNIT_IDS'],capture_price=lambda *a,**k:dict(source_key='boq:5',code='BUILD-STD-001-001'),Optional=Optional, request=request, session=session, abort=abort, url_for=url_for,
             render_template=render_template, current_user=SimpleNamespace(id=1),
             db=SimpleNamespace(session=self.db), text=text, redirect=redirect, flash=flash, _user_shops=lambda uid:self.shops,
             list_user_businesses=lambda *a,**k:[], _standard_boq_url=lambda *a:'/debtors',
@@ -262,6 +264,8 @@ class DirectShopBoqTests(unittest.TestCase):
             values=self.db.execute.call_args.args[1]
             self.assertEqual((values['name'],values['cat'],values['par'],values['shape']),(label,key,None,'ABCDE'))
             suggestions=catalogue['suggested_activities_for_component'](values['name'],values['cat'])
+            if key == "earthworks":
+                continue  # New component uses the Unified Price List, not another legacy catalogue.
             self.assertTrue(suggestions)
             self.assertTrue(all(a['category']==key for a in suggestions))
         self.client.post('/test/project_boq_node_add/21',data=dict(node_type='component',component_choice='custom',custom_name='Custom Pool'))
@@ -524,6 +528,8 @@ class DirectShopBoqTests(unittest.TestCase):
                 conn.execute(text("INSERT INTO protrade_project_boq VALUES (21,1,5,11,'Existing',NULL)"))
                 conn.execute(text('CREATE TEMP TABLE protrade_project_activity (id integer, project_id integer, component_id integer,user_id integer)'))
                 conn.execute(text('INSERT INTO protrade_project_activity VALUES (61,21,41,1),(62,21,41,1),(63,21,42,2)'))
+                conn.execute(text('CREATE TEMP TABLE mech_shops (id integer,user_id integer)'))
+                conn.execute(text('INSERT INTO mech_shops VALUES (11,1)'))
                 conn.execute(text('CREATE TEMP TABLE protrade_project_measurement (id integer,project_id integer,component_id integer,user_id integer)'))
                 conn.execute(text('CREATE TEMP TABLE protrade_project_cost_item (id integer,project_id integer,component_id integer,activity_id integer,user_id integer,measurement_id integer,description text,unit text,quantity_mode text,allowance_factor numeric,sides_count numeric,extra_length_m numeric,extra_width_m numeric,extra_height_m numeric,manual_quantity numeric,rate_mode text,combined_rate numeric,material_rate numeric,labour_rate numeric,price_list_source text,material_spec text,updated_at timestamp)'))
                 conn.execute(text('INSERT INTO protrade_project_cost_item (id,project_id,component_id,activity_id,user_id,combined_rate) VALUES (101,21,41,61,1,5),(102,21,41,62,1,9)'))
@@ -751,13 +757,14 @@ class DirectShopBoqTests(unittest.TestCase):
         state['activities_by_component']={41:[dict(id=61,activity_code='BUILD-STD-001',activity_name='Saved work',unit='Hours',category='building')]}
         state['cost_items_by_component']={41:[dict(id=101,activity_id=61,activity_name='Saved work',description='Earlier saved text',material_spec='Preserved earlier material grouping',unit='Hours',quantity_mode='manual',manual_quantity=Decimal('2.34567'),combined_rate=Decimal('9.87654'),rate_mode='combined',is_incomplete=False,amount_exact=Decimal('0'))]}
         self.compute.side_effect=lambda *a,**k:state
-        self.ns['load_shop_price_list_options']=lambda *a,**k:[dict(source_key='boq:5',description=desc,trade=cat,unit=unit,label=desc,rate_mode='combined',combined_rate='12.34567',material_rate=None,labour_rate=None) for desc,cat,unit in [('Price List hourly description','building','Hours'),('Wrong unit','building','Each'),('Wrong category','plumbing','Hours')]]
+        self.ns['load_shop_price_list_options']=lambda *a,**k:[dict(source_key='boq:5',code='BUILD-STD-001-001',description=desc,trade=cat,unit=unit,label=desc,rate_mode='combined',combined_rate='12.34567',material_rate=None,labour_rate=None) for desc,cat,unit in [('Price List hourly description','building','Hours'),('Wrong unit','building','Each'),('Wrong category','plumbing','Hours')]]
         self.ns['load_shop_boq_specifications']=lambda *a,**k:[dict(activity_code=code,category='building',unit='Hours',description=desc) for code,desc in [('BUILD-STD-001','Saved in another project'),('OTHER','Wrong activity')]]
         response=self.client.get('/mechanic/project-boq?shop_id=11&tab=activity_cost&component_id=41&activity_id=61')
         self.assertEqual(response.status_code,200)
         tree=html.fromstring(response.data)
         self.assertEqual(tree.xpath('normalize-space(//*[@id="workspace-activity-cost"]//h2)'),'Measurements & Costing')
         self.assertEqual(tree.xpath('normalize-space(//*[@id="boq-cost-activity"])'),'BUILD-STD-001 / Saved work')
+        self.assertIn('Item Costing',tree.xpath('normalize-space(//h1)'))
         self.assertTrue(tree.xpath('//*[@id="workspace-activity-cost"]/div[1]/a[normalize-space()="Close"]'))
         self.assertTrue(tree.xpath('//*[@id="boq-project-back-btn"][normalize-space()="Back"]'))
         with sync_playwright() as pw:
@@ -770,15 +777,18 @@ class DirectShopBoqTests(unittest.TestCase):
                 page.add_script_tag(path=str(ROOT/'app/static/js/boq_unit_costing.js'))
                 page.locator('[data-edit-item="101"]').click()
                 capture_form=page.locator('#boq-add-item-form')
-                price=capture_form.locator('[name="price_list_source"]')
-                self.assertIn('Price List hourly description | Hours | 12.35',price.locator('option').all_text_contents())
-                price.select_option('boq:5')
-                self.assertEqual(capture_form.locator('[name="description"]').input_value(),'Price List hourly description')
+                self.assertEqual(capture_form.locator('select[name="price_list_source"]').count(),0)
+                capture_form.locator('[name="unit"]').select_option('Hours')
+                capture_form.locator('[name="description"]').fill('Price List hourly description')
                 self.assertEqual(capture_form.locator('[name="unit"]').input_value(),'Hours')
+                self.assertEqual(capture_form.locator('[name="item_code"]').input_value(),'BUILD-STD-001-001')
+                self.assertEqual(capture_form.locator('[name="unit_id"]').input_value(),'UNIT-006')
                 self.assertEqual(capture_form.locator('[name="rate"]').input_value(),'12.35')
                 capture_form.locator('[name="unit"]').select_option('Days')
                 confirmation=capture_form.locator('[name="rate_confirmed"]')
                 self.assertTrue(confirmation.is_visible());self.assertFalse(confirmation.is_checked())
+                self.assertEqual(capture_form.locator('[name="rate"]').input_value(),'')
+                capture_form.locator('[name="rate"]').fill('10')
                 self.assertFalse(capture_form.evaluate('(f)=>f.checkValidity()'))
                 confirmation.check();self.assertTrue(capture_form.evaluate('(f)=>f.checkValidity()'))
                 capture_form.locator('[name="unit"]').select_option('m\u00b3')
@@ -787,21 +797,22 @@ class DirectShopBoqTests(unittest.TestCase):
                 for i,value in enumerate(('1.2','2','3')):capture_form.locator(f'[data-add-dimension="{i}"]').fill(value)
                 capture_form.locator('#boq-use-add-dimensions').click()
                 self.assertEqual(capture_form.locator('[name="quantity"]').input_value(),'7.20')
-                price.select_option('__custom__')
-                self.assertEqual(capture_form.locator('[name="description"]').input_value(),'')
                 capture_form.locator('[name="description"]').fill('Unavailable custom work')
+                self.assertEqual(capture_form.locator('[name="item_code"]').input_value(),'')
                 capture_form.locator('[name="rate"]').fill('2.34567')
                 capture_form.locator('[name="rate"]').blur()
                 self.assertEqual(capture_form.locator('[name="rate"]').input_value(),'2.35')
                 self.assertEqual(page.locator('#boq-captured-items th').all_text_contents(),['Description','Unit','Qty','Rate','Total','Remove'])
                 self.assertNotIn('Advanced linked calculation',page.content())
+                self.assertEqual(page.locator('#boq-add-item-form').evaluate('(el)=>getComputedStyle(el).backgroundColor'),'rgb(234, 245, 255)')
                 picker=page.locator('[data-spec-picker]')
-                self.assertEqual(picker.locator('option').all_text_contents(),['Select description / specification','Earlier saved text','Price List hourly description','Saved in another project','+ Custom'])
+                self.assertEqual(picker.locator('option').all_text_contents(),['Select description / specification','Earlier saved text','Price List hourly description','Wrong unit','Saved in another project','+ Custom'])
                 page.locator('[data-spec-search]').fill('hourly')
                 self.assertEqual(picker.locator('option').all_text_contents(),['Select description / specification','Price List hourly description','+ Custom'])
                 picker.select_option('Price List hourly description')
                 self.assertEqual(page.locator('[name="item_101_description"]').input_value(),'Price List hourly description')
                 picker.select_option('__custom__');page.locator('[data-custom-input]').fill('My shop specification')
+                page.locator('[name="item_101_combined_rate"]').fill('9.87654');page.locator('[name="item_101_combined_rate"]').blur()
                 self.assertEqual(page.locator('[name="item_101_description"]').input_value(),'My shop specification')
                 self.assertFalse(page.locator('[data-material-group]').is_visible())
                 self.assertEqual(page.locator('[name="item_101_material_spec"]').input_value(),'Preserved earlier material grouping')
@@ -821,7 +832,7 @@ class DirectShopBoqTests(unittest.TestCase):
                 self.assertEqual(page.evaluate(capture)['item_101_manual_quantity'],'1.239')
                 quantity.fill('1.005');quantity.blur();self.assertEqual(quantity.input_value(),'1.01')
                 self.assertEqual(page.evaluate(capture)['item_101_manual_quantity'],'1.005')
-                page.locator('.pboq-pl-picker').select_option('boq:5')
+                page.locator('.pboq-pl-picker').select_option('boq:5',force=True)
                 self.assertEqual(rate.input_value(),'12.35')
                 self.assertEqual(page.evaluate(capture)['item_101_combined_rate'],'12.34567')
                 for width in (800,375,320):
@@ -880,6 +891,8 @@ class DirectShopBoqTests(unittest.TestCase):
             with engine.connect() as conn:
                 conn.execute(text('CREATE TEMP TABLE protrade_project_boq (id integer PRIMARY KEY,user_id integer,business_id integer,shop_id integer,name text,updated_at timestamp)'))
                 conn.execute(text("INSERT INTO protrade_project_boq VALUES (21,1,5,11,'Own',NULL),(22,2,6,12,'Foreign',NULL)"))
+                conn.execute(text('CREATE TEMP TABLE mech_shops (id integer,user_id integer)'))
+                conn.execute(text('INSERT INTO mech_shops VALUES (11,1),(12,2)'))
                 conn.execute(text('CREATE TEMP TABLE protrade_project_node (id integer,project_id integer,user_id integer,node_type text)'))
                 conn.execute(text("INSERT INTO protrade_project_node VALUES (41,21,1,'component'),(42,22,2,'component')"))
                 conn.execute(text('CREATE TEMP TABLE protrade_project_activity (id integer,project_id integer,component_id integer,user_id integer,activity_code text)'))

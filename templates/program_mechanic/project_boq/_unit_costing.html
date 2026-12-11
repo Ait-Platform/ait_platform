@@ -5,7 +5,7 @@
 <table id="boq-captured-items" class="w-full text-sm">
   <thead><tr><th>Description</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Total</th><th>Remove</th></tr></thead>
   <tbody>{% for c in comp_costs %}<tr data-captured-id="{{ c.id }}">
-    <td data-label="Description"><button type="button" data-edit-item="{{ c.id }}" class="text-blue-800 underline">{{ c.description or c.activity_name }}</button></td>
+    <td data-label="Description">{% if c.item_code %}<small class="block">{{ c.item_code }}</small>{% endif %}<button type="button" data-edit-item="{{ c.id }}" class="text-blue-800 underline">{{ c.description or c.activity_name }}</button></td>
     <td data-label="Unit" data-item-unit>{{ c.unit }}</td><td data-label="Qty" data-item-qty>{{ c.computed_qty_display }}</td>
     <td data-label="Rate" data-item-rate>{{ c.effective_rate_display }}</td><td data-label="Total" data-item-total>{{ c.amount_display }}</td>
     <td data-label="Remove"><button type="submit" form="del-cost-{{ c.id }}" class="text-rose-700 underline">Remove</button></td>
@@ -89,7 +89,7 @@
             </div>
             <div data-cost-field class="px-2 py-2.5 space-y-1.5"><strong class="boq-field-label">Rate</strong>
               {% if price_list_options %}
-              <select class="pboq-input pboq-pl-picker w-full rounded px-1.5 py-1 text-[11px]" data-prefix="{{ pfx }}">
+              <select hidden class="pboq-input pboq-pl-picker w-full rounded px-1.5 py-1 text-[11px]" data-prefix="{{ pfx }}">
                 <option value="">Select from Price List</option>
                 {% for opt in price_list_options %}
                 <option value="{{ opt.source_key }}"

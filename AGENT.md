@@ -5242,3 +5242,65 @@ measurement recalculation, saved records and scope checks remain passing.
 `git diff --check` passed. No migrations or production database writes ran. Full
 regression remains deferred as requested; deployed Windows visual acceptance remains
 unverified. Unrelated existing working-tree files are excluded.
+
+## ProTrade BOQ Item Costing and Dynamic Unified Price List - 11 December 2026
+
+The Cost workspace header is BOQ - [Shop Name] Item Costing; other main Register
+headings remain unchanged. Earthworks is a separately selectable component stored
+through the existing component category field. Its activities use the existing
+Unified Price List rather than another component catalogue. The Activity reference
+modal shows Code and Activity only, with no Unit column or duplicated code rows.
+The Measurements & Costing capture area has a light blue background.
+
+Capture now presents Item Code (read-only), searchable/free-entry Description,
+independent Unit, Quantity, Rate and calculated Total. There is no separate Select
+from Price List control. Existing descriptions retrieve their permanent code and the
+chosen unit's current rate; an unpriced unit stays blank until entered. A new code
+is assigned on successful saving, so the preview truthfully says Generated on save.
+Unit IDs UNIT-001 through UNIT-014 are permanent append-only identifiers in
+app/program_mechanic/boq_dynamic_prices.py. Legacy Hour and existing Hours labels
+retain their own identifiers; identifiers are not derived from activity position.
+Two-decimal presentation, dimensional capture, sums, rate confirmation, multiple
+items, advanced calculations, existing records and main Register aggregation remain.
+
+Transaction capture and scoped costing amendments now create/update the existing
+protrade_boq_items table in the same database transaction as the cost item. New
+normalised descriptions receive the next unused ActivityCode-001/002/003 child
+code under the authenticated shop. Existing matching descriptions reuse their
+permanent codes, including earlier Price List codes rather than renaming them.
+Each Item Code has a separate existing-table row per unit, retaining the other
+units' rates. Shop-row locks precede component/cost locks, serialising code assignment
+and duplicate checks. Database uniqueness covers code/unit and normalised captured
+description/unit; project, activity, component, shop and user ownership are rechecked.
+Captured rates update the current Unified Price List. No historical rate locking,
+rate-version store, parallel Price List or duplicate catalogue was introduced.
+Existing issued Output snapshots and the authoritative calculation engine remain.
+
+The existing Unified Price List assembler, manual editor and Output now retain all
+unit variants under the same code. Child items are excluded from the activity-code
+selector/reference list and included in costing descriptions. Captured code/source
+identity remains attached through the existing price_list_source reference.
+
+**Required migration: protrade_dynamic_prices_026**, after protrade_project_boq_025.
+The forward-only migration adds activity_code and unit_id to protrade_boq_items,
+backfills permanent IDs for existing units without changing codes/rates/IDs,
+replaces code-only uniqueness with code/unit uniqueness, expands allowed units and
+adds the captured-description duplicate guard. No new pricing table is created.
+Apply this migration before using/deploying the new ORM-backed Price List release.
+BOQ readiness checks now detect missing dynamic columns and display a migration
+notice. **Production migration was NOT executed or authorised by this task.** Follow
+the production identity/approval protocol above before any production execution.
+
+Focused verification: scripts/run_regression.py --files across BOQ direct hub
+22/22, dynamic pricing/migration 2/2, Output 24/24 and Unified Prices 5/5:
+**53/53 passed**, zero failed/skipped/blocked, 44.23s. Report:
+tmp/boq_dynamic_final_checks.json. Guarded localhost/ait_local_db tests apply the
+real migration only to temporary tables, preserve legacy identity/rates, verify
+GEN-P03-001/002/003 generation, case/space duplicate prevention, independently
+retained Hour/Day rates, latest rate updates on add/edit, source spoof rejection,
+shop/user isolation and canonical multi-unit assembly. Chromium verifies new heading,
+single searchable description, code retrieval, permanent unit IDs, light blue
+capture, unit-driven calculations, precision and responsive layout. Existing Output,
+quotation preservation, scoped saves, consolidation and removal checks pass.
+git diff --check passed. No production writes or full regression ran. Full regression
+and live Windows acceptance remain deferred. Unrelated working-tree files excluded.

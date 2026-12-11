@@ -5451,3 +5451,47 @@ confirmation flags, permanent-code reuse/creation, separate per-unit latest rate
 foreign-source rejection and unchanged existing calculations/consolidation.
 git diff --check passed. No production writes or full regression ran. Full regression
 and live Windows acceptance remain deferred. Unrelated working-tree files excluded.
+
+## ProTrade BOQ Item Register Editing in Blue Capture - 11 December 2026
+
+Each Item Register row now has explicit Edit and Remove actions. Edit loads the
+selected authenticated activity's item into the existing blue capture block,
+including its description, stored Item Code, unit, full-precision quantity/rates
+and applicable calculation settings. + Add Item becomes Save Changes with Cancel.
+Cancel resets capture to add mode without sending a request or changing saved
+register values. The separate per-item editing forms/blocks below the register
+are removed. Calculation options and optional shared component measurements now
+sit inside the blue edit flow; earlier unscoped component workspaces remain compatible.
+
+The existing costing save route handles edit submissions with a strict single-item
+editing_item_id/cost_item_id scope. It rechecks project, component, activity, user
+and shop ownership, validates numeric values, registered units and linked measurement
+ownership, then updates that existing cost record rather than inserting another.
+The permanent Item Code is resolved from the saved owned Price List source on the
+server, not accepted from the browser. Description amendments retain that code and
+update its existing Unified Price List unit variants. A newly used unit creates only
+its missing rate variant; repeated saves upsert it without duplicate cost/price rows.
+Descriptions belonging to another Item Code in the activity are rejected rather than
+silently merging permanent identities. Other captured items and existing notes remain.
+
+One capture calculator now serves add/edit, including direct quantities, sums,
+optional dimensions, linked linear/area/volume, volume allowances, sides,
+activity-specific dimensions and material/labour rates. Two-decimal formatting keeps
+unrounded saved values/parameters for submission. The form sends only the active
+item through the existing field contract; other rows are not submitted for editing.
+Saving returns to refreshed Item Costing, and the existing server calculation engine
+updates the item/activity/main Register totals. No calculation engine, Output or
+schema migration changes were introduced.
+
+Focused verification: scripts/run_regression.py --files across BOQ direct hub
+22/22, dynamic pricing/edit/migration 5/5 and Output 24/24: **51/51 passed**, zero
+failed/skipped/blocked, 38.06s on guarded localhost/ait_local_db. Report:
+tmp/boq_inline_edit_checks.json. Chromium verifies explicit row actions, loading into
+the blue form, retained codes, Save/Cancel modes, absence of old editors, precise
+single-item payloads, Cancel restoration, unit/dimensional/advanced calculations and
+800px/375px/320px overflow checks. PostgreSQL verifies unchanged item IDs/counts,
+rename/unit updates with retained codes, exact activity-total changes, repeat-save
+duplicate prevention, preserved other-unit rates/notes/parameters, conflict rejection
+and cross-shop/multi-row/foreign-measurement rejection. Existing Output checks pass.
+git diff --check passed. No production writes or full regression ran. Full regression
+and live Windows acceptance remain deferred; unrelated working-tree files excluded.

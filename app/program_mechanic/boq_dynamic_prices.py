@@ -16,7 +16,7 @@ def activity_price_options(options, activity_code, category=None):
                   key=lambda item: (item.get('description','').casefold(),item.get('unit','').casefold()))
 
 
-def capture_price(sess, user_id, shop_id, project_id, component_id, activity_id, description, unit, rate):
+def capture_price(sess, user_id, shop_id, project_id, component_id, activity_id, description, unit, rate, existing_code=None):
     """Caller commits price and costing together; shop lock serialises identities/rates."""
     if unit not in UNIT_IDS or not rate.is_finite() or rate < 0 or rate > Decimal('999999999999.99'):
         raise ValueError('Select a registered unit and a valid non-negative rate.')
@@ -38,7 +38,13 @@ def capture_price(sess, user_id, shop_id, project_id, component_id, activity_id,
         AND (activity_code=:parent OR (activity_code IS NULL AND code=:parent))
         AND lower(trim(regexp_replace(description,'\s+',' ','g')))=:key
         ORDER BY activity_code NULLS LAST,id LIMIT 1'''),params).scalar()
-    if found:
+    if existing_code:
+        if found and found != existing_code:
+            raise ValueError('This description already belongs to another Item Code in this activity.')
+        code=existing_code
+        params['code']=code
+        sess.execute(text("UPDATE protrade_boq_items SET description=:name WHERE user_id=:uid AND shop_id=:sid AND trade=:trade AND code=:code"),params)
+    elif found:
         code=found
     else:
         codes=set(sess.execute(text('SELECT code FROM protrade_boq_items WHERE user_id=:uid AND shop_id=:sid'),params).scalars().all())

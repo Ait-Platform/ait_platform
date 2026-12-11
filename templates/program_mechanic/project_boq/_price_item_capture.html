@@ -1,9 +1,10 @@
-﻿<form id="boq-add-item-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_cost_item_add',project_id=state.project.id) }}" class="rounded-lg border border-slate-300 bg-white p-4">
+﻿<form id="boq-add-item-form" data-save-url="{{ url_for('mechanic_bp.project_boq_costing_save',project_id=state.project.id,activity_id=scoped_activity.id) }}" method="POST" action="{{ url_for('mechanic_bp.project_boq_cost_item_add',project_id=state.project.id) }}" class="rounded-lg border border-slate-300 bg-white p-4">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="component_id" value="{{ selected_component.id }}">
   <input type="hidden" name="unit_id">
   <input type="hidden" name="activity_id" value="{{ scoped_activity.id }}">
   <input type="hidden" name="price_list_source">
+  <input type="hidden" name="editing_item_id">
   <div class="boq-item-inputs">
     <label>Item Code<input name="item_code" readonly placeholder="Generated on save"></label>
     <div class="boq-description-picker">
@@ -23,5 +24,18 @@
     <label>Width (m)<input data-add-dimension="1" type="number" min="0" step="any"></label>
     <label>Height / depth (m)<input data-add-dimension="2" type="number" min="0" step="any"></label>
   </div><button type="button" id="boq-use-add-dimensions" class="rounded border p-2">Use calculated quantity</button></details>
-  <div class="flex items-center justify-between gap-3 mt-3"><button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-white">+ Add Item</button><span>Total: <output id="boq-add-total" aria-live="polite">—</output></span></div>
+  <details id="boq-edit-calculations" hidden><summary>Calculation options</summary>
+    <div class="boq-item-inputs">
+      <label>Quantity source<select name="quantity_mode"><option value="manual">Direct quantity</option>{% for key,label in quantity_modes if key != 'manual' %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+      <label data-measurement-link>Measurements<select name="measurement_id"><option value="">All component measurements</option>{% for m in comp_meas %}<option value="{{ m.id }}">{{ m.reference }}</option>{% endfor %}</select></label>
+      {% for key,label in [('allowance_factor','Allowance'),('sides_count','Sides'),('extra_length_m','Length (m)'),('extra_width_m','Width (m)'),('extra_height_m','Height / depth (m)')] %}
+      <label data-parameter="{{ key }}">{{ label }}<input name="{{ key }}" type="number" min="0" step="any"></label>
+      {% endfor %}
+      <label>Rate basis<select name="rate_mode"><option value="combined">Combined</option><option value="split">Material + Labour</option></select></label>
+      <label data-split-rate>Material rate<input name="material_rate" type="number" min="0" step="any"></label>
+      <label data-split-rate>Labour rate<input name="labour_rate" type="number" min="0" step="any"></label>
+      <label data-edit-material>Material Group<input name="material_spec" maxlength="160"></label>
+    </div>
+  </details>
+  <div class="flex items-center justify-between gap-3 mt-3"><div><button type="submit" data-capture-submit class="rounded-lg bg-slate-800 px-4 py-2 text-white">+ Add Item</button> <button type="button" data-cancel-edit hidden class="rounded-lg border px-4 py-2">Cancel</button></div><span>Total: <output id="boq-add-total" aria-live="polite">?</output></span></div>
 </form>

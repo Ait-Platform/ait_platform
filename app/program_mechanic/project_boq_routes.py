@@ -354,6 +354,9 @@ def register_project_boq_routes(bp) -> None:
                            incomplete_count=sum(bool(c.get("is_incomplete")) for c in costs))
             view_component = dict(selected_component, summary=summary)
             view_state = dict(state, cost_items_by_component={cid: costs})
+        edit_fields = ("id","description","activity_name","unit","item_code","quantity_mode","measurement_id","manual_quantity","computed_qty","effective_rate","rate_mode","combined_rate","material_rate","labour_rate","allowance_factor","sides_count","extra_length_m","extra_width_m","extra_height_m","price_list_source","material_spec")
+        edit_items = [{key: str(c.get(key)) if isinstance(c.get(key),Decimal) else c.get(key) for key in edit_fields}
+                      for c in (view_state.get("cost_items_by_component",{}).get(selected_component["id"],[]) if scoped_activity else [])]
 
         return render_template(
             "program_mechanic/project_boq/hub.html",
@@ -372,6 +375,7 @@ def register_project_boq_routes(bp) -> None:
             suggested_activities=suggested_activities,
             full_catalogue=full_catalogue,
             price_list_options=price_list_options,
+            edit_items=edit_items,
             unit_identifiers=UNIT_IDS,
             saved_specifications=[s for s in load_shop_boq_specifications(uid, selected_shop_id, session=db.session) if s["activity_code"] == scoped_activity["activity_code"] and s["category"] == scoped_activity["category"]] if scoped_activity else [],
             report_preview=report_preview,
@@ -936,6 +940,18 @@ def register_project_boq_routes(bp) -> None:
         }
 
         item_ids = request.form.getlist("cost_item_id[]")
+        editing_id = request.form.get("editing_item_id")
+        fixed_code = None
+        if editing_id:
+            if scope_id is None or item_ids != [editing_id] or not editing_id.isdigit():
+                abort(400,description="Select exactly one owned costing item to edit.")
+            existing = db.session.execute(text("SELECT price_list_source FROM protrade_project_cost_item WHERE id=:iid AND project_id=:pid AND component_id=:cid AND activity_id=:aid AND user_id=:uid FOR UPDATE"),dict(iid=int(editing_id),pid=project_id,cid=component_id,aid=scope_id,uid=uid)).mappings().first()
+            if existing is None:
+                abort(404)
+            original_source = existing["price_list_source"] or ""
+            if original_source.startswith("boq:") and original_source[4:].isdigit():
+                fixed_code = db.session.execute(text("SELECT code FROM protrade_boq_items WHERE id=:sid AND user_id=:uid AND shop_id=:shop"),dict(sid=int(original_source[4:]),uid=uid,shop=project.get("shop_id"))).scalar()
+
         for raw_id in item_ids:
             try:
                 iid = int(raw_id)
@@ -957,6 +973,27 @@ def register_project_boq_routes(bp) -> None:
             mat_spec = (request.form.get(prefix + "material_spec") or "").strip()[:160] or None
             pl_src = (request.form.get(prefix + "price_list_source") or "").strip()[:80] or None
 
+            if editing_id:
+                if request.form.get(prefix + "quantity_mode") not in dict(QUANTITY_MODE_CHOICES) or request.form.get(prefix + "rate_mode") not in ("combined","split"):
+                    abort(400,description="Select valid calculation and rate options.")
+                for name in ("manual_quantity","combined_rate","material_rate","labour_rate","allowance_factor","sides_count","extra_length_m","extra_width_m","extra_height_m"):
+                    raw_value = request.form.get(prefix + name)
+                    if raw_value and parse_decimal(raw_value) is None:
+                        abort(400,description="Enter valid non-negative numeric values.")
+                effective = parse_decimal(request.form.get(prefix + "combined_rate")) if rmode == "combined" else (
+                    (parse_decimal(request.form.get(prefix + "material_rate")) or Decimal("0")) + (parse_decimal(request.form.get(prefix + "labour_rate")) or Decimal("0"))
+                    if request.form.get(prefix + "material_rate") or request.form.get(prefix + "labour_rate") else None)
+                if not desc or len(request.form.get(prefix + "description", "")) > 255 or unit not in UNIT_IDS or effective is None:
+                    abort(400,description="Enter a description, registered unit and valid rate.")
+                if qmode == "manual" and parse_decimal(request.form.get(prefix + "manual_quantity")) is None:
+                    abort(400,description="Enter a valid quantity.")
+                if raw_mid and meas_id is None:
+                    abort(400,description="Select measurements belonging to this component.")
+                if unit.lower() == "sum" and qmode == "manual":
+                    # A lump sum remains one entered amount.
+                    posted_quantity = Decimal("1")
+                else:
+                    posted_quantity = parse_decimal(request.form.get(prefix + "manual_quantity"))
             if scope_id is not None and desc:
                 cr = parse_decimal(request.form.get(prefix + "combined_rate"))
                 mr = parse_decimal(request.form.get(prefix + "material_rate"))
@@ -967,7 +1004,7 @@ def register_project_boq_routes(bp) -> None:
                     owned_item = db.session.execute(text("SELECT id FROM protrade_project_cost_item WHERE id=:iid AND project_id=:pid AND component_id=:cid AND activity_id=:aid AND user_id=:uid"),dict(iid=iid,pid=project_id,cid=component_id,aid=scope_id,uid=uid)).scalar()
                     if owned_item:
                         try:
-                            price = capture_price(db.session,uid,_owned_project(project_id,uid).get("shop_id"),project_id,component_id,scope_id,desc,unit,captured_rate)
+                            price = capture_price(db.session,uid,_owned_project(project_id,uid).get("shop_id"),project_id,component_id,scope_id,desc,unit,captured_rate,**({"existing_code":fixed_code} if editing_id and fixed_code else {}))
                         except ValueError as exc:
                             abort(400,description=str(exc))
                         pl_src = price["source_key"]
@@ -1003,7 +1040,7 @@ def register_project_boq_routes(bp) -> None:
                     "el": parse_decimal(request.form.get(prefix + "extra_length_m")),
                     "ew": parse_decimal(request.form.get(prefix + "extra_width_m")),
                     "eh": parse_decimal(request.form.get(prefix + "extra_height_m")),
-                    "mq": parse_decimal(request.form.get(prefix + "manual_quantity")),
+                    "mq": posted_quantity if editing_id else parse_decimal(request.form.get(prefix + "manual_quantity")),
                     "rmode": rmode,
                     "cr": parse_decimal(request.form.get(prefix + "combined_rate")),
                     "mr": parse_decimal(request.form.get(prefix + "material_rate")),
@@ -1024,7 +1061,7 @@ def register_project_boq_routes(bp) -> None:
         )
         db.session.commit()
         flash("Costing schedule saved and consolidated totals updated.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register" if scope_id else "costing", component_id=component_id, activity_id=None if scope_id else scope_id))
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="activity_cost" if editing_id else "boq_register" if scope_id else "costing", component_id=component_id, activity_id=scope_id if editing_id else None if scope_id else scope_id))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/costing/items/add", methods=["POST"], endpoint="project_boq_cost_item_add")
     @login_required

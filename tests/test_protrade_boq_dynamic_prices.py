@@ -20,7 +20,7 @@ class DynamicBoqPriceTests(DirectShopBoqTests):
         self.assertIn(url.host,('localhost','127.0.0.1'));self.assertEqual(url.database,'ait_local_db')
         self.install_mutation('project_boq_cost_item_add');self.install_mutation('project_boq_costing_save')
         dynamic=runpy.run_path(str(ROOT/'app/program_mechanic/boq_dynamic_prices.py'))
-        self.ns.update(capture_price=dynamic['capture_price'],UNIT_IDS=dynamic['UNIT_IDS'],DIRECT_COMPONENT_LUMPSUM_CODE='DIRECT-COMPONENT-LUMPSUM',PROJECT_BOQ_UNITS=list(dynamic['UNIT_IDS']),parse_decimal=lambda v:Decimal(v) if v and Decimal(v).is_finite() and Decimal(v)>=0 else None)
+        self.ns.update(QUANTITY_MODE_CHOICES=runpy.run_path(str(ROOT/'app/program_mechanic/project_boq_catalog.py'))['QUANTITY_MODE_CHOICES'],capture_price=dynamic['capture_price'],UNIT_IDS=dynamic['UNIT_IDS'],DIRECT_COMPONENT_LUMPSUM_CODE='DIRECT-COMPONENT-LUMPSUM',PROJECT_BOQ_UNITS=list(dynamic['UNIT_IDS']),parse_decimal=lambda v:Decimal(v) if v and Decimal(v).is_finite() and Decimal(v)>=0 else None)
         engine=create_engine(url,poolclass=NullPool)
         try:
             with engine.connect() as conn:
@@ -82,6 +82,45 @@ class DynamicBoqPriceTests(DirectShopBoqTests):
                 self.assertEqual(conn.execute(text('SELECT code,combined_rate FROM protrade_boq_items WHERE id=1')).one(),('KEEP-LEGACY',Decimal('10')))
                 self.assertEqual(add(' earlier   ITEM ','Hours','45').status_code,302)
                 self.assertEqual(conn.execute(text("SELECT count(*) FROM protrade_boq_items WHERE code='GEN-P03-004'")).scalar(),1)
+                # Editing changes the existing record and keeps its permanent code on rename/unit change.
+                original_total=conn.execute(text("SELECT sum(manual_quantity*COALESCE(combined_rate,COALESCE(material_rate,0)+COALESCE(labour_rate,0))) FROM protrade_project_cost_item WHERE activity_id=61")).scalar()
+                cost_count=conn.execute(text('SELECT count(*) FROM protrade_project_cost_item')).scalar()
+                price_count=conn.execute(text('SELECT count(*) FROM protrade_boq_items')).scalar()
+                edited=dict(values,editing_item_id=str(first),item_code='FORGED-IGNORED')
+                edited[f'item_{first}_description']='Renamed TLB'
+                edited[f'item_{first}_unit']='Days';edited[f'item_{first}_combined_rate']='700'
+                self.assertEqual(self.client.post('/test/project_boq_costing_save/21',data=edited).status_code,302)
+                self.assertEqual(conn.execute(text('SELECT count(*) FROM protrade_project_cost_item')).scalar(),cost_count)
+                self.assertEqual(conn.execute(text('SELECT count(*) FROM protrade_boq_items')).scalar(),price_count)
+                self.assertEqual(conn.execute(text("SELECT code,description,combined_rate FROM protrade_boq_items WHERE shop_id=11 AND code='GEN-P03-001' AND unit='Days'")).one(),('GEN-P03-001','Renamed TLB',Decimal('700')))
+                self.assertEqual(conn.execute(text('SELECT id,description,unit,combined_rate FROM protrade_project_cost_item WHERE id=:id'),dict(id=first)).one(),(first,'Renamed TLB','Days',Decimal('700')))
+                self.assertEqual(conn.execute(text("SELECT sum(manual_quantity*COALESCE(combined_rate,COALESCE(material_rate,0)+COALESCE(labour_rate,0))) FROM protrade_project_cost_item WHERE activity_id=61")).scalar(),original_total+Decimal('1100'))
+                edited[f'item_{first}_unit']='kg';edited[f'item_{first}_combined_rate']='25'
+                for _ in range(2):self.assertEqual(self.client.post('/test/project_boq_costing_save/21',data=edited).status_code,302)
+                self.assertEqual(conn.execute(text('SELECT count(*) FROM protrade_boq_items')).scalar(),price_count+1)
+                self.assertEqual(conn.execute(text('SELECT count(*) FROM protrade_project_cost_item')).scalar(),cost_count)
+                self.assertEqual(conn.execute(text("SELECT code,unit_id,combined_rate FROM protrade_boq_items WHERE shop_id=11 AND code='GEN-P03-001' AND unit='kg'")).one(),('GEN-P03-001','UNIT-008',Decimal('25')))
+                self.assertEqual(conn.execute(text("SELECT combined_rate FROM protrade_boq_items WHERE shop_id=11 AND code='GEN-P03-001' AND unit='Hours'")).scalar(),Decimal('150'))
+                conflict=dict(edited);conflict[f'item_{first}_description']='Bobcat hire'
+                self.assertEqual(self.client.post('/test/project_boq_costing_save/21',data=conflict).status_code,400)
+                multiple=dict(edited);multiple['cost_item_id[]']=[str(first),'2']
+                self.assertEqual(self.client.post('/test/project_boq_costing_save/21',data=multiple).status_code,400)
+                other_id=conn.execute(text('SELECT id FROM protrade_project_cost_item WHERE project_id=22 LIMIT 1')).scalar()
+                foreign=dict(edited,editing_item_id=str(other_id));foreign['cost_item_id[]']=[str(other_id)]
+                self.assertEqual(self.client.post('/test/project_boq_costing_save/21',data=foreign).status_code,404)
+                conn.execute(text('INSERT INTO protrade_project_measurement VALUES (1,21,41,1),(2,21,99,2)'))
+                conn.execute(text("UPDATE protrade_project_cost_item SET notes='Keep original notes' WHERE id=:id"),dict(id=first))
+                linked=dict(edited)
+                linked.update({f'item_{first}_quantity_mode':'volume_allowance',f'item_{first}_measurement_id':'1',f'item_{first}_allowance_factor':'25.1256',f'item_{first}_sides_count':'2.1234'})
+                self.assertEqual(self.client.post('/test/project_boq_costing_save/21',data=linked).status_code,302)
+                self.assertEqual(conn.execute(text('SELECT quantity_mode,measurement_id,allowance_factor,sides_count,notes FROM protrade_project_cost_item WHERE id=:id'),dict(id=first)).one(),('volume_allowance',1,Decimal('25.1256'),Decimal('2.1234'),'Keep original notes'))
+                invalid_link=dict(linked);invalid_link[f'item_{first}_measurement_id']='2'
+                self.assertEqual(self.client.post('/test/project_boq_costing_save/21',data=invalid_link).status_code,400)
+                invalid_value=dict(linked);invalid_value[f'item_{first}_sides_count']='-1'
+                self.assertEqual(self.client.post('/test/project_boq_costing_save/21',data=invalid_value).status_code,400)
+
+                self.assertEqual(conn.execute(text('SELECT count(*) FROM protrade_project_cost_item')).scalar(),cost_count)
+
 
                 conn.rollback()
         finally:engine.dispose()

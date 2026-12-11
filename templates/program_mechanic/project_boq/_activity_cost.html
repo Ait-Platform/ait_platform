@@ -10,7 +10,6 @@
     {% set combined_workspace = true %}
     {% if scoped_activity %}
     {% include 'program_mechanic/project_boq/_unit_costing.html' %}
-    <details id="boq-shared-measurements"><summary>Shared component measurements (advanced)</summary>{% include 'program_mechanic/project_boq/_tab_measurements.html' %}</details>
     {% else %}
     {% include 'program_mechanic/project_boq/_tab_measurements.html' %}
     {% include 'program_mechanic/project_boq/_tab_costing.html' %}

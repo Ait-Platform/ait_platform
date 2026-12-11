@@ -16,7 +16,7 @@
         <input type="hidden" name="tab" value="measurements">
         <label for="meas-comp-select" class="text-xs font-semibold text-slate-700">Component:</label>
         <select id="meas-comp-select" name="component_id" onchange="this.form.submit()" class="pboq-input rounded-lg px-3 py-1.5 text-sm font-semibold">
-          {% for comp in state.components %}
+          {% for comp in state.components|sort(attribute='name') %}
           <option value="{{ comp.id }}" {% if selected_component and selected_component.id == comp.id %}selected{% endif %}>{{ comp.short_path }}</option>
           {% endfor %}
         </select>

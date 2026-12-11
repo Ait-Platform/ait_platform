@@ -5,7 +5,7 @@
   </div>
   {% if row_components|length > 1 %}
   <nav aria-label="Row Components" class="flex flex-wrap gap-2">
-    {% for component in row_components %}<a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='row_activity', parent_id=row_parent_id, component_id=component.id) }}" {% if selected_component.id == component.id %}aria-current="page"{% endif %} class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold">{{ component.name }}</a>{% endfor %}
+    {% for component in row_components|sort(attribute='name') %}<a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='row_activity', parent_id=row_parent_id, component_id=component.id) }}" {% if selected_component.id == component.id %}aria-current="page"{% endif %} class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold">{{ component.name }}</a>{% endfor %}
   </nav>
   {% endif %}
   {% if selected_component %}

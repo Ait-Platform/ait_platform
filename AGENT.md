@@ -5377,3 +5377,43 @@ fingerprint, actual Alembic 025-to-026 execution, rollback to 025 with no partia
 columns, preservation of an unrelated head, and successful local commit to 026.
 Report: tmp/boq_026_fix_checks.json. git diff --check passed. Full regression and
 production verification remain deferred. Unrelated working-tree files excluded.
+
+## ProTrade BOQ Alphabetical and Activity-Scoped Selections - 11 December 2026
+
+Component, Activity, Description and Unit choices now sort alphabetically by their
+displayed names. Component category choices and legacy component selectors sort at
+render time; activity choices and their unit lists sort on dependent updates.
+Activity references and row component navigation also sort by displayed name.
+Description suggestions/specifications and unit dropdowns sort without changing
+permanent IDs or saved selections. Placeholder and Custom actions remain anchored.
+Existing registers and calculation data are not reordered or rewritten.
+
+Item Costing uses activity_price_options after the existing authenticated shop
+Price List lookup. Only rows whose parent_activity_code matches the selected
+Activity Code, or the activity's own unassigned legacy code, are selectable within
+its category. Unrelated unassigned legacy rows no longer bypass the filter. The
+same rule validates submitted item sources, and saved specification suggestions
+are filtered server-side to the current activity/category and owned shop. Saved
+legacy source-code labels and current descriptions remain visible in the retained
+editor even when those sources are no longer offered for new capture.
+
+Free-entry descriptions still save automatically through the existing Unified
+Price List capture helper, with permanent activity child codes, unit-specific
+rates and duplicate protection. Code lookup now restricts unassigned legacy rows
+to their own Activity Code. Typing a description matching an unrelated legacy row
+therefore creates/reuses the current activity's item without changing the unrelated
+row or borrowing its permanent code. No parallel catalogue, schema change or new
+migration is introduced; existing migration 026 and its execution safeguards remain
+unchanged. Calculations, precision, ownership checks and Output logic are retained.
+
+Focused verification: scripts/run_regression.py --files
+ tests/test_protrade_boq_direct_hub.py tests/test_protrade_boq_dynamic_prices.py
+ --json tmp/boq_selection_checks.json: **27/27 passed**, zero failed/skipped/blocked,
+11.70s on guarded localhost/ait_local_db. Chromium checks component/activity/unit/
+description alphabetical order, preserved activity-unit updates, activity references,
+scoped suggestions and saved legacy labels. PostgreSQL checks reject unrelated and
+foreign sources, create permanent child codes for new descriptions, reuse normalised
+names without duplicates and preserve unrelated legacy rates/codes. Existing scoped
+saves, totals, calculations, source isolation and migration cursor checks pass.
+git diff --check passed. No production writes or full regression ran. Full regression
+and live Windows acceptance remain deferred; unrelated working-tree files excluded.

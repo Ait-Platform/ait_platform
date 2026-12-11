@@ -7,6 +7,15 @@ UNIT_IDS = {'Each':'UNIT-001','m':'UNIT-002','m\u00b2':'UNIT-003','m\u00b3':'UNI
             'Hour':'UNIT-005','Hours':'UNIT-006','Days':'UNIT-007','kg':'UNIT-008','t':'UNIT-009',
             'Loads':'UNIT-010','Sum':'UNIT-011','Item':'UNIT-012','Bags':'UNIT-013','Litres':'UNIT-014'}
 
+def activity_price_options(options, activity_code, category=None):
+    """Scope already shop-owned choices; unassigned rows belong only to their own code."""
+    return sorted((item for item in options
+                   if (item.get('parent_activity_code') == activity_code
+                       or (not item.get('parent_activity_code') and item.get('code') == activity_code))
+                   and (category is None or item.get('trade',item.get('category')) == category)),
+                  key=lambda item: (item.get('description','').casefold(),item.get('unit','').casefold()))
+
+
 def capture_price(sess, user_id, shop_id, project_id, component_id, activity_id, description, unit, rate):
     """Caller commits price and costing together; shop lock serialises identities/rates."""
     if unit not in UNIT_IDS or not rate.is_finite() or rate < 0 or rate > Decimal('999999999999.99'):
@@ -26,7 +35,7 @@ def capture_price(sess, user_id, shop_id, project_id, component_id, activity_id,
     parent, category = activity['activity_code'], activity['category']
     params=dict(uid=user_id,sid=shop_id,parent=parent,trade=category,name=description,key=description.lower(),unit=unit,unit_id=UNIT_IDS[unit],rate=rate)
     found=sess.execute(text(r'''SELECT code FROM protrade_boq_items WHERE user_id=:uid AND shop_id=:sid AND trade=:trade
-        AND (activity_code=:parent OR activity_code IS NULL)
+        AND (activity_code=:parent OR (activity_code IS NULL AND code=:parent))
         AND lower(trim(regexp_replace(description,'\s+',' ','g')))=:key
         ORDER BY activity_code NULLS LAST,id LIMIT 1'''),params).scalar()
     if found:

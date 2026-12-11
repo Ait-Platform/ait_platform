@@ -76,6 +76,14 @@ class DynamicBoqPriceTests(DirectShopBoqTests):
                 self.assertEqual(conn.execute(text("SELECT combined_rate FROM protrade_boq_items WHERE shop_id=11 AND code='GEN-P03-001' AND unit='Hours'")).scalar(),Decimal('150'))
                 self.assertEqual(conn.execute(text("SELECT combined_rate FROM protrade_boq_items WHERE shop_id=11 AND code='GEN-P03-001' AND unit='Days'")).scalar(),Decimal('600'))
                 self.assertEqual(len(set(dynamic['UNIT_IDS'].values())),len(dynamic['UNIT_IDS']))
+                # An unrelated unassigned legacy description must not be reused for this activity.
+                self.assertEqual(add('Earlier item','Hours','40',price_list_source='boq:1').status_code,400)
+                self.assertEqual(add('Earlier item','Hours','40').status_code,302)
+                self.assertEqual(conn.execute(text("SELECT code,combined_rate FROM protrade_boq_items WHERE activity_code='GEN-P03' AND description='Earlier item'")).one(),('GEN-P03-004',Decimal('40')))
+                self.assertEqual(conn.execute(text('SELECT code,combined_rate FROM protrade_boq_items WHERE id=1')).one(),('KEEP-LEGACY',Decimal('10')))
+                self.assertEqual(add(' earlier   ITEM ','Hours','45').status_code,302)
+                self.assertEqual(conn.execute(text("SELECT count(*) FROM protrade_boq_items WHERE code='GEN-P03-004'")).scalar(),1)
+
                 conn.rollback()
         finally:engine.dispose()
 
@@ -160,3 +168,17 @@ class DynamicBoqPriceTests(DirectShopBoqTests):
                 self.assertEqual(conn.exec_driver_sql('SELECT unit_id FROM protrade_boq_items').scalar(),'UNIT-005')
                 conn.rollback()
         finally:engine.dispose()
+
+    def test_description_scope_keeps_only_matching_activity_and_sorts_names(self):
+        dynamic=runpy.run_path(str(ROOT/'app/program_mechanic/boq_dynamic_prices.py'))
+        options=[dict(parent_activity_code='GEN-P03',code='GEN-P03-001',description='Zulu hire',unit='Hours',trade='general'),
+                 dict(parent_activity_code='GEN-P03',code='GEN-P03-002',description='apple hire',unit='Days',trade='general'),
+                 dict(parent_activity_code=None,code='GEN-P03',description='Beta legacy',unit='Hour',trade='general'),
+                 dict(parent_activity_code=None,code='OTHER',description='Unrelated legacy',unit='Hours',trade='general'),
+                 dict(parent_activity_code='OTHER',code='OTHER-001',description='Other activity',unit='Hours',trade='general'),
+                 dict(parent_activity_code='GEN-P03',code='GEN-P03-003',description='Wrong category',unit='Hours',trade='building')]
+        before=[dict(o) for o in options]
+        scoped=dynamic['activity_price_options'](options,'GEN-P03','general')
+        self.assertEqual([o['description'] for o in scoped],['apple hire','Beta legacy','Zulu hire'])
+        self.assertEqual([o['code'] for o in scoped],['GEN-P03-002','GEN-P03','GEN-P03-001'])
+        self.assertEqual(options,before)

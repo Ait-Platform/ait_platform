@@ -27,7 +27,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import text
 
 from app.extensions import db
-from app.program_mechanic.boq_dynamic_prices import capture_price, UNIT_IDS
+from app.program_mechanic.boq_dynamic_prices import capture_price, UNIT_IDS, activity_price_options
 from app.program_mechanic.project_boq import (
     DIRECT_COMPONENT_LUMPSUM_CODE,
     ONE,
@@ -187,8 +187,8 @@ def register_project_boq_routes(bp) -> None:
                 businesses=businesses,
                 standard_boq_url=standard_boq_url,
                 selected_shop_id=selected_shop_id,
-                component_categories=COMPONENT_CATEGORIES,
-                units=list(dict.fromkeys(list(PROJECT_BOQ_UNITS)+list(UNIT_IDS))),
+                component_categories=sorted(COMPONENT_CATEGORIES,key=lambda entry:entry[1].casefold()),
+                units=sorted(set(PROJECT_BOQ_UNITS)|set(UNIT_IDS),key=str.casefold),
                 quantity_modes=QUANTITY_MODE_CHOICES,
                 report_types=REPORT_TYPES,
                 scope_types=SCOPE_TYPES,
@@ -346,8 +346,9 @@ def register_project_boq_routes(bp) -> None:
         view_component = selected_component
         if scoped_activity and active_tab == "activity_cost":
             cid = selected_component["id"]
-            price_list_options = [o for o in price_list_options if not o.get("parent_activity_code") or o["parent_activity_code"] == scoped_activity["activity_code"]]
+            # Keep saved source-code labels even when an earlier source is no longer selectable.
             item_codes = {o["source_key"]: o.get("code", "") for o in price_list_options}
+            price_list_options = activity_price_options(price_list_options,scoped_activity["activity_code"],scoped_activity["category"])
             costs = [dict(c,item_code=item_codes.get(c.get("price_list_source"),"")) for c in state["cost_items_by_component"].get(cid, []) if c["activity_id"] == activity_id]
             summary = dict(selected_component["summary"], total_cost_display=activity_total_display.get(activity_id, "0.00"),
                            incomplete_count=sum(bool(c.get("is_incomplete")) for c in costs))
@@ -372,7 +373,7 @@ def register_project_boq_routes(bp) -> None:
             full_catalogue=full_catalogue,
             price_list_options=price_list_options,
             unit_identifiers=UNIT_IDS,
-            saved_specifications=load_shop_boq_specifications(uid, selected_shop_id, session=db.session) if scoped_activity else [],
+            saved_specifications=[s for s in load_shop_boq_specifications(uid, selected_shop_id, session=db.session) if s["activity_code"] == scoped_activity["activity_code"] and s["category"] == scoped_activity["category"]] if scoped_activity else [],
             report_preview=report_preview,
             email_token=email_token,
             selected_report_type=selected_report_type,
@@ -387,8 +388,8 @@ def register_project_boq_routes(bp) -> None:
             businesses=businesses,
             standard_boq_url=standard_boq_url,
             selected_shop_id=selected_shop_id,
-            component_categories=COMPONENT_CATEGORIES,
-            units=list(dict.fromkeys(list(PROJECT_BOQ_UNITS)+list(UNIT_IDS))),
+            component_categories=sorted(COMPONENT_CATEGORIES,key=lambda entry:entry[1].casefold()),
+            units=sorted(set(PROJECT_BOQ_UNITS)|set(UNIT_IDS),key=str.casefold),
             quantity_modes=QUANTITY_MODE_CHOICES,
             report_types=REPORT_TYPES,
             scope_types=SCOPE_TYPES,
@@ -1053,6 +1054,8 @@ def register_project_boq_routes(bp) -> None:
         if db.session.execute(text("SELECT id FROM protrade_project_activity WHERE project_id=:pid AND component_id=:cid AND user_id=:uid AND activity_code=:code"),dict(pid=project_id,cid=cid,uid=uid,code=DIRECT_COMPONENT_LUMPSUM_CODE)).scalar():
             abort(409, description="A component lump sum cannot overlap individual costing items.")
         options = load_shop_price_list_options(uid, project.get("shop_id"), session=db.session) if project.get("shop_id") else []
+        scope = db.session.execute(text("SELECT activity_code,category FROM protrade_project_activity WHERE id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid"),dict(aid=aid,pid=project_id,cid=cid,uid=uid)).mappings().one()
+        options = activity_price_options(options,scope["activity_code"],scope["category"])
         source = (request.form.get("price_list_source") or "").strip()
         custom = source in ("", "__custom__")
         selected = next((o for o in options if o["source_key"] == source), None)

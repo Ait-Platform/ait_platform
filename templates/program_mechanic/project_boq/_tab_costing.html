@@ -15,7 +15,7 @@
         <input type="hidden" name="project_id" value="{{ state.project.id }}">
         <input type="hidden" name="tab" value="costing">
         <select name="component_id" onchange="this.form.submit()" class="pboq-input rounded-lg px-3 py-1.5 text-sm font-semibold">
-          {% for comp in state.components %}
+          {% for comp in state.components|sort(attribute='name') %}
           <option value="{{ comp.id }}" {% if selected_component and selected_component.id == comp.id %}selected{% endif %}>{{ comp.short_path }}</option>
           {% endfor %}
         </select>
@@ -58,7 +58,7 @@
         {% if state.components %}
         <select name="component_id" class="pboq-input w-full rounded-lg px-2.5 py-1.5 text-xs">
           <option value="">New section (enter below)</option>
-          {% for comp in state.components %}
+          {% for comp in state.components|sort(attribute='name') %}
           <option value="{{ comp.id }}" {% if selected_component and selected_component.id == comp.id %}selected{% endif %}>{{ comp.short_path }}</option>
           {% endfor %}
         </select>

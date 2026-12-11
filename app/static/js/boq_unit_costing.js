@@ -30,6 +30,13 @@
   const prices = JSON.parse(document.getElementById('boq-price-descriptions').textContent);
   const specifications = JSON.parse(document.getElementById('boq-specifications').textContent);
   const context = JSON.parse(document.getElementById('boq-spec-context').textContent);
+  const byName = new Intl.Collator(undefined,{sensitivity:'base'});
+  // Sort option nodes only: IDs, current selections and saved unit values stay intact.
+  document.querySelectorAll('#pboq-costing-form select[name$="_unit"],#boq-add-item-form select[name="unit"]').forEach(select => {
+    const selected = select.value;
+    [...select.options].sort((a,b)=>byName.compare(a.textContent,b.textContent)).forEach(option=>select.append(option));
+    select.value = selected;
+  });
   const capture = document.getElementById('boq-add-item-form');
   if (capture) {
     const priceSelect = capture.elements.price_list_source;
@@ -46,7 +53,7 @@
     const money = n => n === null ? 'Unpriced' : n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
     const normalise = value => value.trim().replace(/\s+/g,' ').toLowerCase();
     const choices = capture.querySelector('datalist');
-    [...new Set(prices.map(p=>p.description))].forEach(name=>choices.append(new Option(name,name)));
+    [...new Set(prices.map(p=>p.description))].sort(byName.compare).forEach(name=>choices.append(new Option(name,name)));
     function lookupDescription() {
       const matches = prices.filter(p=>normalise(p.description)===normalise(description.value));
       const match = matches.find(p=>p.unit===unit.value);
@@ -127,7 +134,7 @@
       const options = [...new Set(matches)];
       if (current && !options.includes(current)) options.unshift(current);
       picker.replaceChildren(new Option('Select description / specification', ''));
-      options.filter(text => text.toLowerCase().includes(search.value.toLowerCase())).forEach(text => picker.add(new Option(text, text)));
+      options.sort(byName.compare).filter(text => text.toLowerCase().includes(search.value.toLowerCase())).forEach(text => picker.add(new Option(text, text)));
       picker.add(new Option('+ Custom', '__custom__'));
       picker.value = [...picker.options].some(opt => opt.value === current) ? current : '';
     }

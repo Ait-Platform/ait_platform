@@ -10,7 +10,7 @@ function openBoqActivityReference(button) {
  if(!items.some(item=>item.code===data.code))items.push({code:data.code,name:data.name+' (saved BOQ activity)',unit:data.unit});
  document.getElementById('boq-reference-title').textContent=group?group.label:data.category+' - saved activity';
  const body=document.getElementById('boq-reference-rows');body.replaceChildren();
- for(const item of items.filter((item,i,all)=>all.findIndex(other=>other.code===item.code)===i)){const row=document.createElement('tr');for(const value of [item.code,item.name]){const cell=document.createElement('td');cell.className='p-2 border-t border-slate-200';cell.textContent=value;row.appendChild(cell);}if(item.code===data.code){row.className='bg-amber-100 font-bold';row.setAttribute('aria-selected','true');}body.appendChild(row);}
+ for(const item of items.filter((item,i,all)=>all.findIndex(other=>other.code===item.code)===i).sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'}))){const row=document.createElement('tr');for(const value of [item.code,item.name]){const cell=document.createElement('td');cell.className='p-2 border-t border-slate-200';cell.textContent=value;row.appendChild(cell);}if(item.code===data.code){row.className='bg-amber-100 font-bold';row.setAttribute('aria-selected','true');}body.appendChild(row);}
  document.getElementById('boq-activity-reference').showModal();body.querySelector('[aria-selected=true]').scrollIntoView({block:'nearest'});
 }
 </script>

@@ -103,3 +103,60 @@ class DynamicBoqPriceTests(DirectShopBoqTests):
         self.assertEqual({(i['unit_id'],i['combined_rate']) for i in captured},{('UNIT-006','100'),('UNIT-007','500')})
         self.assertEqual({i['source_key'] for i in captured},{'boq:1','boq:2'})
         self.assertEqual(len(rows),2)
+
+    def test_migration_disables_leaked_streaming_before_ddl_and_preserves_data(self):
+        url=make_url(os.environ.get('PM_LEASE_TEST_DATABASE_URL') or dotenv_values(ROOT/'.env').get('DATABASE_URL'))
+        self.assertIn(url.host,('localhost','127.0.0.1'));self.assertEqual(url.database,'ait_local_db')
+        engine=create_engine(url,poolclass=NullPool)
+        try:
+            with engine.connect() as conn:
+                conn.exec_driver_sql("CREATE TEMP TABLE protrade_boq_items (id serial PRIMARY KEY,user_id integer,shop_id integer,trade text,code text,description text,unit varchar(8),combined_rate numeric,CONSTRAINT uq_protrade_boq_shop_trade_code UNIQUE(shop_id,trade,code),CONSTRAINT ck_protrade_boq_unit CHECK(unit IN ('Each','m','Hour')))")
+                conn.exec_driver_sql("INSERT INTO protrade_boq_items(user_id,shop_id,trade,code,description,unit,combined_rate) VALUES(1,1,'general','KEEP','Earlier item','Hour',12.3456)")
+                rows=conn.execution_options(stream_results=True).exec_driver_sql('SELECT id FROM protrade_boq_items')
+                list(rows);rows.close()
+                self.assertTrue(conn.get_execution_options()['stream_results'])
+                migration=runpy.run_path(str(ROOT/'migrations/versions/protrade_dynamic_prices_026.py'))
+                migration['upgrade'].__globals__['op']=Operations(MigrationContext.configure(conn))
+                migration['upgrade']()
+                self.assertFalse(conn.get_execution_options()['stream_results'])
+                self.assertEqual(conn.exec_driver_sql('SELECT id,code,combined_rate,unit_id FROM protrade_boq_items').one(),(1,'KEEP',Decimal('12.3456'),'UNIT-005'))
+                self.assertEqual(conn.exec_driver_sql("SELECT count(*) FROM pg_index WHERE indrelid='protrade_boq_items'::regclass AND indisvalid").scalar(),4)
+                conn.rollback()
+        finally:engine.dispose()
+
+    def test_operational_fingerprint_does_not_leak_streaming_and_alembic_rolls_back(self):
+        from alembic.config import Config
+        from alembic import command
+        url=make_url(os.environ.get('PM_LEASE_TEST_DATABASE_URL') or dotenv_values(ROOT/'.env').get('DATABASE_URL'))
+        self.assertIn(url.host,('localhost','127.0.0.1'));self.assertEqual(url.database,'ait_local_db')
+        operation=runpy.run_path(str(ROOT/'scripts/protrade_dynamic_prices_026_execute.py'))
+        engine=create_engine(url,poolclass=NullPool)
+        try:
+            with engine.connect() as conn:
+                conn.exec_driver_sql("CREATE TEMP TABLE protrade_boq_items (id serial PRIMARY KEY,user_id integer,shop_id integer,trade text,code text,description text,unit varchar(8),combined_rate numeric,CONSTRAINT uq_protrade_boq_shop_trade_code UNIQUE(shop_id,trade,code),CONSTRAINT ck_protrade_boq_unit CHECK(unit IN ('Each','m','Hour')))")
+                conn.exec_driver_sql("INSERT INTO protrade_boq_items(user_id,shop_id,trade,code,description,unit,combined_rate) VALUES(1,1,'general','KEEP','Earlier item','Hour',12.3456)")
+                conn.exec_driver_sql('CREATE TEMP TABLE alembic_version (version_num varchar(64) PRIMARY KEY)')
+                conn.exec_driver_sql("INSERT INTO alembic_version VALUES ('protrade_project_boq_025'),('pm_bank_id_003')")
+                conn.commit()
+                original=operation['fingerprint'](conn,'pg_temp.protrade_boq_items')
+                self.assertFalse(conn.get_execution_options().get('stream_results',False))
+                conn.rollback()
+                cfg=Config(str(ROOT/'alembic.ini'));cfg.set_main_option('script_location',str(ROOT/'migrations'))
+                cfg.attributes.update(connection=conn,skip_app_metadata=True)
+                with self.assertRaisesRegex(RuntimeError,'rollback probe'):
+                    with conn.begin():
+                        command.upgrade(cfg,'protrade_dynamic_prices_026')
+                        self.assertEqual(set(conn.exec_driver_sql('SELECT version_num FROM alembic_version').scalars()),{'protrade_dynamic_prices_026','pm_bank_id_003'})
+                        raise RuntimeError('rollback probe')
+                self.assertEqual(set(conn.exec_driver_sql('SELECT version_num FROM alembic_version').scalars()),{'protrade_project_boq_025','pm_bank_id_003'})
+                self.assertEqual(conn.exec_driver_sql("SELECT count(*) FROM pg_attribute WHERE attrelid='protrade_boq_items'::regclass AND attname IN ('unit_id','activity_code') AND NOT attisdropped").scalar(),0)
+                conn.rollback()
+                with conn.begin():
+                    operation['fingerprint'](conn,'pg_temp.protrade_boq_items')
+                    self.assertFalse(conn.get_execution_options().get('stream_results',False))
+                    command.upgrade(cfg,'protrade_dynamic_prices_026')
+                    self.assertEqual(operation['fingerprint'](conn,'pg_temp.protrade_boq_items'),original)
+                self.assertEqual(set(conn.exec_driver_sql('SELECT version_num FROM alembic_version').scalars()),{'protrade_dynamic_prices_026','pm_bank_id_003'})
+                self.assertEqual(conn.exec_driver_sql('SELECT unit_id FROM protrade_boq_items').scalar(),'UNIT-005')
+                conn.rollback()
+        finally:engine.dispose()

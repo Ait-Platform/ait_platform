@@ -124,6 +124,31 @@ permission to modify production.
 | Port | `5432` |
 | PostgreSQL version at verification | 18.3 |
 
+### SQL editor versus deployed service connection - 11 December 2026
+
+The user confirms that the deployed AIT service's Render Shell diagnostic, using
+its assigned DATABASE_URL, matches every connection identity recorded in the table
+above. This confirmation is user-reported; the agent did not independently connect
+to production. The user also confirms that the production backup is complete.
+
+A separate SQL editor session reported session_user aitplatformdb_7r78_user while
+current_user and the active role were ait_platform_db_user. The Render connection
+settings displayed username ait_platform_db_user. These observations describe
+different connection contexts; matching an effective role alone does not establish
+the deployed service's login identity. Do not substitute the SQL editor login or
+resource-displayed username for the independently checked service session/login
+user. Use the deployed service's assigned DATABASE_URL and verify its configured
+hostname, actual driver hostname, session_user and current_user together. Retain
+the existing service identity guards; do not use SET ROLE to make them pass.
+
+For protrade_dynamic_prices_026, a copy-and-paste Render Shell command is supplied
+for the user's manual execution from the deployed repository root. It must verify
+the actual Alembic plan across all recorded heads, allow only this revision, apply
+DDL and revision tracking in one transaction, preserve existing price data and
+unrelated heads, and verify the committed schema. Production execution and success
+remain pending until its output is reviewed. No production migration was executed
+by the agent and no full regression was run as part of this documentation update.
+
 ### Explicit PM debtor lifecycle execution exception - 1 December 2026
 
 The user explicitly authorises production execution of pm_debtor_lifecycle_001 only
@@ -5304,3 +5329,51 @@ capture, unit-driven calculations, precision and responsive layout. Existing Out
 quotation preservation, scoped saves, consolidation and removal checks pass.
 git diff --check passed. No production writes or full regression ran. Full regression
 and live Windows acceptance remain deferred. Unrelated working-tree files excluded.
+
+
+## ProTrade 026 Render execution cursor correction - 11 December 2026
+
+The user reported ProgrammingError SQLSTATE 42601 during manual production
+execution. Local PostgreSQL reproduction identified the first failed migration
+statement as ALTER TABLE protrade_boq_items ADD COLUMN activity_code VARCHAR(50).
+That SQL is valid. The supplied execution wrapper's fingerprint function called
+conn.execution_options(stream_results=True), which mutates a SQLAlchemy 2
+Connection in place. Subsequent DDL was incorrectly sent through a PostgreSQL
+server-side cursor (DECLARE ... CURSOR FOR ALTER TABLE), causing the syntax error.
+Earlier focused migration tests passed because they did not exercise this wrapper.
+
+The actual migration now defensively disables streaming before DDL; its schema,
+unit backfill and revision ancestry are unchanged. The corrected operational entry
+point is scripts/protrade_dynamic_prices_026_execute.py. Its fingerprint uses
+per-statement streaming options and closes the cursor before DDL. It pins the
+corrected migration's normalised source hash, avoids application startup, uses only
+the deployed service's assigned DATABASE_URL, and retains configured/driver host,
+login/effective/active role, database/schema/port, DDL ownership/privilege, all-head
+ancestry and exact single-revision plan guards. It verifies original price rows
+and unrelated heads before commit and schema/revision readiness after commit.
+The user has already confirmed backup completion; no backup waiver is inferred.
+
+Manual Render command after deploying this correction:
+python scripts/protrade_dynamic_prices_026_execute.py
+
+Read-only pending-revision check:
+python scripts/protrade_dynamic_prices_026_execute.py --verify-only
+
+Both paths first use SET TRANSACTION READ ONLY to verify 025 ancestry, 026 pending
+and absence of partial 026 columns. --verify-only performs no migration or writes.
+The default path rechecks under locks, then executes only 026 transactionally.
+Neither changes roles, uses historical credentials, stamps revisions or runs
+unrelated migrations. Do not use the earlier inline execution command.
+
+Production revision status remains UNVERIFIED BY AGENT: no connected Render tool
+or production database connection was available. The failure report does not alone
+prove rollback; obtain the read-only command's output before claiming production
+remains at 025. No production migration or production SQL was executed by the agent.
+
+Focused local verification: tests/test_protrade_boq_dynamic_prices.py, **4/4 passed**
+on guarded localhost/ait_local_db, including the leaked-streaming reproducer,
+corrected real DDL, precision/identity preservation, non-leaking operational
+fingerprint, actual Alembic 025-to-026 execution, rollback to 025 with no partial
+columns, preservation of an unrelated head, and successful local commit to 026.
+Report: tmp/boq_026_fix_checks.json. git diff --check passed. Full regression and
+production verification remain deferred. Unrelated working-tree files excluded.

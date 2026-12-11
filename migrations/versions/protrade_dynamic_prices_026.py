@@ -7,6 +7,8 @@ branch_labels=None
 depends_on=None
 
 def upgrade():
+    # SQLAlchemy 2 connection options persist. DDL cannot use a server-side cursor.
+    op.get_bind().execution_options(stream_results=False)
     op.add_column('protrade_boq_items',sa.Column('activity_code',sa.String(50),nullable=True))
     op.add_column('protrade_boq_items',sa.Column('unit_id',sa.String(24),nullable=True))
     units={'Each':'UNIT-001','m':'UNIT-002','m\u00b2':'UNIT-003','m\u00b3':'UNIT-004','Hour':'UNIT-005','Hours':'UNIT-006','Days':'UNIT-007','kg':'UNIT-008','t':'UNIT-009','Loads':'UNIT-010','Sum':'UNIT-011','Item':'UNIT-012','Bags':'UNIT-013','Litres':'UNIT-014'}

@@ -936,16 +936,6 @@ def register_project_boq_routes(bp) -> None:
         }
 
         item_ids = request.form.getlist("cost_item_id[]")
-        if scope_id is not None:
-            saved_units = db.session.execute(text("""
-                SELECT id, unit FROM protrade_project_cost_item
-                 WHERE project_id=:pid AND component_id=:cid AND user_id=:uid AND activity_id=:aid
-                 ORDER BY id FOR UPDATE
-            """),dict(pid=project_id,cid=component_id,uid=uid,aid=scope_id)).mappings().all()
-            for saved in saved_units:
-                prefix = f"item_{saved['id']}_"
-                if str(saved["id"]) in item_ids and saved["unit"] and request.form.get(prefix + "unit") != saved["unit"] and request.form.get(prefix + "rate_confirmed") != "1":
-                    abort(400, description="Confirm each amended unit's rate before saving.")
         for raw_id in item_ids:
             try:
                 iid = int(raw_id)
@@ -1065,8 +1055,6 @@ def register_project_boq_routes(bp) -> None:
         allowed = set(PROJECT_BOQ_UNITS) | {o["unit"] for o in options}
         if unit not in allowed or (request.form.get("unit_id") and request.form["unit_id"] != UNIT_IDS.get(unit)):
             abort(400, description="Select a valid unit.")
-        if selected and unit != selected["unit"] and request.form.get("rate_confirmed") != "1":
-            abort(400, description="Confirm the rate for the amended unit.")
         description = (request.form.get("description") or (selected["description"] if selected else "")).strip()
         if not description or len(description) > 255:
             abort(400, description="Enter an item description of up to 255 characters.")

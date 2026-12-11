@@ -5417,3 +5417,37 @@ names without duplicates and preserve unrelated legacy rates/codes. Existing sco
 saves, totals, calculations, source isolation and migration cursor checks pass.
 git diff --check passed. No production writes or full regression ran. Full regression
 and live Windows acceptance remain deferred; unrelated working-tree files excluded.
+
+## ProTrade BOQ Editable Description Dropdown and Submit Confirmation - 11 December 2026
+
+Description capture is an editable searchable combobox with an always-visible
+arrow button and an alphabetically ordered listbox. The existing server-side
+Activity Code/category and authenticated shop filter remains the source of its
+choices; unrelated items are not exposed. Users can select with the mouse or
+Arrow Up/Down and Enter, dismiss with Escape/Tab/outside click, or type a new
+description without selecting an existing option. ARIA expanded/active-option
+states track the listbox. Selecting an existing description retains automatic
+Item Code and unit-rate retrieval; new descriptions continue through the existing
+Unified Price List capture helper and permanent-code generation.
+
+Supersedes the earlier amended-unit rate-confirmation requirement. Removed the
+Confirm rate for amended unit checkbox from new capture and retained editors,
+its JavaScript state/required handling, and its server validation on add/save.
++ Add Item confirms the entered unit, quantity and rate; Save remains the explicit
+submission for existing item amendments. Registered-unit/identifier checks,
+non-negative numeric validation, activity/shop ownership, allowed Price List
+sources, permanent Item Codes and separate per-unit rates remain enforced.
+Existing calculations, precision, measurements, records and Output logic remain.
+No schema change or new migration is required.
+
+Focused verification: scripts/run_regression.py --files
+ tests/test_protrade_boq_direct_hub.py tests/test_protrade_boq_dynamic_prices.py
+ --json tmp/boq_dropdown_checks.json: **27/27 passed**, zero failed/skipped/blocked,
+12.02s on guarded localhost/ait_local_db. Chromium checks visible arrow, scoped
+alphabetical choices, typed filtering, mouse/keyboard selection, Escape dismissal,
+free entry, absence of confirmation controls, valid submission after unit amendment,
+precision and responsive layout. Real PostgreSQL checks amended add/save without
+confirmation flags, permanent-code reuse/creation, separate per-unit latest rates,
+foreign-source rejection and unchanged existing calculations/consolidation.
+git diff --check passed. No production writes or full regression ran. Full regression
+and live Windows acceptance remain deferred. Unrelated working-tree files excluded.

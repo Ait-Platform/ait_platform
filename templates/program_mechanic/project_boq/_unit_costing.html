@@ -26,7 +26,6 @@
           <section data-cost-card data-prefix="{{ pfx }}" class="align-top {% if c.is_incomplete %}bg-amber-50/40{% else %}hover:bg-slate-50{% endif %}">
             <div data-cost-field class="px-2.5 py-2.5 space-y-1">
               <input type="hidden" name="cost_item_id[]" value="{{ c.id }}">
-              <label data-rate-confirm hidden><input type="checkbox" name="{{ pfx }}rate_confirmed" value="1"> Confirm rate for amended unit</label>
               <label class="boq-field-label" for="{{ pfx }}spec-search">Description / Specification</label>
               <input id="{{ pfx }}spec-search" data-spec-search type="search" placeholder="Search descriptions" aria-label="Search descriptions">
               <select data-spec-picker aria-label="Description / Specification"></select>

@@ -6,12 +6,18 @@
   <input type="hidden" name="price_list_source">
   <div class="boq-item-inputs">
     <label>Item Code<input name="item_code" readonly placeholder="Generated on save"></label>
-    <label>Description<input name="description" list="boq-description-choices" maxlength="255" required autocomplete="off" placeholder="Search or enter a new description"><datalist id="boq-description-choices"></datalist></label>
+    <div class="boq-description-picker">
+      <label for="boq-description-input">Description</label>
+      <div class="boq-description-control">
+        <input id="boq-description-input" name="description" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="boq-description-choices" maxlength="255" required autocomplete="off" placeholder="Search or enter a new description">
+        <button type="button" data-description-toggle aria-label="Show descriptions" aria-haspopup="listbox" aria-expanded="false" aria-controls="boq-description-choices">&#9662;</button>
+      </div>
+      <ul id="boq-description-choices" role="listbox" aria-label="Descriptions" hidden></ul>
+    </div>
     <label>Unit<select name="unit" required>{% for u in units %}<option value="{{ u }}" data-unit-id="{{ unit_identifiers.get(u, '') }}">{{ u }}</option>{% endfor %}</select></label>
     <label data-add-quantity>Quantity<input name="quantity" type="number" min="0" step="any" value="1.00" required></label>
     <label data-add-rate>Rate<input name="rate" type="number" min="0" step="any" required></label>
   </div>
-  <label id="boq-add-rate-confirm" hidden><input type="checkbox" name="rate_confirmed" value="1"> Confirm rate for amended unit</label>
   <details id="boq-add-dimensions" hidden><summary>Optional dimensional calculator</summary><div class="boq-item-inputs">
     <label>Length (m)<input data-add-dimension="0" type="number" min="0" step="any"></label>
     <label>Width (m)<input data-add-dimension="1" type="number" min="0" step="any"></label>

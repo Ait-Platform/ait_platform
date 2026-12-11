@@ -51,3 +51,11 @@
 }
 
 #workspace-activity-cost,#boq-add-item-form {background-color:#eaf5ff}
+.boq-description-picker {position:relative;min-width:0}
+.boq-description-control {display:grid;grid-template-columns:minmax(0,1fr) 2rem}
+#boq-add-item-form [data-description-toggle] {border:1px solid #94a3b8;border-left:0;border-radius:0 .3rem .3rem 0;background:white;color:#0f172a;font-size:1rem}
+#boq-add-item-form #boq-description-input {border-radius:.3rem 0 0 .3rem}
+#boq-description-choices {position:absolute;z-index:20;left:0;right:0;max-height:14rem;overflow-y:auto;margin:0;padding:.2rem;list-style:none;border:1px solid #94a3b8;border-radius:.3rem;background:white;box-shadow:0 3px 8px #0002}
+#boq-description-choices li {padding:.4rem;overflow-wrap:anywhere}
+#boq-description-choices [role=option] {cursor:pointer}
+#boq-description-choices [role=option]:hover,#boq-description-choices [aria-selected=true] {background:#dbeafe;color:#1e3a8a}

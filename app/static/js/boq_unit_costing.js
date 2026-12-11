@@ -43,17 +43,67 @@
     const description = capture.elements.description;
     const itemCode = capture.elements.item_code;
     const unit = capture.elements.unit, qty = capture.elements.quantity, rate = capture.elements.rate;
-    const confirm = capture.elements.rate_confirmed;
     const dimensions = capture.querySelector('#boq-add-dimensions');
     const dimensionInputs = [...dimensions.querySelectorAll('input')];
-    let originalUnit = unit.value;
     capture.querySelectorAll('input[type=number]').forEach(bindNumber);
     const effectiveRate = p => p.rate_mode === 'split' ?
       (number(p.material_rate) === null && number(p.labour_rate) === null ? null : (number(p.material_rate) ?? 0) + (number(p.labour_rate) ?? 0)) : number(p.combined_rate);
     const money = n => n === null ? 'Unpriced' : n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
     const normalise = value => value.trim().replace(/\s+/g,' ').toLowerCase();
-    const choices = capture.querySelector('datalist');
-    [...new Set(prices.map(p=>p.description))].sort(byName.compare).forEach(name=>choices.append(new Option(name,name)));
+    const choices = capture.querySelector('[role="listbox"]');
+    const toggle = capture.querySelector('[data-description-toggle]');
+    const picker = capture.querySelector('.boq-description-picker');
+    const names = [...new Map(prices.map(p=>[normalise(p.description),p.description])).values()].sort(byName.compare);
+    let active = -1;
+    function closeChoices() {
+      choices.hidden = true;active = -1;
+      description.setAttribute('aria-expanded','false');toggle.setAttribute('aria-expanded','false');
+      description.removeAttribute('aria-activedescendant');
+    }
+    function choose(name) {
+      description.value = name;
+      description.dispatchEvent(new Event('input',{bubbles:true}));
+      description.focus();closeChoices();
+    }
+    function renderChoices(filtered) {
+      const query = filtered ? normalise(description.value) : '';
+      choices.replaceChildren();active = -1;description.removeAttribute('aria-activedescendant');
+      names.filter(name=>normalise(name).includes(query)).forEach((name,i)=>{
+        const option = document.createElement('li');
+        option.id = `boq-description-option-${i}`;option.role = 'option';option.textContent = name;
+        option.setAttribute('aria-selected','false');
+        option.addEventListener('pointerdown',event=>event.preventDefault());
+        option.addEventListener('click',()=>choose(name));choices.append(option);
+      });
+      if (!choices.children.length) {
+        const empty = document.createElement('li');empty.textContent = 'No matching descriptions. Enter a new description to add it.';
+        empty.setAttribute('role','presentation');choices.append(empty);
+      }
+      choices.hidden = false;
+      description.setAttribute('aria-expanded','true');toggle.setAttribute('aria-expanded','true');
+    }
+    toggle.addEventListener('click',()=>{
+      const wasOpen = !choices.hidden;
+      description.focus();
+      if (wasOpen) closeChoices();else renderChoices(false);
+    });
+    description.addEventListener('keydown',event=>{
+      if (event.key === 'Escape') {event.preventDefault();closeChoices();return;}
+      if (event.key === 'Tab') {closeChoices();return;}
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();if (choices.hidden) renderChoices(false);
+        const options = [...choices.querySelectorAll('[role="option"]')];
+        if (!options.length) return;
+        active = active < 0 ? (event.key === 'ArrowDown' ? 0 : options.length-1) : (active + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+        options.forEach((option,i)=>option.setAttribute('aria-selected',String(i===active)));
+        description.setAttribute('aria-activedescendant',options[active].id);
+        options[active].scrollIntoView({block:'nearest'});
+      } else if (event.key === 'Enter' && !choices.hidden && active >= 0) {
+        event.preventDefault();choose(choices.querySelectorAll('[role="option"]')[active].textContent);
+      }
+    });
+    document.addEventListener('pointerdown',event=>{if (!picker.contains(event.target)) closeChoices();});
+    picker.addEventListener('focusout',event=>{if (!picker.contains(event.relatedTarget)) closeChoices();});
     function lookupDescription() {
       const matches = prices.filter(p=>normalise(p.description)===normalise(description.value));
       const match = matches.find(p=>p.unit===unit.value);
@@ -71,17 +121,13 @@
       dimensions.hidden = count === 0;
       dimensionInputs.forEach((el,i) => el.closest('label').hidden = i >= count);
       capture.elements.unit_id.value = unit.selectedOptions[0]?.dataset.unitId || '';
-      const changed = unit.value !== originalUnit;
-      confirm.closest('label').hidden = !changed; confirm.required = changed;
       const q = number(precise(qty)), r = number(precise(rate));
       capture.querySelector('output').textContent = q === null || r === null ? '\u2014' : money(q*r);
     }
     description.addEventListener('input', () => {
-      const selected = lookupDescription();
-      originalUnit = selected ? selected.unit : unit.value;
-      confirm.checked = false;updateCapture();
+      lookupDescription();updateCapture();renderChoices(true);
     });
-    unit.addEventListener('change', () => {lookupDescription();confirm.checked=false;updateCapture();});
+    unit.addEventListener('change', () => {lookupDescription();updateCapture();});
     capture.addEventListener('input',updateCapture);
     capture.querySelector('#boq-use-add-dimensions').addEventListener('click', () => {
       const count = ['m','m\u00b2','m\u00b3'].indexOf(unit.value)+1;
@@ -118,8 +164,6 @@
     cells[3].append(advanced);
     const advancedToggle = advanced;
     advanced.addEventListener('toggle', refresh);
-    const rateConfirm = field('rate_confirmed');
-    const originalUnit = unit.value;
     card.querySelectorAll('input[name],select[name]').forEach(el => {
       if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', el.name.slice(prefix.length).replaceAll('_', ' '));
     });
@@ -165,8 +209,6 @@
       if (unit.value !== opt.dataset.unit) mode.value = 'manual';
       if (![...unit.options].some(o => o.value === opt.dataset.unit)) unit.add(new Option(opt.dataset.unit,opt.dataset.unit));
       unit.value = opt.dataset.unit;
-      rateConfirm.checked = true; rateConfirm.required = false;
-      rateConfirm.closest('label').hidden = true;
       fillSpecifications();
       form.querySelectorAll(`input[name="${prefix}rate_mode"]`).forEach(r => {r.checked = r.value === opt.dataset.rateMode;});
       setNumber(field('combined_rate'), opt.dataset.combined);
@@ -267,7 +309,7 @@
       if (activityTotal) activityTotal.textContent = [...amounts.values()].reduce((a,b)=>a+b,0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 
     }
-    unit.addEventListener('change', () => {rateConfirm.checked=false; rateConfirm.required = unit.value !== originalUnit; rateConfirm.closest('label').hidden = !rateConfirm.required; mode.value = 'manual'; if (unit.value.toLowerCase() === 'sum') setNumber(field('manual_quantity'), '1'); refresh();});
+    unit.addEventListener('change', () => {mode.value = 'manual'; if (unit.value.toLowerCase() === 'sum') setNumber(field('manual_quantity'), '1'); refresh();});
     form.addEventListener('input', refresh);
     form.addEventListener('change', refresh);
     form.addEventListener('submit', () => {if (unit.value.toLowerCase() === 'sum' && mode.value === 'manual') field('manual_quantity').value = '1';});

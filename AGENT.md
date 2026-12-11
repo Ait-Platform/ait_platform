@@ -5566,3 +5566,47 @@ engine precision/inheritance/FAR/warnings, Chromium capture/filter/mobile checks
 and existing Price List/Output. Python compilation and git diff --check passed.
 No full regression, production migration or live Render/browser verification was
 performed. Local rehearsal is not a restored-production-database rehearsal.
+
+
+## ProTrade Migration 027 Verification Correction - 11 December 2026
+
+The prior 027 execution wrapper/manual SQL incorrectly counted all pg_constraint
+rows and required 16. Local PostgreSQL 17.5 met that count; PostgreSQL 18 also
+catalogues NOT NULL as contype=n. An actual isolated local PostgreSQL 18.1 run
+confirmed 31 entries: 16 traditional constraints (5 CHECK, 8 FK, 2 PK, 1 UNIQUE)
+and 15 NOT NULL entries (10 geometry, 5 cost-link). The original migration DDL is
+correct and remains unchanged. The six required indexes are unchanged.
+
+Do not raise the blanket expected count or ignore NOT NULL verification. The
+canonical migrations/sql/protrade_geometry_027_verify.sql now verifies the exact
+16 traditional constraint names/types/definitions, FK references/deletion actions,
+validation/enforcement/deferral, and the complete 16-column nullability matrix.
+On PostgreSQL 18+ it additionally checks exactly one validated/enforced single-
+column NOT NULL entry for each of the 15 required columns. Unexpected, missing,
+weaker, unvalidated or unenforced constraints remain failures. The Render wrapper
+executes this canonical SQL and pins its source hash. Both the complete Render
+SQL and separate post-execution SQL embed the same verification, checked by tests.
+All identity, hostname, revision-plan, unrelated-head, transaction and source
+safeguards remain intact. No SET ROLE, stamping, grants or production repair was
+performed. This correction needs no new migration revision or schema change.
+
+Focused checks passed 11/11 on local PostgreSQL 17.5 and 11/11 on isolated local
+PostgreSQL 18.1 (both loopback databases named ait_local_db). They run the actual
+Alembic upgrade and wrapper verification, confirm the PostgreSQL 18 catalogue
+count discrepancy, exercise successful commit/read-only verification, reject
+missing/weaker/replaced/unvalidated/extra constraints and relaxed nullability,
+and verify transactional rollback, existing fixture data and unrelated real
+Alembic head preservation. Complete manual migration/revision/verification SQL,
+rerun, failure rollback, separate verification queries, pinned sources and local
+URL rejection before connecting are checked. The temporary PostgreSQL 18 cluster
+is stopped after testing. No production connection or execution and no full
+regression. This was not a restored-production-database rehearsal.
+
+After deployment the corrected operator command remains:
+python scripts/protrade_geometry_027_execute.py --backup-confirmed
+It includes post-migration verification and uses the verified deployed-service
+connection protocol above. Production state is not assumed from the reported
+failure; preflight must verify it. See docs/protrade_geometry_027_verification_fix.md
+for the precise comparison, test evidence and execution instructions. Complete
+Render SQL: docs/protrade_geometry_027_render.sql. Separate verification SQL:
+docs/protrade_geometry_027_verify.sql. Production execution remains with the user.

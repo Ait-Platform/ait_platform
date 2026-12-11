@@ -15,7 +15,7 @@ from alembic.script import ScriptDirectory
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = 'protrade_geometry_027'
 PARENT = 'protrade_dynamic_prices_026'
-SOURCE_HASHES = {'migrations/versions/protrade_geometry_027.py': 'a0c082d3feb30a59ed552efd6919b17875c8a1c48a71d2d6bbeab92395a2b3df', 'migrations/sql/protrade_geometry_027_schema.sql': 'f4189e790f762c031eaf26519c67dd86caad04ff004fb21fac824fe84c678f66'}
+SOURCE_HASHES = {'migrations/versions/protrade_geometry_027.py': 'a0c082d3feb30a59ed552efd6919b17875c8a1c48a71d2d6bbeab92395a2b3df', 'migrations/sql/protrade_geometry_027_schema.sql': 'f4189e790f762c031eaf26519c67dd86caad04ff004fb21fac824fe84c678f66', 'migrations/sql/protrade_geometry_027_verify.sql': '9a0e4bb3e30650029df740967d24f9f7470e24cca349d14a27e172d34b6ad33d'}
 # Reuse established identity checks without invoking its migration command.
 protocol = runpy.run_path(str(ROOT/'scripts/protrade_dynamic_prices_026_execute.py'))
 need, identity, heads = (protocol[key] for key in ('need','identity','heads'))
@@ -46,7 +46,7 @@ def verify(conn, expected):
     need(conn.exec_driver_sql("SELECT count(*) FROM pg_trigger WHERE tgrelid IN ('public.protrade_boq_geometry'::regclass,'public.protrade_boq_geometry_cost_link'::regclass) AND NOT tgisinternal AND tgenabled='O'").scalar() == 2, 'Ownership triggers are not ready.')
     need(conn.exec_driver_sql("SELECT count(*) FROM pg_index WHERE indrelid IN ('public.protrade_boq_geometry'::regclass,'public.protrade_boq_geometry_cost_link'::regclass) AND NOT(indisvalid AND indisready)").scalar() == 0, 'Geometry indexes are not ready.')
     need(conn.exec_driver_sql("SELECT count(*) FROM pg_constraint WHERE conrelid IN ('public.protrade_boq_geometry'::regclass,'public.protrade_boq_geometry_cost_link'::regclass) AND NOT convalidated").scalar() == 0, 'Unvalidated geometry constraints.')
-    need(conn.exec_driver_sql("SELECT count(*) FROM pg_constraint WHERE conrelid IN ('public.protrade_boq_geometry'::regclass,'public.protrade_boq_geometry_cost_link'::regclass)").scalar() == 16, 'Geometry constraints are missing or differ.')
+    conn.exec_driver_sql((ROOT/'migrations/sql/protrade_geometry_027_verify.sql').read_text(encoding='utf-8'))
     need(conn.exec_driver_sql("SELECT count(*) FROM pg_index WHERE indrelid IN ('public.protrade_boq_geometry'::regclass,'public.protrade_boq_geometry_cost_link'::regclass)").scalar() == 6, 'Geometry indexes are missing or differ.')
     return sorted(expected)
 

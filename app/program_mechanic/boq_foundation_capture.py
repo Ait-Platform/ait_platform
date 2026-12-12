@@ -9,7 +9,7 @@ from flask_login import current_user, login_required
 from sqlalchemy import text
 from app.extensions import db
 from .boq_geometry import schema_ready
-from .boq_measurement_engine import footprint_references
+from .boq_measurement_engine import footprint_references, validate_data
 
 KEY = 'foundation_capture'
 UNITS = ('mm', 'cm', 'm')
@@ -69,8 +69,8 @@ def endpoint_depths(capture, side):
 
 
 def concrete_estimate(side, unit, start, end):
-    """Original horizontal length is immutable; transition lengths serve concrete estimates only."""
-    values=[side.get('original_horizontal_length',side.get('length')),side.get('width'),side.get('thickness'),start,end]
+    """Measured horizontal geometry remains separate from concrete-only transition estimates."""
+    values=[side.get('horizontal_length',side.get('length',side.get('original_horizontal_length'))),side.get('width'),side.get('thickness'),start,end]
     if unit not in UNITS or any(value in (None,'') for value in values):return None
     try:
         with localcontext() as calculation:
@@ -115,11 +115,13 @@ def context(session, state, uid, block_id=None, node_id=None):
                 lengths=source_lengths(source,capture['unit'])
                 capture['source_footprint_revision']=source['revision']
                 for side in capture.get('sides',[]):
-                    side['length']=side.get('original_horizontal_length',lengths.get(side['reference'],{}).get('length',''))
+                    side['length']=lengths.get(side['reference'],{}).get('length',side.get('horizontal_length',side.get('original_horizontal_length','')))
+                    side['horizontal_length']=side['length']
             else:
                 capture['source_unavailable']=True
         for side in capture.get('sides',[]):
-            if 'original_horizontal_length' in side: side['length']=side['original_horizontal_length']
+            if 'horizontal_length' in side: side['length']=side['horizontal_length']
+            elif 'original_horizontal_length' in side: side['length']=side['original_horizontal_length']
             start,end=endpoint_depths(capture,side)
             side['display_depth_start']=start if start is not None else ''
             side['display_depth_end']=end if end is not None else ''
@@ -165,14 +167,16 @@ def validate(payload, old, structural_id):
             if ref!=payload.get('selected_side') and ref in known:
                 if 'original_horizontal_length' not in row and patch.get('length') not in (None,''):
                     row['original_horizontal_length']=number(patch['length'],ref+' original horizontal length',required=True)
+                if patch.get('length') not in (None,''):
+                    row['horizontal_length']=number(patch['length'],ref+' horizontal length',required=True)
                 sides.append(row)
                 continue
             for field in ('length','width','thickness'):
                 row[field]=number(patch.get(field),ref+' '+field,required=True)
                 if Decimal(row[field])<=0: raise ValueError(ref+' '+field+' must be greater than zero.')
-            original=known.get(ref,{}).get('original_horizontal_length',known.get(ref,{}).get('length',row['length']))
+            original=known.get(ref,{}).get('original_horizontal_length',known.get(ref,{}).get('length',payload.get('_source_horizontal_lengths',{}).get(ref,row['length'])))
             row['original_horizontal_length']=number(original,ref+' original horizontal length',required=True)
-            row['length']=row['original_horizontal_length']
+            row['horizontal_length']=row['length']
             row['depth_start']=number(patch.get('depth_start'),ref+' Depth at Start Point',signed=True,required=True)
             row['depth_end']=number(patch.get('depth_end'),ref+' Depth at End Point',signed=True,required=True)
             row['strip_estimation']=True
@@ -308,6 +312,7 @@ def register_routes(bp):
             data=deepcopy(old['data']) if old else {}
             payload=json.loads(request.form.get('capture_data','{}'))
             if not isinstance(payload,dict): raise ValueError('Invalid capture data.')
+            payload.pop('_source_horizontal_lengths',None)
             sources=footprints(db.session,project_id,uid,nid)
             selected_ref=payload.get('selected_side')
             previous_source=old['data'][KEY].get('source_footprint_id') if old else None
@@ -340,15 +345,33 @@ def register_routes(bp):
                 if payload.get('unit') not in UNITS: raise ValueError('Select a measurement unit.')
                 payload['footprint']=source['data']['footprint']['labels']
                 lengths=source_lengths(source,payload['unit'])
+                payload['_source_horizontal_lengths']={ref:entry['length'] for ref,entry in lengths.items() if entry['length']!=''}
                 submitted_sides=payload.get('sides',[])
                 if not isinstance(submitted_sides,list): raise ValueError('Invalid side capture.')
                 for side in submitted_sides:
                     if not isinstance(side,dict) or side.get('reference') not in lengths: raise ValueError('Use the shared footprint side references.')
-                    saved_side=next((row for row in (old['data'][KEY].get('sides',[])+old['data'][KEY].get('retired_sides',[]) if old else []) if row['reference']==side['reference']),{})
-                    side['length']=saved_side.get('original_horizontal_length',lengths[side['reference']]['length'])
+                    if not (payload.get('strip_estimation') and side['reference']==selected_ref):
+                        side['length']=lengths[side['reference']]['length']
             data[KEY]=validate(payload,data,sid)
             data[KEY]['source_footprint_id']=source_id or None
+            if selected_ref is not None: data[KEY]['last_side_reference']=selected_ref
             if source:
+                if payload.get('strip_estimation') and selected_ref:
+                    selected=next(row for row in data[KEY]['sides'] if row['reference']==selected_ref)
+                    # Update shared physical geometry only; keep activity dimensions/overrides and every other JSON key.
+                    source_data=deepcopy(source['data'])
+                    segment=next(row for row in source_data['footprint']['segments'] if row['reference']==selected_ref)
+                    with localcontext() as precision:
+                        precision.prec=120
+                        length_mm=Decimal(selected['horizontal_length'])*{'mm':Decimal(1),'cm':Decimal(10),'m':Decimal(1000)}[payload['unit']]
+                    before=segment.get('length_mm')
+                    if before in (None,'') or Decimal(str(before))!=length_mm:
+                        segment['length_mm']=format(length_mm,'f')
+                        validate_data(source_data)
+                        changed_source=db.session.execute(text("""UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP
+                            WHERE id=:gid AND project_id=:pid AND user_id=:uid AND node_id=:nid AND revision=:revision"""),dict(data=json.dumps(source_data),gid=source_id,pid=project_id,uid=uid,nid=nid,revision=source['revision']))
+                        if changed_source.rowcount!=1:abort(409,description='Shared geometry changed in another session. Reload before saving.')
+                        source['revision']+=1
                 data[KEY]['source_footprint_revision']=source['revision']
                 for side in data[KEY]['sides']:
                     side['length_source_segment_id']=lengths[side['reference']]['id']

@@ -6321,3 +6321,46 @@ geometry costing pickers/evaluation and do not change BOQ financial totals.
 No schema changes. Migrations, catalogue restructuring and all testing remain
 on HOLD. No tests, compilation checks, live browser verification, migrations or
 production operations were run.
+
+
+## BOQ measurement defaults and contractor overrides (12 December 2026)
+
+Supersedes the read-only saved Length field and frozen-value overwrite during
+strip saving. The contractor can correct AB from 20,240 to 21,981 mm (or amend
+other captured dimensions/depths) without confirmation or inheritance controls.
+Auto-population supplies editable defaults; it is not compulsory inheritance.
+
+For a new Reference such as BC, resolve its actual point labels using existing
+geometry (including multi-character labels), and copy previously captured depths
+for B/C where available. Prefer the most recently saved matching point when
+known; otherwise require an unambiguous stored value rather than guessing. Copy
+Width and Thickness from the preceding saved entry, with adjoining/last-entry
+fallback for older captures. Never overwrite an already saved side's dimensions
+or depths with defaults from a different side. Every populated numeric input
+remains editable; editing the current field prevents a later automatic refresh
+from replacing the entered Length. Store the last saved side reference server-side.
+
+Keep current measured horizontal_length separate from the existing immutable
+original_horizontal_length first-recorded snapshot and from all estimated
+foundation adjustments. Preserve earlier snapshots and records. Capture and
+register estimates use the amended current horizontal geometry, not the initial
+audit snapshot. Existing original snapshots are not repriced or rewritten.
+
+If the side references a saved Level footprint, update only that segment's
+length_mm in the same transaction as its shared foundation capture. Recheck both
+revisions and existing geometry validation; retain the permanent segment ID, all
+activity-specific width/thickness/depth dimensions, quantity overrides, links and
+unknown JSON. Existing linked quantities recalculate through the existing engine
+on read. Do not rewrite activity-specific overrides, rates or issued snapshots;
+do not add links from the isolated transition estimates into Costing.
+
+Retain all strip concrete rules: absolute endpoint difference, zero allowance
+for equal depths, otherwise difference + 2 * thickness, separate horizontal and
+Estimated transition volumes and total in m3. Only current physical length can
+update shared geometry; adjusted Estimated length never overwrites it. New side
+defaults are copies, so later edits to their source entry do not force changes
+onto saved contractor values. Column footings, piling, archived measurements,
+Remove, navigation, CSRF, ownership and optimistic revision guards are preserved.
+
+No migrations or catalogue restructuring. All testing remains on HOLD: no tests,
+compilation checks, live browser verification or production data operations ran.

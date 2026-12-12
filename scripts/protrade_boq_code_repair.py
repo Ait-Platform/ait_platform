@@ -14,7 +14,7 @@ from alembic.script import ScriptDirectory
 ROOT=Path(__file__).resolve().parents[1]
 protocol=runpy.run_path(str(ROOT/'scripts/protrade_dynamic_prices_026_execute.py'))
 need,identity,heads=(protocol[k] for k in ('need','identity','heads'))
-SOURCE_HASHES = {'app/program_mechanic/boq_activity_codes.py': '8a42c3077b15413978c035231c5a50805b129a7f32dee26c97078215ba6b449e', 'scripts/sql/protrade_boq_code_plan.sql': '2ac636c8b584d81ac62274fe7cc98ab3ed84c5aa99ed9ffe278eeb1281b6396b', 'scripts/sql/protrade_boq_code_repair.sql': '30dda0332fc9a2159697358cf74192010af343edf50d93f5acb67eab576d4152'}
+SOURCE_HASHES = {'app/program_mechanic/boq_activity_codes.py': '8a818951d360252ccf6e4acc267e95e0ef110d0034d3b98ec60d10e39ba5912e', 'scripts/sql/protrade_boq_code_plan.sql': '50ee39b76102c3fd4cc0576d12fd2cacf6bf010ac6d9f39a6e4ee8c6df89fc74', 'scripts/sql/protrade_boq_code_repair.sql': '9117d9274236eb9fbfa7555f1ce784f16c0a54cb8e463354491c78fcd7dd6691'}
 
 
 def preflight(conn,graph):

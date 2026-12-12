@@ -1,7 +1,7 @@
 # BOQ activity code correction
 
 The authoritative prefix table and Foundation sequence are in AGENT.md, under
-Three Workflow Corrections. New captures use those reservations. Existing generic
+BOQ Component dropdown and activity code correction (12 December 2026). New captures use those reservations. Existing generic
 BOQ-STD records need this explicit data-only repair; no schema migration or Alembic
 revision update is required. Production has not been contacted or changed.
 
@@ -46,8 +46,16 @@ Compare every Alembic head against the recorded preflight; the final proposed
 repair query must return zero rows. Original generic root Price List Item Codes
 are intentionally retained for historical source identity.
 
-Block, Level and Component names now open their contextual workspace with name
-editing. Activity codes open the scoped segment register directly. Saved shared
-lengths and activity quantities retain their existing Costing bindings. Missing
-footprints are identified inline. No additional construction calculations were
-introduced, and full regression remains deferred.
+Edit Component uses the same alphabetical dropdown as Add Component and defaults
+to the saved name (custom names retain the Custom Component path). The node ID,
+activity IDs and costing links remain unchanged.
+
+New activity codes use EWK-E01, FND-F01, COL-C01, BEM-B01, SLB-S01, RTW-R01
+and ROF-R01; General Works retains GEN-P03 and its P-series conventions.
+Foundation reserves F01 trench excavation, F02 concrete strip foundations, F03
+column bases, F04 reinforcement, F05 formwork and F06 backfilling. Further
+Foundation definitions start at F07. Two-digit sequences stop at 99 for review.
+The generic-code plan uses these same codes, reuses matching definitions and
+rejects ambiguous/colliding or duplicate targets. Established numeric codes are
+left for explicit review; this generic-only repair does not silently recode them.
+All testing remains on HOLD. Neither repair path has been executed.

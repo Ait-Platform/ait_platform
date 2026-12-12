@@ -10,7 +10,7 @@
     <datalist id="boq-level-names">{% for level_name in state.levels | map(attribute='name') | unique %}<option value="{{ level_name }}">{% endfor %}</datalist>
     <label id="boq-modal-choice-label" class="block text-sm font-semibold text-slate-800" hidden>Component Name
       <select id="boq-modal-choice" name="component_choice" class="pboq-input mt-1 w-full rounded px-3 py-2" onchange="updateBoqCustomComponent()">
-        <option value="">Select Component</option>{% for key,label in component_categories %}<option value="{{ key }}">{{ label }}</option>{% endfor %}<option value="custom">Custom Component</option>
+        <option value="">Select Component</option>{% for key,label in component_categories|sort(attribute=1) %}<option value="{{ key }}">{{ label }}</option>{% endfor %}<option value="custom">Custom Component</option>
       </select>
     </label>
     <label id="boq-modal-custom-label" class="block text-sm font-semibold text-slate-800" hidden>Custom Component Name<input id="boq-modal-custom" name="custom_name" maxlength="160" class="pboq-input mt-1 w-full rounded px-3 py-2"></label>
@@ -24,7 +24,7 @@ function updateBoqCustomComponent() {
   const input = document.getElementById('boq-modal-custom'); input.disabled = !custom; input.required = custom;
 }
 function openBoqNodeModal(button) {
-  const data=button.dataset, edit=data.edit==='1', component=data.kind==='component' && !edit;
+  const data=button.dataset, edit=data.edit==='1', component=data.kind==='component';
   const form=document.getElementById('boq-node-form'); form.reset(); form.action=data.url;
   document.getElementById('boq-node-modal-title').textContent=(edit?'Edit ':'Add ')+data.kind.charAt(0).toUpperCase()+data.kind.slice(1);
   const type=document.getElementById('boq-modal-type'); type.value=data.kind; type.disabled=edit;

@@ -5913,3 +5913,28 @@ No schema changes, migrations or production database operations. All testing is
 on HOLD by the latest user instruction; no focused checks or full regression
 were executed for this change. Existing records and measurement infrastructure
 are retained. Browser layout and live workflow verification remain pending.
+
+
+## BOQ Component dropdown and activity code correction (12 December 2026)
+
+Supersedes earlier name-only Component editing and numeric activity-code formats.
+Edit Component reuses Add Component's alphabetical dropdown, defaulting to the
+saved name; existing custom names remain editable via Custom Component. Save
+updates the same node; never recreate activities or costing associations. Block
+and Level editing remain name-only.
+
+Use exactly six alphanumeric characters plus a hyphen: GEN-P03 (existing General
+Works convention), EWK-E01, FND-F01, COL-C01, BEM-B01, SLB-S01, RTW-R01 and
+ROF-R01. Foundation sequence remains FND-F01 trench excavation, FND-F02 concrete
+strip foundations, FND-F03 column bases, FND-F04 reinforcement, FND-F05 formwork,
+FND-F06 backfilling; additional Foundation definitions begin at FND-F07. Reserve
+these first six regardless of capture order. Stop exhausted two-digit sequences
+for review rather than increasing the format length or recycling codes.
+
+Pending Python/SQL generic-code repair paths and their source hashes use the new
+format. Preserve all identity, ancestry, locking, collision, duplicate, financial,
+geometry and record-preservation guards. Reuse canonical Unified Price List
+definitions; retain original Item Codes, activity IDs and source associations.
+Existing non-generic numeric codes require explicit review and are not silently
+renumbered by this generic-only repair. No repair was executed; no production
+access or schema change. All testing, including focused checks, remains on HOLD.

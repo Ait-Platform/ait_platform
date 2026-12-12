@@ -917,9 +917,10 @@ def register_project_boq_routes(bp) -> None:
         if len(choices) != 1:
             abort(400, description="Select an activity from this shop's Unified Price List. Add custom definitions through Price List.")
         item = dict(choices[0],category=category)
-        unit = (request.form.get("activity_unit") or item["unit"]).strip()
+        unit = "" if modal else (request.form.get("activity_unit") or item.get("unit", "")).strip()
+        if modal: item["unit"] = ""
         allowed_units = {u for group in groups for u in group["units"]}
-        if unit not in allowed_units:
+        if not modal and unit not in allowed_units:
             abort(400, description="Select a valid unit.")
         if shop_id:
             if not db.session.execute(text('SELECT id FROM mech_shops WHERE id=:sid AND user_id=:uid FOR UPDATE'),dict(sid=shop_id,uid=uid)).scalar():abort(404)
@@ -951,13 +952,14 @@ def register_project_boq_routes(bp) -> None:
             INSERT INTO protrade_project_activity (project_id,component_id,user_id,activity_code,activity_name,category,unit,is_custom,sort_order)
             VALUES (:pid,:cid,:uid,:code,:name,:cat,:unit,FALSE,:ord) RETURNING id
         """),dict(pid=project_id,cid=component_id,uid=uid,code=code,name=item["name"],cat=category,unit=unit,ord=order)).scalar_one())
-        mode = "manual"  # New activities start with direct capture; saved linked modes remain unchanged.
-        db.session.execute(text("""
-            INSERT INTO protrade_project_cost_item
-                (project_id,component_id,activity_id,user_id,unit,quantity_mode,manual_quantity,rate_mode,combined_rate,material_rate,labour_rate,price_list_source)
-            VALUES (:pid,:cid,:aid,:uid,:unit,:mode,:mq,:rmode,:cr,:mr,:lr,:source)
-        """),dict(pid=project_id,cid=component_id,aid=aid,uid=uid,unit=unit,mode=mode,mq=1 if unit.lower() == "sum" else None,rmode=item["rate_mode"],
-                   cr=item["combined_rate"],mr=item["material_rate"],lr=item["labour_rate"],source=item["source_key"]))
+        if unit:
+            mode = "manual"  # New activities start with direct capture; saved linked modes remain unchanged.
+            db.session.execute(text("""
+                INSERT INTO protrade_project_cost_item
+                    (project_id,component_id,activity_id,user_id,unit,quantity_mode,manual_quantity,rate_mode,combined_rate,material_rate,labour_rate,price_list_source)
+                VALUES (:pid,:cid,:aid,:uid,:unit,:mode,:mq,:rmode,:cr,:mr,:lr,:source)
+            """),dict(pid=project_id,cid=component_id,aid=aid,uid=uid,unit=unit,mode=mode,mq=1 if unit.lower() == "sum" else None,rmode=item["rate_mode"],
+                       cr=item["combined_rate"],mr=item["material_rate"],lr=item["labour_rate"],source=item["source_key"]))
         db.session.commit()
         flash("Activity added to BOQ Register.", "success")
         return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=shop_id,tab="boq_register"))
@@ -1163,7 +1165,7 @@ def register_project_boq_routes(bp) -> None:
         selected = next((o for o in options if o["source_key"] == source), None)
         if not custom and selected is None:
             abort(400, description="Select an item from this shop's Price List, or + Custom.")
-        unit = (request.form.get("unit") or (selected["unit"] if selected else "")).strip()
+        unit = (request.form.get("unit") or "").strip()
         allowed = set(PROJECT_BOQ_UNITS) | {o["unit"] for o in options}
         if unit not in allowed or (request.form.get("unit_id") and request.form["unit_id"] != UNIT_IDS.get(unit)):
             abort(400, description="Select a valid unit.")
@@ -1217,6 +1219,9 @@ def register_project_boq_routes(bp) -> None:
                 VALUES (:pid,:cid,:aid,:uid,:description,:unit,'manual',:quantity,:rmode,:rate,:material,:labour,:source)
                 RETURNING id
             """),params).scalar_one()
+        # Establish a new activity's measurement compatibility only from an explicit costing Unit.
+        # Earlier activity units and every existing costing unit remain unchanged.
+        db.session.execute(text("UPDATE protrade_project_activity SET unit=:unit WHERE id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid AND unit=''"),dict(unit=unit,aid=aid,pid=project_id,cid=cid,uid=uid))
         bind_cost(db.session,project_id,uid,cid,empty_id,request.form)
         db.session.execute(text("UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid"),dict(pid=project_id,uid=uid))
         db.session.commit()

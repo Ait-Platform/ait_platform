@@ -6071,3 +6071,48 @@ units are absent from AGENT.md, repository documentation/code and this thread.
 The user has been asked for the eight entries. Do not invent an agreed list or
 claim all twelve Components are complete until it is supplied and populated.
 All testing remains on HOLD. No tests, migrations or production operations ran.
+
+
+## BOQ Earthworks catalogue and explicit costing Unit (12 December 2026)
+
+Supersedes the earlier Earthworks-pending note and predefined default Units. The
+user supplied these exact definitions; they are now registered in the existing
+Unified Price List BOQ_WORK_ITEMS infrastructure with Code and Description only:
+
+| Code | Description |
+| --- | --- |
+| EWK-E01 | Site clearing |
+| EWK-E02 | Topsoil stripping |
+| EWK-E03 | Bulk excavation |
+| EWK-E04 | Cut and fill |
+| EWK-E05 | Removal of surplus material |
+| EWK-E06 | Filling and compaction |
+| EWK-E07 | Plant and equipment hire |
+| EWK-E08 | Ground levelling |
+
+Apply Code/Description-only predefined definitions to all twelve standard
+Components. Retain Foundation's FND-F01 through FND-F06 sequence and established
+component-specific codes. Activities describe the work; Units determine costing
+calculations. Both Activity and Activity Reference use the shared definitions
+independently of project assignments, costing records and captured prices.
+
+Activity selection does not assign a Unit, create an initial costing row, save a
+rate or materialise a unit-bearing Price List reservation for a predefined
+definition. New activity storage uses an empty legacy unit field until explicit
+Item Costing capture supplies its first Unit; no schema change is required.
+Existing activity edits retain their saved Unit and all costing/source links.
+
+Keep the Item Costing Unit dropdown with a required Select Unit placeholder for
+new entries. The server requires the posted Unit and never falls back to a Price
+List or activity Unit. Edit restores each saved item's Unit, rates, quantities and
+calculation settings; switching activity definitions does not rewrite them. Use
+the selected Unit for the existing quantity/rate, Sum and dimensional calculations.
+Rate lookup matches the selected Unit without borrowing another Unit's source.
+
+The initial explicit costing Unit fills only an empty activity compatibility field
+for existing measurement infrastructure; never replace an earlier saved activity
+Unit. Preserve original price rows, records, snapshots and measurements. The
+allocator source hash was refreshed; no pending repair executed. No production SQL
+population is required for these code-backed Unified Price List definitions.
+No schema changes or production operations. All testing remains on HOLD; no tests
+or live browser verification were run for this change.

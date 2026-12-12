@@ -132,8 +132,8 @@ def category_options(shop):
 
 
 def work_items_for(trade):
-    return [dict(code=code,description=description,unit=unit)
-            for code,description,unit in BOQ_WORK_ITEMS.get(trade,())]
+    return [dict(code=entry[0],description=entry[1],**({'unit':entry[2]} if len(entry)>2 else {}))
+            for entry in BOQ_WORK_ITEMS.get(trade,())]
 
 
 def custom_boq_code(trade):
@@ -241,7 +241,7 @@ def component_work_items_for(category):
     """Predefined component definitions in the existing Unified Price List registry.
 
     The boq: namespace isolates BOQ definitions from other shops' trade defaults.
-    Existing Project BOQ metadata supplies descriptions/units, never prices.
+    Existing Project BOQ metadata supplies descriptions only; Units belong to costing.
     """
     from app.program_mechanic.project_boq_catalog import ACTIVITY_CATALOGUE
     from app.program_mechanic.boq_activity_codes import COMPONENT_PREFIXES, COMPONENT_LETTERS, FOUNDATION_ACTIVITIES, foundation_activity_code
@@ -252,15 +252,19 @@ def component_work_items_for(category):
         prefix = COMPONENT_PREFIXES[category]
         letter = COMPONENT_LETTERS[prefix]
         entries = []
+        if category == 'earthworks':
+            entries.extend((f'EWK-E{number:02d}', description) for number, description in enumerate((
+                'Site clearing', 'Topsoil stripping', 'Bulk excavation', 'Cut and fill',
+                'Removal of surplus material', 'Filling and compaction',
+                'Plant and equipment hire', 'Ground levelling'), 1))
         if category == 'foundation':
-            units = ['m\u00b3', 'm\u00b3', 'Each', 'kg', 'm\u00b2', 'm\u00b3']
-            entries.extend((code, spec[0], unit) for (code, spec), unit in zip(FOUNDATION_ACTIVITIES.items(), units))
+            entries.extend((code, spec[0]) for code, spec in FOUNDATION_ACTIVITIES.items())
         for definition in ACTIVITY_CATALOGUE:
             if definition['category'] != category:
                 continue
             if category == 'foundation' and foundation_activity_code(definition['name']):
                 continue
             code = definition['code'] if category == 'general' else f'{prefix}-{letter}{len(entries)+1:02d}'
-            entries.append((code, definition['name'], definition['unit']))
+            entries.append((code, definition['name']))
         BOQ_WORK_ITEMS[registry_key] = tuple(entries)
     return work_items_for(registry_key)

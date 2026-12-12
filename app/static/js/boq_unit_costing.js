@@ -33,7 +33,7 @@
   // Sort option nodes only: IDs, current selections and saved unit values stay intact.
   document.querySelectorAll('#pboq-costing-form select[name$="_unit"],#boq-add-item-form select[name="unit"]').forEach(select => {
     const selected = select.value;
-    [...select.options].sort((a,b)=>byName.compare(a.textContent,b.textContent)).forEach(option=>select.append(option));
+    [...select.options].filter(option=>option.value).sort((a,b)=>byName.compare(a.textContent,b.textContent)).forEach(option=>select.append(option));
     select.value = selected;
   });
   const capture = document.getElementById('boq-add-item-form');
@@ -114,7 +114,7 @@
     function lookupDescription() {
       const matches = prices.filter(p=>normalise(p.description)===normalise(description.value));
       const match = matches.find(p=>p.unit===unit.value);
-      priceSelect.value = (match || matches[0])?.source_key || '';
+      priceSelect.value = match?.source_key || '';
       itemCode.value = editing ? editing.item_code || '' : (match || matches[0])?.code || '';
       setNumber(rate,match ? (match.effective_rate ?? effectiveRate(match)) : '');
       return match || matches[0];

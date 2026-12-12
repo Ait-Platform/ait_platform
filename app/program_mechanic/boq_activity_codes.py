@@ -56,6 +56,9 @@ def materialise_component_activity(session,uid,shop_id,pid,cid,item):
             WHERE p.shop_id=:sid AND a.user_id=:uid AND a.activity_code=:code'''),dict(uid=uid,sid=shop_id,code=canonical)).scalars().all()
         if any((foundation_activity_code(name)!=canonical if canonical in FOUNDATION_ACTIVITIES else name.strip().casefold()!=item['name'].strip().casefold()) for name in definitions):
             raise ValueError(canonical+' is already assigned to a different activity; review the existing code before continuing.')
+    if predefined and not item.get('unit'):
+        # Activity selection establishes identity only. A Unit and rate are captured in Item Costing.
+        return dict(item,code=canonical,unit='',rate_mode='combined',combined_rate=None,material_rate=None,labour_rate=None)
     params=dict(uid=uid,sid=shop_id,category=item['category'],name=item['name'],unit=item['unit'],prefix=stem+'%',pattern='^'+stem+'[0-9]{2}$',canonical=canonical)
     row=session.execute(text('''SELECT id,code,unit,combined_rate,material_rate,labour_rate
         FROM protrade_boq_items WHERE user_id=:uid AND shop_id=:sid AND trade=:category

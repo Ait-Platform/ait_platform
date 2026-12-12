@@ -15,7 +15,7 @@
       </div>
       <ul id="boq-description-choices" role="listbox" aria-label="Descriptions" hidden></ul>
     </div>
-    <label>Unit<select name="unit" required>{% for u in units %}<option value="{{ u }}" {% if u == scoped_activity.unit %}selected{% endif %} data-unit-id="{{ unit_identifiers.get(u, '') }}">{{ u }}</option>{% endfor %}</select></label>
+    <label>Unit<select name="unit" required><option value="" selected>Select Unit</option>{% for u in units %}<option value="{{ u }}" data-unit-id="{{ unit_identifiers.get(u, '') }}">{{ u }}</option>{% endfor %}</select></label>
     <label data-add-quantity>Quantity<input name="quantity" type="number" min="0" step="any" value="1.00" required></label>
     <label data-add-rate>Rate<input name="rate" type="number" min="0" step="any" required></label>
   </div>

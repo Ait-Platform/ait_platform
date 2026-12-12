@@ -6038,3 +6038,36 @@ All automated testing remains on HOLD; live verification is still pending.
 The existing component-code allocator uses the same resolved mapping when saving;
 otherwise old generic metadata could turn an Earthworks selection into a General
 Works code. Its pending repair source hash was refreshed; no repair was executed.
+
+
+## BOQ predefined Unified Price List definitions (12 December 2026; partial)
+
+Supersedes the prohibition on predefined alternatives within this authorised
+population task. Reuse BOQ_WORK_ITEMS in app/protrade_boq_catalog.py under its
+boq:component namespace and the existing work_items_for interface. This namespace
+keeps non-BOQ trade defaults and Costing's price reader unchanged. Reuse the
+established component descriptions/units; do not create another definition store
+or schema. Both Activity and Activity Reference merge these predefined entries
+with owned saved definitions. Browsing never writes prices or project records.
+
+Predefined definitions for Foundation, Columns, Beams, Slabs, Retaining Walls,
+Roofing, Masonry, Finishes, Plumbing, Electrical and General Works are populated.
+Foundation reserves FND-F01 through FND-F06 in the agreed sequence and continues
+with the additional existing checklist definitions at FND-F07. General Works
+retains GEN-P01 through GEN-P05. Other standard component prefixes use their
+component letter and two-digit sequence. Keep definition order append-only so
+future additions cannot renumber existing defaults. Existing records are never
+recoded, overwritten or repriced. Conflicting established meanings stop selection
+for review. Custom allocation reserves all predefined codes before choosing a
+new number. The pending repair allocator hash has been refreshed; no repair ran.
+
+Default entries have no rate. The existing allocator materialises a definition
+in the owned Unified Price List only when selected, preserving matched saved
+rates/source IDs. No production SQL population is required for these code-backed
+Unified Price List defaults; no zero-price seed or automatic production write.
+
+EARTHWORKS PENDING: the exact agreed EWK-E01 through EWK-E08 descriptions and
+units are absent from AGENT.md, repository documentation/code and this thread.
+The user has been asked for the eight entries. Do not invent an agreed list or
+claim all twelve Components are complete until it is supplied and populated.
+All testing remains on HOLD. No tests, migrations or production operations ran.

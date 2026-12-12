@@ -22,7 +22,7 @@ function openBoqActivityReference(button) {
  for(const item of items.filter((item,i,all)=>all.findIndex(other=>other.code===item.code)===i).sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'}))){
    const row=document.createElement('tr'),select=document.createElement('td'),radio=document.createElement('input');
    radio.type='radio';radio.name='activity_code[]';radio.required=true;
-   radio.value=item.code===data.code?'__saved__':item.code;radio.checked=item.code===data.code;
+   radio.value=item.code===data.code?'__saved__':(item.source_key || item.code);radio.checked=item.code===data.code;
    radio.setAttribute('aria-label',item.code+' '+item.name);select.className='p-2 border-t border-slate-200';select.append(radio);row.append(select);
    for(const value of [item.code,item.name]){const cell=document.createElement('td');cell.className='p-2 border-t border-slate-200';cell.textContent=value;row.append(cell);}
    if(radio.checked){row.className='bg-amber-100 font-bold';row.dataset.saved='true';}

@@ -263,6 +263,18 @@ def load_shop_activity_catalogue(user_id: int, shop_id: Optional[int], session=N
                 material_rate=str(item['material_rate']) if item['material_rate'] is not None else None,
                 labour_rate=str(item['labour_rate']) if item['labour_rate'] is not None else None))
             if item['unit'] not in group['units']: group['units'].append(item['unit'])
+        from app.protrade_boq_catalog import component_work_items_for
+        for category, group in component_groups.items():
+            for definition in component_work_items_for(category):
+                # A saved unit variant with this exact definition keeps its source and prices.
+                if any(entry['code'] == definition['code'] and entry['unit'] == definition['unit']
+                       and entry['name'].strip().casefold() == definition['description'].strip().casefold()
+                       for entry in group['items']):
+                    continue
+                group['items'].append(dict(code=definition['code'], name=definition['description'], unit=definition['unit'],
+                    source_key='template:component:'+category+':'+definition['code'], category=category,
+                    parent_activity_code=None, unit_id=None, rate_mode='combined',
+                    combined_rate=None, material_rate=None, labour_rate=None))
         return list(component_groups.values())
     items, categories = quotation_catalogue(int(user_id), shop, ProTradeBoqItem,
                                            MechShop, MechCatalogPart, selected_price_list(shop))

@@ -48,12 +48,13 @@ def materialise_component_activity(session,uid,shop_id,pid,cid,item):
     if not template and re.fullmatch(re.escape(stem)+r'[0-9]{2}',item['code']):return item
     if not template and re.fullmatch(re.escape(prefix)+r'-[0-9]+',item['code']):
         raise ValueError('Review the existing numeric activity code before adding another definition.')
-    canonical=foundation_activity_code(item['name']) if prefix=='FND' else item['code'] if prefix=='GEN' and re.fullmatch(r'GEN-P[0-9]{2}',item['code']) else None
+    predefined=str(item.get('source_key','')).startswith('template:component:')
+    canonical=item['code'] if predefined and re.fullmatch(re.escape(stem)+r'[0-9]{2}',item['code']) else foundation_activity_code(item['name']) if prefix=='FND' else item['code'] if prefix=='GEN' and re.fullmatch(r'GEN-P[0-9]{2}',item['code']) else None
     if canonical:
         definitions=session.execute(text('''SELECT description FROM protrade_boq_items WHERE user_id=:uid AND shop_id=:sid AND code=:code AND activity_code IS NULL
             UNION ALL SELECT a.activity_name FROM protrade_project_activity a JOIN protrade_project_boq p ON p.id=a.project_id AND p.user_id=a.user_id
             WHERE p.shop_id=:sid AND a.user_id=:uid AND a.activity_code=:code'''),dict(uid=uid,sid=shop_id,code=canonical)).scalars().all()
-        if any((foundation_activity_code(name)!=canonical if prefix=='FND' else name.strip().casefold()!=item['name'].strip().casefold()) for name in definitions):
+        if any((foundation_activity_code(name)!=canonical if canonical in FOUNDATION_ACTIVITIES else name.strip().casefold()!=item['name'].strip().casefold()) for name in definitions):
             raise ValueError(canonical+' is already assigned to a different activity; review the existing code before continuing.')
     params=dict(uid=uid,sid=shop_id,category=item['category'],name=item['name'],unit=item['unit'],prefix=stem+'%',pattern='^'+stem+'[0-9]{2}$',canonical=canonical)
     row=session.execute(text('''SELECT id,code,unit,combined_rate,material_rate,labour_rate
@@ -75,6 +76,9 @@ def materialise_component_activity(session,uid,shop_id,pid,cid,item):
             UNION SELECT a.activity_code FROM protrade_project_activity a JOIN protrade_project_boq p ON p.id=a.project_id
             WHERE p.shop_id=:sid AND a.user_id=:uid AND p.user_id=:uid'''),dict(sid=shop_id,uid=uid)).scalars())
         sequence=max((int(match.group(1)) for code in codes if (match:=re.fullmatch(re.escape(stem)+r'([0-9]{2})',code or ''))),default=6 if prefix=='FND' else 5 if prefix=='GEN' else 0)+1
+        from app.protrade_boq_catalog import component_work_items_for
+        reserved=component_work_items_for(component_catalogue_category(scope['name'],scope['component_category']))
+        sequence=max(sequence,max((int(entry['code'][-2:]) for entry in reserved),default=0)+1)
         if prefix=='FND':sequence=max(sequence,7)
         if prefix=='GEN':sequence=max(sequence,6)
         if not canonical and sequence>99:

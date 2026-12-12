@@ -235,3 +235,32 @@ def snapshot_columns(line):
         return [line['code'],line['description'],line['unit'],line['quantity'],
                 'Combined: '+str(line['combined_rate']),'—',line['total']]
     return [line[key] for key in ('code','description','unit','quantity','material_rate','labour_rate','total')]
+
+
+def component_work_items_for(category):
+    """Predefined component definitions in the existing Unified Price List registry.
+
+    The boq: namespace isolates BOQ definitions from other shops' trade defaults.
+    Existing Project BOQ metadata supplies descriptions/units, never prices.
+    """
+    from app.program_mechanic.project_boq_catalog import ACTIVITY_CATALOGUE
+    from app.program_mechanic.boq_activity_codes import COMPONENT_PREFIXES, COMPONENT_LETTERS, FOUNDATION_ACTIVITIES, foundation_activity_code
+    if category not in COMPONENT_PREFIXES:
+        return []
+    registry_key = 'boq:' + category
+    if registry_key not in BOQ_WORK_ITEMS:
+        prefix = COMPONENT_PREFIXES[category]
+        letter = COMPONENT_LETTERS[prefix]
+        entries = []
+        if category == 'foundation':
+            units = ['m\u00b3', 'm\u00b3', 'Each', 'kg', 'm\u00b2', 'm\u00b3']
+            entries.extend((code, spec[0], unit) for (code, spec), unit in zip(FOUNDATION_ACTIVITIES.items(), units))
+        for definition in ACTIVITY_CATALOGUE:
+            if definition['category'] != category:
+                continue
+            if category == 'foundation' and foundation_activity_code(definition['name']):
+                continue
+            code = definition['code'] if category == 'general' else f'{prefix}-{letter}{len(entries)+1:02d}'
+            entries.append((code, definition['name'], definition['unit']))
+        BOQ_WORK_ITEMS[registry_key] = tuple(entries)
+    return work_items_for(registry_key)

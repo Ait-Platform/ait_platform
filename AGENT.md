@@ -6203,3 +6203,32 @@ this reserved capture namespace. Catalogue restructuring, migrations and all
 testing remain on HOLD. No tests, compilation checks, browser verification,
 migrations or production database operations were run. Migration 027 SQL, its
 execution/source guards and all existing migration files are unchanged.
+
+
+## BOQ Item Costing navigation correction (12 December 2026)
+
+The main BOQ menu contains Project Setup and Output only. Remove Measurement
+from that menu. Cost opens Item Costing choices: Direct Costing and Measurement.
+Direct Costing opens the existing Item Register/Capture workflow; Measurement
+opens the existing shared foundation Measurement Register/Capture workspace.
+Render only the selected workspace, hiding the choices until it closes.
+
+Close within Direct Costing or Measurement returns to Item Costing choices for
+the same owned Component and Activity. Item Costing's own Close returns to the
+BOQ Register. Direct saves/edits/removals return to the Direct Costing register;
+measurement saves return to the same nested Measurement register. Capture Cancel
+and validation/error handling remain unchanged. The existing contextual Capture
+measurements link uses the same nested Measurement navigation.
+
+Retain Block, Level, Component and Activity through navigation. Derive Block/Level
+from the owned Component and reject mismatched supplied context. Hide the existing
+measurement scope selector while entered from Item Costing so its context cannot
+silently switch. Validate optional return Component/Activity belong to the saved
+Level before accepting navigation context; do not change what measurements save.
+Components without an Activity inside a Block/Level do not silently open another
+Level's measurements. Legacy standalone measurement URLs remain supported.
+
+Navigation/layout only: no changes to measurement capture validation/storage,
+calculations, costing writes or records. Catalogue restructuring, migrations and
+all testing remain on HOLD. No automated tests, compilation checks, browser
+verification or production data operations were run.

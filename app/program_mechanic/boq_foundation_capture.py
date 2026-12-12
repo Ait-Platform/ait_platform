@@ -198,6 +198,14 @@ def register_routes(bp):
                 JOIN protrade_project_node b ON b.id=l.parent_id AND b.project_id=l.project_id AND b.user_id=l.user_id
                 WHERE l.id=:nid AND b.id=:bid AND l.project_id=:pid AND l.user_id=:uid AND l.node_type='level' AND b.node_type='block'"""),dict(nid=nid,bid=bid,pid=project_id,uid=uid)).scalar()
             if not owned: abort(404)
+            return_component=request.args.get('return_component_id')
+            return_activity=request.args.get('return_activity_id')
+            if return_component is not None or return_activity is not None:
+                if not return_component or not return_activity or not return_component.isdigit() or not return_activity.isdigit():abort(404)
+                navigation_owned=db.session.execute(text("""SELECT a.id FROM protrade_project_activity a
+                    JOIN protrade_project_node c ON c.id=a.component_id AND c.project_id=a.project_id AND c.user_id=a.user_id
+                    WHERE a.id=:aid AND c.id=:cid AND c.parent_id=:nid AND a.project_id=:pid AND a.user_id=:uid"""),dict(aid=int(return_activity),cid=int(return_component),nid=nid,pid=project_id,uid=uid)).scalar()
+                if not navigation_owned:abort(404)
             saved=records(db.session,project_id,uid,nid)
             gid=int(request.form.get('geometry_id') or 0)
             old=next((r for r in saved if r['id']==gid),None)
@@ -248,4 +256,6 @@ def register_routes(bp):
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
             db.session.rollback()
             abort(400,description=str(exc))
-        return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='foundation_measurements',block_id=bid,measurement_node_id=nid))
+        return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],
+            tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,
+            component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))

@@ -1,6 +1,6 @@
 <section id="boq-foundation-workspace" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
-  <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold">Shared Foundation Measurements</h2><a class="rounded border border-slate-300 bg-white px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='boq_register') }}">Close</a></div>
-  <form id="foundation-scope" method="GET" action="{{ url_for('mechanic_bp.project_boq_hub') }}" class="flex flex-wrap items-end gap-3">
+  <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold">Shared Foundation Measurements</h2><a class="rounded border border-slate-300 bg-white px-4 py-2" href="{{ costing_choices_url if costing_choices_url is defined else url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='boq_register') }}">Close</a></div>
+  <form {% if costing_choices_url is defined %}data-context-locked="1"{% endif %} id="foundation-scope" method="GET" action="{{ url_for('mechanic_bp.project_boq_hub') }}" class="flex flex-wrap items-end gap-3">
     <input type="hidden" name="project_id" value="{{ pid }}"><input type="hidden" name="shop_id" value="{{ selected_shop_id or '' }}"><input type="hidden" name="tab" value="foundation_measurements">
     <label>Block<select name="block_id" id="foundation-block">{% for block in foundation_blocks %}<option value="{{ block.id }}" {% if foundation_block and foundation_block.id==block.id %}selected{% endif %}>{{ block.name }}</option>{% endfor %}</select></label>
     <label>Level<select name="measurement_node_id" id="foundation-level">{% for level in foundation_levels %}<option value="{{ level.id }}" {% if foundation_level and foundation_level.id==level.id %}selected{% endif %}>{{ level.name }}</option>{% endfor %}</select></label>
@@ -29,7 +29,7 @@
   </div>
   <div id="foundation-capture" class="rounded-lg border border-blue-200 bg-blue-50 p-4" hidden>
     <p id="foundation-error" role="alert" class="rounded border border-rose-300 bg-rose-50 p-3 text-rose-900" hidden></p>
-    <form id="foundation-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_foundation_capture_save',project_id=pid) }}" class="space-y-4">
+    <form id="foundation-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_foundation_capture_save',project_id=pid,return_component_id=selected_component.id if costing_choices_url is defined else none,return_activity_id=scoped_activity.id if costing_choices_url is defined else none) }}" class="space-y-4">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="node_id" value="{{ foundation_level.id }}"><input type="hidden" name="block_id" value="{{ foundation_block.id }}">
       <input type="hidden" name="geometry_id"><input type="hidden" name="revision"><input type="hidden" name="capture_data">
       <div class="foundation-fields">
@@ -53,6 +53,7 @@
   {% endif %}
 </section>
 <style>
+#foundation-scope[data-context-locked]{display:none!important}
 #boq-foundation-workspace{min-width:0;overflow-wrap:anywhere}#boq-foundation-workspace [hidden]{display:none!important}
 #boq-foundation-workspace label{display:block;min-width:0;font-size:.8rem}#boq-foundation-workspace input:not([type=hidden]):not([type=checkbox]),#boq-foundation-workspace select{display:block;width:100%;min-width:0;box-sizing:border-box;border:1px solid #94a3b8;border-radius:.3rem;padding:.45rem;background:white;color:#0f172a}
 #boq-foundation-workspace input[readonly],#boq-foundation-workspace select:disabled{background:#f1f5f9}

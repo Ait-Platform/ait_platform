@@ -311,6 +311,13 @@ def register_project_boq_routes(bp) -> None:
                 return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=selected_shop_id,tab='boq_register'))
             parent = state['nodes_by_id'].get(selected_component.get('parent_id'))
             if parent and parent['node_type']=='level':activity_measure_level=parent['id']
+        costing_workspace = request.args.get('cost_workspace','') if active_tab=='activity_cost' else ''
+        costing_measure_level = None
+        if costing_workspace == 'measurement':
+            if not selected_component or not scoped_activity or not row_context or not row_context.get('level_id') or not row_context.get('block_id'):abort(404)
+            costing_measure_level=row_context['level_id']
+            if measurement_node_id is not None and measurement_node_id!=costing_measure_level:abort(404)
+            if request.args.get('block_id') is not None and _int_arg('block_id')!=row_context['block_id']:abort(404)
         activity_register = active_tab == 'activity_measure'
         price_catalogue = load_shop_activity_catalogue(uid, selected_shop_id, session=db.session, complete_components=active_tab != "activity_cost") if state and selected_shop_id else []
         activity_totals = {}
@@ -406,7 +413,8 @@ def register_project_boq_routes(bp) -> None:
             state=view_state, scoped_activity=scoped_activity,
             price_catalogue=price_catalogue, activity_total_display=activity_total_display,
             component_catalogue_categories={c['id']: component_catalogue_category(c['name'],c.get('component_category')) for c in state['components']},
-            active_tab=active_tab,
+            active_tab=active_tab, costing_workspace=costing_workspace,
+            **(foundation_capture_context(db.session,state,uid,row_context['block_id'],costing_measure_level) if costing_measure_level else {}),
             activity_register=activity_register,activity_measure_level=activity_measure_level,
             **(footprint_context(db.session,state['project']['id'],uid,state,activity_measure_level,request.args.get('geometry_id'),activity_id=activity_id) if activity_register and activity_measure_level else {}),
             **(foundation_capture_context(db.session,state,uid,_int_arg('block_id'),measurement_node_id) if active_tab=='foundation_measurements' else {}),
@@ -1143,7 +1151,7 @@ def register_project_boq_routes(bp) -> None:
         )
         db.session.commit()
         flash("Costing schedule saved and consolidated totals updated.", "success")
-        destination = url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="activity_cost" if scope_id else "costing", component_id=component_id, activity_id=scope_id)
+        destination = url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="activity_cost" if scope_id else "costing", component_id=component_id, activity_id=scope_id, cost_workspace="direct" if scope_id else None)
         if request.headers.get('X-Boq-Capture') == '1' and scope_id:
             return jsonify(saved=True, redirect=destination)
         return redirect(destination)
@@ -1235,7 +1243,7 @@ def register_project_boq_routes(bp) -> None:
         db.session.execute(text("UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid"),dict(pid=project_id,uid=uid))
         db.session.commit()
         flash("Costing item added. Activity and BOQ totals updated.", "success")
-        destination = url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=project.get("shop_id"),tab="activity_cost",component_id=cid,activity_id=aid)
+        destination = url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=project.get("shop_id"),tab="activity_cost",component_id=cid,activity_id=aid,cost_workspace="direct")
         if request.headers.get('X-Boq-Capture') == '1':
             return jsonify(saved=True, redirect=destination)
         return redirect(destination)
@@ -1485,7 +1493,7 @@ def register_project_boq_routes(bp) -> None:
             )
         db.session.commit()
         flash("Costing line deleted.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register" if scope_id and str(row["activity_code"] or "").startswith("DIRECT-") else "costing", component_id=cid, activity_id=None if str(row["activity_code"] or "").startswith("DIRECT-") else scope_id))
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register" if scope_id and str(row["activity_code"] or "").startswith("DIRECT-") else "costing", component_id=cid, activity_id=None if str(row["activity_code"] or "").startswith("DIRECT-") else scope_id, cost_workspace="direct" if scope_id and not str(row["activity_code"] or "").startswith("DIRECT-") else None))
 
     # ------------------------------------------------------------------
     # Output: Preview, Print, Download PDF, Email & Immutable Issue

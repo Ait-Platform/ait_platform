@@ -27,7 +27,7 @@
       <label>Basis<select name="geometry_basis"><option value="gross">Gross</option><option value="net">Net</option></select></label>
     </div><p data-geometry-warning class="text-sm text-amber-900"></p>
     {% set parent_node=state.nodes_by_id.get(selected_component.parent_id) %}
-    <a class="underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_measure',component_id=selected_component.id,activity_id=scoped_activity.id) }}">Capture measurements</a>
+    <a class="underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',cost_workspace='measurement',component_id=selected_component.id,activity_id=scoped_activity.id,block_id=row_context.block_id,measurement_node_id=row_context.level_id) }}">Capture measurements</a>
   </details>
   <script id="boq-geometry-options" type="application/json">{{ geometry_options|tojson }}</script>
   {% endif %}

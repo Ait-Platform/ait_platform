@@ -6537,3 +6537,52 @@ Return from reports to refreshed saved measurements to avoid stale edit revision
 Migrations, catalogue restructuring, foundation overlap deductions and all testing
 remain on HOLD. No tests, compilation, browser verification, migrations or
 production data operations were executed for this change.
+
+
+## BOQ two-field Additional Measurements (12 December 2026)
+
+Supersedes the preceding report's diagonal/triangle and expanded additional-input
+workflow. Additional Measurements contains only Slab area (m2), supplied from the
+drawing, and Foundation brickwork thickness (mm), across the full workspace width,
+with Save & Generate Report and Cancel. Open it only when one of those values is
+missing; prefill the known value and permit amendment. Save the entered area in
+floor_area_m2 and convert brickwork millimetres to the capture's saved mm/cm/m unit
+using Decimal arithmetic. Validate positive values. Preserve all other saved JSON,
+including diagonals, orientations, depth basis, specifications, source links and
+contractor overrides. Those fields are not requested by Additional Measurements.
+Do not triangulate or require polygon closure for this report.
+
+Use editable estimating defaults only where no saved override/specification exists:
+foundation-related concrete steel allowance 80 kg/m3 for strips, footing groups,
+columns and piles; BRC mesh Ref. 193 with 10 percent overlap. Default slab steel is
+BRC mesh only; retain separately specified slab reinforcement when already saved.
+Preserve explicit zero allowances/overlap, entered allowances and specified bars.
+Common Information exposes the estimating allowances, mesh reference and overlap
+for amendment; opening it shows effective defaults without altering storage until
+Save. Label defaults and resulting allowance quantities Estimated, not structural
+specifications. Slab concrete is drawing area * saved slab thickness; mesh is area
+* (1 + overlap percent / 100). Retain existing concrete transition/group formulas.
+
+Foundation brickwork uses saved horizontal foundation lengths, thickness and
+endpoint levels to slab underside, plus entered wall thickness. Use saved side
+wall-thickness overrides first. Retain an explicit saved below-FFL depth basis;
+otherwise the original signed endpoint levels use the shared datum. Missing saved
+levels/dimensions remain Measurement Required in the report and are corrected in
+the existing measurement capture, never by expanding Additional Measurements.
+
+Retrieve compatible-unit material rates automatically through the existing owned
+Unified Price List loader. One exact material-description match is usable; mesh
+matches its saved/default numerical reference and BRC/mesh description. Multiple
+applicable sources are flagged Ambiguous rate; absent/unpriced sources show Rate
+Required. Preserve already selected source keys and explicit rate overrides;
+never assume zero or substitute labour rates. Missing rates do not reopen the
+additional-input form, and incomplete totals/Grand Total remain explicitly marked.
+Keep the full-width Description | Unit | Quantity | Rate | Total report, material
+subtotals and Grand Total, using unrounded Decimal arithmetic and two-place display.
+
+Retain ownership, CSRF, project locking and capture/source revision checks on the
+two-field save. No source geometry, historical measurements, costs or catalogue
+records are rewritten. No trench/drilling charge or automatic Item Costing posting.
+Testing, migrations, catalogue restructuring, foundation overlap deductions and
+Item Costing integration remain on HOLD. No tests, compilation checks, browser
+verification, migrations or production data operations were executed.

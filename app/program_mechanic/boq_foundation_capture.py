@@ -613,7 +613,7 @@ def register_routes(bp):
                     if versions.get(str(row['id']))!=row['revision']:abort(409,description='Measurements changed. Reopen Generate Report before saving.')
                 source_versions={str(row['id']):row['revision'] for row in payload.get('sources',[])}
                 if source_versions!={str(row['id']):row['revision'] for row in saved['foundation_footprints']}:abort(409,description='Source geometry changed. Reopen Generate Report.')
-                allowed={row['key']:row for row in result['requirements']}
+                allowed={row['key']:row for row in result.get('additional',[])}
                 changes=payload.get('changes',{})
                 if not isinstance(changes,dict):raise ValueError('Invalid report inputs.')
                 updates={}
@@ -624,32 +624,15 @@ def register_routes(bp):
                     rid=field['record_id'];row=next(r for r in saved['foundation_records'] if r['id']==rid)
                     data=updates.setdefault(rid,deepcopy(raw_records[rid]['data']));capture=data[KEY]
                     path=field['path']
-                    if field['kind']=='issue':raise ValueError('Correct invalid measurements before generating the report.')
-                    if field['kind']=='rate':
-                        if not isinstance(raw,dict):raise ValueError('Select a rate or enter an override.')
-                        source=str(raw.get('source',''))
-                        if source and not any(o['source']==source for o in field['options']):raise ValueError('The selected Unified Price List rate is unavailable.')
-                        override=number(raw.get('override'),'Material rate')
-                        capture.setdefault('report_inputs',{}).setdefault('rates',{})[path[5:]]=dict(source=source,override=override)
-                        continue
-                    if field['kind']=='select':
-                        if raw not in [o[0] for o in field['options']]:raise ValueError('Select '+field['label']+'.')
-                        clean=raw
-                    elif field['kind']=='text':
-                        clean=str(raw).strip()[:400]
-                        if path=='report_inputs.boundary':footprint_references(clean)
-                    else:
-                        clean=number(raw,field['label'],signed=path in ('ffl','slab_top') or path.endswith(('depth_start','depth_end')))
-                        if clean and Decimal(clean)<0 and not (path in ('ffl','slab_top') or path.endswith(('depth_start','depth_end'))):raise ValueError('Enter zero or positive measurements.')
-                        if path.endswith('.count') and clean and Decimal(clean)!=Decimal(clean).to_integral_value():raise ValueError('Quantities must be whole numbers.')
-                    parts=path.split('.');target=capture
-                    for part in parts[:-1]:target=target[int(part)] if isinstance(target,list) else target.setdefault(part,{})
-                    target[parts[-1]]=clean
-                    if path.endswith('.horizontal_length'):
-                        target.setdefault('original_horizontal_length',target.get('length') or clean)
-                        target['length']=clean
-                    if path.endswith('.column_height'):target['column_height_mode']='manual'
-                    if path.startswith('reinforcement.') and path.endswith('.kg_per_m3'):target['mode']='allowance'
+                    clean=number(raw,field['label'],required=True)
+                    if Decimal(clean)<=0:raise ValueError(field['label']+' must be greater than zero.')
+                    if path=='brickwork_thickness':
+                        unit=capture.get('unit')
+                        if unit not in UNITS:raise ValueError('Save the Measurement Unit in Common Information first.')
+                        with localcontext() as precision:
+                            precision.prec=120
+                            clean=format(Decimal(clean)*{'mm':Decimal(1),'cm':Decimal('0.1'),'m':Decimal('0.001')}[unit],'f')
+                    capture[path]=clean
                 for rid,data in updates.items():
                     row=next(r for r in saved['foundation_records'] if r['id']==rid)
                     write_capture(db.session,project_id,uid,nid,row,data,row['revision'])

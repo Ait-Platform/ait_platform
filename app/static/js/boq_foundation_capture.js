@@ -153,6 +153,8 @@
     const host=$('foundation-steel');host.replaceChildren();draft.reinforcement=draft.reinforcement||{};
     steelScopes.forEach(([key,label])=>{
       const spec=draft.reinforcement[key]=draft.reinforcement[key]||{mode:'',groups:[],kg_per_m3:''};
+      if(key!=='slab'&&spec.mode!=='bars'&&(spec.kg_per_m3==null||spec.kg_per_m3==='')){spec.mode='allowance';spec.kg_per_m3='80';}
+      if(!spec.mode&&spec.kg_per_m3!=null&&spec.kg_per_m3!=='')spec.mode='allowance';
       const section=document.createElement('section');section.className='foundation-group';const title=document.createElement('h4');title.className='font-semibold';title.textContent=label;section.append(title);
       const body=document.createElement('div');
       function draw(){
@@ -168,7 +170,9 @@
   }
   function renderReportInputs(){
     const host=$('foundation-report-inputs');host.replaceChildren();const settings=draft.report_inputs=draft.report_inputs||{};
-    host.append(input('BRC mesh reference',settings.mesh_reference,value=>settings.mesh_reference=value,{text:true}).wrap,input('BRC mesh overlap allowance (%)',settings.mesh_overlap_percent,value=>settings.mesh_overlap_percent=value).wrap,input('Ordered slab boundary points (comma separated)',settings.boundary,value=>settings.boundary=value,{text:true}).wrap);
+    if(!settings.mesh_reference)settings.mesh_reference='Ref. 193';
+    if(settings.mesh_overlap_percent==null||settings.mesh_overlap_percent==='')settings.mesh_overlap_percent='10';
+    host.append(input('Estimated BRC mesh reference',settings.mesh_reference,value=>settings.mesh_reference=value,{text:true}).wrap,input('Estimated BRC mesh overlap allowance (%)',settings.mesh_overlap_percent,value=>settings.mesh_overlap_percent=value).wrap,input('Ordered slab boundary points (comma separated)',settings.boundary,value=>settings.boundary=value,{text:true}).wrap);
     Object.entries(settings.diagonals||{}).forEach(([key,value])=>host.append(input('Slab diagonal / side '+key+' (blank to remove)',value,raw=>settings.diagonals[key]=raw).wrap));
     Object.entries(settings.triangle_layout||{}).forEach(([key,value])=>host.append(selection('Triangle '+key+' turn about first boundary point',value,[['','Measurement Required'],['left','Left'],['right','Right']],raw=>settings.triangle_layout[key]=raw).wrap));
     Object.entries(settings.rates||{}).forEach(([key,entry])=>host.append(input(key+' rate override (blank uses selected Unified Price List rate)',entry.override,value=>entry.override=value).wrap));
@@ -279,6 +283,7 @@
     const symbol=unit=>unit==='m3'?'m\u00b3':unit==='m2'?'m\u00b2':unit;
     if(data.requirements.length){additionalMeasurements(data,host);return;}
     reportTable(host,['Description','Unit','Quantity','Rate','Total'],data.rows.map(row=>[row.description,symbol(row.unit),row.quantity,row.rate,row.total]));
+    (data.warnings||[]).forEach(text=>{const warning=document.createElement('p');warning.className='text-amber-900 mt-2';warning.textContent=text;host.append(warning);});
     const total=document.createElement('p');total.className='font-semibold text-right mt-3';total.textContent='Grand Total: '+data.grand_total;host.append(total);
     const detail=document.createElement('details');detail.className='mt-4';const summary=document.createElement('summary');summary.textContent='Measurement quantity breakdown';detail.append(summary);
     reportTable(detail,['Description','Unit','Quantity'],data.details.map(row=>[row.description,symbol(row.unit),row.quantity]));host.append(detail);
@@ -287,31 +292,20 @@
   function additionalMeasurements(data,host){
     const panel=document.createElement('form');panel.className='rounded border border-blue-200 bg-blue-50 p-4 space-y-3';
     const heading=document.createElement('h4');heading.className='font-semibold';heading.textContent='Additional Measurements';panel.append(heading);
-    const message=document.createElement('p');message.textContent='Complete the missing information below. Saved measurements and rates are reused. Triangle turns describe the ordered boundary about its first point; no shape is assumed.';panel.append(message);
-    const grid=document.createElement('div');grid.className='foundation-fields';const readers={};
+    const message=document.createElement('p');message.textContent='Enter the slab area from the drawing and the foundation brickwork thickness. Saved measurements and contractor overrides are retained.';panel.append(message);
+    const grid=document.createElement('div');grid.className='grid grid-cols-1 sm:grid-cols-2 gap-3';const readers={};
     data.requirements.forEach(field=>{
       const label=document.createElement('label');label.textContent=field.label;
-      if(field.kind==='issue'){const note=document.createElement('p');note.textContent='Measurement Required: '+field.label;label.replaceChildren(note);grid.append(label);return;}
-      if(field.kind==='rate'){
-        const select=document.createElement('select');select.append(new Option('Select Unified Price List material / specification',''));
-        field.options.forEach(option=>select.append(new Option(option.label+' - '+option.rate,option.source)));
-        const override=document.createElement('input');override.type='number';override.min='0';override.step='any';override.placeholder='Rate override (or missing rate)';override.setAttribute('aria-label',field.label+' override');
-        label.append(select,override);readers[field.key]=()=>({source:select.value,override:override.value});
-      }else if(field.kind==='select'){
-        const select=document.createElement('select');select.required=true;select.append(new Option('Select',''));field.options.forEach(([value,text])=>select.append(new Option(text,value)));label.append(select);readers[field.key]=()=>select.value;
-      }else{
-        const entry=document.createElement('input');entry.type=field.kind==='text'?'text':'number';entry.required=true;entry.step='any';entry.maxLength=400;label.append(entry);readers[field.key]=()=>entry.value;
-      }
+      const entry=document.createElement('input');entry.type='number';entry.required=true;entry.step='any';entry.min='0';entry.value=field.value??'';label.append(entry);readers[field.key]=()=>entry.value;
       grid.append(label);
     });panel.append(grid);
     const error=document.createElement('p');error.role='alert';error.className='text-rose-900';panel.append(error);
-    const actions=document.createElement('div');actions.className='flex justify-end gap-2';const save=document.createElement('button');save.textContent='Save & Generate Report';save.className='rounded bg-slate-800 px-4 py-2 text-white';save.disabled=data.requirements.some(field=>field.kind==='issue');
+    const actions=document.createElement('div');actions.className='flex justify-end gap-2';const save=document.createElement('button');save.textContent='Save & Generate Report';save.className='rounded bg-slate-800 px-4 py-2 text-white';
     const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';cancel.className='rounded border border-slate-300 bg-white px-4 py-2';cancel.addEventListener('click',()=>{if(!busy)$('foundation-report-close').click();});actions.append(save,cancel);panel.append(actions);host.append(panel);
     panel.addEventListener('input',()=>document.dispatchEvent(new Event('boq-capture-dirty')));
     panel.addEventListener('submit',async event=>{
-      event.preventDefault();if(busy||data.requirements.some(field=>field.kind==='issue'))return;
+      event.preventDefault();if(busy)return;
       const changes=Object.fromEntries(Object.entries(readers).map(([key,read])=>[key,read()]));
-      if(data.requirements.some(field=>field.kind==='rate'&&!changes[field.key].source&&changes[field.key].override==='')){error.textContent='Select each missing material rate or enter an explicit override.';return;}
       busy=true;save.disabled=true;cancel.disabled=true;const requestId=reportRequest;let unknown=false;
       try{
         const response=await fetch($('foundation-generate-report').dataset.url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.elements.csrf_token.value,Accept:'application/json'},body:JSON.stringify({records:data.records,sources:data.sources||[],changes})});

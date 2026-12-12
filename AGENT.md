@@ -6408,3 +6408,70 @@ Columns, piling, grouping, removal/archive behavior and financial records remain
 unchanged. No schema changes. Migrations, catalogue restructuring and all testing
 remain on HOLD; no tests, compilation checks, live browser verification or
 production operations were run.
+
+
+## BOQ Foundation to Slab capture and quantity report (12 December 2026)
+
+Measurement toolbar: right-aligned Add Side, Add Footing, Add Pile, Register and
+Generate Report. Common Information, Side, Footing and Pile each have one blue
+capture mode; footing/pile saves must not require a strip Reference. Clear hidden
+strip controls before opening other capture modes. Save closes capture and loads
+the updated register; retain errors/drafts on failure. Keep scoped Close/Cancel
+navigation and only one capture/register/report working area visible.
+
+Provide Edit/Remove for common Block/Level information and every side/footing/pile
+group. Common information cannot be removed while active measurements depend on
+it. Reject removal when geometry/cost links, inherited records or explicit saved
+measurement references depend on the entry. Archive removals and common records
+in migration 027 JSON; never physically delete measurements or source geometry.
+Recheck authenticated shop/project/Block/Level, CSRF and optimistic revision.
+
+Grouped column footings capture Reference, Quantity, footing Length/Width/
+Thickness, Depth below FFL, column Length/Width and editable column Height. Derive
+footing bottom as FFL minus entered Depth (or retain an earlier explicit bottom
+level). Derive column height to slab underside: Slab Top minus Slab Thickness
+minus footing bottom minus footing thickness. Manual height overrides persist
+and do not change when common levels are edited. Missing/negative derived heights
+remain Measurement Required. Group footing volume = count * L * W * T; column
+volume = count * column L * column W * height, converted to m3.
+
+Grouped piles/augers capture Reference, Quantity, Diameter and Depth; preserve
+legacy cutoff/toe metadata. Drilling length = count * depth in m. Nominal pile
+concrete = count * pi * diameter^2 * depth / 4 in m3. Do not assume overbreak or
+structural reinforcement. Keep grouped quantities separate from financial costs.
+
+Generate Report reads freshly saved measurements, not unsaved drafts, for the
+selected owned Block/Level. The Foundation to Slab report contains individual
+quantities and consolidated totals by material/unit, displayed to two decimals
+from unrounded Decimal calculations. Report strip horizontal concrete separately
+from Estimated transition concrete using the existing allowance rule. Original
+horizontal geometry and first-recorded snapshots remain separate from estimated
+adjustments; no overlap deductions or geometry closure is inferred.
+
+Report column footing concrete, column concrete to slab underside, nominal pile
+concrete and drilling length. Foundation brickwork uses horizontal side length
+and mean endpoint height from foundation top to slab underside. Require an
+explicit endpoint basis (shared-datum levels or depths below FFL), common levels
+and brickwork thickness; show brickwork in m2 and m3 separately. Never invent wall
+thickness, brick size or brick count. Ground slab volume uses explicit floor area
+in m2 and captured slab thickness only; reuse an unambiguous explicit stored area
+where available. Do not substitute FAR, infer area from scalar perimeter lengths,
+or duplicate a Level slab across multiple capture records.
+
+Common Information also stores editable report inputs: floor area, brickwork
+thickness/depth basis and reinforcement per strip/footing/column/pile/slab category.
+Steel uses either total bar counts * entered bar length in m * specified kg/m, or
+an explicitly entered Estimated kg/m3 allowance applied to complete concrete
+quantities. Allow multiple bar specifications; do not assume bar sizes, spacing,
+density, laps, cover, requirements or allowance defaults. Label all allowances
+and transition quantities Estimated, not structural design specifications.
+
+Missing, invalid, ambiguous or incomplete inputs display Measurement Required.
+Incomplete material totals retain that label and show a separate known subtotal,
+never a misleading complete zero/partial total. No excavation rows or charges:
+TLB hire remains the separate existing mechanism. No rates, pricing, token charges
+or costing integration. Reuse existing geometry JSON; no schema migration needed.
+Preserve existing records, contractor overrides, activity dimensions and snapshots.
+Migrations, catalogue restructuring, overlap deductions and all testing remain
+on HOLD. No tests, compilation checks, live browser verification, migration or
+production data operations were run.

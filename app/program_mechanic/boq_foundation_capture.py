@@ -41,7 +41,7 @@ def integer(value, label, maximum=100, minimum=0):
 def records(session, pid, uid, node_id):
     return [dict(r, structural_id=str(r['structural_id'])) for r in session.execute(text("""
         SELECT id,node_id,structural_id,revision,label,data FROM protrade_boq_geometry
-         WHERE project_id=:pid AND user_id=:uid AND node_id=:nid AND data ? 'foundation_capture'
+         WHERE project_id=:pid AND user_id=:uid AND node_id=:nid AND data ? 'foundation_capture' AND COALESCE(data->'foundation_capture'->>'common_removed','false')<>'true'
          ORDER BY id
     """), dict(pid=pid,uid=uid,nid=node_id)).mappings()]
 
@@ -153,6 +153,15 @@ def context(session, state, uid, block_id=None, node_id=None):
             side['display_depth_start']=start if start is not None else ''
             side['display_depth_end']=end if end is not None else ''
             side['concrete_estimate']=concrete_estimate(side,capture['unit'],start,end)
+        from .boq_foundation_quantities import footing_quantities,pile_quantities
+        for group in capture.get('columns',[]):
+            quantities=footing_quantities(group,capture)
+            group['quantity_display']={key:val for key,val in quantities.items() if key.endswith('_display') or key=='height_mode'}
+            group['derived_column_height']=format(quantities['column_height'],'f') if quantities['column_height'] is not None else ''
+        for group in capture.get('piles',[]):
+            quantities=pile_quantities(group,capture.get('unit'))
+            group['quantity_display']={key:val for key,val in quantities.items() if key.endswith('_display')}
+
 
     return dict(foundation_ready=ready,foundation_blocks=blocks,foundation_levels=levels,
         foundation_block=nodes.get(block_id),foundation_level=level,
@@ -184,8 +193,8 @@ def validate(payload, old, structural_id):
         refs=list(incoming)
     result.update(version=1,unit=unit,footprint=previous.get('footprint',footprint) if payload.get('strip_estimation') else ', '.join(points))
     for field, label in (('ffl','Finished Floor Level'),('slab_top','Top of Slab Level'),('slab_thickness','Slab Thickness')):
-        result[field]=number(payload.get(field),label,signed=field!='slab_thickness',required=True)
-    if Decimal(result['slab_thickness'])<=0: raise ValueError('Slab Thickness must be greater than zero.')
+        result[field]=number(payload.get(field),label,signed=field!='slab_thickness',required=False)
+    if result['slab_thickness']!='' and Decimal(result['slab_thickness'])<=0: raise ValueError('Slab Thickness must be greater than zero.')
     known={row['reference']:row for row in previous.get('retired_sides',[])+previous.get('sides',[])}
     sides=[]
     for ref in refs:
@@ -265,6 +274,7 @@ def validate(payload, old, structural_id):
             row['level_note']='Check level change against step schedule or slope.' if not row['step_count'] and Decimal(start)!=Decimal(row['end_bottom']) else ''
     result['sides']=sides
     result['retired_sides']=[row for ref,row in known.items() if ref not in incoming]
+    if payload.get('capture_kind')=='side':return result
     for name,fields in (('columns',('length','width','thickness','bottom_level')),('piles',('diameter','depth','cutoff_level','toe_level'))):
         groups=payload.get(name,[])
         if not isinstance(groups,list) or len(groups)>200: raise ValueError('Use at most 200 '+name+' groups.')
@@ -291,6 +301,99 @@ def validate(payload, old, structural_id):
         result[name]=clean
         result['retired_'+name]=[row for key,row in known_groups.items() if key not in ids]
     return result
+
+
+def common_values(previous,payload,report_settings=False):
+    result=deepcopy(previous)
+    unit=payload.get('unit',previous.get('unit'))
+    if unit not in UNITS:raise ValueError('Select a Measurement Unit.')
+    if previous.get('unit') and previous['unit']!=unit:raise ValueError('Keep the saved measurement unit to preserve existing measurements.')
+    result['unit']=unit
+    for name in ('ffl','slab_top','slab_thickness'):
+        if name in payload:result[name]=number(payload[name],name.replace('_',' '),signed=name!='slab_thickness')
+        else:result.setdefault(name,'')
+    if result['slab_thickness']!='' and Decimal(result['slab_thickness'])<=0:raise ValueError('Slab Thickness must be greater than zero.')
+    for name in ('sides','columns','piles'):result.setdefault(name,[])
+    result.setdefault('footprint','')
+    if report_settings:
+        for name in ('floor_area_m2','brickwork_thickness'):result[name]=number(payload.get(name),name.replace('_',' '))
+        basis=payload.get('depth_basis','')
+        if basis not in ('','levels','below_ffl'):raise ValueError('Select a supported endpoint depth basis.')
+        result['depth_basis']=basis
+        specifications=payload.get('reinforcement',{})
+        if not isinstance(specifications,dict):raise ValueError('Invalid reinforcement specifications.')
+        from .boq_foundation_quantities import STEEL_SCOPES
+        saved=deepcopy(result.get('reinforcement',{}))
+        for key,label in STEEL_SCOPES:
+            spec=specifications.get(key,{})
+            if not isinstance(spec,dict):raise ValueError('Invalid reinforcement specification.')
+            mode=spec.get('mode','')
+            if mode not in ('','bars','allowance'):raise ValueError('Select specified bars or an estimated steel allowance.')
+            entry=deepcopy(saved.get(key,{}));entry['mode']=mode
+            entry['kg_per_m3']=number(spec.get('kg_per_m3'),label+' estimated kg/m3')
+            groups=spec.get('groups',[])
+            if not isinstance(groups,list) or len(groups)>50:raise ValueError('Use up to 50 reinforcement groups per category.')
+            clean=[]
+            for group in groups:
+                if not isinstance(group,dict):raise ValueError('Invalid bar specification.')
+                count=number(group.get('count'),'Total bar count')
+                if count!='' and Decimal(count)!=Decimal(count).to_integral_value():raise ValueError('Bar counts must be whole numbers.')
+                clean.append(dict(reference=str(group.get('reference',''))[:120],count=count,
+                    length_m=number(group.get('length_m'),'Bar length in metres'),kg_per_m=number(group.get('kg_per_m'),'Specified kg/m')))
+            entry['groups']=clean;saved[key]=entry
+        result['reinforcement']=saved
+    return result
+
+
+def save_group(capture,payload,name):
+    patch=payload.get('group')
+    if not isinstance(patch,dict):raise ValueError('Enter the grouped measurement.')
+    key=str(uuid.UUID(str(patch.get('id'))));editing=payload.get('editing_group_id')
+    active=capture.setdefault(name,[])
+    existing=next((row for row in active if row['id']==key),None)
+    if editing and (editing!=key or existing is None):raise ValueError('Select the saved group through Edit.')
+    if not editing and existing:raise ValueError('This group already exists. Use Edit.')
+    if not existing and len(active)>=200:raise ValueError('Use at most 200 groups.')
+    reference=str(patch.get('reference','')).strip()
+    if not reference or len(reference)>80:raise ValueError('Enter a Reference of up to 80 characters.')
+    if any(row['id']!=key and row['reference'].strip().casefold()==reference.casefold() for row in active):raise ValueError('This group Reference is already captured.')
+    group=deepcopy(existing or {})
+    group.update(id=key,reference=reference,count=integer(patch.get('count'),'Quantity',maximum=100000,minimum=1))
+    fields=('length','width','thickness','depth','column_length','column_width','column_height') if name=='columns' else ('diameter','depth')
+    for field in fields:group[field]=number(patch.get(field),reference+' '+field.replace('_',' '))
+    if name=='columns':
+        mode=patch.get('column_height_mode','derived')
+        if mode not in ('derived','manual'):raise ValueError('Invalid column height mode.')
+        group['column_height_mode']=mode
+    else:
+        kind=patch.get('kind','piling')
+        if kind not in ('piling','auger'):raise ValueError('Select piling or auger.')
+        group['kind']=kind
+    capture[name]=[group if row['id']==key else row for row in active] if existing else active+[group]
+
+
+def protect_removal(session,pid,uid,gid,capture,entry=None):
+    linked=session.execute(text("""SELECT EXISTS(SELECT 1 FROM protrade_boq_geometry_cost_link WHERE geometry_id=:gid AND project_id=:pid AND user_id=:uid)
+        OR EXISTS(SELECT 1 FROM protrade_boq_geometry WHERE inherits_id=:gid AND project_id=:pid AND user_id=:uid)"""),dict(gid=gid,pid=pid,uid=uid)).scalar()
+    if linked:raise ValueError('This measurement has dependent records and cannot be removed.')
+    if entry:
+        identifiers={entry.get('id'),entry.get('reference')}-{None}
+        for row in capture.get('sides',[])+capture.get('columns',[])+capture.get('piles',[]):
+            if row is entry:continue
+            if any(row.get(key) in identifiers for key in ('side_id','footing_id','pile_id','depends_on_id')):
+                raise ValueError('Remove or reassign the dependent measurement first.')
+            if row.get('start_from_side_id') in identifiers and row.get('depth_start') in (None,''):
+                raise ValueError('An adjoining saved measurement still depends on this point level.')
+
+
+def write_capture(session,pid,uid,nid,old,data,revision):
+    if old:
+        changed=session.execute(text("""UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP
+            WHERE id=:gid AND project_id=:pid AND user_id=:uid AND node_id=:nid AND revision=:revision"""),dict(data=json.dumps(data),gid=old['id'],pid=pid,uid=uid,nid=nid,revision=revision))
+        if changed.rowcount!=1:abort(409,description='Measurements changed in another session. Reload before saving.')
+    else:
+        session.execute(text("""INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data)
+            VALUES(:pid,:uid,:nid,CAST(:sid AS uuid),'Shared foundation measurements',CAST(:data AS jsonb))"""),dict(pid=pid,uid=uid,nid=nid,sid=str(uuid.uuid4()),data=json.dumps(data)))
 
 
 def register_routes(bp):
@@ -323,18 +426,25 @@ def register_routes(bp):
             if gid and not old: abort(404)
             if not gid and saved: abort(409,description='This Level already has shared foundation capture. Reload and edit its register entry.')
             remove_ref=request.form.get('remove_side')
-            if remove_ref is not None:
+            remove_kind=request.form.get('remove_kind') or ('side' if remove_ref is not None else None)
+            if remove_kind:
                 if not old:abort(404)
-                data=deepcopy(old['data'])
-                capture=data[KEY]
-                removed=next((row for row in capture.get('sides',[]) if row['reference']==remove_ref),None)
-                if removed is None:abort(404)
-                capture['sides']=[row for row in capture['sides'] if row['reference']!=remove_ref]
-                capture['retired_sides']=[row for row in capture.get('retired_sides',[]) if row['reference']!=remove_ref]+[removed]
-                changed=db.session.execute(text("""UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP
-                    WHERE id=:gid AND project_id=:pid AND user_id=:uid AND node_id=:nid AND revision=:revision"""),dict(data=json.dumps(data),gid=gid,pid=project_id,uid=uid,nid=nid,revision=int(request.form.get('revision') or 0)))
-                if changed.rowcount!=1:abort(409,description='Measurements changed in another session. Reload before removing a side.')
-                db.session.commit()
+                data=deepcopy(old['data']);capture=data[KEY]
+                if remove_kind=='common':
+                    if any(capture.get(name) for name in ('sides','columns','piles')):raise ValueError('Common information has dependent measurements. Remove those entries first.')
+                    protect_removal(db.session,project_id,uid,gid,capture)
+                    capture['common_removed']=True
+                else:
+                    name={'side':'sides','footing':'columns','pile':'piles'}.get(remove_kind)
+                    if not name:raise ValueError('Invalid measurement type.')
+                    target=remove_ref if remove_kind=='side' else request.form.get('remove_id')
+                    field='reference' if remove_kind=='side' else 'id'
+                    removed=next((row for row in capture.get(name,[]) if row.get(field)==target),None)
+                    if removed is None:abort(404)
+                    protect_removal(db.session,project_id,uid,gid,capture,removed)
+                    capture[name]=[row for row in capture[name] if row is not removed]
+                    capture['retired_'+name]=[row for row in capture.get('retired_'+name,[]) if row.get(field)!=target]+[removed]
+                write_capture(db.session,project_id,uid,nid,old,data,int(request.form.get('revision') or 0));db.session.commit()
                 return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],
                     tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,
                     component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
@@ -342,6 +452,15 @@ def register_routes(bp):
             data=deepcopy(old['data']) if old else {}
             payload=json.loads(request.form.get('capture_data','{}'))
             if not isinstance(payload,dict): raise ValueError('Invalid capture data.')
+            mode=payload.get('capture_kind','side')
+            if mode in ('common','footing','pile'):
+                data[KEY]=common_values(data.get(KEY,{}),payload,report_settings=mode=='common')
+                if mode!='common':save_group(data[KEY],payload,'columns' if mode=='footing' else 'piles')
+                write_capture(db.session,project_id,uid,nid,old,data,int(request.form.get('revision') or 0));db.session.commit()
+                return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],
+                    tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,
+                    component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
+            if mode!='side':raise ValueError('Invalid measurement capture type.')
             payload.pop('_source_horizontal_lengths',None)
             sources=footprints(db.session,project_id,uid,nid)
             selected_ref=payload.get('selected_side')
@@ -432,3 +551,24 @@ def register_routes(bp):
         return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],
             tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,
             component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
+
+
+    @bp.route('/mechanic/project-boq/<int:project_id>/foundation-quantity-report',methods=['GET'],endpoint='project_boq_foundation_quantity_report')
+    @login_required
+    def report(project_id):
+        uid=int(current_user.id)
+        try:nid=int(request.args.get('node_id') or 0);bid=int(request.args.get('block_id') or 0)
+        except ValueError:abort(404)
+        owned=db.session.execute(text("""SELECT l.name AS level_name,b.name AS block_name FROM protrade_project_boq p
+            JOIN protrade_project_node l ON l.project_id=p.id AND l.user_id=p.user_id
+            JOIN protrade_project_node b ON b.id=l.parent_id AND b.project_id=p.id AND b.user_id=p.user_id
+            WHERE p.id=:pid AND p.user_id=:uid AND l.id=:nid AND b.id=:bid AND l.node_type='level' AND b.node_type='block'
+            AND (p.shop_id IS NULL OR EXISTS(SELECT 1 FROM mech_shops s WHERE s.id=p.shop_id AND s.user_id=:uid))"""),dict(pid=project_id,uid=uid,nid=nid,bid=bid)).mappings().first()
+        if not owned:abort(404)
+        if not schema_ready(db.session):abort(409,description='Measurement storage is unavailable.')
+        state=dict(project=dict(id=project_id),nodes_by_id={bid:dict(id=bid,name=owned['block_name'],node_type='block'),nid:dict(id=nid,parent_id=bid,name=owned['level_name'],node_type='level')})
+        saved=context(db.session,state,uid,bid,nid)
+        from .boq_foundation_quantities import build_report
+        result=build_report([row['data'][KEY] for row in saved['foundation_records']],saved['foundation_footprints'])
+        result.update(block=owned['block_name'],level=owned['level_name'])
+        return jsonify(result)

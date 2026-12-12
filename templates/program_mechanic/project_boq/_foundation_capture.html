@@ -10,16 +10,19 @@
   {% elif not foundation_level or not foundation_block %}<p>Add the required Block and Level through Project Setup before capturing measurements.</p>
   {% else %}
   <p class="text-sm text-slate-700">{{ foundation_block.name }} / {{ foundation_level.name }}.</p>
-  <div class="flex justify-end items-center gap-2 mb-3">
+  <div class="flex flex-wrap justify-end items-center gap-2 mb-3">
     <button type="button" id="foundation-add" class="rounded bg-slate-800 px-4 py-2 text-white">Add Side</button>
+    <button type="button" id="foundation-add-footing" class="rounded bg-slate-800 px-4 py-2 text-white">Add Footing</button>
+    <button type="button" id="foundation-add-pile" class="rounded bg-slate-800 px-4 py-2 text-white">Add Pile</button>
     <button type="button" id="foundation-register-toggle" aria-controls="foundation-register" aria-expanded="true" class="rounded border border-slate-300 bg-white px-4 py-2">Register</button>
+    <button type="button" id="foundation-generate-report" data-url="{{ url_for('mechanic_bp.project_boq_foundation_quantity_report',project_id=pid,node_id=foundation_level.id,block_id=foundation_block.id) }}" class="rounded border border-blue-300 bg-blue-50 px-4 py-2">Generate Report</button>
   </div>
   <div id="foundation-register">
     <p id="foundation-register-error" role="alert" class="rounded border border-rose-300 bg-rose-50 p-3 text-rose-900" hidden></p>
 
-    <table class="w-full text-sm"><thead><tr><th>Block / Level</th><th>Unit</th><th>FFL</th><th>Slab top</th><th>Slab thickness</th><th>Sides</th><th>Edit</th></tr></thead><tbody>
-    {% for record in foundation_records %}{% set capture=record.data.foundation_capture %}<tr><td>{{ foundation_block.name }} / {{ foundation_level.name }}</td><td>{{ capture.unit }}</td><td>{{ capture.ffl }}</td><td>{{ capture.slab_top }}</td><td>{{ capture.slab_thickness }}</td><td>{{ capture.sides|length }}</td><td><button type="button" data-foundation-edit="{{ record.id }}" class="text-blue-800 underline">Edit</button></td></tr>
-    {% else %}<tr><td colspan="7">No shared foundation measurements captured for this Level.</td></tr>{% endfor %}
+    <table class="w-full text-sm"><thead><tr><th>Block / Level</th><th>Unit</th><th>FFL</th><th>Slab top</th><th>Slab thickness</th><th>Sides</th><th>Edit</th><th>Remove</th></tr></thead><tbody>
+    {% for record in foundation_records %}{% set capture=record.data.foundation_capture %}<tr><td>{{ foundation_block.name }} / {{ foundation_level.name }}</td><td>{{ capture.unit }}</td><td>{{ capture.ffl or 'Measurement Required' }}</td><td>{{ capture.slab_top or 'Measurement Required' }}</td><td>{{ capture.slab_thickness or 'Measurement Required' }}</td><td>{{ capture.sides|length }}</td><td><button type="button" data-foundation-common-edit="{{ record.id }}" class="text-blue-800 underline">Edit</button></td><td><button type="button" data-foundation-remove-record="{{ record.id }}" data-foundation-remove-kind="common" class="text-rose-700 underline">Remove</button></td></tr>
+    {% else %}<tr><td colspan="8">Measurement Required <button type="button" data-foundation-common-edit="" class="text-blue-800 underline">Edit Common Information</button></td></tr>{% endfor %}
     </tbody></table>
     {% for record in foundation_records %}{% set capture=record.data.foundation_capture %}
     <div class="mt-3">
@@ -36,8 +39,14 @@
       </tbody></table>
       <p class="text-xs mt-2">Estimated transition quantities are for concrete estimation only, not structural design. Totals use unrounded quantities.</p>
       {% if capture.get('source_unavailable') %}<p class="text-amber-900">The original shared footprint is unavailable. Its reference and measurements are retained.</p>{% endif %}
-      {% for group in capture.columns %}<p class="text-sm mt-2">Column footing {{ group.reference }}: {{ group.count }} identical &mdash; length {{ group.length }}, width {{ group.width }}, thickness {{ group.thickness }}, bottom {{ group.bottom_level or 'not entered' }} {{ capture.unit }}</p>{% endfor %}
-      {% for group in capture.piles %}<p class="text-sm mt-2">{{ group.kind|title }} {{ group.reference }}: {{ group.count }} identical &mdash; diameter {{ group.diameter }}, depth {{ group.depth }}, cutoff {{ group.cutoff_level or 'not entered' }}, toe {{ group.toe_level or 'not entered' }} {{ capture.unit }}</p>{% endfor %}
+      <h3 class="font-semibold mt-4 mb-2">Grouped Column Footings</h3>
+      <table class="w-full text-sm"><thead><tr><th>Reference</th><th>Qty</th><th>Footing L / W / T</th><th>Depth below FFL</th><th>Column L / W / H</th><th>Footing m&sup3;</th><th>Column m&sup3;</th><th>Edit</th><th>Remove</th></tr></thead><tbody>
+      {% for group in capture.columns %}<tr><td>{{ group.reference }}</td><td>{{ group.count }}</td><td>{{ group.length or 'Measurement Required' }} / {{ group.width or 'Measurement Required' }} / {{ group.thickness or 'Measurement Required' }}</td><td>{{ group.get('depth') or 'Measurement Required' }}</td><td>{{ group.get('column_length') or 'Measurement Required' }} / {{ group.get('column_width') or 'Measurement Required' }} / {{ group.quantity_display.height_display }} ({{ group.quantity_display.height_mode }})</td><td>{{ group.quantity_display.footing_display }}</td><td>{{ group.quantity_display.column_display }}</td><td><button type="button" data-foundation-group-record="{{ record.id }}" data-foundation-group-edit="{{ group.id }}" data-foundation-group-kind="footing" class="text-blue-800 underline">Edit</button></td><td><button type="button" data-foundation-remove-record="{{ record.id }}" data-foundation-remove-kind="footing" data-foundation-remove-id="{{ group.id }}" class="text-rose-700 underline">Remove</button></td></tr>{% else %}<tr><td colspan="9">No footing groups captured.</td></tr>{% endfor %}
+      </tbody></table>
+      <h3 class="font-semibold mt-4 mb-2">Grouped Piling / Augering</h3>
+      <table class="w-full text-sm"><thead><tr><th>Reference</th><th>Type</th><th>Qty</th><th>Diameter</th><th>Depth</th><th>Drilling m</th><th>Nominal concrete m&sup3;</th><th>Edit</th><th>Remove</th></tr></thead><tbody>
+      {% for group in capture.piles %}<tr><td>{{ group.reference }}</td><td>{{ group.kind|title }}</td><td>{{ group.count }}</td><td>{{ group.diameter or 'Measurement Required' }}</td><td>{{ group.depth or 'Measurement Required' }}</td><td>{{ group.quantity_display.drilling_display }}</td><td>{{ group.quantity_display.concrete_display }}</td><td><button type="button" data-foundation-group-record="{{ record.id }}" data-foundation-group-edit="{{ group.id }}" data-foundation-group-kind="pile" class="text-blue-800 underline">Edit</button></td><td><button type="button" data-foundation-remove-record="{{ record.id }}" data-foundation-remove-kind="pile" data-foundation-remove-id="{{ group.id }}" class="text-rose-700 underline">Remove</button></td></tr>{% else %}<tr><td colspan="9">No piling / auger groups captured.</td></tr>{% endfor %}
+      </tbody></table>
     </div>{% endfor %}
   </div>
   <div id="foundation-capture" class="rounded-lg border border-blue-200 bg-blue-50 p-4" hidden>
@@ -45,18 +54,32 @@
     <form id="foundation-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_foundation_capture_save',project_id=pid,return_component_id=selected_component.id if costing_choices_url is defined else none,return_activity_id=scoped_activity.id if costing_choices_url is defined else none) }}" class="space-y-4">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="node_id" value="{{ foundation_level.id }}"><input type="hidden" name="block_id" value="{{ foundation_block.id }}">
       <input type="hidden" name="geometry_id"><input type="hidden" name="revision"><input type="hidden" name="capture_data">
-      <div class="foundation-fields">
+      <div id="foundation-common-fields" class="foundation-fields">
         <label>Measurement Unit<select id="foundation-unit" required><option value="">Select Unit</option>{% for unit in foundation_units %}<option value="{{ unit }}">{{ unit }}</option>{% endfor %}</select></label>
-        <label>FFL<input id="foundation-ffl" type="number" step="any" required></label>
-        <label>Top of Slab<input id="foundation-slab-top" type="number" step="any" required></label>
-        <label>Slab Thickness<input id="foundation-slab-thickness" type="number" step="any" min="0" required></label>
+        <label>FFL<input id="foundation-ffl" type="number" step="any"></label>
+        <label>Top of Slab<input id="foundation-slab-top" type="number" step="any"></label>
+        <label>Slab Thickness<input id="foundation-slab-thickness" type="number" step="any" min="0"></label>
       </div>
       <div id="foundation-sides" class="space-y-3"></div>
-      <details><summary>Optional column footings &mdash; grouped identical measurements</summary><div id="foundation-columns" class="space-y-3 mt-3"></div><button type="button" id="foundation-add-column" class="rounded border border-slate-300 bg-white px-3 py-2 mt-2">Add Column Footing Group</button></details>
-      <details><summary>Optional piling / auger &mdash; grouped identical measurements</summary><div id="foundation-piles" class="space-y-3 mt-3"></div><button type="button" id="foundation-add-pile" class="rounded border border-slate-300 bg-white px-3 py-2 mt-2">Add Piling / Auger Group</button></details>
+      <div id="foundation-group" class="space-y-3"></div>
+      <div id="foundation-common-settings" class="space-y-3" hidden>
+        <h3 class="font-semibold">Foundation to Slab Report Inputs</h3>
+        <div class="foundation-fields">
+          <label>Floor area (m&sup2;, optional)<input id="foundation-floor-area" type="number" min="0" step="any"></label>
+          <label>Foundation brickwork thickness (measurement unit)<input id="foundation-brickwork-width" type="number" min="0" step="any"></label>
+          <label>Strip endpoint depth basis<select id="foundation-depth-basis"><option value="">Measurement Required</option><option value="levels">Levels on shared datum</option><option value="below_ffl">Depths below FFL</option></select></label>
+        </div>
+        <h3 class="font-semibold">Reinforcement Specifications / Estimated Allowances</h3>
+        <p class="text-xs">Enter specifications or an estimated allowance. No structural reinforcement requirements are assumed.</p>
+        <div id="foundation-steel" class="space-y-3"></div>
+      </div>
       <div class="flex justify-end gap-2"><button id="foundation-save" class="rounded bg-slate-800 px-4 py-2 text-white">Save</button><button type="button" id="foundation-cancel" class="rounded border border-slate-300 bg-white px-4 py-2">Cancel</button></div>
     </form>
   </div>
+  <section id="foundation-report" class="rounded-lg border border-slate-300 bg-white p-4" hidden>
+    <div class="flex items-center justify-between gap-3 mb-3"><h3 class="font-semibold">Foundation to Slab Quantity Report</h3><button type="button" id="foundation-report-close" class="rounded border border-slate-300 px-3 py-2">Close</button></div>
+    <div id="foundation-report-body"></div>
+  </section>
   <script id="foundation-records" type="application/json">{{ foundation_records|tojson }}</script>
   <script id="foundation-footprints" type="application/json">{{ foundation_footprints|tojson }}</script>
   {% endif %}

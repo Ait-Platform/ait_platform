@@ -9,6 +9,8 @@
   const fields={ffl:'foundation-ffl',slab_top:'foundation-slab-top',slab_thickness:'foundation-slab-thickness'};
   let draft={},side=null,source=null,busy=false,uncertain=false,editingReference=null;
   const overridden=new Set();
+  let captureKind='side',group=null,editingGroupId=null,reportRequest=0;
+  const steelScopes=[['strip','Strip foundations'],['footings','Column footings'],['columns','Columns'],['piles','Piling / augering'],['slab','Ground slab']];
   const optionalNumber=value=>value===''||value==null?null:Number(value);
   function fail(message){error.textContent=message;error.hidden=false;error.tabIndex=-1;error.focus();}
   function input(label,value,change,options={}){
@@ -116,45 +118,99 @@
     grid.append(input('Depth at Start Point',side.depth_start,value=>{overridden.add('depth_start');side.depth_start=value;renderEstimate();},{signed:true,required:true}).wrap,input('Depth at End Point',side.depth_end,value=>{overridden.add('depth_end');side.depth_end=value;renderEstimate();},{signed:true,required:true}).wrap);
     section.append(grid);const estimate=document.createElement('div');estimate.id='foundation-concrete-preview';estimate.className='mt-3 rounded border border-blue-200 bg-white p-3';section.append(estimate);host.append(section);renderEstimate();
   }
-  unit.addEventListener('change',()=>{if(source&&!overridden.has('length')){const segment=sourceSegment(source,side.reference),factor={mm:1,cm:10,m:1000}[unit.value];side.length=factor&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/factor):'';renderSide();}else renderEstimate();});
-  function renderGroups(name){
-    const host=$('foundation-'+name);host.replaceChildren();
-    draft[name].forEach((group,index)=>{
-      const row=document.createElement('section');row.className='foundation-group';
-      const grid=document.createElement('div');grid.className='foundation-fields';
-      grid.append(input('Group reference',group.reference,value=>group.reference=value,{text:true,required:true}).wrap,
-        input('Number of identical entries',group.count,value=>group.count=value,{integer:true,max:100000,required:true}).wrap);
-      if(name==='piles')grid.append(selection('Type',group.kind||'piling',[['piling','Piling'],['auger','Auger']],value=>group.kind=value).wrap);
-      const names=name==='columns'?[['length','Length'],['width','Width'],['thickness','Thickness'],['bottom_level','Bottom Level (optional)']]:[['diameter','Diameter'],['depth','Depth'],['cutoff_level','Cutoff Level (optional)'],['toe_level','Toe Level (optional)']];
-      names.forEach(([key,label])=>grid.append(input(label,group[key],value=>group[key]=value,{signed:key.endsWith('_level'),required:!key.endsWith('_level')}).wrap));
-      row.append(grid);const remove=document.createElement('button');remove.type='button';remove.className='mt-2 text-rose-700 underline';remove.textContent='Remove group';remove.addEventListener('click',()=>{draft[name].splice(index,1);renderGroups(name);});row.append(remove);host.append(row);
+  function groupQuantities(){
+    const read=value=>value===''||value==null?null:Number(value),count=read(group.count),scale={mm:1000,cm:100,m:1}[unit.value];
+    const valid=values=>values.every(value=>value!==null&&Number.isFinite(value)&&value>0);
+    if(captureKind==='pile'){
+      const diameter=read(group.diameter),depth=read(group.depth);
+      return {drilling:scale&&valid([count,depth])?count*depth/scale:null,concrete:scale&&valid([count,diameter,depth])?count*Math.PI*diameter*diameter*depth/(4*scale**3):null};
+    }
+    const length=read(group.length),width=read(group.width),thickness=read(group.thickness),ffl=read($('foundation-ffl').value),top=read($('foundation-slab-top').value),slab=read($('foundation-slab-thickness').value),depth=read(group.depth);
+    const bottom=depth!==null?(ffl!==null?ffl-depth:null):read(group.bottom_level);
+    let height=group.column_height_mode==='manual'?read(group.column_height):top!==null&&slab!==null&&bottom!==null&&thickness!==null?top-slab-bottom-thickness:null;
+    if(height!==null&&height<0)height=null;
+    const a=read(group.column_length),b=read(group.column_width);
+    return {height,footing:scale&&valid([count,length,width,thickness])?count*length*width*thickness/scale**3:null,column:scale&&valid([count,a,b])&&height!==null&&height>=0?count*a*b*height/scale**3:null};
+  }
+  function groupPreview(){
+    const host=$('foundation-group-preview');if(!host||!group)return;
+    const quantities=groupQuantities(),rows=captureKind==='pile'?[['Total drilling length (m)',quantities.drilling],['Nominal concrete volume (m3)',quantities.concrete]]:[['Footing concrete (m3)',quantities.footing],['Column concrete to slab underside (m3)',quantities.column]];
+    host.replaceChildren();rows.forEach(([label,value])=>{const line=document.createElement('p');line.textContent=label+': '+(value==null?'Measurement Required':value.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}));host.append(line);});
+    const height=$('foundation-column-height');if(height&&group.column_height_mode!=='manual')height.value=quantities.height==null?'':String(quantities.height);
+  }
+  function renderGroup(){
+    const host=$('foundation-group');host.replaceChildren();const grid=document.createElement('div');grid.className='foundation-fields';
+    grid.append(input('Reference',group.reference,value=>group.reference=value,{text:true,required:true}).wrap,input('Quantity of identical entries',group.count,value=>{group.count=value;groupPreview();},{integer:true,max:100000,required:true}).wrap);
+    if(captureKind==='pile')grid.append(selection('Type',group.kind||'piling',[['piling','Piling'],['auger','Augering']],value=>group.kind=value).wrap);
+    const names=captureKind==='pile'?[['diameter','Diameter'],['depth','Depth']]:[['length','Footing Length'],['width','Footing Width'],['thickness','Footing Thickness'],['depth','Footing Depth below FFL'],['column_length','Column Length'],['column_width','Column Width']];
+    names.forEach(([key,label])=>grid.append(input(label,group[key],value=>{group[key]=value;groupPreview();}).wrap));
+    if(captureKind==='footing'){
+      const height=input('Column Height to slab underside (editable)',group.column_height,value=>{group.column_height=value;group.column_height_mode=value===''?'derived':'manual';groupPreview();});height.field.id='foundation-column-height';grid.append(height.wrap);
+    }
+    host.append(grid);const preview=document.createElement('div');preview.id='foundation-group-preview';preview.className='mt-3 rounded border border-blue-200 bg-white p-3 text-sm';host.append(preview);groupPreview();
+  }
+  function renderSteel(){
+    const host=$('foundation-steel');host.replaceChildren();draft.reinforcement=draft.reinforcement||{};
+    steelScopes.forEach(([key,label])=>{
+      const spec=draft.reinforcement[key]=draft.reinforcement[key]||{mode:'',groups:[],kg_per_m3:''};
+      const section=document.createElement('section');section.className='foundation-group';const title=document.createElement('h4');title.className='font-semibold';title.textContent=label;section.append(title);
+      const body=document.createElement('div');
+      function draw(){
+        body.replaceChildren();
+        if(spec.mode==='allowance')body.append(input('Estimated steel allowance (kg/m3)',spec.kg_per_m3,value=>spec.kg_per_m3=value).wrap);
+        if(spec.mode==='bars'){
+          (spec.groups||[]).forEach((bar,index)=>{const row=document.createElement('div');row.className='foundation-fields mt-2';row.append(input('Specification / Reference',bar.reference,value=>bar.reference=value,{text:true}).wrap,input('Total bars across this category',bar.count,value=>bar.count=value,{integer:true,max:1000000000}).wrap,input('Length per bar (m)',bar.length_m,value=>bar.length_m=value).wrap,input('Specified mass (kg/m)',bar.kg_per_m,value=>bar.kg_per_m=value).wrap);const remove=document.createElement('button');remove.type='button';remove.className='text-rose-700 underline';remove.textContent='Remove specification';remove.addEventListener('click',()=>{spec.groups.splice(index,1);draw();});row.append(remove);body.append(row);});
+          const add=document.createElement('button');add.type='button';add.className='rounded border border-slate-300 bg-white px-3 py-2 mt-2';add.textContent='Add Bar Specification';add.addEventListener('click',()=>{if(spec.groups.length>=50)return;spec.groups.push({reference:'',count:'',length_m:'',kg_per_m:''});draw();});body.append(add);
+        }
+      }
+      section.append(selection('Reinforcement basis',spec.mode||'',[['','Measurement Required'],['bars','Specified bars'],['allowance','Estimated kg/m3 allowance']],value=>{spec.mode=value;draw();}).wrap,body);host.append(section);draw();
     });
   }
-  function open(record,reference=null,add=false){
+  unit.addEventListener('change',()=>{
+    if(captureKind!=='side'){groupPreview();return;}
+    if(source&&!overridden.has('length')){const segment=sourceSegment(source,side.reference),scale={mm:1,cm:10,m:1000}[unit.value];side.length=scale&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/scale):'';renderSide();}else renderEstimate();
+  });
+  Object.values(fields).forEach(id=>$(id).addEventListener('input',()=>{if(group)groupPreview();}));
+  function open(record,reference=null,add=false,kind='side',groupId=null){
+    reportRequest++;captureKind=kind;group=null;editingGroupId=null;
     draft=clone(record?.data.foundation_capture||{unit:'',footprint:'',ffl:'',slab_top:'',slab_thickness:'',sides:[],columns:[],piles:[]});
     form.elements.geometry_id.value=record?.id||'';form.elements.revision.value=record?.revision||'';
     unit.value=draft.unit;unit.disabled=Boolean(record);source=null;
     Object.entries(fields).forEach(([key,id])=>$(id).value=draft[key]??'');
-    const selected=reference||(!add?draft.sides[0]?.reference:'')||'';
-    editingReference=!add&&draft.sides.some(row=>row.reference===selected)?selected:null;selectSide(selected);
-    renderGroups('columns');renderGroups('piles');register.hidden=true;registerToggle.setAttribute('aria-expanded','false');scope.hidden=true;capture.hidden=false;error.hidden=true;uncertain=false;$('foundation-save').disabled=false;
-    (record?$('foundation-reference'):unit).focus();
-    if(draft.source_unavailable)fail('The original geometry is unavailable. Reopen Measurement when it is accessible.');
+    $('foundation-common-fields').hidden=kind!=='common'&&Boolean(record);
+    $('foundation-common-settings').hidden=kind!=='common';$('foundation-sides').replaceChildren();$('foundation-group').replaceChildren();
+    $('foundation-steel').replaceChildren();
+    if(kind==='side'){
+      const selected=reference||(!add?draft.sides[0]?.reference:'')||'';
+      editingReference=!add&&draft.sides.some(row=>row.reference===selected)?selected:null;selectSide(selected);
+    }else if(kind==='footing'||kind==='pile'){
+      const list=kind==='footing'?draft.columns:draft.piles,existing=list.find(row=>row.id===groupId);
+      group=clone(existing||{id:crypto.randomUUID(),reference:'',count:1,kind:'piling',column_height_mode:'derived'});editingGroupId=existing?.id||null;
+      if(existing&&!group.column_height_mode)group.column_height_mode=![undefined,null,''].includes(group.column_height)?'manual':'derived';
+      renderGroup();
+    }else{
+      $('foundation-floor-area').value=draft.floor_area_m2??'';$('foundation-brickwork-width').value=draft.brickwork_thickness??'';$('foundation-depth-basis').value=draft.depth_basis||'';renderSteel();
+    }
+    register.hidden=true;registerToggle.setAttribute('aria-expanded','false');scope.hidden=true;capture.hidden=false;$('foundation-report').hidden=true;error.hidden=true;uncertain=false;$('foundation-save').disabled=false;
+    (kind==='side'&&record?$('foundation-reference'):kind==='common'?(record?$('foundation-ffl'):unit):$('foundation-group').querySelector('input')||unit).focus();
   }
-  $('foundation-add')?.addEventListener('click',()=>{if(!busy)open(records[0]||null,null,true);});
+  $('foundation-add').addEventListener('click',()=>{if(!busy)open(records[0]||null,null,true,'side');});
+  $('foundation-add-footing').addEventListener('click',()=>{if(!busy)open(records[0]||null,null,true,'footing');});
+  $('foundation-add-pile').addEventListener('click',()=>{if(!busy)open(records[0]||null,null,true,'pile');});
   document.querySelectorAll('[data-foundation-edit]').forEach(button=>button.addEventListener('click',()=>open(records.find(row=>String(row.id)===button.dataset.foundationEdit),button.dataset.foundationSide||null)));
+  document.querySelectorAll('[data-foundation-common-edit]').forEach(button=>button.addEventListener('click',()=>open(records.find(row=>String(row.id)===button.dataset.foundationCommonEdit)||null,null,false,'common')));
+  document.querySelectorAll('[data-foundation-group-edit]').forEach(button=>button.addEventListener('click',()=>open(records.find(row=>String(row.id)===button.dataset.foundationGroupRecord),null,false,button.dataset.foundationGroupKind,button.dataset.foundationGroupEdit)));
   registerToggle.addEventListener('click',()=>{
     if(busy)return;if(uncertain){document.dispatchEvent(new Event('boq-capture-clean'));window.location.reload();return;}
     if(!capture.hidden){capture.hidden=true;scope.hidden=false;document.dispatchEvent(new Event('boq-capture-clean'));}
-    register.hidden=!register.hidden;registerToggle.setAttribute('aria-expanded',String(!register.hidden));
+    $('foundation-report').hidden=true;register.hidden=!register.hidden;registerToggle.setAttribute('aria-expanded',String(!register.hidden));
   });
-  for(const [id,name,prefix] of [['foundation-add-column','columns','C'],['foundation-add-pile','piles','P']])$(id).addEventListener('click',()=>{if(draft[name].length>=200){fail('Use at most 200 groups.');return;}draft[name].push({id:crypto.randomUUID(),reference:prefix+(draft[name].length+1),count:1,kind:'piling'});renderGroups(name);});
   let removing=false;
-  document.querySelectorAll('[data-foundation-remove-side]').forEach(button=>button.addEventListener('click',async()=>{
+  document.querySelectorAll('[data-foundation-remove-side],[data-foundation-remove-kind]').forEach(button=>button.addEventListener('click',async()=>{
     if(removing)return;
     const record=records.find(row=>String(row.id)===button.dataset.foundationRemoveRecord);if(!record)return;
     const payload=new FormData();for(const name of ['csrf_token','node_id','block_id'])payload.set(name,form.elements[name].value);
-    payload.set('geometry_id',String(record.id));payload.set('revision',String(record.revision));payload.set('remove_side',button.dataset.foundationRemoveSide);
+    payload.set('geometry_id',String(record.id));payload.set('revision',String(record.revision));payload.set('remove_kind',button.dataset.foundationRemoveKind||'side');if(button.dataset.foundationRemoveSide)payload.set('remove_side',button.dataset.foundationRemoveSide);if(button.dataset.foundationRemoveId)payload.set('remove_id',button.dataset.foundationRemoveId);
     removing=true;button.disabled=true;const message=$('foundation-register-error');message.hidden=true;
     let confirmed=false,unknown=false;
     try{
@@ -168,13 +224,19 @@
   $('foundation-cancel').addEventListener('click',()=>{if(busy)return;document.dispatchEvent(new Event('boq-capture-clean'));if(uncertain){window.location.reload();return;}capture.hidden=true;register.hidden=false;registerToggle.setAttribute('aria-expanded','true');scope.hidden=false;($('foundation-add')||register.querySelector('button'))?.focus();});
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy||uncertain)return;
-    const reference=$('foundation-reference').value.trim().toUpperCase();
-    if(reference!==side.reference){fail('Select the Reference before saving its dimensions.');return;}
-    if(!/^[A-Z][A-Z0-9 ._:/-]{0,79}$/.test(reference)){fail('Enter a Reference of up to 80 characters.');return;}
-    const key=edgeKey(reference,draft.footprint||'');
-    if(draft.sides.some(row=>row.reference!==editingReference&&edgeKey(row.reference,draft.footprint||'')===key)){fail('This Reference or its reverse is already captured. Use Edit for the existing side.');return;}
     draft.unit=unit.value;Object.entries(fields).forEach(([key,id])=>draft[key]=$(id).value);
-    form.elements.capture_data.value=JSON.stringify({...draft,strip_estimation:true,selected_side:reference,editing_side:editingReference,sides:[side]});
+    let body={...draft,capture_kind:captureKind};
+    if(captureKind==='side'){
+      const reference=$('foundation-reference').value.trim().toUpperCase();
+      if(reference!==side.reference){fail('Select the Reference before saving its dimensions.');return;}
+      if(!/^[A-Z][A-Z0-9 ._:/-]{0,79}$/.test(reference)){fail('Enter a Reference of up to 80 characters.');return;}
+      const key=edgeKey(reference,draft.footprint||'');
+      if(draft.sides.some(row=>row.reference!==editingReference&&edgeKey(row.reference,draft.footprint||'')===key)){fail('This Reference or its reverse is already captured. Use Edit for the existing side.');return;}
+      Object.assign(body,{strip_estimation:true,selected_side:reference,editing_side:editingReference,sides:[side]});
+    }else if(captureKind==='common'){
+      Object.assign(body,{floor_area_m2:$('foundation-floor-area').value,brickwork_thickness:$('foundation-brickwork-width').value,depth_basis:$('foundation-depth-basis').value,reinforcement:draft.reinforcement});
+    }else Object.assign(body,{group,editing_group_id:editingGroupId});
+    form.elements.capture_data.value=JSON.stringify(body);
     const payload=new FormData(form);busy=true;$('foundation-save').disabled=true;$('foundation-cancel').disabled=true;error.hidden=true;
     let confirmed=false;
     try{
@@ -196,4 +258,20 @@
       document.dispatchEvent(new Event('boq-capture-dirty'));
     }finally{busy=confirmed;$('foundation-save').disabled=confirmed||uncertain;$('foundation-cancel').disabled=confirmed;}
   });
+  function showReport(data){
+    const host=$('foundation-report-body');host.replaceChildren();
+    const title=document.createElement('p');title.className='font-semibold mb-3';title.textContent=data.block+' / '+data.level;host.append(title);
+    function table(headers,rows){const t=document.createElement('table'),head=document.createElement('thead'),tr=document.createElement('tr');headers.forEach(label=>{const th=document.createElement('th');th.textContent=label;tr.append(th);});head.append(tr);t.append(head);const body=document.createElement('tbody');rows.forEach(values=>{const row=document.createElement('tr');values.forEach(value=>{const cell=document.createElement('td');cell.textContent=value;row.append(cell);});body.append(row);});t.append(body);host.append(t);}
+    table(['Reference','Quantity','Material','Unit','Amount','Basis'],data.rows.map(row=>[row.reference,row.description,row.material,row.unit==='m3'?'m\u00b3':row.unit==='m2'?'m\u00b2':row.unit,row.quantity,(row.estimated?'Estimated. ':'')+row.note]));
+    const heading=document.createElement('h4');heading.className='font-semibold mt-4 mb-2';heading.textContent='Consolidated Material Quantities';host.append(heading);
+    table(['Material','Unit','Total','Known subtotal if incomplete','Basis'],data.totals.map(row=>[row.material,row.unit==='m3'?'m\u00b3':row.unit==='m2'?'m\u00b2':row.unit,row.quantity,row.known_subtotal,row.estimated?'Includes Estimated quantities':'Captured / specified']));
+    data.notes.forEach(text=>{const note=document.createElement('p');note.className='text-xs mt-2';note.textContent=text;host.append(note);});
+  }
+  $('foundation-generate-report').addEventListener('click',async()=>{
+    if(busy)return;capture.hidden=true;register.hidden=true;scope.hidden=true;registerToggle.setAttribute('aria-expanded','false');$('foundation-report').hidden=false;document.dispatchEvent(new Event('boq-capture-clean'));
+    const requestId=++reportRequest,host=$('foundation-report-body');host.textContent='Retrieving saved measurements...';
+    try{const response=await fetch($('foundation-generate-report').dataset.url,{credentials:'same-origin',headers:{Accept:'application/json'}});if(!response.ok||response.redirected||!response.headers.get('content-type')?.includes('application/json'))throw new Error('Quantity report unavailable. Reopen Measurement and check your access.');const result=await response.json();if(requestId===reportRequest)showReport(result);}catch(failure){if(requestId===reportRequest)host.textContent=failure.message;}
+  });
+  $('foundation-report-close').addEventListener('click',()=>{$('foundation-report').hidden=true;register.hidden=false;scope.hidden=false;registerToggle.setAttribute('aria-expanded','true');});
+
 })();

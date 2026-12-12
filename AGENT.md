@@ -5938,3 +5938,27 @@ definitions; retain original Item Codes, activity IDs and source associations.
 Existing non-generic numeric codes require explicit review and are not silently
 renumbered by this generic-only repair. No repair was executed; no production
 access or schema change. All testing, including focused checks, remains on HOLD.
+
+
+## BOQ activity modal, measurements and navigation (12 December 2026)
+
+Supersedes earlier activity-code-to-Item-Costing navigation and the full Activity
+workspace. Each saved activity's Activity action opens a simple component-specific
+dropdown modal, defaulting to that saved activity, with Save and Cancel. Components
+without activities use the same modal to select their first activity. Resolve the
+corresponding permanent code through the existing shop-owned catalogue allocator.
+Save changes an existing activity in place, retaining its ID, saved measurement
+unit, costing rows/source associations and captured measurements. Reject duplicate
+component targets; an unchanged saved selection does not rewrite any records.
+
+Activity codes open activity-specific measurement capture. Metric activities retain
+the scoped segment workflow; non-geometric activities show simple quantity capture
+for their existing manual costing rows. Quantity-only saving updates quantities
+without changing rates, Price List sources, calculation modes or geometry bindings.
+Saved calculated/linked quantities remain derived. Cost alone opens Item Costing.
+
+Back and Close from activity workspaces return to the BOQ Register. Only main
+Register Back returns to the ProTrade Dashboard. Cancel/Escape in the activity
+modal restores the Register. Preserve register context and existing infrastructure.
+No schema changes or production repairs. All testing remains on HOLD; no focused
+checks, browser checks or full regression were run for these changes.

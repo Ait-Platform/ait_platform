@@ -890,6 +890,16 @@ def register_project_boq_routes(bp) -> None:
         groups = load_shop_activity_catalogue(uid, shop_id, session=db.session) if shop_id else []
         category = (request.form.get("price_category") or "").strip()
         code = (request.form.get("activity_code[]") or "").strip()
+        modal = request.form.get('component_modal') == '1'
+        saved_id = request.form.get('activity_id', '') if modal else ''
+        if saved_id and not saved_id.isdigit():abort(400)
+        if modal:
+            owned_category=db.session.execute(text('SELECT component_category FROM protrade_project_node WHERE id=:cid AND project_id=:pid AND user_id=:uid'),dict(cid=component_id,pid=project_id,uid=uid)).scalar()
+            if category != (owned_category or ''):abort(400)
+            if saved_id:
+                _activity_scope(project_id,component_id,int(saved_id))
+                if code=='__saved__':
+                    return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register'))
         choices = [item for group in groups if group["category"] == category for item in group["items"] if item["code"] == code]
         if len(choices) != 1:
             abort(400, description="Select an activity from this shop's Unified Price List. Add custom definitions through Price List.")
@@ -911,6 +921,15 @@ def register_project_boq_routes(bp) -> None:
         existing = db.session.execute(text("SELECT activity_code, category FROM protrade_project_activity WHERE project_id=:pid AND component_id=:cid AND user_id=:uid"),dict(pid=project_id,cid=component_id,uid=uid)).all()
         if any(r[0] == DIRECT_COMPONENT_LUMPSUM_CODE for r in existing):
             abort(409, description="Remove the component lump sum before adding activities to prevent double-counting.")
+        if saved_id:
+            if not db.session.execute(text('SELECT id FROM protrade_project_activity WHERE id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid FOR UPDATE'),dict(aid=int(saved_id),pid=project_id,cid=component_id,uid=uid)).scalar():abort(404)
+            duplicate=db.session.execute(text('SELECT id FROM protrade_project_activity WHERE project_id=:pid AND component_id=:cid AND user_id=:uid AND activity_code=:code AND id<>:aid'),dict(pid=project_id,cid=component_id,uid=uid,code=code,aid=int(saved_id))).scalar()
+            if duplicate:abort(409,description='This activity is already registered for the component.')
+            # Keep the activity ID, saved unit, measurements and every costing/source association.
+            db.session.execute(text('UPDATE protrade_project_activity SET activity_code=:code,activity_name=:name,category=:cat WHERE id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid'),dict(code=code,name=item['name'],cat=category,aid=int(saved_id),pid=project_id,cid=component_id,uid=uid))
+            db.session.commit()
+            flash('Activity updated. Existing measurements and costing retained.','success')
+            return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register'))
         if any(r[0] == code for r in existing):
             flash("This activity code is already registered for the component.", "info")
             return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=shop_id,tab="boq_register"))
@@ -969,6 +988,23 @@ def register_project_boq_routes(bp) -> None:
         if scope_id is not None:
             project = _owned_project(project_id,uid)
             db.session.execute(text("SELECT id FROM mech_shops WHERE id=:sid AND user_id=:uid FOR UPDATE"),dict(sid=project.get("shop_id"),uid=uid))
+        if request.form.get('quantity_only') == '1':
+            if scope_id is None:abort(400)
+            db.session.execute(text('SELECT id FROM protrade_project_cost_item WHERE project_id=:pid AND component_id=:cid AND activity_id=:aid AND user_id=:uid ORDER BY id FOR UPDATE'),dict(pid=project_id,cid=component_id,aid=scope_id,uid=uid)).all()
+            current=compute_project_state(project_id,uid,session=db.session)
+            rows={str(c['id']):c for c in current['cost_items_by_component'].get(component_id,[]) if c['activity_id']==scope_id}
+            submitted=request.form.getlist('cost_item_id[]')
+            if not submitted or len(set(submitted))!=len(submitted):abort(400)
+            for raw_id in submitted:
+                row=rows.get(raw_id)
+                if not row or row['quantity_mode']!='manual' or row.get('geometry_id') or row['unit'] in ('m','m\u00b2','m\u00b3'):abort(409,description='Use the saved measurement calculation for this item.')
+                quantity=parse_decimal(request.form.get('quantity_'+raw_id))
+                if quantity is None:abort(400,description='Enter a valid non-negative quantity.')
+                if row['unit'].lower()=='sum':quantity=Decimal('1')
+                db.session.execute(text('UPDATE protrade_project_cost_item SET manual_quantity=:qty,updated_at=CURRENT_TIMESTAMP WHERE id=:iid AND project_id=:pid AND component_id=:cid AND activity_id=:aid AND user_id=:uid'),dict(qty=quantity,iid=int(raw_id),pid=project_id,cid=component_id,aid=scope_id,uid=uid))
+            db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),dict(pid=project_id,uid=uid))
+            db.session.commit()
+            return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project.get('shop_id'),tab='boq_register'))
         valid_meas_ids = {
             int(r[0])
             for r in db.session.execute(

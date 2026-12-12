@@ -144,6 +144,8 @@
   });
   (function () {
     let dirty = false;
+    document.addEventListener('boq-capture-clean',()=>{dirty=false;});
+    document.addEventListener('boq-capture-dirty',()=>{dirty=true;});
     document.querySelectorAll('form[method="POST"]').forEach(function (f) {
       f.addEventListener('input', function () { dirty = true; });
       f.addEventListener('change', function () { dirty = true; });

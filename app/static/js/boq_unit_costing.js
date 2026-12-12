@@ -51,7 +51,13 @@
     const advanced = capture.querySelector('#boq-edit-calculations');
     const field = name => capture.elements[name];
     const value = name => number(precise(field(name)));
-    let editing = null;
+    let editing = null, saving = false, needsReload = false;
+    const captureArea = document.getElementById('boq-blue-capture');
+    const register = document.getElementById('boq-item-register');
+    const addButton = document.getElementById('boq-add-item');
+    const error = document.getElementById('boq-capture-error');
+    const showCapture = () => {register.hidden=true;captureArea.hidden=false;cancel.hidden=false;error.hidden=true;description.focus();};
+    const showRegister = () => {captureArea.hidden=true;register.hidden=false;error.hidden=true;document.dispatchEvent(new Event('boq-capture-clean'));addButton.focus();};
     capture.querySelectorAll('input[type=number]').forEach(bindNumber);
     const effectiveRate = p => p.rate_mode === 'split' ?
       (number(p.material_rate) === null && number(p.labour_rate) === null ? null : (number(p.material_rate) ?? 0) + (number(p.labour_rate) ?? 0)) : number(p.combined_rate);
@@ -254,7 +260,7 @@
     function resetCapture() {
       editing=null;manualMeasurementChoice=false;autoMeasurement=false;measureSignature='';clearPayload();capture.reset();capture.action=addAction;
       capture.querySelectorAll('input[type=number]').forEach(el=>{rawNumbers.delete(el);formatNumber(el);});
-      field('editing_item_id').value='';priceSelect.value='';submit.textContent='Save';cancel.hidden=true;advanced.open=false;
+      field('editing_item_id').value='';priceSelect.value='';submit.textContent='Save';cancel.hidden=false;advanced.open=false;
       closeChoices();updateCapture();
     }
     document.querySelectorAll('[data-edit-item]').forEach(button=>button.addEventListener('click',()=>{
@@ -272,10 +278,13 @@
       setNumber(qty,item.manual_quantity ?? item.computed_qty ?? '');
       setNumber(rate,item.effective_rate ?? item.combined_rate ?? '');
       submit.textContent='Save Changes';cancel.hidden=false;advanced.open=field('quantity_mode').value!=='manual';
-      updateCapture();description.focus();capture.scrollIntoView({block:'nearest'});
+      updateCapture();showCapture();capture.scrollIntoView({block:'nearest'});
     }));
-    cancel.addEventListener('click',resetCapture);
-    capture.addEventListener('submit',()=>{
+    addButton.addEventListener('click',()=>{resetCapture();showCapture();});
+    cancel.addEventListener('click',()=>{if(saving)return;if(needsReload){document.dispatchEvent(new Event('boq-capture-clean'));window.location.reload();return;}resetCapture();showRegister();});
+    capture.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if(saving)return;
       clearPayload();
       if (editing) {
         const values={description:description.value,unit:unit.value,quantity_mode:field('quantity_mode').value,measurement_id:field('measurement_id').value,
@@ -288,6 +297,37 @@
         Object.entries(values).forEach(([name,value])=>addHidden(`item_${editing.id}_${name}`,value));
       }
       capture.querySelectorAll('input[type=number]').forEach(el=>{el.value=precise(el);});
+      const payload = new FormData(capture);
+      saving=true;submit.disabled=true;cancel.disabled=true;error.hidden=true;
+      let uncertain=false, confirmed=false;
+      try {
+        const response=await fetch(capture.action,{method:'POST',body:payload,credentials:'same-origin',headers:{'X-Boq-Capture':'1','Accept':'application/json'}});
+        if(response.ok && !response.redirected && response.headers.get('content-type')?.includes('application/json')) {
+          const result=await response.json();
+          if(result.saved && result.redirect) {confirmed=true;document.dispatchEvent(new Event('boq-capture-clean'));window.location.assign(result.redirect);return;}
+        }
+        if(response.ok || response.redirected || response.status>=500) {
+          uncertain=true;
+          throw new Error('Save could not be confirmed. Reopen Item Costing to check the register before trying again.');
+        }
+        let detail='';
+        if(response.headers.get('content-type')?.includes('application/json')) {
+          const body=await response.json();
+          detail=[body.description,body.message,body.error].find(value=>typeof value==='string') || '';
+        } else {
+          const body=new DOMParser().parseFromString(await response.text(),'text/html');
+          detail=body.querySelector('p')?.textContent?.trim();
+        }
+        throw new Error(detail || 'Save failed. Review your entries and try again.');
+      } catch(failure) {
+        if(failure instanceof TypeError) uncertain=true;
+        error.textContent=uncertain ? 'Save could not be confirmed. Reopen Item Costing to check the register before trying again.' : failure.message;
+        error.hidden=false;error.tabIndex=-1;error.focus();
+        document.dispatchEvent(new Event('boq-capture-dirty'));
+        capture.querySelectorAll('input[type=number]').forEach(formatNumber);
+      } finally {
+        needsReload=uncertain;saving=confirmed;submit.disabled=uncertain || confirmed;cancel.disabled=confirmed;
+      }
     });
     updateCapture();
   }

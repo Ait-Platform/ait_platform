@@ -15,6 +15,7 @@ from flask import (
     abort,
     current_app,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -1137,7 +1138,10 @@ def register_project_boq_routes(bp) -> None:
         )
         db.session.commit()
         flash("Costing schedule saved and consolidated totals updated.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register" if scope_id else "costing", component_id=component_id, activity_id=scope_id if editing_id else None if scope_id else scope_id))
+        destination = url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="activity_cost" if scope_id else "costing", component_id=component_id, activity_id=scope_id)
+        if request.headers.get('X-Boq-Capture') == '1' and scope_id:
+            return jsonify(saved=True, redirect=destination)
+        return redirect(destination)
 
     @bp.route("/mechanic/project-boq/<int:project_id>/costing/items/add", methods=["POST"], endpoint="project_boq_cost_item_add")
     @login_required
@@ -1226,7 +1230,10 @@ def register_project_boq_routes(bp) -> None:
         db.session.execute(text("UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid"),dict(pid=project_id,uid=uid))
         db.session.commit()
         flash("Costing item added. Activity and BOQ totals updated.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=project.get("shop_id"),tab="boq_register"))
+        destination = url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=project.get("shop_id"),tab="activity_cost",component_id=cid,activity_id=aid)
+        if request.headers.get('X-Boq-Capture') == '1':
+            return jsonify(saved=True, redirect=destination)
+        return redirect(destination)
 
     @bp.route("/mechanic/project-boq/<int:project_id>/costing/direct-add", methods=["POST"], endpoint="project_boq_costing_direct_add")
     @login_required

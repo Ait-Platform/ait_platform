@@ -6116,3 +6116,29 @@ allocator source hash was refreshed; no pending repair executed. No production S
 population is required for these code-backed Unified Price List definitions.
 No schema changes or production operations. All testing remains on HOLD; no tests
 or live browser verification were run for this change.
+
+
+## BOQ Item Costing Capture/Register workspace (12 December 2026)
+
+Item Costing uses the normal full workspace width and established neutral styling.
+Its default working area is a compact Item Register with Description, Unit, Qty,
+Rate, Total, Edit and Remove columns and the existing Activity Total. Do not force
+the desktop register into vertical cards or constrain capture to a narrow column.
+
+Add Item and Edit open the blue capture block and hide the Item Register. Cancel
+closes capture and restores the register. Only one working area is visible. Keep
+explicit Unit selection for new items and restore all saved calculation settings,
+Units, rates, quantities, source bindings and precision for Edit. Existing advanced
+measurement infrastructure remains within capture; do not restructure catalogues.
+
+Successful Save/Save Changes returns to this activity's refreshed Item Register
+and Activity Total, rather than closing the entire costing workspace. The scoped
+existing save routes acknowledge success only after commit. Client submission
+retains input and displays errors on failure, preserving drafts for correction.
+Prevent simultaneous submissions. An uncertain/network outcome is not success:
+retain the draft and require reloading the register before another submission.
+Cancel after an uncertain result refreshes the Item Register. Close continues
+to return to the BOQ Register. Retain authentication, ownership, CSRF and existing
+price/cost validation and duplicate protections. No catalogue or financial logic
+changes. Catalogue restructuring, migrations and all testing remain on HOLD.
+No automated tests, live browser checks or production data operations were run.

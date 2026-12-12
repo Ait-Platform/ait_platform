@@ -1,20 +1,24 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/boq_unit_costing.css') }}">
 {% set comp_meas = state.measurements_by_component.get(selected_component.id, []) %}
 {% set comp_costs = state.cost_items_by_component.get(selected_component.id, []) %}
-<div id="boq-blue-capture">
+<div id="boq-blue-capture" hidden>
+<p id="boq-capture-error" role="alert" class="rounded border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900" hidden></p>
 {% include 'program_mechanic/project_boq/_price_item_capture.html' %}
 <details id="boq-shared-measurements" hidden><summary>Shared component measurements (advanced)</summary>{% include 'program_mechanic/project_boq/_tab_measurements.html' %}</details>
 </div>
+<section id="boq-item-register">
+<div class="flex items-center justify-between gap-3 mb-3"><h3 class="font-semibold">Item Register</h3><button type="button" id="boq-add-item" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Add Item</button></div>
 <table id="boq-captured-items" class="w-full text-sm">
-  <thead><tr><th>Description</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Total</th><th>Actions</th></tr></thead>
+  <thead><tr><th>Description</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Total</th><th>Edit</th><th>Remove</th></tr></thead>
   <tbody>{% for c in comp_costs %}<tr data-captured-id="{{ c.id }}">
     <td data-label="Description">{% if c.item_code %}<small class="block">{{ c.item_code }}</small>{% endif %}<span data-item-description>{{ c.description or c.activity_name }}</span>{% if c.geometry_id %}<small class="block">{{ c.geometry_label }} · {{ c.geometry_basis }} · Declared overlap {{ c.geometry_overlap_display }} {{ c.unit }}</small>{% endif %}</td>
     <td data-label="Unit" data-item-unit>{{ c.unit }}</td><td data-label="Qty" data-item-qty>{{ c.computed_qty_display }}</td>
     <td data-label="Rate" data-item-rate>{{ c.effective_rate_display }}</td><td data-label="Total" data-item-total>{{ c.amount_display }}</td>
-    <td data-label="Actions"><button type="button" data-edit-item="{{ c.id }}" class="text-blue-800 underline">Edit</button> <button type="submit" form="del-cost-{{ c.id }}" class="text-rose-700 underline">Remove</button></td>
-  </tr>{% else %}<tr><td colspan="6">No costing items captured yet.</td></tr>{% endfor %}</tbody>
-  <tfoot><tr><td colspan="4">Activity Total</td><td id="boq-captured-total">{{ selected_component.summary.total_cost_display }}</td><td></td></tr></tfoot>
+    <td data-label="Edit"><button type="button" data-edit-item="{{ c.id }}" class="text-blue-800 underline">Edit</button></td><td data-label="Remove"><button type="submit" form="del-cost-{{ c.id }}" class="text-rose-700 underline">Remove</button></td>
+  </tr>{% else %}<tr><td colspan="7">No costing items captured yet.</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><td colspan="4">Activity Total</td><td id="boq-captured-total">{{ selected_component.summary.total_cost_display }}</td><td colspan="2"></td></tr></tfoot>
 </table>
+</section>
 <script type="application/json" id="boq-specifications">{{ saved_specifications|default([])|tojson }}</script>
 <script type="application/json" id="boq-price-descriptions">{{ price_list_options|tojson }}</script>
 <script type="application/json" id="boq-spec-context">{{ dict(id=scoped_activity.id,category=scoped_activity.category, code=scoped_activity.activity_code, name=scoped_activity.activity_name)|tojson }}</script>

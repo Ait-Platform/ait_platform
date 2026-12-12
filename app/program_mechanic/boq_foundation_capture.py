@@ -617,6 +617,21 @@ def register_routes(bp):
                 changes=payload.get('changes',{})
                 if not isinstance(changes,dict):raise ValueError('Invalid report inputs.')
                 updates={}
+                if payload.get('mode')=='rates':
+                    rates=payload.get('rates',{})
+                    if not isinstance(rates,dict):raise ValueError('Invalid report rates.')
+                    allowed_rates={row['rate_key']:row for row in result['rows']}
+                    if rates and not saved['foundation_records']:raise ValueError('Save measurements first.')
+                    for key,raw in rates.items():
+                        if key not in allowed_rates:raise ValueError('Report materials changed. Reopen Generate Report.')
+                        clean=number(raw,'Report rate',required=True)
+                        row=saved['foundation_records'][0];rid=row['id']
+                        data=updates.setdefault(rid,deepcopy(raw_records[rid]['data']))
+                        entries=data[KEY].setdefault('report_inputs',{}).setdefault('rates',{})
+                        entry=entries.setdefault(key,dict(source=allowed_rates[key].get('price_source','')))
+                        entry['override']=clean
+                    if changes:raise ValueError('Save report rates separately from measurements.')
+                elif payload.get('mode') not in (None,'measurements'):raise ValueError('Invalid report save mode.')
                 for key,raw in changes.items():
                     field=allowed.get(key)
                     if not field:raise ValueError('Report requirements changed. Reopen Generate Report.')

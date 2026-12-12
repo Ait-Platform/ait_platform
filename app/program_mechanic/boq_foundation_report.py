@@ -118,7 +118,7 @@ def build_report(records,sources,options):
     for (material,unit),entry in materials.items():
         key=material+'|'+unit;choices=rate_options(options,unit);choice=rate_settings.get(key,{})
         selected=next((o for o in choices if o['source']==choice.get('source')),None);exact=[]
-        if not choice:
+        if not selected:
             mesh_reference=str(primary.get('report_inputs',{}).get('mesh_reference') or 'Ref. 193')
             mesh_tokens=re.findall(r'\d+',mesh_reference)
             def matches(option):
@@ -129,17 +129,21 @@ def build_report(records,sources,options):
             exact=list({option['source_key']:option for option in options if normalized_unit(option.get('unit'))==unit and matches(option)}.values())
             if len(exact)==1:selected=next((o for o in choices if o['source']==exact[0]['source_key']),None)
         rate=value(choice.get('override')) if choice.get('override') not in (None,'') else value(selected['rate']) if selected else None
-        rate_status=''
+        rate_status='Contractor override' if choice.get('override') not in (None,'') and rate is not None else 'Unified Price List'
+        provisional=False
         if rate is None or rate<0:
-            rate=None;rate_status='Ambiguous rate' if not choice and len(exact)>1 else 'Rate Required'
-            warnings.append(material+': '+rate_status+' in the Unified Price List')
+            provisional_rates={('Concrete','m3'):Decimal(1800),('Foundation brickwork','m3'):Decimal(2500),('Reinforcement steel','kg'):Decimal(22)}
+            mesh_numbers=re.findall(r'\d+',str(primary.get('report_inputs',{}).get('mesh_reference') or 'Ref. 193'))
+            if mesh_numbers==['193']:provisional_rates[('BRC mesh','m2')]=Decimal(65)
+            rate=provisional_rates.get((material,unit));provisional=rate is not None
+            rate_status='Provisional estimate' if provisional else 'Rate Required'
         quantity=entry['quantity'] if entry['complete'] else None;total=product([quantity,rate])
         if total is None:complete=False
         else:grand+=total
-        rows.append(dict(description=material+(' '+str(primary.get('report_inputs',{}).get('mesh_reference') or 'Ref. 193') if material=='BRC mesh' else '')+(' (includes Estimated quantities)' if entry['estimated'] else ''),unit=unit,quantity=display(quantity),rate=display(rate) if rate is not None else rate_status,total=display(total),rate_source=selected['label'] if selected else 'Contractor override'))
+        rows.append(dict(description=material+(' '+str(primary.get('report_inputs',{}).get('mesh_reference') or 'Ref. 193') if material=='BRC mesh' else '')+(' (includes Estimated quantities)' if entry['estimated'] else ''),unit=unit,quantity=display(quantity),quantity_raw=format(quantity,'f') if quantity is not None else None,rate_raw=format(rate,'f') if rate is not None else '',rate_key=key,rate=display(rate) if rate is not None else rate_status,total=display(total),rate_basis=rate_status,provisional=provisional,price_source=selected['source'] if selected else choice.get('source','')))
     rid=records[0]['id'];scale=factor(primary.get('unit'))
     area=explicit_area(primary,sources);wall=value(primary.get('brickwork_thickness'),True)
     additional=[dict(key=str(rid)+':floor_area_m2',record_id=rid,path='floor_area_m2',label='Slab area (m2) - supplied from drawing',kind='number',value=str(area) if area is not None else ''),
         dict(key=str(rid)+':brickwork_thickness',record_id=rid,path='brickwork_thickness',label='Foundation brickwork thickness (mm)',kind='number',value=str(wall*1000/scale) if wall is not None and scale else '',input_unit='mm')]
     if area is None or wall is None:requirements=additional
-    return dict(requirements=requirements,rows=rows,details=details,grand_total=display(grand) if complete else REQUIRED,known_subtotal=display(grand),records=saved,additional=additional,warnings=warnings,sources=[dict(id=source['id'],revision=source['revision']) for source in sources],notes=['Each material row is its subtotal. Quantities and amounts use unrounded values; displayed to two decimal places. Slab area is supplied from the drawing; no triangulation is required.','Estimating defaults: foundation steel 80 kg/m3, BRC Ref. 193 with 10% overlap; editable in Common Information. Saved contractor overrides and specified bars take precedence. These are estimating allowances, not structural specifications.','Saved endpoint levels use the shared datum unless an existing saved depth-basis override specifies depths below FFL. No excavation charge, foundation overlap deduction or posting to Item Costing.'])
+    return dict(requirements=requirements,rows=rows,details=details,grand_total=display(grand) if complete else REQUIRED,known_subtotal=display(grand),records=saved,additional=additional,warnings=warnings,sources=[dict(id=source['id'],revision=source['revision']) for source in sources],notes=['Estimating allowances and provisional rates are not structural specifications or supplier quotations. No excavation charge or Item Costing posting.'])

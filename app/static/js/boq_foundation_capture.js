@@ -277,15 +277,58 @@
     const body=document.createElement('tbody');rows.forEach(values=>{const row=document.createElement('tr');values.forEach(text=>{const cell=document.createElement('td');cell.textContent=text;row.append(cell);});body.append(row);});table.append(body);host.append(table);
   }
   let reportSaved=false;
+  // Exact decimal arithmetic for live totals; quantities are never read from rounded cells.
+  function reportDecimal(raw){
+    if(String(raw??'').length>1024)return null;
+    const match=String(raw??'').trim().match(/^(\d+(?:\.\d*)?|\.\d+)(?:e([+-]?\d+))?$/i);if(!match)return null;
+    const parts=match[1].split('.'),exponent=Number(match[2]||0);if(!Number.isSafeInteger(exponent)||Math.abs(exponent)>500)return null;
+    let scale=(parts[1]||'').length-exponent,n=BigInt(parts.join(''));if(scale<0){n*=10n**BigInt(-scale);scale=0;}return {n,scale};
+  }
+  function reportMultiply(a,b){return a&&b?{n:a.n*b.n,scale:a.scale+b.scale}:null;}
+  function reportAdd(a,b){const scale=Math.max(a.scale,b.scale);return {n:a.n*10n**BigInt(scale-a.scale)+b.n*10n**BigInt(scale-b.scale),scale};}
+  function reportMoney(amount){
+    if(!amount)return 'Measurement Required';let cents;
+    if(amount.scale<=2)cents=amount.n*10n**BigInt(2-amount.scale);
+    else{const divisor=10n**BigInt(amount.scale-2);cents=(amount.n+divisor/2n)/divisor;}
+    const digits=String(cents).padStart(3,'0');return digits.slice(0,-2).replace(/\B(?=(\d{3})+(?!\d))/g,',')+'.'+digits.slice(-2);
+  }
   function showReport(data){
     const host=$('foundation-report-body');host.replaceChildren();
     const title=document.createElement('p');title.className='font-semibold mb-3';title.textContent=data.block+' / '+data.level;host.append(title);
     const symbol=unit=>unit==='m3'?'m\u00b3':unit==='m2'?'m\u00b2':unit;
     if(data.requirements.length){additionalMeasurements(data,host);return;}
-    reportTable(host,['Description','Unit','Quantity','Rate','Total'],data.rows.map(row=>[row.description,symbol(row.unit),row.quantity,row.rate,row.total]));
-    (data.warnings||[]).forEach(text=>{const warning=document.createElement('p');warning.className='text-amber-900 mt-2';warning.textContent=text;host.append(warning);});
-    const total=document.createElement('p');total.className='font-semibold text-right mt-3';total.textContent='Grand Total: '+data.grand_total;host.append(total);
-    const detail=document.createElement('details');detail.className='mt-4';const summary=document.createElement('summary');summary.textContent='Measurement quantity breakdown';detail.append(summary);
+    const panel=document.createElement('form');panel.className='foundation-priced-report';
+    const table=document.createElement('table'),head=document.createElement('thead'),header=document.createElement('tr');
+    ['Description','Unit','Quantity','Rate (R)','Total (R)'].forEach(text=>{const cell=document.createElement('th');cell.textContent=text;header.append(cell);});head.append(header);table.append(head);
+    const body=document.createElement('tbody'),lines=[],changes={};
+    data.rows.forEach(item=>{
+      const row=document.createElement('tr');[item.description,symbol(item.unit),item.quantity].forEach(text=>{const cell=document.createElement('td');cell.textContent=text;row.append(cell);});
+      const rateCell=document.createElement('td'),rate=document.createElement('input'),basis=document.createElement('small');
+      rate.type='number';rate.min='0';rate.max='1000000000000';rate.step='any';rate.required=true;rate.setAttribute('aria-label',item.description+' rate');
+      rate.value=reportMoney(reportDecimal(item.rate_raw)).replaceAll(',','');basis.textContent=item.rate_basis;basis.className=item.provisional?'text-amber-900':'text-slate-600';rateCell.append(rate,basis);row.append(rateCell);
+      const amount=document.createElement('td');amount.textContent=item.total;row.append(amount);body.append(row);
+      const line={item,rate,amount,raw:item.rate_raw};lines.push(line);
+      rate.addEventListener('focus',()=>{rate.value=line.raw;});
+      rate.addEventListener('input',()=>{line.raw=rate.value;changes[item.rate_key]=line.raw;basis.textContent='Contractor override';basis.className='text-slate-600';recalculate();document.dispatchEvent(new Event('boq-capture-dirty'));});
+      rate.addEventListener('blur',()=>{const parsed=reportDecimal(line.raw);if(parsed)rate.value=reportMoney(parsed).replaceAll(',','');});
+    });table.append(body);panel.append(table);
+    const total=document.createElement('p');total.className='font-semibold text-right mt-3';panel.append(total);
+    function recalculate(){let sum={n:0n,scale:0},complete=data.rows.length>0;lines.forEach(line=>{const amount=reportMultiply(reportDecimal(line.item.quantity_raw),reportDecimal(line.raw));line.amount.textContent=reportMoney(amount);if(amount)sum=reportAdd(sum,amount);else complete=false;});total.textContent='Grand Total: R '+(complete?reportMoney(sum):'Measurement Required');}
+    recalculate();
+    const status=document.createElement('p');status.role='status';status.className='text-sm mt-2';panel.append(status);
+    const actions=document.createElement('div');actions.className='flex justify-end gap-2 mt-3';const save=document.createElement('button');save.textContent='Save';save.className='rounded bg-slate-800 px-4 py-2 text-white';const close=document.createElement('button');close.type='button';close.textContent='Close';close.className='rounded border border-slate-300 px-4 py-2';close.addEventListener('click',()=>{if(!busy)$('foundation-report-close').click();});actions.append(save,close);panel.append(actions);host.append(panel);
+    panel.addEventListener('submit',async event=>{
+      event.preventDefault();if(busy)return;if(!Object.keys(changes).length){status.textContent='No rate changes.';return;}
+      busy=true;save.disabled=true;close.disabled=true;status.textContent='Saving...';let unknown=false;
+      try{
+        const response=await fetch($('foundation-generate-report').dataset.url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.elements.csrf_token.value,Accept:'application/json'},body:JSON.stringify({mode:'rates',rates:changes,records:data.records,sources:data.sources||[]})});
+        if(!response.ok||response.redirected||!response.headers.get('content-type')?.includes('application/json')){unknown=response.status>=500||response.redirected;const text=await response.text(),body=new DOMParser().parseFromString(text,'text/html');throw new Error(body.querySelector('p')?.textContent||'Report rates could not be saved.');}
+        const result=await response.json();reportSaved=true;document.dispatchEvent(new Event('boq-capture-clean'));showReport(result);const saved=document.createElement('p');saved.role='status';saved.textContent='Report rates saved.';$('foundation-report-body').append(saved);
+      }catch(failure){unknown=unknown||failure instanceof TypeError;status.textContent=unknown?'Save could not be confirmed. Close and reopen Measurement before retrying.':failure.message;}
+      finally{busy=false;save.disabled=unknown;close.disabled=false;}
+    });
+    if((data.warnings||[]).length){const warning=document.createElement('p');warning.className='text-amber-900 mt-2';warning.textContent='Measurement Required: complete the missing saved measurements.';host.append(warning);}
+    const detail=document.createElement('details');detail.className='mt-4';const summary=document.createElement('summary');summary.textContent='Measurement breakdown';detail.append(summary);
     reportTable(detail,['Description','Unit','Quantity'],data.details.map(row=>[row.description,symbol(row.unit),row.quantity]));host.append(detail);
     data.notes.forEach(text=>{const note=document.createElement('p');note.className='text-xs mt-2';note.textContent=text;host.append(note);});
   }

@@ -6586,3 +6586,42 @@ records are rewritten. No trench/drilling charge or automatic Item Costing posti
 Testing, migrations, catalogue restructuring, foundation overlap deductions and
 Item Costing integration remain on HOLD. No tests, compilation checks, browser
 verification, migrations or production data operations were executed.
+
+
+## BOQ editable report rates and available-width layout (12 December 2026)
+
+Supersedes repetitive missing-rate warnings in the Foundation to Slab report.
+Retain the two-field Additional Measurements workflow and all existing measurement
+formulas. The report expands the BOQ shell to its available width and reduces
+nested measurement/costing padding only while the report is visible; other capture
+and register views retain their layout. Keep the five Description | Unit | Quantity
+| Rate | Total columns, inline numeric rate editing, material subtotals, Grand Total,
+Save and Close, and a collapsible measurement breakdown. Use one concise estimating
+disclaimer; incomplete saved measurements still show Measurement Required.
+
+Rate precedence is saved contractor override, selected/unambiguous compatible-unit
+Unified Price List material rate, then an explicitly labelled Provisional estimate:
+Concrete R1,800/m3, Foundation brickwork R2,500/m3, BRC mesh Ref. 193 R65/m2, and
+Reinforcement steel R22/kg. The mesh provisional rate applies only to Ref. 193;
+another saved mesh specification requires its applicable price-list/override rate.
+Ambiguous price-list matches are never chosen arbitrarily. Do not overwrite saved
+specifications, selected sources or explicit zero rates. Label each rate Unified
+Price List, Contractor override or Provisional estimate without repeating warnings.
+
+Return raw unrounded quantity/rate strings alongside formatted values. Live totals
+use exact decimal mantissas/scales with integer arithmetic, never binary floating
+point or rounded quantity cells. Round half-up only for two-decimal display; retain
+the raw rate while editing and saving, including existing higher-precision rates.
+Keep missing quantities incomplete rather than adding a misleading partial total.
+
+Save only edited report rates in existing foundation_capture.report_inputs.rates
+JSON on the owned Block/Level capture. Preserve source keys and unrelated JSON;
+never update the Unified Price List, measurement dimensions, BOQ cost items or
+financial totals. Validate nonnegative finite rates, existing bounds/precision,
+server-derived material keys, CSRF, ownership, project locking and capture/source
+revisions. Retain edits/errors on failed Save; report uncertain outcomes truthfully
+and require reopening before retry. Close returns to refreshed measurement register.
+
+Testing, migrations, catalogue restructuring, foundation overlap deductions and
+Item Costing integration remain on HOLD. No tests, compilation checks, browser
+verification, migrations or production data operations were executed.

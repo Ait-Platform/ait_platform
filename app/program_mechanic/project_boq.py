@@ -237,6 +237,33 @@ def load_shop_activity_catalogue(user_id: int, shop_id: Optional[int], session=N
     shop = MechShop.query.filter_by(id=int(shop_id), user_id=int(user_id)).first()
     if not shop:
         raise LookupError("Shop not found.")
+    if complete_components:
+        from .project_boq_catalog import COMPONENT_CATEGORIES, component_catalogue_category
+        from .boq_activity_codes import COMPONENT_PREFIXES
+        prefix_categories = {prefix: category for category, prefix in COMPONENT_PREFIXES.items()}
+        prefix_categories.update(BM='beam', RET='retaining_wall', ROOF='roofing')
+        component_groups = {key: dict(category=key, label=label, items=[], units=list(UNITS))
+                            for key, label in COMPONENT_CATEGORIES}
+        rows = (session or db.session).execute(text("""
+            SELECT id,trade,code,description,unit,unit_id,combined_rate,material_rate,labour_rate
+              FROM protrade_boq_items
+             WHERE user_id=:uid AND shop_id=:sid AND activity_code IS NULL
+             ORDER BY id
+        """), dict(uid=int(user_id), sid=int(shop_id))).mappings().all()
+        for item in rows:
+            # Permanent component prefixes resolve rows retained under legacy broad trades.
+            category = prefix_categories.get(item['code'].split('-', 1)[0]) or component_catalogue_category('', item['trade'])
+            if category not in component_groups:
+                continue  # Unclassified legacy definitions require explicit mapping, not a guessed component.
+            group = component_groups[category]
+            group['items'].append(dict(code=item['code'], name=item['description'], unit=item['unit'],
+                source_key='boq:'+str(item['id']), category=category, parent_activity_code=None, unit_id=item['unit_id'],
+                rate_mode='combined' if item['combined_rate'] is not None else 'split',
+                combined_rate=str(item['combined_rate']) if item['combined_rate'] is not None else None,
+                material_rate=str(item['material_rate']) if item['material_rate'] is not None else None,
+                labour_rate=str(item['labour_rate']) if item['labour_rate'] is not None else None))
+            if item['unit'] not in group['units']: group['units'].append(item['unit'])
+        return list(component_groups.values())
     items, categories = quotation_catalogue(int(user_id), shop, ProTradeBoqItem,
                                            MechShop, MechCatalogPart, selected_price_list(shop))
     groups = []
@@ -254,39 +281,6 @@ def load_shop_activity_catalogue(user_id: int, shop_id: Optional[int], session=N
                 combined_rate=str(item.combined_rate) if item.combined_rate is not None else None))
         groups.append(dict(category=category["key"], label=category["label"], items=entries,
                            units=list(dict.fromkeys(list(UNITS) + [i["unit"] for i in entries]))))
-    if complete_components:
-        # Activity selection needs every checklist definition, including unsaved components.
-        # Keep this separate from the unchanged Item Costing rate-option catalogue.
-        from .project_boq_catalog import full_activity_catalogue_grouped
-        indexed = {group['category']: group for group in groups}
-        for checklist in full_activity_catalogue_grouped():
-            category = checklist['category']
-            group = indexed.get(category)
-            if group is None:
-                group = dict(category=category, label=checklist['label'], items=[], units=list(UNITS))
-                groups.append(group)
-                indexed[category] = group
-            saved = ProTradeBoqItem.query.filter_by(user_id=int(user_id), shop_id=int(shop_id), trade=category, activity_code=None).order_by(ProTradeBoqItem.id).all()
-            existing_sources = {entry['source_key'] for entry in group['items']}
-            for item in saved:
-                source = 'boq:' + str(item.id)
-                if source in existing_sources:
-                    continue
-                group['items'].append(dict(code=item.code, name=item.description, unit=item.unit,
-                    source_key=source, category=category, parent_activity_code=None, unit_id=item.unit_id,
-                    rate_mode=item.rate_basis, combined_rate=str(item.combined_rate) if item.combined_rate is not None else None,
-                    material_rate=str(item.material_rate) if item.material_rate is not None else None,
-                    labour_rate=str(item.labour_rate) if item.labour_rate is not None else None))
-                existing_sources.add(source)
-            known = {entry['name'].strip().casefold() for entry in group['items']}
-            for definition in checklist['items']:
-                if definition['name'].strip().casefold() in known:
-                    continue
-                group['items'].append(dict(definition, source_key='template:component:'+category+':'+definition['code'],
-                    parent_activity_code=None, unit_id=None, rate_mode='combined',
-                    combined_rate=None, material_rate=None, labour_rate=None))
-                known.add(definition['name'].strip().casefold())
-            group['units'] = list(dict.fromkeys(group['units'] + [entry['unit'] for entry in group['items']]))
     return groups
 
 

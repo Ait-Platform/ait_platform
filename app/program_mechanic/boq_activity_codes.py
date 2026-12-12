@@ -41,7 +41,8 @@ def materialise_component_activity(session,uid,shop_id,pid,cid,item):
         JOIN protrade_project_boq p ON p.id=n.project_id AND p.user_id=n.user_id
         WHERE n.id=:cid AND n.project_id=:pid AND n.user_id=:uid AND p.shop_id=:sid'''),dict(cid=cid,pid=pid,uid=uid,sid=shop_id)).mappings().first()
     if not scope:raise ValueError('Select an owned shop component.')
-    prefix=component_prefix(scope['component_category'],scope['name'])
+    from .project_boq_catalog import component_catalogue_category
+    prefix=component_prefix(component_catalogue_category(scope['name'],scope['component_category']),scope['name'])
     letter=COMPONENT_LETTERS[prefix]
     stem=prefix+'-'+letter
     if not template and re.fullmatch(re.escape(stem)+r'[0-9]{2}',item['code']):return item

@@ -59,6 +59,7 @@ from app.program_mechanic.project_boq import (
 )
 from app.program_mechanic.project_boq_catalog import (
     COMPONENT_CATEGORIES,
+    component_catalogue_category,
     PROJECT_BOQ_UNITS,
     QUANTITY_MODE_CHOICES,
 )
@@ -306,7 +307,7 @@ def register_project_boq_routes(bp) -> None:
             parent = state['nodes_by_id'].get(selected_component.get('parent_id'))
             if parent and parent['node_type']=='level':activity_measure_level=parent['id']
         activity_register = active_tab == 'activity_measure'
-        price_catalogue = load_shop_activity_catalogue(uid, selected_shop_id, session=db.session, complete_components=active_tab == "row_activity") if state and selected_shop_id else []
+        price_catalogue = load_shop_activity_catalogue(uid, selected_shop_id, session=db.session, complete_components=active_tab != "activity_cost") if state and selected_shop_id else []
         activity_totals = {}
         for costs in (state.get("cost_items_by_component", {}).values() if state else []):
             for cost in costs:
@@ -365,6 +366,14 @@ def register_project_boq_routes(bp) -> None:
 
         view_state = state
         view_component = selected_component
+        if selected_component and active_tab == 'row_activity':
+            category = component_catalogue_category(selected_component['name'], selected_component.get('component_category'))
+            view_component = dict(selected_component, component_category=category)
+            available = next((g['items'] for g in price_catalogue if g['category'] == category), [])
+            if not category:
+                flash('This Component has no recognised Unified Price List mapping. Its saved activity is retained.', 'warning')
+            elif not available:
+                flash('No activity definitions are registered for this Component in the Unified Price List. Its saved activity is retained.', 'warning')
         if scoped_activity and active_tab == "activity_cost":
             cid = selected_component["id"]
             # Keep saved source-code labels even when an earlier source is no longer selectable.
@@ -391,6 +400,7 @@ def register_project_boq_routes(bp) -> None:
             include_archived=include_archived,
             state=view_state, scoped_activity=scoped_activity,
             price_catalogue=price_catalogue, activity_total_display=activity_total_display,
+            component_catalogue_categories={c['id']: component_catalogue_category(c['name'],c.get('component_category')) for c in state['components']},
             active_tab=active_tab,
             activity_register=activity_register,activity_measure_level=activity_measure_level,
             **(footprint_context(db.session,state['project']['id'],uid,state,activity_measure_level,request.args.get('geometry_id'),activity_id=activity_id) if activity_register and activity_measure_level else {}),
@@ -896,7 +906,8 @@ def register_project_boq_routes(bp) -> None:
         saved_id = request.form.get('activity_id', '') if modal else ''
         if saved_id and not saved_id.isdigit():abort(400)
         if modal:
-            owned_category=db.session.execute(text('SELECT component_category FROM protrade_project_node WHERE id=:cid AND project_id=:pid AND user_id=:uid'),dict(cid=component_id,pid=project_id,uid=uid)).scalar()
+            owned_component=db.session.execute(text('SELECT name,component_category FROM protrade_project_node WHERE id=:cid AND project_id=:pid AND user_id=:uid'),dict(cid=component_id,pid=project_id,uid=uid)).mappings().one()
+            owned_category=component_catalogue_category(owned_component['name'],owned_component['component_category'])
             if category != (owned_category or ''):abort(400)
             if saved_id:
                 _activity_scope(project_id,component_id,int(saved_id))

@@ -6002,3 +6002,39 @@ is read-only and creates no reservations or records. Item Costing's rate catalog
 is unchanged; no other workflow, schema or production data repair is in scope.
 Existing activity IDs, costing/source associations and measurements remain intact.
 All testing remains on HOLD; no focused checks or full regression were run.
+
+
+## BOQ Unified Price List retrieval correction (12 December 2026)
+
+The deployed 15524e77 merge was incomplete. Earthworks exists in
+COMPONENT_CATEGORIES but has no entries in ACTIVITY_CATALOGUE; the grouped checklist
+omits empty categories entirely. The older quotation adapter enumerates broad
+trade categories and misses saved component definitions under other trades. A
+saved GEN-P03 option can remain visible even when no applicable options loaded;
+it is not evidence of an Earthworks catalogue.
+
+Activity selection now reads every root activity definition directly from the owned
+shop's Unified Price List (protrade_boq_items, activity_code IS NULL), independent
+of project assignments. Map permanent component code prefixes, including legacy
+BM/RET/ROOF, then recognised component trade keys. Resolve component metadata with
+canonical keys and exact display-name aliases, including Earthworks (an exact
+standard name takes precedence over stale generic metadata); unknown
+metadata must not silently become General Works. Use the same retrieval and
+mapping for the Register reference, Activity modal and Save validation. Preserve
+source keys, IDs, component-code allocation and costing associations. Costing's
+existing rate reader and the modal layout are unchanged.
+
+Do not manufacture checklist alternatives when the Unified Price List has no
+applicable definitions. Empty/unmapped selected Components report a warning while
+retaining the saved activity. Unclassified broad-trade definitions without a
+recognised component code need explicit mapping; do not infer it from descriptions.
+Earthworks' fallback checklist definitions are confirmed missing in repository
+source. Actual production definition counts and component metadata remain
+unverified: read-only local inspection found the local table lacks activity_code
+(UndefinedColumn, SQLSTATE 42703); local schema changes were not attempted. No
+production connection or catalogue data repair was performed. No schema changes.
+All automated testing remains on HOLD; live verification is still pending.
+
+The existing component-code allocator uses the same resolved mapping when saving;
+otherwise old generic metadata could turn an Earthworks selection into a General
+Works code. Its pending repair source hash was refreshed; no repair was executed.

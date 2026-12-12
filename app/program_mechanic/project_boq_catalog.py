@@ -209,3 +209,16 @@ def full_activity_catalogue_grouped() -> List[Dict[str, object]]:
         if items:
             groups.append({"category": cat_key, "label": cat_label, "items": items})
     return groups
+
+
+def component_catalogue_category(name, category=None):
+    """Resolve explicit component keys or exact display names; never guess General Works."""
+    import re
+    normal = lambda value: re.sub(r'[^a-z0-9]+', ' ', (value or '').casefold()).strip()
+    aliases = {normal(key): key for key, label in COMPONENT_CATEGORIES}
+    aliases.update({normal(label): key for key, label in COMPONENT_CATEGORIES})
+    aliases.update({'foundation': 'foundation', 'foundations': 'foundation', 'footings': 'foundation',
+        'columns': 'column', 'beams': 'beam', 'floor slabs': 'slab', 'floor slab': 'slab',
+        'retaining walls': 'retaining_wall', 'general works': 'general', 'roofing': 'roofing'})
+    # Exact standard names also recover older components saved with a generic category.
+    return aliases.get(normal(name)) or aliases.get(normal(category))

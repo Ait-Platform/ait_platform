@@ -254,7 +254,7 @@
     function resetCapture() {
       editing=null;manualMeasurementChoice=false;autoMeasurement=false;measureSignature='';clearPayload();capture.reset();capture.action=addAction;
       capture.querySelectorAll('input[type=number]').forEach(el=>{rawNumbers.delete(el);formatNumber(el);});
-      field('editing_item_id').value='';priceSelect.value='';submit.textContent='+ Add Item';cancel.hidden=true;advanced.open=false;
+      field('editing_item_id').value='';priceSelect.value='';submit.textContent='Save';cancel.hidden=true;advanced.open=false;
       closeChoices();updateCapture();
     }
     document.querySelectorAll('[data-edit-item]').forEach(button=>button.addEventListener('click',()=>{

@@ -5889,3 +5889,27 @@ covered complete data repair, idempotency, collision/ambiguity rollback and
 unrelated Alembic heads. The exact 10,234 x 600 x 250 mm segment displays 1.54 m3.
 Python compilation and git diff --check passed. No production operation, permanent
 schema change or full regression was performed.
+
+
+## ProTrade BOQ unit capture and name editing ? 12 December 2026
+
+This instruction supersedes the earlier contextual name-click workspaces. Block,
+Level and Component names open the existing modal for name-only editing with
+Save and Cancel. Do not submit category, geometry, dimensions, footprint or
+activity edits from that modal. Creation retains its existing component choices.
+
+The Register shows clickable activity codes without descriptions, retains the
+reference modal infrastructure, and places Cost in its own action column. Activity
+codes open the compact vertical unit costing form. Keep scoped measurement capture
+inside that activity workflow, including access to existing segment infrastructure.
+Hours, Days, Each, Loads, kg and t use quantity times rate; Sum uses a lump sum;
+m, m? and m? allow direct quantity or the optional dimensional calculator. Reuse
+Unified Price List defaults with editable rates and automatic totals. Preserve
+advanced saved calculation modes, source bindings, precision and shop ownership.
+Save returns to the Register with recalculated totals; Close restores the Register.
+Main Register Back returns to the ProTrade Dashboard.
+
+No schema changes, migrations or production database operations. All testing is
+on HOLD by the latest user instruction; no focused checks or full regression
+were executed for this change. Existing records and measurement infrastructure
+are retained. Browser layout and live workflow verification remain pending.

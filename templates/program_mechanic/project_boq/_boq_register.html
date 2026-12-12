@@ -1,12 +1,9 @@
 {% macro node_button(label, kind, node=none, parent=0) -%}
-{% if node %}<a class="text-blue-800 underline font-semibold" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='footprint' if kind=='level' else 'geometry',measurement_node_id=node.id) }}">{{ label }}</a>{% endif %}
-{% if not node %}
 <button type="button" class="text-blue-800 underline text-left" onclick="openBoqNodeModal(this)"
  data-kind="{{ kind }}" data-parent="{{ parent }}" data-name="{{ node.name if node else '' }}"
  data-category="{{ node.component_category or '' if node else '' }}" data-edit="{{ '1' if node else '0' }}"
  data-url="{{ url_for('mechanic_bp.project_boq_node_update', project_id=state.project.id, node_id=node.id) if node else url_for('mechanic_bp.project_boq_node_add', project_id=state.project.id) }}"
- {% if node %}aria-label="Edit {{ kind|title }} {{ label }}"{% endif %}>{{ 'Edit' if node else label }}</button>
-{% endif %}
+ {% if node %}aria-label="Edit {{ kind|title }} {{ label }}"{% endif %}>{{ label }}</button>
 {%- endmacro %}
 <section id="boq-permanent-register" class="rounded-xl border border-slate-200 bg-white boq-register-wrap">
   <label class="block p-3 text-sm font-semibold">Show Block
@@ -15,7 +12,7 @@
     <option value="{{ row.block_id or 0 }}">{{ row.block or 'Unassigned' }}</option>{% set blocks.seen = blocks.seen + [row.block_id] %}{% endif %}{% endfor %}</select>
   </label>
   <table id="boq-register-table" class="w-full text-left text-sm text-slate-900">
-    <thead class="bg-slate-100"><tr><th class="p-3">Block</th><th class="p-3">Level</th><th class="p-3">Component</th><th class="p-3">Activities</th><th class="p-3">Action</th><th class="p-3 text-right">Total</th></tr></thead>
+    <thead class="bg-slate-100"><tr><th class="p-3">Block</th><th class="p-3">Level</th><th class="p-3">Component</th><th class="p-3">Activities</th><th class="p-3">Action</th><th class="p-3">Cost</th><th class="p-3 text-right">Total</th></tr></thead>
     <tbody>
     {% set grouping = namespace(block=none) %}
     {% for row in register_rows %}
@@ -26,27 +23,28 @@
         <td class="p-3">{% if loop.first and row.level_id %}{{ node_button(row.level, 'level', state.nodes_by_id[row.level_id]) }}{% endif %}</td>
         <td class="p-3">{{ node_button(component.name, 'component', component, row.parent_id) }}</td>
         <td class="p-3">{% for activity in state.activities_by_component.get(component.id, []) %}
-          <div class="boq-activity-line" data-activity-id="{{ activity.id }}"><a class="text-blue-800 underline font-semibold" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_measure',component_id=component.id,activity_id=activity.id) }}">{{ activity.activity_code }}</a></div>
+          <div class="boq-activity-line" data-activity-id="{{ activity.id }}"><a class="text-blue-800 underline font-semibold" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',component_id=component.id,activity_id=activity.id) }}">{{ activity.activity_code }}</a></div>
         {% endfor %}</td>
+        <td class="p-3"><div class="boq-row-actions"><a class="rounded border border-amber-300 bg-amber-50" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='row_activity',parent_id=row.parent_id,component_id=component.id) }}">Activity</a></div></td>
         <td class="p-3">{% for activity in state.activities_by_component.get(component.id, []) %}
-          <div class="boq-activity-line boq-row-actions" data-action-activity="{{ activity.id }}"><a class="rounded border border-amber-300 bg-amber-50" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='row_activity',parent_id=row.parent_id,component_id=component.id) }}">Activity</a><a class="rounded border border-slate-300 bg-white" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',parent_id=row.parent_id,component_id=component.id,activity_id=activity.id) }}">Cost</a></div>
-        {% else %}<div class="boq-row-actions"><a class="rounded border border-amber-300 bg-amber-50" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='row_activity',parent_id=row.parent_id,component_id=component.id) }}">Activity</a><span class="text-slate-500" aria-disabled="true">Cost</span></div>{% endfor %}</td>
+          <div class="boq-activity-line" data-action-activity="{{ activity.id }}"><a class="rounded border border-slate-300 bg-white" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',component_id=component.id,activity_id=activity.id) }}">Cost</a></div>
+        {% endfor %}</td>
         <td class="p-3 text-right font-mono">{{ state.project.currency_symbol }}{{ component.summary.total_cost_display }}</td>
       </tr>
       {% endfor %}
       <tr class="border-t border-slate-200" data-block-id="{{ row.block_id or 0 }}" data-add-parent="{{ row.parent_id }}">
         <td class="p-3">{% if not row.components and show_block %}{{ node_button(row.block, 'block', state.nodes_by_id[row.block_id]) }}{% endif %}</td>
         <td class="p-3">{% if not row.components and row.level_id %}{{ node_button(row.level, 'level', state.nodes_by_id[row.level_id]) }}{% endif %}</td>
-        <td class="p-3">{{ node_button('+ Add Component', 'component', parent=row.parent_id) }}</td><td></td><td></td><td></td>
+        <td class="p-3">{{ node_button('+ Add Component', 'component', parent=row.parent_id) }}</td><td></td><td></td><td></td><td></td>
       </tr>
       {% set grouping.block = row.block_id %}
       {% if row.block_id and (loop.last or register_rows[loop.index].block_id != row.block_id) %}
-      <tr data-block-id="{{ row.block_id }}" data-add-level="{{ row.block_id }}"><td></td><td class="p-3">{{ node_button('+ Add Level', 'level', parent=row.block_id) }}</td><td></td><td></td><td></td><td></td></tr>
+      <tr data-block-id="{{ row.block_id }}" data-add-level="{{ row.block_id }}"><td></td><td class="p-3">{{ node_button('+ Add Level', 'level', parent=row.block_id) }}</td><td></td><td></td><td></td><td></td><td></td></tr>
       {% endif %}
     {% endfor %}
-      <tr><td class="p-3">{{ node_button('+ Add Block', 'block') }}</td><td></td><td></td><td></td><td></td><td></td></tr>
+      <tr><td class="p-3">{{ node_button('+ Add Block', 'block') }}</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
     </tbody>
-    <tfoot class="border-t border-slate-300 bg-slate-50 font-bold"><tr><td colspan="4"></td><td class="p-3">Grand Total</td><td id="boq-grand-total" class="p-3 text-right font-mono">{{ state.project.currency_symbol }}{{ state.summaries.project_total_cost_display }}</td></tr></tfoot>
+    <tfoot class="border-t border-slate-300 bg-slate-50 font-bold"><tr><td colspan="5"></td><td class="p-3">Grand Total</td><td id="boq-grand-total" class="p-3 text-right font-mono">{{ state.project.currency_symbol }}{{ state.summaries.project_total_cost_display }}</td></tr></tfoot>
   </table>
 </section>
 {% include 'program_mechanic/project_boq/_node_modal.html' %}
@@ -69,7 +67,7 @@
 </script>
 
 <style>
-#boq-register-table th:nth-child(1){width:13%}#boq-register-table th:nth-child(2){width:10%}#boq-register-table th:nth-child(3){width:20%}#boq-register-table th:nth-child(4){width:14%}#boq-register-table th:nth-child(5){width:28%}#boq-register-table th:nth-child(6){width:15%}
+#boq-register-table th:nth-child(1){width:13%}#boq-register-table th:nth-child(2){width:10%}#boq-register-table th:nth-child(3){width:19%}#boq-register-table th:nth-child(4){width:14%}#boq-register-table th:nth-child(5){width:14%}#boq-register-table th:nth-child(6){width:12%}#boq-register-table th:nth-child(7){width:18%}
 .boq-activity-line{min-height:2.3rem;display:flex;align-items:center}.boq-row-actions{display:flex;align-items:center;gap:.25rem}.boq-row-actions a{white-space:nowrap}
 @media(max-width:600px){ .boq-row-actions{gap:.15rem}.boq-row-actions a{font-size:.65rem;padding:.1rem!important}}
 </style>

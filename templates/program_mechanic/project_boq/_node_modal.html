@@ -24,14 +24,14 @@ function updateBoqCustomComponent() {
   const input = document.getElementById('boq-modal-custom'); input.disabled = !custom; input.required = custom;
 }
 function openBoqNodeModal(button) {
-  const data=button.dataset, component=data.kind==='component', edit=data.edit==='1';
+  const data=button.dataset, edit=data.edit==='1', component=data.kind==='component' && !edit;
   const form=document.getElementById('boq-node-form'); form.reset(); form.action=data.url;
   document.getElementById('boq-node-modal-title').textContent=(edit?'Edit ':'Add ')+data.kind.charAt(0).toUpperCase()+data.kind.slice(1);
   const type=document.getElementById('boq-modal-type'); type.value=data.kind; type.disabled=edit;
   const parent=document.getElementById('boq-modal-parent'); parent.value=data.parent==='0'?'':data.parent; parent.disabled=edit;
-  const category=document.getElementById('boq-modal-category'); category.value=data.category||''; category.disabled=!component;
+  const category=document.getElementById('boq-modal-category'); category.value=data.category||''; category.disabled=!component || edit;
   document.getElementById('boq-modal-name-label').hidden=component;
-  document.getElementById('boq-modal-name-caption').textContent=data.kind==='block'?'Block Name':'Level Name';
+  document.getElementById('boq-modal-name-caption').textContent=data.kind.charAt(0).toUpperCase()+data.kind.slice(1)+' Name';
   const name=document.getElementById('boq-modal-name'); name.disabled=component; name.required=!component; name.value=data.name||'';
   if(data.kind==='level')name.setAttribute('list','boq-level-names');else name.removeAttribute('list');
   document.getElementById('boq-modal-choice-label').hidden=!component;

@@ -1101,7 +1101,7 @@ def register_project_boq_routes(bp) -> None:
         )
         db.session.commit()
         flash("Costing schedule saved and consolidated totals updated.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="activity_cost" if editing_id else "boq_register" if scope_id else "costing", component_id=component_id, activity_id=scope_id if editing_id else None if scope_id else scope_id))
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register" if scope_id else "costing", component_id=component_id, activity_id=scope_id if editing_id else None if scope_id else scope_id))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/costing/items/add", methods=["POST"], endpoint="project_boq_cost_item_add")
     @login_required
@@ -1187,7 +1187,7 @@ def register_project_boq_routes(bp) -> None:
         db.session.execute(text("UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid"),dict(pid=project_id,uid=uid))
         db.session.commit()
         flash("Costing item added. Activity and BOQ totals updated.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=project.get("shop_id"),tab="activity_cost",component_id=cid,activity_id=aid))
+        return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=project.get("shop_id"),tab="boq_register"))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/costing/direct-add", methods=["POST"], endpoint="project_boq_costing_direct_add")
     @login_required

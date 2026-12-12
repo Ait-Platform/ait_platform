@@ -18,10 +18,10 @@
   #pboq-costing-table [data-cost-card] {grid-template-columns:minmax(0,1fr)}
   #pboq-costing-table [data-cost-field] {grid-column:1}
 }
-#boq-add-item-form {max-width:48rem;margin:auto;min-width:0;box-sizing:border-box}
+#boq-add-item-form {max-width:32rem;margin:auto;min-width:0;box-sizing:border-box}
 #boq-add-item-form input:not([type=checkbox]),#boq-add-item-form select {width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:.4rem;border:1px solid #94a3b8;border-radius:.3rem}
 #boq-add-price {margin:.4rem 0}
-.boq-item-inputs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.boq-item-inputs {display:grid;grid-template-columns:minmax(0,1fr);gap:.5rem}
 #boq-add-item-form [hidden] {display:none!important}
 #boq-captured-items {width:100%;table-layout:fixed;border-collapse:collapse;overflow-wrap:anywhere}
 #boq-captured-items th,#boq-captured-items td {padding:.4rem;text-align:right;border-bottom:1px solid #cbd5e1}
@@ -41,3 +41,11 @@
 #boq-description-choices li {padding:.4rem;overflow-wrap:anywhere}
 #boq-description-choices [role=option] {cursor:pointer}
 #boq-description-choices [role=option]:hover,#boq-description-choices [aria-selected=true] {background:#dbeafe;color:#1e3a8a}
+
+#workspace-activity-cost > *,#boq-add-item-form > * {min-width:0;max-width:100%;overflow-wrap:anywhere}
+#boq-captured-items {display:block}
+#boq-captured-items thead {display:none}
+#boq-captured-items tbody,#boq-captured-items tfoot {display:block}
+#boq-captured-items tr {display:block;border-bottom:1px solid #cbd5e1;padding:.5rem 0}
+#boq-captured-items td {display:block;width:100%!important;box-sizing:border-box;text-align:left;border:0}
+#boq-captured-items td[data-label]::before {content:attr(data-label) ': ';font-weight:600}

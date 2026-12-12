@@ -10,12 +10,12 @@
     <div class="boq-description-picker">
       <label for="boq-description-input">Description</label>
       <div class="boq-description-control">
-        <input id="boq-description-input" name="description" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="boq-description-choices" maxlength="255" required autocomplete="off" placeholder="Search or enter a new description">
+        <input id="boq-description-input" name="description" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="boq-description-choices" maxlength="255" required autofocus autocomplete="off" placeholder="Search or enter a new description">
         <button type="button" data-description-toggle aria-label="Show descriptions" aria-haspopup="listbox" aria-expanded="false" aria-controls="boq-description-choices">&#9662;</button>
       </div>
       <ul id="boq-description-choices" role="listbox" aria-label="Descriptions" hidden></ul>
     </div>
-    <label>Unit<select name="unit" required>{% for u in units %}<option value="{{ u }}" data-unit-id="{{ unit_identifiers.get(u, '') }}">{{ u }}</option>{% endfor %}</select></label>
+    <label>Unit<select name="unit" required>{% for u in units %}<option value="{{ u }}" {% if u == scoped_activity.unit %}selected{% endif %} data-unit-id="{{ unit_identifiers.get(u, '') }}">{{ u }}</option>{% endfor %}</select></label>
     <label data-add-quantity>Quantity<input name="quantity" type="number" min="0" step="any" value="1.00" required></label>
     <label data-add-rate>Rate<input name="rate" type="number" min="0" step="any" required></label>
   </div>
@@ -27,7 +27,7 @@
       <label>Basis<select name="geometry_basis"><option value="gross">Gross</option><option value="net">Net</option></select></label>
     </div><p data-geometry-warning class="text-sm text-amber-900"></p>
     {% set parent_node=state.nodes_by_id.get(selected_component.parent_id) %}
-    <a class="underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='footprint' if parent_node and parent_node.node_type=='level' else 'geometry',measurement_node_id=parent_node.id if parent_node and parent_node.node_type=='level' else selected_component.id,component_id=selected_component.id,activity_id=scoped_activity.id) }}">Capture measurements</a>
+    <a class="underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_measure',component_id=selected_component.id,activity_id=scoped_activity.id) }}">Capture measurements</a>
   </details>
   <script id="boq-geometry-options" type="application/json">{{ geometry_options|tojson }}</script>
   {% endif %}
@@ -49,5 +49,5 @@
       <label data-edit-material>Material Group<input name="material_spec" maxlength="160"></label>
     </div>
   </details>
-  <div class="flex items-center justify-between gap-3 mt-3"><div><button type="submit" data-capture-submit class="rounded-lg bg-slate-800 px-4 py-2 text-white">+ Add Item</button> <button type="button" data-cancel-edit hidden class="rounded-lg border px-4 py-2">Cancel</button></div><span>Total: <output id="boq-add-total" aria-live="polite">?</output></span></div>
+  <div class="flex items-center justify-between gap-3 mt-3"><div><button type="submit" data-capture-submit class="rounded-lg bg-slate-800 px-4 py-2 text-white">Save</button> <button type="button" data-cancel-edit hidden class="rounded-lg border px-4 py-2">Cancel</button></div><span>Total: <output id="boq-add-total" aria-live="polite">?</output></span></div>
 </form>

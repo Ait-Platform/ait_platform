@@ -3,7 +3,6 @@
     <h2 class="text-lg font-bold text-slate-900">Item Costing</h2>
     <a href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='boq_register') }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold text-sm">Close</a>
   </div>
-  {% if scoped_activity %}<button type="button" class="text-blue-800 underline text-sm" onclick="openBoqActivityReference(this)" data-category="{{ scoped_activity.category }}" data-code="{{ scoped_activity.activity_code }}" data-name="{{ scoped_activity.activity_name }}" data-unit="{{ scoped_activity.unit }}">Activity reference</button>{% endif %}
   {% if scoped_activity %}<p id="boq-cost-activity" class="font-semibold">{{ scoped_activity.activity_code }} / {{ scoped_activity.activity_name }}</p>{% endif %}
   <p class="text-sm text-slate-700">{{ row_context.block or state.project.name }}{% if row_context.level %} / {{ row_context.level }}{% endif %}{% if selected_component %} / {{ selected_component.name }}{% endif %}</p>
   {% if selected_component %}
@@ -17,4 +16,3 @@
   {% endif %}
 </section>
 
-{% include 'program_mechanic/project_boq/_activity_reference.html' %}

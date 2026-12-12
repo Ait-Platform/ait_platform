@@ -5962,3 +5962,24 @@ Register Back returns to the ProTrade Dashboard. Cancel/Escape in the activity
 modal restores the Register. Preserve register context and existing infrastructure.
 No schema changes or production repairs. All testing remains on HOLD; no focused
 checks, browser checks or full regression were run for these changes.
+
+
+## BOQ Register activity-code selection (12 December 2026)
+
+Supersedes activity-code navigation to measurement/quantity pages. Move the existing
+Activity Reference exclusively to clickable activity codes in the BOQ Register.
+The modal lists codes and descriptions from the selected Component's catalogue,
+retains/highlights its saved activity, and permits selection with Save and Cancel.
+Reuse the owned component activity-update route and permanent code allocator;
+update the saved activity in place without recreating records, measurements or
+costing/source associations. Reject duplicate targets and foreign shop context.
+
+Remove the separate non-geometric quantity page and quantity-only save branch.
+Old non-geometric measurement links return to the Register. Cost continues to open
+the selected activity's Item Costing workspace. Preserve scoped metric measurement
+routes and their infrastructure for the existing contextual costing integration.
+Item Costing no longer contains Activity Reference. Existing Activity dropdown
+behaviour and Register/Close/Back navigation otherwise remain unchanged.
+
+No schema changes or production repairs. All testing remains on HOLD; no focused
+checks, browser verification or full regression were run for this change.

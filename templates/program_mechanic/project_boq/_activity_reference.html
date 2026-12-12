@@ -1,16 +1,34 @@
 <dialog id="boq-activity-reference" aria-labelledby="boq-reference-title" class="w-[94%] max-w-3xl rounded-xl border border-slate-300 p-5 shadow-xl backdrop:bg-slate-900/50">
-  <div class="flex items-center justify-between gap-3 mb-4"><h2 id="boq-reference-title" class="font-bold text-lg"></h2><button type="button" class="rounded border border-slate-300 px-3 py-1" onclick="document.getElementById('boq-activity-reference').close()">Close</button></div>
-  <div class="max-h-[65vh] overflow-auto"><table class="w-full text-left text-sm"><thead><tr><th class="p-2">Code</th><th class="p-2">Activity</th></tr></thead><tbody id="boq-reference-rows"></tbody></table></div>
+  <form id="boq-reference-form" method="POST">
+    <div class="flex items-center justify-between gap-3 mb-4"><h2 id="boq-reference-title" class="font-bold text-lg"></h2><button type="button" class="rounded border border-slate-300 px-3 py-1" onclick="document.getElementById('boq-activity-reference').close()">Close</button></div>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="component_modal" value="1">
+    <input type="hidden" name="activity_id">
+    <input type="hidden" name="price_category">
+    <div class="max-h-[65vh] overflow-auto"><table class="w-full text-left text-sm"><thead><tr><th class="p-2">Select</th><th class="p-2">Code</th><th class="p-2">Activity</th></tr></thead><tbody id="boq-reference-rows"></tbody></table></div>
+    <div class="mt-4 flex justify-end gap-2"><button type="submit" class="rounded bg-slate-800 px-4 py-2 text-white">Save</button><button type="button" class="rounded border border-slate-300 px-4 py-2" onclick="document.getElementById('boq-activity-reference').close()">Cancel</button></div>
+  </form>
 </dialog>
 <script id="boq-reference-data" type="application/json">{{ price_catalogue | tojson }}</script>
 <script>
 function openBoqActivityReference(button) {
  const groups=JSON.parse(document.getElementById('boq-reference-data').textContent),data=button.dataset;
  const group=groups.find(g=>g.category===data.category),items=group?[...group.items]:[];
- if(!items.some(item=>item.code===data.code))items.push({code:data.code,name:data.name+' (saved BOQ activity)',unit:data.unit});
- document.getElementById('boq-reference-title').textContent=group?group.label:data.category+' - saved activity';
+ const form=document.getElementById('boq-reference-form');form.action=data.url;
+ form.elements.activity_id.value=data.activityId;form.elements.price_category.value=data.category;
+ if(!items.some(item=>item.code===data.code))items.push({code:data.code,name:data.name,unit:data.unit});
+ document.getElementById('boq-reference-title').textContent=data.componentName+' - Activity Reference';
  const body=document.getElementById('boq-reference-rows');body.replaceChildren();
- for(const item of items.filter((item,i,all)=>all.findIndex(other=>other.code===item.code)===i).sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'}))){const row=document.createElement('tr');for(const value of [item.code,item.name]){const cell=document.createElement('td');cell.className='p-2 border-t border-slate-200';cell.textContent=value;row.appendChild(cell);}if(item.code===data.code){row.className='bg-amber-100 font-bold';row.setAttribute('aria-selected','true');}body.appendChild(row);}
- document.getElementById('boq-activity-reference').showModal();body.querySelector('[aria-selected=true]').scrollIntoView({block:'nearest'});
+ for(const item of items.filter((item,i,all)=>all.findIndex(other=>other.code===item.code)===i).sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'}))){
+   const row=document.createElement('tr'),select=document.createElement('td'),radio=document.createElement('input');
+   radio.type='radio';radio.name='activity_code[]';radio.required=true;
+   radio.value=item.code===data.code?'__saved__':item.code;radio.checked=item.code===data.code;
+   radio.setAttribute('aria-label',item.code+' '+item.name);select.className='p-2 border-t border-slate-200';select.append(radio);row.append(select);
+   for(const value of [item.code,item.name]){const cell=document.createElement('td');cell.className='p-2 border-t border-slate-200';cell.textContent=value;row.append(cell);}
+   if(radio.checked){row.className='bg-amber-100 font-bold';row.dataset.saved='true';}
+   row.addEventListener('click',()=>{radio.checked=true;radio.focus();});body.append(row);
+ }
+ document.getElementById('boq-activity-reference').showModal();
+ const saved=body.querySelector('[data-saved]');saved?.scrollIntoView({block:'nearest'});saved?.querySelector('input').focus();
 }
 </script>

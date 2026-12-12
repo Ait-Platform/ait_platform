@@ -23,7 +23,7 @@
         <td class="p-3">{% if loop.first and row.level_id %}{{ node_button(row.level, 'level', state.nodes_by_id[row.level_id]) }}{% endif %}</td>
         <td class="p-3">{{ node_button(component.name, 'component', component, row.parent_id) }}</td>
         <td class="p-3">{% for activity in state.activities_by_component.get(component.id, []) %}
-          <div class="boq-activity-line" data-activity-id="{{ activity.id }}"><a class="text-blue-800 underline font-semibold" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_measure',component_id=component.id,activity_id=activity.id) }}">{{ activity.activity_code }}</a></div>
+          <div class="boq-activity-line" data-activity-id="{{ activity.id }}"><button type="button" class="text-blue-800 underline font-semibold" onclick="openBoqActivityReference(this)" data-category="{{ component.component_category or '' }}" data-component-name="{{ component.name }}" data-code="{{ activity.activity_code }}" data-name="{{ activity.activity_name }}" data-unit="{{ activity.unit }}" data-activity-id="{{ activity.id }}" data-url="{{ url_for('mechanic_bp.project_boq_activities_add',project_id=state.project.id,component_id=component.id) }}">{{ activity.activity_code }}</button></div>
         {% endfor %}</td>
         <td class="p-3">{% for activity in state.activities_by_component.get(component.id, []) %}<div class="boq-activity-line"><a class="rounded border border-amber-300 bg-amber-50" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='row_activity',component_id=component.id,activity_id=activity.id) }}">Activity</a></div>{% else %}<a class="rounded border border-amber-300 bg-amber-50" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='row_activity',component_id=component.id) }}">Activity</a>{% endfor %}</td>
         <td class="p-3">{% for activity in state.activities_by_component.get(component.id, []) %}
@@ -61,7 +61,7 @@
  const filter=()=>document.querySelectorAll('#boq-register-table tbody tr[data-block-id]').forEach(row=>{row.hidden=Boolean(select.value && row.dataset.blockId!==select.value)});
  const align=()=>document.querySelectorAll('#boq-register-table tr[data-component-id]').forEach(row=>{if(row.hidden)return;row.querySelectorAll('[data-activity-id]').forEach(code=>{const actions=row.querySelector('[data-action-activity="'+code.dataset.activityId+'"]');if(!actions)return;code.style.minHeight='';actions.style.minHeight='';const height=Math.max(code.scrollHeight,actions.scrollHeight,37)+'px';code.style.minHeight=height;actions.style.minHeight=height;});});
  filter();requestAnimationFrame(align);select.addEventListener('change',()=>{filter();requestAnimationFrame(align)});window.addEventListener('resize',align);
- document.addEventListener('click',event=>{if(event.target.closest('a')){try{sessionStorage.setItem(key,JSON.stringify({block:select.value,scroll:window.scrollY}))}catch(e){}}});
+ document.addEventListener('click',event=>{if(event.target.closest('a,button[onclick]')){try{sessionStorage.setItem(key,JSON.stringify({block:select.value,scroll:window.scrollY}))}catch(e){}}});
  if(Number.isFinite(context.scroll))requestAnimationFrame(()=>window.scrollTo(0,context.scroll));
 })();
 </script>

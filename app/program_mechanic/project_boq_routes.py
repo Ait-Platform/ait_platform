@@ -301,6 +301,8 @@ def register_project_boq_routes(bp) -> None:
         activity_measure_level = None
         if active_tab == "activity_measure":
             if scoped_activity is None or selected_component is None:abort(404)
+            if scoped_activity['unit'] not in ('m','m\u00b2','m\u00b3'):
+                return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=selected_shop_id,tab='boq_register'))
             parent = state['nodes_by_id'].get(selected_component.get('parent_id'))
             if parent and parent['node_type']=='level':activity_measure_level=parent['id']
         activity_register = active_tab == 'activity_measure'
@@ -989,22 +991,7 @@ def register_project_boq_routes(bp) -> None:
             project = _owned_project(project_id,uid)
             db.session.execute(text("SELECT id FROM mech_shops WHERE id=:sid AND user_id=:uid FOR UPDATE"),dict(sid=project.get("shop_id"),uid=uid))
         if request.form.get('quantity_only') == '1':
-            if scope_id is None:abort(400)
-            db.session.execute(text('SELECT id FROM protrade_project_cost_item WHERE project_id=:pid AND component_id=:cid AND activity_id=:aid AND user_id=:uid ORDER BY id FOR UPDATE'),dict(pid=project_id,cid=component_id,aid=scope_id,uid=uid)).all()
-            current=compute_project_state(project_id,uid,session=db.session)
-            rows={str(c['id']):c for c in current['cost_items_by_component'].get(component_id,[]) if c['activity_id']==scope_id}
-            submitted=request.form.getlist('cost_item_id[]')
-            if not submitted or len(set(submitted))!=len(submitted):abort(400)
-            for raw_id in submitted:
-                row=rows.get(raw_id)
-                if not row or row['quantity_mode']!='manual' or row.get('geometry_id') or row['unit'] in ('m','m\u00b2','m\u00b3'):abort(409,description='Use the saved measurement calculation for this item.')
-                quantity=parse_decimal(request.form.get('quantity_'+raw_id))
-                if quantity is None:abort(400,description='Enter a valid non-negative quantity.')
-                if row['unit'].lower()=='sum':quantity=Decimal('1')
-                db.session.execute(text('UPDATE protrade_project_cost_item SET manual_quantity=:qty,updated_at=CURRENT_TIMESTAMP WHERE id=:iid AND project_id=:pid AND component_id=:cid AND activity_id=:aid AND user_id=:uid'),dict(qty=quantity,iid=int(raw_id),pid=project_id,cid=component_id,aid=scope_id,uid=uid))
-            db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),dict(pid=project_id,uid=uid))
-            db.session.commit()
-            return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project.get('shop_id'),tab='boq_register'))
+            abort(409,description='This quantity page has been removed. Reopen the BOQ Register.')
         valid_meas_ids = {
             int(r[0])
             for r in db.session.execute(

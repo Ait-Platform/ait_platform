@@ -1,0 +1,64 @@
+<section id="boq-foundation-workspace" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+  <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold">Shared Foundation Measurements</h2><a class="rounded border border-slate-300 bg-white px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='boq_register') }}">Close</a></div>
+  <form id="foundation-scope" method="GET" action="{{ url_for('mechanic_bp.project_boq_hub') }}" class="flex flex-wrap items-end gap-3">
+    <input type="hidden" name="project_id" value="{{ pid }}"><input type="hidden" name="shop_id" value="{{ selected_shop_id or '' }}"><input type="hidden" name="tab" value="foundation_measurements">
+    <label>Block<select name="block_id" id="foundation-block">{% for block in foundation_blocks %}<option value="{{ block.id }}" {% if foundation_block and foundation_block.id==block.id %}selected{% endif %}>{{ block.name }}</option>{% endfor %}</select></label>
+    <label>Level<select name="measurement_node_id" id="foundation-level">{% for level in foundation_levels %}<option value="{{ level.id }}" {% if foundation_level and foundation_level.id==level.id %}selected{% endif %}>{{ level.name }}</option>{% endfor %}</select></label>
+    <button class="rounded border border-slate-300 bg-white px-4 py-2">Open</button>
+  </form>
+  {% if not foundation_ready %}<p class="rounded border border-amber-300 bg-amber-50 p-3">Migration 027 measurement storage is unavailable. No migration has been run.</p>
+  {% elif not foundation_level or not foundation_block %}<p>Add the required Block and Level through Project Setup before capturing measurements.</p>
+  {% else %}
+  <p class="text-sm text-slate-700">{{ foundation_block.name }} / {{ foundation_level.name }}. All dimensions and signed levels use the selected measurement unit and the same datum.</p>
+  <div id="foundation-register">
+    <div class="flex justify-end mb-3">{% if not foundation_records %}<button type="button" id="foundation-add" class="rounded bg-slate-800 px-4 py-2 text-white">Capture Measurements</button>{% endif %}</div>
+    <table class="w-full text-sm"><thead><tr><th>Footprint</th><th>Unit</th><th>FFL</th><th>Slab top</th><th>Slab thickness</th><th>Sides</th><th>Edit</th></tr></thead><tbody>
+    {% for record in foundation_records %}{% set capture=record.data.foundation_capture %}<tr><td>{{ capture.footprint }}</td><td>{{ capture.unit }}</td><td>{{ capture.ffl }}</td><td>{{ capture.slab_top }}</td><td>{{ capture.slab_thickness }}</td><td>{{ capture.sides|length }}</td><td><button type="button" data-foundation-edit="{{ record.id }}" class="text-blue-800 underline">Edit</button></td></tr>
+    {% else %}<tr><td colspan="7">No shared foundation measurements captured for this Level.</td></tr>{% endfor %}
+    </tbody></table>
+    {% for record in foundation_records %}{% set capture=record.data.foundation_capture %}
+    <details class="mt-3"><summary>Saved sides and footing groups &mdash; {{ capture.footprint }}</summary>
+      <table class="w-full text-sm"><thead><tr><th>Side</th><th>Length</th><th>Width</th><th>Thickness</th><th>Start bottom</th><th>End bottom</th><th>Steps</th></tr></thead><tbody>
+      {% for side in capture.sides %}<tr><td>{{ side.reference }}</td><td>{{ side.length }}</td><td>{{ side.width }}</td><td>{{ side.thickness }}</td><td>{% if side.continuous_start %}{{ capture.sides[loop.index0-1].end_bottom }} (continuous){% else %}{{ side.start_bottom }}{% endif %}</td><td>{{ side.end_bottom }}</td><td>{{ side.step_count }}{% if side.get('level_note') %} &mdash; {{ side.level_note }}{% endif %}{% if side.step_count %} &mdash; {{ 'Editable estimates' if side.step_mode=='estimate' else 'Actual' }}{% endif %}</td></tr>{% endfor %}
+      </tbody></table>
+      {% if capture.get('source_unavailable') %}<p class="text-amber-900">The original shared footprint is unavailable. Its reference is retained; measurements cannot be saved against another source.</p>{% endif %}
+      {% for side in capture.sides if side.steps %}<p class="text-sm mt-2">{{ side.reference }}{% if side.get('step_level_note') %} &mdash; {{ side.step_level_note }}{% endif %} &mdash; {{ 'Editable estimates' if side.step_mode=='estimate' else 'Actual steps' }}: {% for step in side.steps %}position {{ step.position }}, signed height {{ step.height }}{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endfor %}
+      {% for group in capture.columns %}<p class="text-sm mt-2">Column footing {{ group.reference }}: {{ group.count }} identical &mdash; length {{ group.length }}, width {{ group.width }}, thickness {{ group.thickness }}, bottom {{ group.bottom_level or 'not entered' }} {{ capture.unit }}</p>{% endfor %}
+      {% for group in capture.piles %}<p class="text-sm mt-2">{{ group.kind|title }} {{ group.reference }}: {{ group.count }} identical &mdash; diameter {{ group.diameter }}, depth {{ group.depth }}, cutoff {{ group.cutoff_level or 'not entered' }}, toe {{ group.toe_level or 'not entered' }} {{ capture.unit }}</p>{% endfor %}
+    </details>{% endfor %}
+  </div>
+  <div id="foundation-capture" class="rounded-lg border border-blue-200 bg-blue-50 p-4" hidden>
+    <p id="foundation-error" role="alert" class="rounded border border-rose-300 bg-rose-50 p-3 text-rose-900" hidden></p>
+    <form id="foundation-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_foundation_capture_save',project_id=pid) }}" class="space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="node_id" value="{{ foundation_level.id }}"><input type="hidden" name="block_id" value="{{ foundation_block.id }}">
+      <input type="hidden" name="geometry_id"><input type="hidden" name="revision"><input type="hidden" name="capture_data">
+      <div class="foundation-fields">
+        <label>Existing Level footprint<select id="foundation-source"><option value="">{{ 'Select saved footprint' if foundation_footprints else 'New footprint' }}</option>{% for source in foundation_footprints %}<option value="{{ source.id }}">{{ source.data.footprint.labels }}</option>{% endfor %}</select></label>
+        <label>Measurement unit<select id="foundation-unit" required><option value="">Select Unit</option>{% for unit in foundation_units %}<option value="{{ unit }}">{{ unit }}</option>{% endfor %}</select></label>
+        <label>Footprint point labels<input id="foundation-footprint" maxlength="400" required placeholder="ABCDE or A1, B1, C1"></label>
+        <label>FFL (signed level)<input id="foundation-ffl" type="number" step="any" required></label>
+        <label>Slab top (signed level)<input id="foundation-slab-top" type="number" step="any" required></label>
+        <label>Slab thickness<input id="foundation-slab-thickness" type="number" step="any" min="0" required></label>
+      </div>
+      <button type="button" id="foundation-generate" class="rounded border border-slate-300 bg-white px-3 py-2">Generate Sides</button>
+      <p class="text-sm">An existing Level footprint supplies its side references and lengths read-only; foundation dimensions are captured separately. Signed bottom levels use one shared datum. Continuous starts inherit the preceding side's end, including the closing side; clear continuity to enter an override. A saved measurement unit remains fixed to preserve existing dimensions.</p>
+      <div id="foundation-sides" class="space-y-3"></div>
+      <details><summary>Optional column footings &mdash; grouped identical measurements</summary><div id="foundation-columns" class="space-y-3 mt-3"></div><button type="button" id="foundation-add-column" class="rounded border border-slate-300 bg-white px-3 py-2 mt-2">Add Column Footing Group</button></details>
+      <details><summary>Optional piling / auger &mdash; grouped identical measurements</summary><div id="foundation-piles" class="space-y-3 mt-3"></div><button type="button" id="foundation-add-pile" class="rounded border border-slate-300 bg-white px-3 py-2 mt-2">Add Piling / Auger Group</button></details>
+      <div class="flex justify-end gap-2"><button id="foundation-save" class="rounded bg-slate-800 px-4 py-2 text-white">Save</button><button type="button" id="foundation-cancel" class="rounded border border-slate-300 bg-white px-4 py-2">Cancel</button></div>
+    </form>
+  </div>
+  <script id="foundation-records" type="application/json">{{ foundation_records|tojson }}</script>
+  <script id="foundation-footprints" type="application/json">{{ foundation_footprints|tojson }}</script>
+  {% endif %}
+</section>
+<style>
+#boq-foundation-workspace{min-width:0;overflow-wrap:anywhere}#boq-foundation-workspace [hidden]{display:none!important}
+#boq-foundation-workspace label{display:block;min-width:0;font-size:.8rem}#boq-foundation-workspace input:not([type=hidden]):not([type=checkbox]),#boq-foundation-workspace select{display:block;width:100%;min-width:0;box-sizing:border-box;border:1px solid #94a3b8;border-radius:.3rem;padding:.45rem;background:white;color:#0f172a}
+#boq-foundation-workspace input[readonly],#boq-foundation-workspace select:disabled{background:#f1f5f9}
+.foundation-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem}
+#boq-foundation-workspace table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:right}#boq-foundation-workspace th,#boq-foundation-workspace td{padding:.4rem;border-bottom:1px solid #cbd5e1;overflow-wrap:anywhere}#boq-foundation-workspace th:first-child,#boq-foundation-workspace td:first-child{text-align:left}
+.foundation-side,.foundation-group{border:1px solid #bfdbfe;border-radius:.4rem;padding:.75rem;background:#eff6ff}
+@media(max-width:640px){.foundation-fields{grid-template-columns:minmax(0,1fr)}#boq-foundation-workspace td,#boq-foundation-workspace th{font-size:.7rem;padding:.2rem}}
+</style>
+<script src="{{ url_for('static',filename='js/boq_foundation_capture.js') }}"></script>

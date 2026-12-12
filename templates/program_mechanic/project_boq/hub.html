@@ -84,6 +84,7 @@
       <nav aria-label="Active Project BOQ" id="project-boq-nav" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-b border-slate-200 pb-4">
         {% set project_tabs = [
           ('project_setup', 'Project Setup', '#f0f9ff', '#7dd3fc'),
+          ('foundation_measurements', 'Measurement', '#eff6ff', '#93c5fd'),
           ('output', 'Output', '#ecfdf5', '#6ee7b7'),
         ] %}
         {% for key, label, bg, border in project_tabs %}
@@ -97,7 +98,7 @@
       </nav>
 
       {% set permanent_register = true %}
-      {% if active_tab not in ('row_activity', 'activity_cost', 'activity_measure', 'geometry', 'footprint', 'project_setup', 'output') %}
+      {% if active_tab not in ('foundation_measurements', 'row_activity', 'activity_cost', 'activity_measure', 'geometry', 'footprint', 'project_setup', 'output') %}
       {% include 'program_mechanic/project_boq/_boq_register.html' %}
       {% endif %}
       {% if active_tab == 'project_setup' %}
@@ -105,6 +106,8 @@
           <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold text-slate-900">Project Setup</h2><a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=pid, shop_id=selected_shop_id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">Close</a></div>
           {% include 'program_mechanic/project_boq/_tab_project_info.html' %}
         </section>
+      {% elif active_tab == 'foundation_measurements' %}
+        {% include 'program_mechanic/project_boq/_foundation_capture.html' %}
       {% elif active_tab == 'row_activity' %}
         {% include 'program_mechanic/project_boq/_row_activity.html' %}
       {% elif active_tab == 'activity_measure' %}

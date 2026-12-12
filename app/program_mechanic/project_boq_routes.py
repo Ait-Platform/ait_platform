@@ -31,6 +31,7 @@ from app.extensions import db
 from app.program_mechanic.boq_geometry import context as geometry_context, bind_cost, register_routes as register_geometry_routes
 from app.program_mechanic.boq_activity_codes import materialise_component_activity
 from app.program_mechanic.boq_footprints import footprint_context, register_footprint_routes
+from app.program_mechanic.boq_foundation_capture import context as foundation_capture_context, register_routes as register_foundation_capture_routes
 from app.program_mechanic.boq_dynamic_prices import capture_price, UNIT_IDS, activity_price_options
 from app.program_mechanic.project_boq import (
     DIRECT_COMPONENT_LUMPSUM_CODE,
@@ -70,7 +71,7 @@ from app.program_mechanic.pt_pricing import (
     resolve_pt_local_currency,
 )
 
-PROJECT_HUB_TABS = frozenset({"activity_measure", "footprint", "geometry", "activity_cost", "boq_register", "row_components", "row_activity", "project_setup", "project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
+PROJECT_HUB_TABS = frozenset({"foundation_measurements","activity_measure", "footprint", "geometry", "activity_cost", "boq_register", "row_components", "row_activity", "project_setup", "project_info", "project_details", "structure", "measurements", "activities", "costing", "summary", "output"})
 STRUCTURE_SUBTABS = frozenset({"project_info", "add_block", "add_level", "add_component", "register"})
 
 
@@ -155,6 +156,7 @@ def _activity_scope(project_id, component_id, activity_id):
 def register_project_boq_routes(bp) -> None:
     register_geometry_routes(bp)
     register_footprint_routes(bp)
+    register_foundation_capture_routes(bp)
     # ------------------------------------------------------------------
     # Main Project BOQ Hub (clean hub; at most ONE working area open)
     # ------------------------------------------------------------------
@@ -269,6 +271,8 @@ def register_project_boq_routes(bp) -> None:
         if active_tab=='footprint' and state['nodes_by_id'][measurement_node_id]['node_type']!='level':
             abort(404)
 
+        if active_tab=='foundation_measurements' and request.args.get('block_id') is not None and _int_arg('block_id') is None:
+            abort(404)
         selected_component = None
         component_id = _int_arg("component_id")
         if request.args.get("component_id") and component_id is None:
@@ -405,6 +409,7 @@ def register_project_boq_routes(bp) -> None:
             active_tab=active_tab,
             activity_register=activity_register,activity_measure_level=activity_measure_level,
             **(footprint_context(db.session,state['project']['id'],uid,state,activity_measure_level,request.args.get('geometry_id'),activity_id=activity_id) if activity_register and activity_measure_level else {}),
+            **(foundation_capture_context(db.session,state,uid,_int_arg('block_id'),measurement_node_id) if active_tab=='foundation_measurements' else {}),
             active_sub=active_sub,
             selected_component=view_component,
             suggested_activities=suggested_activities,

@@ -6142,3 +6142,64 @@ to return to the BOQ Register. Retain authentication, ownership, CSRF and existi
 price/cost validation and duplicate protections. No catalogue or financial logic
 changes. Catalogue restructuring, migrations and all testing remain on HOLD.
 No automated tests, live browser checks or production data operations were run.
+
+
+## BOQ shared foundation measurement capture (12 December 2026)
+
+Measurement in the BOQ workspace opens a Block/Level-scoped Capture/Register area.
+Show the saved Measurement Register by default. Capture/Edit opens one blue input
+area, hiding the register and scope selector; Save returns to the refreshed
+Measurement Register, Cancel discards the draft and returns to that register, and
+Close/Back returns to the BOQ Register. Failed saves retain capture and display
+the error; uncertain outcomes require reloading before another submission.
+
+Use migration 027's existing protrade_boq_geometry table and JSON object under
+foundation_capture. No new table, column or migration is needed. Preserve its
+permanent structural ID, owned project/user/Level context and optimistic revision.
+Lock the owned project to serialise initial capture; one shared foundation capture
+per Level is created through this workflow. Recheck the Level belongs to the
+selected Block and user/project on every save. Stale revisions/foreign scope fail.
+Unknown stored JSON fields and archived side/group records remain preserved.
+
+Capture an explicit mm/cm/m measurement unit, footprint point labels, signed FFL,
+signed slab top level and slab thickness. All numeric dimensions and levels use
+that unit and the same declared datum. Saved units remain fixed to prevent silent
+reinterpretation. Decimal values are retained without display rounding, with up
+to 18 decimal places. Reuse footprint_references for ABCDE -> AB, BC, CD, DE, EA,
+including distinct multi-character labels. Retain stable side UUIDs when labels
+are removed/restored; do not recode existing measurement references.
+
+If a Level already has a saved legacy footprint, select/reuse it (automatically
+when unique). Its labels, lengths and segment IDs are referenced read-only; do not
+copy lengths into another persistent source or modify the old footprint/activity
+dimensions. Multiple existing footprints require explicit selection. Check the
+source revision before save. Without an earlier footprint, capture sides directly
+in the new shared schedule. Preserve source identity on subsequent edits.
+
+Each side captures length, foundation width/thickness, signed start/end bottom
+levels and whole-number step count. Continuous starts inherit the preceding side's
+end level by stable reference, including the closing side if selected; clearing
+continuity permits an explicit override. This is adjoining-side elevation
+continuity, not automatic inheritance from another floor's FFL.
+
+Support actual step positions from side start and signed step heights. Editable
+estimates distribute positions evenly and use the entered start/end difference
+over the entered step count; they remain visibly labelled estimates and manually
+editable. Do not invent a missing level, spacing or engineering specification.
+Warn when captured step heights do not match end/start levels or a level change
+has no step schedule; do not derive a volume or silently repair the measurements.
+
+Optional column footing groups capture identical-entry count, length/width/
+thickness and optional signed bottom. Piling/auger groups capture type, count,
+diameter/depth and optional signed cutoff/toe levels. Keep stable group IDs and
+archive removed saved groups rather than destroying their records.
+
+This is capture only: no diagrams, volumes, activity quantities, cost links, price
+changes or Output integration. Exclude foundation_capture records from the legacy
+geometry quantity evaluator and costing pickers; keep existing simple Item Costing
+and all old geometry/calculations unchanged. Preserve references for separately
+authorised subsequent activity integration. Generic geometry editing cannot write
+this reserved capture namespace. Catalogue restructuring, migrations and all
+testing remain on HOLD. No tests, compilation checks, browser verification,
+migrations or production database operations were run. Migration 027 SQL, its
+execution/source guards and all existing migration files are unchanged.

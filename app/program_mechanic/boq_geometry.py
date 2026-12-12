@@ -16,7 +16,7 @@ def schema_ready(session):
 def load_geometry(session, pid, uid):
     if not schema_ready(session):
         return {}
-    rows = session.execute(text('SELECT * FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid ORDER BY lower(label),id'), dict(pid=pid, uid=uid)).mappings().all()
+    rows = session.execute(text("SELECT * FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT (data ? 'foundation_capture') ORDER BY lower(label),id"), dict(pid=pid, uid=uid)).mappings().all()
     return evaluate_geometry([dict(r, structural_id=str(r['structural_id'])) for r in rows])
 
 
@@ -123,6 +123,8 @@ def register_routes(bp):
             abort(409, description='Apply the measurement engine migration first.')
         try:
             data = validate_data(json.loads(request.form.get('geometry_data','{}')))
+            if 'foundation_capture' in data:
+                abort(409,description='Edit shared foundation capture from Measurement.')
             label = request.form.get('label','').strip()
             node_id = int(request.form.get('node_id','0'))
             gid = int(request.form.get('geometry_id') or 0)

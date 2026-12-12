@@ -6268,3 +6268,56 @@ Keep Save/Cancel/Close, scoped Item Costing navigation, ownership, stale-revisio
 checks and retained error input. No volume, pricing or costing calculation changes.
 Migrations, catalogue restructuring and all testing remain on HOLD. No tests,
 compilation checks, live browser verification or production operations were run.
+
+
+## BOQ six-field strip foundation concrete estimation (12 December 2026)
+
+Supersedes strip-side inheritance and step input controls. Keep common Block/Level
+Measurement Unit, FFL, Top of Slab and Slab Thickness. Strip capture contains only
+Reference, Length, Width, Thickness, Depth at Start Point and Depth at End Point.
+Endpoint depth inputs accept positive and negative values. Remove inheritance
+checkboxes, step inputs/generation and step explanations from this strip UI.
+Preserve historical step/inheritance JSON and existing measurements unchanged;
+new explicit endpoint-depth fields do not overwrite that earlier capture.
+
+For strip concrete estimation only, use raw Decimal quantities:
+
+- Level Difference = abs(Depth at End Point - Depth at Start Point).
+- Estimated Transition Allowance = Level Difference + 2 * Foundation Thickness
+  when depths differ; zero when depths are equal.
+- Estimated Effective Foundation Length = Original Horizontal Length + Allowance.
+- Horizontal Concrete Volume = Original Horizontal Length * Width * Thickness.
+- Estimated Additional Transition Volume = Allowance * Width * Thickness.
+- Estimated Total Concrete Volume = Horizontal Volume + Transition Volume.
+
+Convert each volume to m3 using the selected measurement unit (divide by 1e9
+for mm, 1e6 for cm, or 1 for m). Calculate totals before rounding; display volumes
+to two decimal places. Label transition/effective/total quantities Estimated and
+state they serve concrete estimation, not structural design measurements.
+
+Keep original_horizontal_length as an immutable server-managed snapshot in each
+side's existing geometry JSON. For an earlier capture without this snapshot,
+preserve its stored manual length or resolve its existing geometry length at the
+first new save, then retain that value. Editing dimensions/depths or recalculating
+allowances cannot replace it. Adjusted length is derived only; never write it
+into measured lengths or existing source geometry. Preserve snapshots on Remove
+and restoration. Existing source revisions/ownership checks remain enforced.
+
+The supplied example is the expected calculation, not an executed test:
+AB original 28,240 mm, width 900 mm, thickness 250 mm, depths -900/-500 mm yields
+difference 400 mm, Estimated Allowance 900 mm, Estimated Effective Length 29,140 mm,
+Horizontal Volume 6.354 m3, Estimated Additional Volume 0.2025 m3 and Estimated Total
+6.5565 m3, displayed as 6.56 m3. Equal endpoint depths give zero allowance.
+
+Save closes capture and displays the Measurement Register with Edit and Remove.
+Remove archives the selected side under retired_sides, retaining common fields,
+optional footing/piling groups, IDs, original length and historical metadata.
+Recheck context and optimistic revision before removing; stale/foreign requests
+fail. Keep the existing scoped Item Costing navigation and failed-save drafts.
+
+No changes to excavation, brickwork, column footings, piling, overlap deductions
+or costing integration. The isolated estimates remain excluded from existing
+geometry costing pickers/evaluation and do not change BOQ financial totals.
+No schema changes. Migrations, catalogue restructuring and all testing remain
+on HOLD. No tests, compilation checks, live browser verification, migrations or
+production operations were run.

@@ -1,6 +1,6 @@
-"""Capture-only foundation schedules in migration 027 geometry JSON; no quantities or costs."""
+"""Shared foundation capture and isolated strip concrete estimates; no costing integration."""
 from copy import deepcopy
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext, ROUND_HALF_UP
 import json
 import re
 import uuid
@@ -57,6 +57,39 @@ def source_lengths(source,unit):
             for side in source['data']['footprint']['segments']}
 
 
+def endpoint_depths(capture, side):
+    start=side.get('depth_start')
+    if start in (None,''):
+        start=side.get('resolved_start_bottom') if side.get('continuous_start') else side.get('start_bottom')
+        if start in (None,'') and side.get('continuous_start'):
+            adjoining=next((row for row in capture.get('sides',[])+capture.get('retired_sides',[]) if row.get('id')==side.get('start_from_side_id')),None)
+            start=adjoining.get('end_bottom') if adjoining else None
+    end=side.get('depth_end',side.get('end_bottom'))
+    return start,end
+
+
+def concrete_estimate(side, unit, start, end):
+    """Original horizontal length is immutable; transition lengths serve concrete estimates only."""
+    values=[side.get('original_horizontal_length',side.get('length')),side.get('width'),side.get('thickness'),start,end]
+    if unit not in UNITS or any(value in (None,'') for value in values):return None
+    try:
+        with localcontext() as calculation:
+            calculation.prec=120
+            length,width,thickness,a,b=[Decimal(str(value)) for value in values]
+            if any(not value.is_finite() for value in (length,width,thickness,a,b)) or min(length,width,thickness)<=0:return None
+            difference=abs(b-a)
+            allowance=difference+2*thickness if difference else Decimal(0)
+            effective=length+allowance
+            scale={'mm':Decimal(1000),'cm':Decimal(100),'m':Decimal(1)}[unit]**3
+            horizontal=length*width*thickness/scale
+            transition=allowance*width*thickness/scale
+            quantities=dict(original_length=length,level_difference=difference,transition_allowance=allowance,
+                effective_length=effective,horizontal_volume=horizontal,transition_volume=transition,total_volume=horizontal+transition)
+            return {key:format(value,'f') for key,value in quantities.items()} | {
+                key+'_display':format(value.quantize(Decimal('0.01'),rounding=ROUND_HALF_UP),',.2f') for key,value in quantities.items()}
+    except (InvalidOperation,ValueError,TypeError):return None
+
+
 def context(session, state, uid, block_id=None, node_id=None):
     nodes = state['nodes_by_id']
     blocks = sorted((n for n in nodes.values() if n['node_type']=='block'), key=lambda n:n['name'].casefold())
@@ -82,9 +115,15 @@ def context(session, state, uid, block_id=None, node_id=None):
                 lengths=source_lengths(source,capture['unit'])
                 capture['source_footprint_revision']=source['revision']
                 for side in capture.get('sides',[]):
-                    side['length']=lengths.get(side['reference'],{}).get('length','')
+                    side['length']=side.get('original_horizontal_length',lengths.get(side['reference'],{}).get('length',''))
             else:
                 capture['source_unavailable']=True
+        for side in capture.get('sides',[]):
+            if 'original_horizontal_length' in side: side['length']=side['original_horizontal_length']
+            start,end=endpoint_depths(capture,side)
+            side['display_depth_start']=start if start is not None else ''
+            side['display_depth_end']=end if end is not None else ''
+            side['concrete_estimate']=concrete_estimate(side,capture['unit'],start,end)
 
     return dict(foundation_ready=ready,foundation_blocks=blocks,foundation_levels=levels,
         foundation_block=nodes.get(block_id),foundation_level=level,
@@ -122,6 +161,23 @@ def validate(payload, old, structural_id):
         patch=incoming[ref]
         row=deepcopy(known.get(ref,{}))
         row.update(id=row.get('id') or str(uuid.uuid5(uuid.UUID(structural_id),'foundation-side:'+ref)),reference=ref)
+        if payload.get('strip_estimation'):
+            if ref!=payload.get('selected_side') and ref in known:
+                if 'original_horizontal_length' not in row and patch.get('length') not in (None,''):
+                    row['original_horizontal_length']=number(patch['length'],ref+' original horizontal length',required=True)
+                sides.append(row)
+                continue
+            for field in ('length','width','thickness'):
+                row[field]=number(patch.get(field),ref+' '+field,required=True)
+                if Decimal(row[field])<=0: raise ValueError(ref+' '+field+' must be greater than zero.')
+            original=known.get(ref,{}).get('original_horizontal_length',known.get(ref,{}).get('length',row['length']))
+            row['original_horizontal_length']=number(original,ref+' original horizontal length',required=True)
+            row['length']=row['original_horizontal_length']
+            row['depth_start']=number(patch.get('depth_start'),ref+' Depth at Start Point',signed=True,required=True)
+            row['depth_end']=number(patch.get('depth_end'),ref+' Depth at End Point',signed=True,required=True)
+            row['strip_estimation']=True
+            sides.append(row)
+            continue
         for field in ('length','width','thickness'):
             row[field]=number(patch.get(field),ref+' '+field,required=True)
             if Decimal(row[field])<=0: raise ValueError(ref+' '+field+' must be greater than zero.')
@@ -152,26 +208,27 @@ def validate(payload, old, structural_id):
             schedule.append(entry)
         row['steps']=schedule
         sides.append(row)
-    # Preserve the same end-to-start inheritance, resolved by adjoining reference rather than row position.
-    by_ref={row['reference']:row for row in sides}
-    for row in sides:
-        if footprint:
-            previous_ref=refs[(refs.index(row['reference'])-1)%len(refs)]
-            adjoining=by_ref.get(previous_ref)
-        else:
-            matches=[candidate for candidate in sides if len(candidate['reference'])==2 and len(row['reference'])==2
-                     and candidate['reference'][-1]==row['reference'][0] and candidate is not row]
-            adjoining=matches[0] if len(matches)==1 else None
-        if row['continuous_start'] and adjoining is None:
-            raise ValueError(row['reference']+' has no captured adjoining point level. Enter a Point A Bottom Level override.')
-        start=adjoining['end_bottom'] if row['continuous_start'] else row['start_bottom']
-        row['start_from_side_id']=adjoining['id'] if row['continuous_start'] else None
-        row['resolved_start_bottom']=start
-        if row['step_count'] and sum((Decimal(step['height']) for step in row['steps']),Decimal(0)) != Decimal(row['end_bottom'])-Decimal(start):
-            row['step_level_note']='Step heights do not match the entered start/end level change; review the schedule.'
-        else:
-            row['step_level_note']=''
-        row['level_note']='Check level change against step schedule or slope.' if not row['step_count'] and Decimal(start)!=Decimal(row['end_bottom']) else ''
+    if not payload.get('strip_estimation'):
+        # Preserve the same end-to-start inheritance, resolved by adjoining reference rather than row position.
+        by_ref={row['reference']:row for row in sides}
+        for row in sides:
+            if footprint:
+                previous_ref=refs[(refs.index(row['reference'])-1)%len(refs)]
+                adjoining=by_ref.get(previous_ref)
+            else:
+                matches=[candidate for candidate in sides if len(candidate['reference'])==2 and len(row['reference'])==2
+                         and candidate['reference'][-1]==row['reference'][0] and candidate is not row]
+                adjoining=matches[0] if len(matches)==1 else None
+            if row['continuous_start'] and adjoining is None:
+                raise ValueError(row['reference']+' has no captured adjoining point level. Enter a Point A Bottom Level override.')
+            start=adjoining['end_bottom'] if row['continuous_start'] else row['start_bottom']
+            row['start_from_side_id']=adjoining['id'] if row['continuous_start'] else None
+            row['resolved_start_bottom']=start
+            if row['step_count'] and sum((Decimal(step['height']) for step in row['steps']),Decimal(0)) != Decimal(row['end_bottom'])-Decimal(start):
+                row['step_level_note']='Step heights do not match the entered start/end level change; review the schedule.'
+            else:
+                row['step_level_note']=''
+            row['level_note']='Check level change against step schedule or slope.' if not row['step_count'] and Decimal(start)!=Decimal(row['end_bottom']) else ''
     result['sides']=sides
     result['retired_sides']=[row for ref,row in known.items() if ref not in incoming]
     for name,fields in (('columns',('length','width','thickness','bottom_level')),('piles',('diameter','depth','cutoff_level','toe_level'))):
@@ -231,6 +288,22 @@ def register_routes(bp):
             old=next((r for r in saved if r['id']==gid),None)
             if gid and not old: abort(404)
             if not gid and saved: abort(409,description='This Level already has shared foundation capture. Reload and edit its register entry.')
+            remove_ref=request.form.get('remove_side')
+            if remove_ref is not None:
+                if not old:abort(404)
+                data=deepcopy(old['data'])
+                capture=data[KEY]
+                removed=next((row for row in capture.get('sides',[]) if row['reference']==remove_ref),None)
+                if removed is None:abort(404)
+                capture['sides']=[row for row in capture['sides'] if row['reference']!=remove_ref]
+                capture['retired_sides']=[row for row in capture.get('retired_sides',[]) if row['reference']!=remove_ref]+[removed]
+                changed=db.session.execute(text("""UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP
+                    WHERE id=:gid AND project_id=:pid AND user_id=:uid AND node_id=:nid AND revision=:revision"""),dict(data=json.dumps(data),gid=gid,pid=project_id,uid=uid,nid=nid,revision=int(request.form.get('revision') or 0)))
+                if changed.rowcount!=1:abort(409,description='Measurements changed in another session. Reload before removing a side.')
+                db.session.commit()
+                return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],
+                    tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,
+                    component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
             sid=old['structural_id'] if old else str(uuid.uuid4())
             data=deepcopy(old['data']) if old else {}
             payload=json.loads(request.form.get('capture_data','{}'))
@@ -271,7 +344,8 @@ def register_routes(bp):
                 if not isinstance(submitted_sides,list): raise ValueError('Invalid side capture.')
                 for side in submitted_sides:
                     if not isinstance(side,dict) or side.get('reference') not in lengths: raise ValueError('Use the shared footprint side references.')
-                    side['length']=lengths[side['reference']]['length']
+                    saved_side=next((row for row in (old['data'][KEY].get('sides',[])+old['data'][KEY].get('retired_sides',[]) if old else []) if row['reference']==side['reference']),{})
+                    side['length']=saved_side.get('original_horizontal_length',lengths[side['reference']]['length'])
             data[KEY]=validate(payload,data,sid)
             data[KEY]['source_footprint_id']=source_id or None
             if source:

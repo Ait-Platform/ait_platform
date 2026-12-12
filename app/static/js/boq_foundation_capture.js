@@ -1,4 +1,4 @@
-/* One-side shared measurement capture; existing step estimates and dimensions are preserved. */
+/* Six-field strip capture; original lengths and historical step metadata remain preserved. */
 (() => {
   const scope=document.getElementById('foundation-scope');
   scope?.querySelector('#foundation-block')?.addEventListener('change',()=>{scope.elements.measurement_node_id.disabled=true;scope.requestSubmit();});
@@ -37,8 +37,6 @@
     const matches=draft.sides.filter(row=>row.reference!==side.reference&&row.reference.length===2&&side.reference.length===2&&row.reference[1]===side.reference[0]);
     return matches.length===1?matches[0]:null;
   }
-  function start(){return side.continuous_start?adjoining()?.end_bottom:side.start_bottom;}
-  function syncStart(){const field=$('foundation-point-a');if(!field)return;field.readOnly=side.continuous_start;field.required=!side.continuous_start;field.value=start()??'';}
   function retrieveGeometry(reference){
     if(draft.source_footprint_id)source=footprints.find(row=>row.id===draft.source_footprint_id)||null;
     else if(!form.elements.geometry_id.value){
@@ -50,22 +48,23 @@
   function selectSide(reference){
     reference=(reference||'').trim().toUpperCase();retrieveGeometry(reference);
     const existing=draft.sides.find(row=>row.reference===reference)||(draft.retired_sides||[]).find(row=>row.reference===reference);
-    side=clone(existing||{reference,length:'',width:'',thickness:'',start_bottom:'',end_bottom:'',continuous_start:false,step_count:0,step_mode:'actual',steps:[]});
+    side=clone(existing||{reference,length:'',width:'',thickness:'',depth_start:'',depth_end:''});
     side.reference=reference;
-    if(!existing)side.continuous_start=Boolean(adjoining()?.end_bottom);
-    if(source){const segment=source.data.footprint.segments.find(row=>row.reference===reference),factor={mm:1,cm:10,m:1000}[unit.value];side.length=factor&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/factor):'';}
+    side.depth_start=side.depth_start??side.display_depth_start??(side.continuous_start?side.resolved_start_bottom??adjoining()?.end_bottom:side.start_bottom)??'';
+    side.depth_end=side.depth_end??side.display_depth_end??side.end_bottom??'';
+    if(source){const segment=source.data.footprint.segments.find(row=>row.reference===reference),factor={mm:1,cm:10,m:1000}[unit.value];side.length=side.original_horizontal_length??(factor&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/factor):'');}
     renderSide();
   }
-  function makeSteps(estimate=false){
-    const count=Number(side.step_count);if(!Number.isInteger(count)||count<0||count>100){fail('Number of Steps must be a whole number from 0 to 100.');return;}
-    const previous=side.steps||[],length=optionalNumber(side.length),from=optionalNumber(start()),to=optionalNumber(side.end_bottom);
-    side.steps=Array.from({length:count},(_,i)=>{const row=clone(previous[i]||{});if(estimate){row.position=length==null?'':String(length*(i+1)/(count+1));row.height=from==null||to==null?'':String((to-from)/count);}return {...row,position:row.position??'',height:row.height??''};});
-    renderSteps();
-  }
-  function renderSteps(){
-    const host=$('foundation-step-list');host.replaceChildren();
-    const note=document.createElement('p');note.className='text-sm';note.textContent=side.step_mode==='estimate'?'Editable estimates - verify positions and heights before use.':'Actual step positions measured from Point A. Step heights accept positive and negative values.';host.append(note);
-    (side.steps||[]).forEach((step,i)=>{const row=document.createElement('div');row.className='foundation-fields mt-2';const title=document.createElement('span');title.textContent='Step '+(i+1);row.append(title,input('Position from Point A',step.position,value=>step.position=value,{required:true}).wrap,input('Step height',step.height,value=>step.height=value,{signed:true,required:true}).wrap);host.append(row);});
+  function renderEstimate(){
+    const host=$('foundation-concrete-preview');host.replaceChildren();
+    const values=[side.original_horizontal_length??side.length,side.width,side.thickness,side.depth_start,side.depth_end].map(optionalNumber);
+    if(values.some(value=>value===null||!Number.isFinite(value))||values.slice(0,3).some(value=>value<=0)||!unit.value){host.textContent='Complete the six fields to display the concrete estimate.';return;}
+    const [length,width,thickness,a,b]=values,difference=Math.abs(b-a),allowance=difference?difference+2*thickness:0,effective=length+allowance;
+    const scale=({mm:1000,cm:100,m:1}[unit.value])**3,horizontal=length*width*thickness/scale,transition=allowance*width*thickness/scale;
+    const format=value=>value.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+    const rows=[['Original Horizontal Length',format(length)+' '+unit.value],['Level Difference',format(difference)+' '+unit.value],['Estimated Transition Allowance',format(allowance)+' '+unit.value],['Estimated Effective Foundation Length',format(effective)+' '+unit.value],['Horizontal Concrete Volume',format(horizontal)+' m\u00b3'],['Estimated Additional Transition Volume',format(transition)+' m\u00b3'],['Estimated Total Concrete Volume',format(horizontal+transition)+' m\u00b3']];
+    const list=document.createElement('dl');list.className='foundation-fields';rows.forEach(([label,value])=>{const block=document.createElement('div'),term=document.createElement('dt'),detail=document.createElement('dd');term.className='text-xs';term.textContent=label;detail.className='font-semibold';detail.textContent=value;block.append(term,detail);list.append(block);});host.append(list);
+    const note=document.createElement('p');note.className='text-xs mt-2';note.textContent='Estimated transition quantities are for concrete estimation only, not structural design. Totals use unrounded quantities.';host.append(note);
   }
   function renderSide(){
     const host=$('foundation-sides');host.replaceChildren();
@@ -74,14 +73,11 @@
     reference.field.addEventListener('change',()=>selectSide(reference.field.value));grid.append(reference.wrap);
     const list=document.createElement('datalist');list.id='foundation-side-references';
     [...new Set([...refs(),...footprints.flatMap(row=>row.data.footprint.segments.map(segment=>segment.reference))])].forEach(value=>list.append(new Option(value,value)));section.append(list);
-    for(const [key,label] of [['length','Length'],['width','Foundation Width'],['thickness','Foundation Thickness']]){const control=input(label,side[key],value=>side[key]=value,{required:true});if(key==='length'&&source)control.field.readOnly=true;grid.append(control.wrap);}
-    const initial=input('Point A Bottom Level',start(),value=>side.start_bottom=value,{signed:true,required:!side.continuous_start});initial.field.id='foundation-point-a';grid.append(initial.wrap,input('Point B Bottom Level',side.end_bottom,value=>side.end_bottom=value,{signed:true,required:true}).wrap,input('Number of Steps',side.step_count,value=>side.step_count=value,{integer:true,required:true}).wrap);
-    section.append(grid,input('Inherit adjoining Point A level',side.continuous_start,value=>{side.continuous_start=value;syncStart();},{checkbox:true}).wrap);
-    const controls=document.createElement('div');controls.className='flex flex-wrap gap-2 items-end mt-3';controls.append(selection('Step measurements',side.step_mode||'actual',[['actual','Actual'],['estimate','Editable estimates']],value=>{side.step_mode=value;renderSteps();}).wrap);
-    const generate=document.createElement('button');generate.type='button';generate.className='rounded border border-slate-300 bg-white px-3 py-2';generate.textContent='Generate / Update Steps';generate.addEventListener('click',()=>makeSteps(side.step_mode==='estimate'));controls.append(generate);section.append(controls);
-    const steps=document.createElement('div');steps.id='foundation-step-list';steps.className='mt-2';section.append(steps);host.append(section);syncStart();renderSteps();
+    for(const [key,label] of [['length','Length'],['width','Width'],['thickness','Thickness']]){const control=input(label,side[key],value=>{side[key]=value;renderEstimate();},{required:true});if(key==='length'&&(source||side.id||side.original_horizontal_length!=null))control.field.readOnly=true;grid.append(control.wrap);}
+    grid.append(input('Depth at Start Point',side.depth_start,value=>{side.depth_start=value;renderEstimate();},{signed:true,required:true}).wrap,input('Depth at End Point',side.depth_end,value=>{side.depth_end=value;renderEstimate();},{signed:true,required:true}).wrap);
+    section.append(grid);const estimate=document.createElement('div');estimate.id='foundation-concrete-preview';estimate.className='mt-3 rounded border border-blue-200 bg-white p-3';section.append(estimate);host.append(section);renderEstimate();
   }
-  unit.addEventListener('change',()=>{if(source){const segment=source.data.footprint.segments.find(row=>row.reference===side.reference),factor={mm:1,cm:10,m:1000}[unit.value];side.length=factor&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/factor):'';renderSide();}});
+  unit.addEventListener('change',()=>{if(source){const segment=source.data.footprint.segments.find(row=>row.reference===side.reference),factor={mm:1,cm:10,m:1000}[unit.value];side.length=side.original_horizontal_length??(factor&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/factor):'');renderSide();}else renderEstimate();});
   function renderGroups(name){
     const host=$('foundation-'+name);host.replaceChildren();
     draft[name].forEach((group,index)=>{
@@ -113,6 +109,22 @@
   document.querySelectorAll('[data-foundation-edit]').forEach(button=>button.addEventListener('click',()=>open(records.find(row=>String(row.id)===button.dataset.foundationEdit),button.dataset.foundationSide||null)));
   document.querySelectorAll('[data-foundation-add-side]').forEach(button=>button.addEventListener('click',()=>open(records.find(row=>String(row.id)===button.dataset.foundationAddSide),null,true)));
   for(const [id,name,prefix] of [['foundation-add-column','columns','C'],['foundation-add-pile','piles','P']])$(id).addEventListener('click',()=>{if(draft[name].length>=200){fail('Use at most 200 groups.');return;}draft[name].push({id:crypto.randomUUID(),reference:prefix+(draft[name].length+1),count:1,kind:'piling'});renderGroups(name);});
+  let removing=false;
+  document.querySelectorAll('[data-foundation-remove-side]').forEach(button=>button.addEventListener('click',async()=>{
+    if(removing)return;
+    const record=records.find(row=>String(row.id)===button.dataset.foundationRemoveRecord);if(!record)return;
+    const payload=new FormData();for(const name of ['csrf_token','node_id','block_id'])payload.set(name,form.elements[name].value);
+    payload.set('geometry_id',String(record.id));payload.set('revision',String(record.revision));payload.set('remove_side',button.dataset.foundationRemoveSide);
+    removing=true;button.disabled=true;const message=$('foundation-register-error');message.hidden=true;
+    let confirmed=false,unknown=false;
+    try{
+      const response=await fetch(form.action,{method:'POST',credentials:'same-origin',body:payload,headers:{Accept:'application/json'}});
+      if(response.ok&&!response.redirected&&response.headers.get('content-type')?.includes('application/json')){const result=await response.json();if(result.saved&&result.redirect){confirmed=true;window.location.assign(result.redirect);return;}}
+      if(response.ok||response.redirected||response.status>=500){unknown=true;throw new Error('Removal could not be confirmed. Reload Measurement before trying again.');}
+      const body=new DOMParser().parseFromString(await response.text(),'text/html');throw new Error(body.querySelector('p')?.textContent?.trim()||'The side could not be removed. Reload the register.');
+    }catch(failure){if(failure instanceof TypeError)unknown=true;message.textContent=unknown?'Removal could not be confirmed. Reload Measurement before trying again.':failure.message;message.hidden=false;}
+    finally{removing=confirmed||unknown;button.disabled=removing;}
+  }));
   $('foundation-cancel').addEventListener('click',()=>{if(busy)return;document.dispatchEvent(new Event('boq-capture-clean'));if(uncertain){window.location.reload();return;}capture.hidden=true;register.hidden=false;scope.hidden=false;($('foundation-add')||register.querySelector('button'))?.focus();});
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy||uncertain)return;
@@ -120,7 +132,7 @@
     if(reference!==side.reference){fail('Select the Reference before saving its dimensions.');return;}
     if(!/^[A-Z][A-Z0-9]{1,15}$/.test(reference)){fail('Enter a Reference, for example AB.');return;}
     draft.unit=unit.value;Object.entries(fields).forEach(([key,id])=>draft[key]=$(id).value);
-    form.elements.capture_data.value=JSON.stringify({...draft,selected_side:reference,sides:[side]});
+    form.elements.capture_data.value=JSON.stringify({...draft,strip_estimation:true,selected_side:reference,sides:[side]});
     const payload=new FormData(form);busy=true;$('foundation-save').disabled=true;$('foundation-cancel').disabled=true;error.hidden=true;
     let confirmed=false;
     try{

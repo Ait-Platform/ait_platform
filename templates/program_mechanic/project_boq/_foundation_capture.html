@@ -11,6 +11,7 @@
   {% else %}
   <p class="text-sm text-slate-700">{{ foundation_block.name }} / {{ foundation_level.name }}.</p>
   <div id="foundation-register">
+    <p id="foundation-register-error" role="alert" class="rounded border border-rose-300 bg-rose-50 p-3 text-rose-900" hidden></p>
     <div class="flex justify-end mb-3">{% if not foundation_records %}<button type="button" id="foundation-add" class="rounded bg-slate-800 px-4 py-2 text-white">Capture Measurements</button>{% endif %}</div>
     <table class="w-full text-sm"><thead><tr><th>Block / Level</th><th>Unit</th><th>FFL</th><th>Slab top</th><th>Slab thickness</th><th>Sides</th><th>Edit</th></tr></thead><tbody>
     {% for record in foundation_records %}{% set capture=record.data.foundation_capture %}<tr><td>{{ foundation_block.name }} / {{ foundation_level.name }}</td><td>{{ capture.unit }}</td><td>{{ capture.ffl }}</td><td>{{ capture.slab_top }}</td><td>{{ capture.slab_thickness }}</td><td>{{ capture.sides|length }}</td><td><button type="button" data-foundation-edit="{{ record.id }}" class="text-blue-800 underline">Edit</button></td></tr>
@@ -19,11 +20,19 @@
     {% for record in foundation_records %}{% set capture=record.data.foundation_capture %}
     <button type="button" data-foundation-add-side="{{ record.id }}" class="rounded border border-slate-300 bg-white px-3 py-2 mt-3">Add Side</button>
     <details class="mt-3" open><summary>Saved sides and footing groups</summary>
-      <table class="w-full text-sm"><thead><tr><th>Side</th><th>Length</th><th>Width</th><th>Thickness</th><th>Point A Bottom Level</th><th>Point B Bottom Level</th><th>Steps</th><th>Edit</th></tr></thead><tbody>
-      {% for side in capture.sides %}<tr><td>{{ side.reference }}</td><td>{{ side.length }}</td><td>{{ side.width }}</td><td>{{ side.thickness }}</td><td>{% if side.continuous_start %}{{ side.get('resolved_start_bottom',capture.sides[loop.index0-1].end_bottom) }} (inherited){% else %}{{ side.start_bottom }}{% endif %}</td><td>{{ side.end_bottom }}</td><td>{{ side.step_count }}{% if side.get('level_note') %} &mdash; {{ side.level_note }}{% endif %}{% if side.step_count %} &mdash; {{ 'Editable estimates' if side.step_mode=='estimate' else 'Actual' }}{% endif %}</td><td><button type="button" data-foundation-edit="{{ record.id }}" data-foundation-side="{{ side.reference }}" class="text-blue-800 underline">Edit</button></td></tr>{% endfor %}
+      <table class="w-full text-sm"><thead><tr><th>Reference</th><th>Original Length</th><th>Width</th><th>Thickness</th><th>Depth at Start Point</th><th>Depth at End Point</th><th>Edit</th><th>Remove</th></tr></thead><tbody>
+      {% for side in capture.sides %}<tr><td>{{ side.reference }}</td><td>{{ side.get('original_horizontal_length',side.get('length','')) }}</td><td>{{ side.width }}</td><td>{{ side.thickness }}</td><td>{{ side.display_depth_start }}</td><td>{{ side.display_depth_end }}</td><td><button type="button" data-foundation-edit="{{ record.id }}" data-foundation-side="{{ side.reference }}" class="text-blue-800 underline">Edit</button></td><td><button type="button" data-foundation-remove-record="{{ record.id }}" data-foundation-remove-side="{{ side.reference }}" class="text-rose-700 underline">Remove</button></td></tr>
+      {% if side.concrete_estimate %}{% set estimate=side.concrete_estimate %}<tr><td colspan="8"><dl class="foundation-fields text-left">
+        <div><dt>Level Difference ({{ capture.unit }})</dt><dd>{{ estimate.level_difference_display }}</dd></div>
+        <div><dt>Estimated Transition Allowance ({{ capture.unit }})</dt><dd>{{ estimate.transition_allowance_display }}</dd></div>
+        <div><dt>Estimated Effective Foundation Length ({{ capture.unit }})</dt><dd>{{ estimate.effective_length_display }}</dd></div>
+        <div><dt>Horizontal Concrete Volume (m&sup3;)</dt><dd>{{ estimate.horizontal_volume_display }}</dd></div>
+        <div><dt>Estimated Additional Transition Volume (m&sup3;)</dt><dd>{{ estimate.transition_volume_display }}</dd></div>
+        <div><dt>Estimated Total Concrete Volume (m&sup3;)</dt><dd class="font-semibold">{{ estimate.total_volume_display }}</dd></div>
+      </dl></td></tr>{% else %}<tr><td colspan="8">Complete the endpoint depths and dimensions to display the concrete estimate.</td></tr>{% endif %}{% endfor %}
       </tbody></table>
-      {% if capture.get('source_unavailable') %}<p class="text-amber-900">The original shared footprint is unavailable. Its reference is retained; measurements cannot be saved against another source.</p>{% endif %}
-      {% for side in capture.sides if side.steps %}<p class="text-sm mt-2">{{ side.reference }}{% if side.get('step_level_note') %} &mdash; {{ side.step_level_note }}{% endif %} &mdash; {{ 'Editable estimates' if side.step_mode=='estimate' else 'Actual steps' }}: {% for step in side.steps %}position {{ step.position }}, height {{ step.height }}{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endfor %}
+      <p class="text-xs mt-2">Estimated transition quantities are for concrete estimation only, not structural design. Totals use unrounded quantities.</p>
+      {% if capture.get('source_unavailable') %}<p class="text-amber-900">The original shared footprint is unavailable. Its reference and measurements are retained.</p>{% endif %}
       {% for group in capture.columns %}<p class="text-sm mt-2">Column footing {{ group.reference }}: {{ group.count }} identical &mdash; length {{ group.length }}, width {{ group.width }}, thickness {{ group.thickness }}, bottom {{ group.bottom_level or 'not entered' }} {{ capture.unit }}</p>{% endfor %}
       {% for group in capture.piles %}<p class="text-sm mt-2">{{ group.kind|title }} {{ group.reference }}: {{ group.count }} identical &mdash; diameter {{ group.diameter }}, depth {{ group.depth }}, cutoff {{ group.cutoff_level or 'not entered' }}, toe {{ group.toe_level or 'not entered' }} {{ capture.unit }}</p>{% endfor %}
     </details>{% endfor %}
@@ -35,8 +44,8 @@
       <input type="hidden" name="geometry_id"><input type="hidden" name="revision"><input type="hidden" name="capture_data">
       <div class="foundation-fields">
         <label>Measurement Unit<select id="foundation-unit" required><option value="">Select Unit</option>{% for unit in foundation_units %}<option value="{{ unit }}">{{ unit }}</option>{% endfor %}</select></label>
-        <label>Finished Floor Level<input id="foundation-ffl" type="number" step="any" required></label>
-        <label>Top of Slab Level<input id="foundation-slab-top" type="number" step="any" required></label>
+        <label>FFL<input id="foundation-ffl" type="number" step="any" required></label>
+        <label>Top of Slab<input id="foundation-slab-top" type="number" step="any" required></label>
         <label>Slab Thickness<input id="foundation-slab-thickness" type="number" step="any" min="0" required></label>
       </div>
       <div id="foundation-sides" class="space-y-3"></div>

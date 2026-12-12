@@ -342,6 +342,32 @@ def common_values(previous,payload,report_settings=False):
                     length_m=number(group.get('length_m'),'Bar length in metres'),kg_per_m=number(group.get('kg_per_m'),'Specified kg/m')))
             entry['groups']=clean;saved[key]=entry
         result['reinforcement']=saved
+        if 'report_inputs' in payload:
+            inputs=payload['report_inputs']
+            if not isinstance(inputs,dict):raise ValueError('Invalid additional report inputs.')
+            prior=deepcopy(result.get('report_inputs',{}))
+            prior['mesh_reference']=str(inputs.get('mesh_reference','')).strip()[:400]
+            prior['mesh_overlap_percent']=number(inputs.get('mesh_overlap_percent'),'Mesh overlap allowance')
+            boundary=str(inputs.get('boundary','')).strip()
+            if boundary:footprint_references(boundary)
+            prior['boundary']=boundary
+            for name in ('diagonals','triangle_layout'):
+                entries=inputs.get(name,{})
+                if not isinstance(entries,dict) or len(entries)>500:raise ValueError('Invalid slab layout.')
+                clean={}
+                for key,raw in entries.items():
+                    if name=='diagonals':
+                        if not reference_points(key,boundary or result.get('footprint','')):raise ValueError('Invalid diagonal reference.')
+                        if raw not in ('',None):clean[key]=number(raw,'Diagonal '+key)
+                    else:
+                        if not str(key).isdigit() or raw not in ('left','right',''):raise ValueError('Invalid triangle orientation.')
+                        if raw:clean[key]=raw
+                prior[name]=clean
+            rates=inputs.get('rates',{})
+            if not isinstance(rates,dict) or len(rates)>100:raise ValueError('Invalid report rate overrides.')
+            for key,entry in prior.get('rates',{}).items():
+                if key in rates:entry['override']=number(rates[key].get('override'),'Material rate override')
+            result['report_inputs']=prior
     return result
 
 
@@ -553,13 +579,13 @@ def register_routes(bp):
             component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
 
 
-    @bp.route('/mechanic/project-boq/<int:project_id>/foundation-quantity-report',methods=['GET'],endpoint='project_boq_foundation_quantity_report')
+    @bp.route('/mechanic/project-boq/<int:project_id>/foundation-quantity-report',methods=['GET','POST'],endpoint='project_boq_foundation_quantity_report')
     @login_required
     def report(project_id):
         uid=int(current_user.id)
         try:nid=int(request.args.get('node_id') or 0);bid=int(request.args.get('block_id') or 0)
         except ValueError:abort(404)
-        owned=db.session.execute(text("""SELECT l.name AS level_name,b.name AS block_name FROM protrade_project_boq p
+        owned=db.session.execute(text("""SELECT l.name AS level_name,b.name AS block_name,p.shop_id FROM protrade_project_boq p
             JOIN protrade_project_node l ON l.project_id=p.id AND l.user_id=p.user_id
             JOIN protrade_project_node b ON b.id=l.parent_id AND b.project_id=p.id AND b.user_id=p.user_id
             WHERE p.id=:pid AND p.user_id=:uid AND l.id=:nid AND b.id=:bid AND l.node_type='level' AND b.node_type='block'
@@ -568,7 +594,69 @@ def register_routes(bp):
         if not schema_ready(db.session):abort(409,description='Measurement storage is unavailable.')
         state=dict(project=dict(id=project_id),nodes_by_id={bid:dict(id=bid,name=owned['block_name'],node_type='block'),nid:dict(id=nid,parent_id=bid,name=owned['level_name'],node_type='level')})
         saved=context(db.session,state,uid,bid,nid)
-        from .boq_foundation_quantities import build_report
-        result=build_report([row['data'][KEY] for row in saved['foundation_records']],saved['foundation_footprints'])
+        from .boq_foundation_report import build_report
+        from .project_boq import load_shop_price_list_options
+        options=load_shop_price_list_options(uid,owned['shop_id'],session=db.session) if owned['shop_id'] else []
+        result=build_report(saved['foundation_records'],saved['foundation_footprints'],options)
+        if request.method=='POST':
+            # Serialize against the same project lock used by all measurement saves.
+            db.session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=project_id,uid=uid))
+            saved=context(db.session,state,uid,bid,nid)
+            result=build_report(saved['foundation_records'],saved['foundation_footprints'],options)
+            raw_records={row['id']:row for row in records(db.session,project_id,uid,nid)}
+            try:
+                if request.content_length and request.content_length>300000:raise ValueError('Additional measurements are too large.')
+                payload=request.get_json()
+                if not isinstance(payload,dict):raise ValueError('Invalid additional measurements.')
+                versions={str(row['id']):row['revision'] for row in payload.get('records',[])}
+                for row in saved['foundation_records']:
+                    if versions.get(str(row['id']))!=row['revision']:abort(409,description='Measurements changed. Reopen Generate Report before saving.')
+                source_versions={str(row['id']):row['revision'] for row in payload.get('sources',[])}
+                if source_versions!={str(row['id']):row['revision'] for row in saved['foundation_footprints']}:abort(409,description='Source geometry changed. Reopen Generate Report.')
+                allowed={row['key']:row for row in result['requirements']}
+                changes=payload.get('changes',{})
+                if not isinstance(changes,dict):raise ValueError('Invalid report inputs.')
+                updates={}
+                for key,raw in changes.items():
+                    field=allowed.get(key)
+                    if not field:raise ValueError('Report requirements changed. Reopen Generate Report.')
+                    if raw in (None,''):continue
+                    rid=field['record_id'];row=next(r for r in saved['foundation_records'] if r['id']==rid)
+                    data=updates.setdefault(rid,deepcopy(raw_records[rid]['data']));capture=data[KEY]
+                    path=field['path']
+                    if field['kind']=='issue':raise ValueError('Correct invalid measurements before generating the report.')
+                    if field['kind']=='rate':
+                        if not isinstance(raw,dict):raise ValueError('Select a rate or enter an override.')
+                        source=str(raw.get('source',''))
+                        if source and not any(o['source']==source for o in field['options']):raise ValueError('The selected Unified Price List rate is unavailable.')
+                        override=number(raw.get('override'),'Material rate')
+                        capture.setdefault('report_inputs',{}).setdefault('rates',{})[path[5:]]=dict(source=source,override=override)
+                        continue
+                    if field['kind']=='select':
+                        if raw not in [o[0] for o in field['options']]:raise ValueError('Select '+field['label']+'.')
+                        clean=raw
+                    elif field['kind']=='text':
+                        clean=str(raw).strip()[:400]
+                        if path=='report_inputs.boundary':footprint_references(clean)
+                    else:
+                        clean=number(raw,field['label'],signed=path in ('ffl','slab_top') or path.endswith(('depth_start','depth_end')))
+                        if clean and Decimal(clean)<0 and not (path in ('ffl','slab_top') or path.endswith(('depth_start','depth_end'))):raise ValueError('Enter zero or positive measurements.')
+                        if path.endswith('.count') and clean and Decimal(clean)!=Decimal(clean).to_integral_value():raise ValueError('Quantities must be whole numbers.')
+                    parts=path.split('.');target=capture
+                    for part in parts[:-1]:target=target[int(part)] if isinstance(target,list) else target.setdefault(part,{})
+                    target[parts[-1]]=clean
+                    if path.endswith('.horizontal_length'):
+                        target.setdefault('original_horizontal_length',target.get('length') or clean)
+                        target['length']=clean
+                    if path.endswith('.column_height'):target['column_height_mode']='manual'
+                    if path.startswith('reinforcement.') and path.endswith('.kg_per_m3'):target['mode']='allowance'
+                for rid,data in updates.items():
+                    row=next(r for r in saved['foundation_records'] if r['id']==rid)
+                    write_capture(db.session,project_id,uid,nid,row,data,row['revision'])
+                db.session.commit()
+            except (ValueError,TypeError,KeyError,IndexError) as exc:
+                db.session.rollback();abort(400,description=str(exc))
+            saved=context(db.session,state,uid,bid,nid)
+            result=build_report(saved['foundation_records'],saved['foundation_footprints'],options)
         result.update(block=owned['block_name'],level=owned['level_name'])
         return jsonify(result)

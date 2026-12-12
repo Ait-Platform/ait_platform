@@ -72,12 +72,14 @@
         <h3 class="font-semibold">Reinforcement Specifications / Estimated Allowances</h3>
         <p class="text-xs">Enter specifications or an estimated allowance. No structural reinforcement requirements are assumed.</p>
         <div id="foundation-steel" class="space-y-3"></div>
+        <h3 class="font-semibold">Saved Report Inputs and Overrides</h3>
+        <div id="foundation-report-inputs" class="foundation-fields"></div>
       </div>
       <div class="flex justify-end gap-2"><button id="foundation-save" class="rounded bg-slate-800 px-4 py-2 text-white">Save</button><button type="button" id="foundation-cancel" class="rounded border border-slate-300 bg-white px-4 py-2">Cancel</button></div>
     </form>
   </div>
   <section id="foundation-report" class="rounded-lg border border-slate-300 bg-white p-4" hidden>
-    <div class="flex items-center justify-between gap-3 mb-3"><h3 class="font-semibold">Foundation to Slab Quantity Report</h3><button type="button" id="foundation-report-close" class="rounded border border-slate-300 px-3 py-2">Close</button></div>
+    <div class="flex items-center justify-between gap-3 mb-3"><h3 class="font-semibold">Foundation to Slab Report</h3><button type="button" id="foundation-report-close" class="rounded border border-slate-300 px-3 py-2">Close</button></div>
     <div id="foundation-report-body"></div>
   </section>
   <script id="foundation-records" type="application/json">{{ foundation_records|tojson }}</script>
@@ -86,7 +88,7 @@
 </section>
 <style>
 #foundation-scope[data-context-locked]{display:none!important}
-#boq-foundation-workspace{min-width:0;overflow-wrap:anywhere}#boq-foundation-workspace [hidden]{display:none!important}
+#foundation-report{width:100%;max-width:none;box-sizing:border-box}#foundation-report th:first-child{width:40%}#boq-foundation-workspace{min-width:0;overflow-wrap:anywhere}#boq-foundation-workspace [hidden]{display:none!important}
 #boq-foundation-workspace label{display:block;min-width:0;font-size:.8rem}#boq-foundation-workspace input:not([type=hidden]):not([type=checkbox]),#boq-foundation-workspace select{display:block;width:100%;min-width:0;box-sizing:border-box;border:1px solid #94a3b8;border-radius:.3rem;padding:.45rem;background:white;color:#0f172a}
 #boq-foundation-workspace input[readonly],#boq-foundation-workspace select:disabled{background:#f1f5f9}
 .foundation-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem}

@@ -6475,3 +6475,65 @@ Preserve existing records, contractor overrides, activity dimensions and snapsho
 Migrations, catalogue restructuring, overlap deductions and all testing remain
 on HOLD. No tests, compilation checks, live browser verification, migration or
 production data operations were run.
+
+
+## BOQ simplified Foundation to Slab report (12 December 2026)
+
+Supersedes the quantity-only report restrictions for this specific report. Keep
+Item Costing unchanged: report quantities and prices never post financial items.
+Generate Report reloads the owned Block/Level saved capture and Level geometry,
+using the existing shop-scoped Unified Price List loader. Only missing information
+opens Additional Measurements, with Save & Generate Report and Cancel. Save
+retains input on failure; downstream requirements are requested if an earlier
+missing value reveals them. Reuse saved inputs on later generation. Store report
+settings in migration 027 foundation_capture JSON; no table/schema change.
+
+Additional information includes missing dimensions/common datum, slab boundary
+and diagonals, triangle layout when lengths leave reflection ambiguity, explicit
+Estimated kg/m3 reinforcement allowances, BRC mesh reference, mesh overlap percent
+and missing material rates. Common Information edits expose the saved additional
+inputs, diagonal removal, triangle turns and rate overrides for later amendment.
+Retain explicit bar specifications and category allowances. Slab steel allowances
+exclude separately counted BRC mesh; a contractor may explicitly enter zero.
+Never infer structural reinforcement requirements, mesh specifications or rates.
+
+Slab geometry uses current physical lengths and available saved Level segments,
+not estimated adjusted foundation lengths. Use the saved ordered footprint or an
+unambiguous single closed side cycle. Otherwise request ordered boundary points.
+Triangulate about the first boundary point, requesting missing radial diagonals.
+The first triangle fixes an arbitrary reflection; subsequent left/right turns
+are explicit where required. Validate triangle inequalities, noncrossing boundary,
+positive enclosed area and consistency of all available diagonals. Invalid saved
+geometry blocks generation with Measurement Required and directs correction in
+the Measurement Register/Common Information. Do not overwrite original geometry
+with report diagonals or silently select among inconsistent shapes. Retain an
+explicit contractor floor-area override; validate available geometry before using
+it, and reuse an unambiguous saved explicit area when no ordered geometry exists.
+
+Calculate each saved side's horizontal and Estimated transition concrete separately
+using the established endpoint-difference rule. Apply entered steel allowances to
+each side/group's unrounded concrete quantity. Preserve grouped footing/column
+height overrides and piling cylinder calculations. Brickwork ends at slab underside
+using explicit endpoint datum and wall thickness. Ground slab volume uses area and
+saved thickness. BRC mesh quantity is area * (1 + entered overlap percent / 100),
+labelled Estimated. Charge no trench digging or drilling in this material report;
+retain drilling length as quantity-only detail because TLB hire already covers it.
+
+The full-width primary report has Description | Unit | Quantity | Rate | Total.
+Consolidate by material and unit (each row is its material subtotal), with Grand
+Total and an optional measurement quantity breakdown. Decimal calculations retain
+unrounded quantities and amounts; only display rounds to two places. Retrieve
+compatible-unit material rates from the owned Unified Price List, automatically
+using only one exact description match; otherwise require explicit specification
+selection or a contractor-entered rate override. Do not substitute labour rates
+or assume a missing rate is zero. Persist selected source keys and overrides;
+selected source rates refresh on read while explicit overrides remain authoritative.
+
+Additional saves require CSRF, authenticated shop/project/Block/Level ownership,
+the shared project lock and unchanged capture/source geometry revisions. Validate
+only server-derived requirement paths; preserve unknown JSON, records, IDs,
+original horizontal snapshots, activity overrides and existing costing associations.
+Return from reports to refreshed saved measurements to avoid stale edit revisions.
+Migrations, catalogue restructuring, foundation overlap deductions and all testing
+remain on HOLD. No tests, compilation, browser verification, migrations or
+production data operations were executed for this change.

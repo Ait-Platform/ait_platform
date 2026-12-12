@@ -10,16 +10,19 @@
   {% elif not foundation_level or not foundation_block %}<p>Add the required Block and Level through Project Setup before capturing measurements.</p>
   {% else %}
   <p class="text-sm text-slate-700">{{ foundation_block.name }} / {{ foundation_level.name }}.</p>
+  <div class="flex justify-end items-center gap-2 mb-3">
+    <button type="button" id="foundation-add" class="rounded bg-slate-800 px-4 py-2 text-white">Add Side</button>
+    <button type="button" id="foundation-register-toggle" aria-controls="foundation-register" aria-expanded="true" class="rounded border border-slate-300 bg-white px-4 py-2">Register</button>
+  </div>
   <div id="foundation-register">
     <p id="foundation-register-error" role="alert" class="rounded border border-rose-300 bg-rose-50 p-3 text-rose-900" hidden></p>
-    <div class="flex justify-end mb-3">{% if not foundation_records %}<button type="button" id="foundation-add" class="rounded bg-slate-800 px-4 py-2 text-white">Capture Measurements</button>{% endif %}</div>
+
     <table class="w-full text-sm"><thead><tr><th>Block / Level</th><th>Unit</th><th>FFL</th><th>Slab top</th><th>Slab thickness</th><th>Sides</th><th>Edit</th></tr></thead><tbody>
     {% for record in foundation_records %}{% set capture=record.data.foundation_capture %}<tr><td>{{ foundation_block.name }} / {{ foundation_level.name }}</td><td>{{ capture.unit }}</td><td>{{ capture.ffl }}</td><td>{{ capture.slab_top }}</td><td>{{ capture.slab_thickness }}</td><td>{{ capture.sides|length }}</td><td><button type="button" data-foundation-edit="{{ record.id }}" class="text-blue-800 underline">Edit</button></td></tr>
     {% else %}<tr><td colspan="7">No shared foundation measurements captured for this Level.</td></tr>{% endfor %}
     </tbody></table>
     {% for record in foundation_records %}{% set capture=record.data.foundation_capture %}
-    <button type="button" data-foundation-add-side="{{ record.id }}" class="rounded border border-slate-300 bg-white px-3 py-2 mt-3">Add Side</button>
-    <details class="mt-3" open><summary>Saved sides and footing groups</summary>
+    <div class="mt-3">
       <table class="w-full text-sm"><thead><tr><th>Reference</th><th>Horizontal Length</th><th>Width</th><th>Thickness</th><th>Depth at Start Point</th><th>Depth at End Point</th><th>Edit</th><th>Remove</th></tr></thead><tbody>
       {% for side in capture.sides %}<tr><td>{{ side.reference }}</td><td>{{ side.get('horizontal_length',side.get('length',side.get('original_horizontal_length',''))) }}</td><td>{{ side.width }}</td><td>{{ side.thickness }}</td><td>{{ side.display_depth_start }}</td><td>{{ side.display_depth_end }}</td><td><button type="button" data-foundation-edit="{{ record.id }}" data-foundation-side="{{ side.reference }}" class="text-blue-800 underline">Edit</button></td><td><button type="button" data-foundation-remove-record="{{ record.id }}" data-foundation-remove-side="{{ side.reference }}" class="text-rose-700 underline">Remove</button></td></tr>
       {% if side.concrete_estimate %}{% set estimate=side.concrete_estimate %}<tr><td colspan="8"><dl class="foundation-fields text-left">
@@ -35,7 +38,7 @@
       {% if capture.get('source_unavailable') %}<p class="text-amber-900">The original shared footprint is unavailable. Its reference and measurements are retained.</p>{% endif %}
       {% for group in capture.columns %}<p class="text-sm mt-2">Column footing {{ group.reference }}: {{ group.count }} identical &mdash; length {{ group.length }}, width {{ group.width }}, thickness {{ group.thickness }}, bottom {{ group.bottom_level or 'not entered' }} {{ capture.unit }}</p>{% endfor %}
       {% for group in capture.piles %}<p class="text-sm mt-2">{{ group.kind|title }} {{ group.reference }}: {{ group.count }} identical &mdash; diameter {{ group.diameter }}, depth {{ group.depth }}, cutoff {{ group.cutoff_level or 'not entered' }}, toe {{ group.toe_level or 'not entered' }} {{ capture.unit }}</p>{% endfor %}
-    </details>{% endfor %}
+    </div>{% endfor %}
   </div>
   <div id="foundation-capture" class="rounded-lg border border-blue-200 bg-blue-50 p-4" hidden>
     <p id="foundation-error" role="alert" class="rounded border border-rose-300 bg-rose-50 p-3 text-rose-900" hidden></p>

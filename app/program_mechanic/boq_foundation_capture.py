@@ -51,6 +51,33 @@ def footprints(session,pid,uid,node_id):
         WHERE project_id=:pid AND user_id=:uid AND node_id=:nid AND data ? 'footprint' ORDER BY id"""),dict(pid=pid,uid=uid,nid=node_id)).mappings()]
 
 
+def reference_points(reference, footprint=''):
+    reference=str(reference).strip().upper()
+    if footprint:
+        try:
+            points,_=footprint_references(footprint)
+            matches=[(a,b) for a in points for b in points if a!=b and a+b==reference]
+            if len(matches)==1:return matches[0]
+        except ValueError:pass
+    separated=re.fullmatch(r'([A-Z][A-Z0-9]{0,7})[-/: ]([A-Z][A-Z0-9]{0,7})',reference)
+    simple=re.fullmatch(r'([A-Z][0-9]*)([A-Z][0-9]*)',reference)
+    match=separated or simple
+    return match.groups() if match else None
+
+
+def reference_key(reference, footprint=''):
+    reference=str(reference).strip().upper()
+    points=reference_points(reference,footprint)
+    return ('points',)+tuple(sorted(points)) if points else ('reference',min(reference,reference[::-1]))
+
+
+def matching_segment(source,reference):
+    footprint=source['data']['footprint']
+    key=reference_key(reference,footprint.get('labels',''))
+    matches=[side for side in footprint['segments'] if reference_key(side['reference'],footprint.get('labels',''))==key]
+    return matches[0] if len(matches)==1 else None
+
+
 def source_lengths(source,unit):
     factor={'mm':Decimal(1),'cm':Decimal(10),'m':Decimal(1000)}[unit]
     return {side['reference']:dict(id=side['id'],length=format(Decimal(str(side['length_mm']))/factor,'f') if side.get('length_mm') not in (None,'') else '')
@@ -109,16 +136,16 @@ def context(session, state, uid, block_id=None, node_id=None):
     by_id={source['id']:source for source in sources}
     for record in saved:
         capture=record['data'][KEY]
-        if capture.get('source_footprint_id'):
-            source=by_id.get(capture['source_footprint_id'])
-            if source:
-                lengths=source_lengths(source,capture['unit'])
-                capture['source_footprint_revision']=source['revision']
-                for side in capture.get('sides',[]):
-                    side['length']=lengths.get(side['reference'],{}).get('length',side.get('horizontal_length',side.get('original_horizontal_length','')))
-                    side['horizontal_length']=side['length']
-            else:
-                capture['source_unavailable']=True
+        root=by_id.get(capture.get('source_footprint_id'))
+        if root:capture['source_footprint_revision']=root['revision']
+        for side in capture.get('sides',[]):
+            source=by_id.get(side.get('source_geometry_id')) or root
+            segment=matching_segment(source,side['reference']) if source else None
+            if segment:
+                side['source_geometry_id']=source['id']
+                side['source_geometry_revision']=source['revision']
+                if side.get('horizontal_length') in (None,'') and side.get('length') in (None,''):
+                    side['length']=side.get('original_horizontal_length',source_lengths(source,capture['unit'])[segment['reference']]['length'])
         for side in capture.get('sides',[]):
             if 'horizontal_length' in side: side['length']=side['horizontal_length']
             elif 'original_horizontal_length' in side: side['length']=side['original_horizontal_length']
@@ -144,15 +171,18 @@ def validate(payload, old, structural_id):
     supplied=payload.get('sides')
     if not isinstance(supplied,list) or not 1<=len(supplied)<=100: raise ValueError('Capture a side reference.')
     incoming={row.get('reference'):row for row in supplied if isinstance(row,dict)}
-    if len(incoming)!=len(supplied) or any(not isinstance(ref,str) or not re.fullmatch(r'[A-Z][A-Z0-9]{1,15}',ref) for ref in incoming):
+    if len(incoming)!=len(supplied) or any(not isinstance(ref,str) or not re.fullmatch(r'[A-Z][A-Z0-9 ._:/-]{0,79}',ref) for ref in incoming):
         raise ValueError('Use distinct side references, for example AB.')
-    if footprint:
+    if payload.get('strip_estimation'):
+        points=[]
+        refs=list(incoming)
+    elif footprint:
         points,refs=footprint_references(footprint)
         if set(incoming)-set(refs): raise ValueError('Use references from the existing Level geometry.')
     else:
         points=[]
         refs=list(incoming)
-    result.update(version=1,unit=unit,footprint=', '.join(points))
+    result.update(version=1,unit=unit,footprint=previous.get('footprint',footprint) if payload.get('strip_estimation') else ', '.join(points))
     for field, label in (('ffl','Finished Floor Level'),('slab_top','Top of Slab Level'),('slab_thickness','Slab Thickness')):
         result[field]=number(payload.get(field),label,signed=field!='slab_thickness',required=True)
     if Decimal(result['slab_thickness'])<=0: raise ValueError('Slab Thickness must be greater than zero.')
@@ -315,68 +345,77 @@ def register_routes(bp):
             payload.pop('_source_horizontal_lengths',None)
             sources=footprints(db.session,project_id,uid,nid)
             selected_ref=payload.get('selected_side')
-            previous_source=old['data'][KEY].get('source_footprint_id') if old else None
-            source_id=int(payload.get('source_footprint_id') or 0)
-            if not old and not source_id and sources:
-                matches=[entry for entry in sources if selected_ref in {side['reference'] for side in entry['data']['footprint']['segments']}]
-                if len(matches)!=1:
-                    raise ValueError('Existing Level geometry is ambiguous or unavailable for this Reference. Resolve its geometry before saving.')
-                source_id=matches[0]['id']
-            if old and (previous_source or 0)!=source_id:
-                raise ValueError('A saved geometry source cannot be reassigned.')
-            source=next((row for row in sources if row['id']==source_id),None)
-            if selected_ref is not None:
-                patch=payload.get('sides')
-                if not isinstance(patch,list) or len(patch)!=1 or not isinstance(patch[0],dict) or patch[0].get('reference')!=selected_ref:
-                    raise ValueError('Save one selected side at a time.')
-                merged={row['reference']:deepcopy(row) for row in old['data'][KEY].get('sides',[])} if old else {}
-                merged[selected_ref]=patch[0]
-                payload['sides']=list(merged.values())
-                if source:
-                    active={side['reference'] for side in source['data']['footprint']['segments']}
-                    if selected_ref not in active: raise ValueError('Use a Reference from the existing Level geometry.')
-                    payload['sides']=[side for side in payload['sides'] if side['reference'] in active]
-                else:
-                    payload['footprint']=old['data'][KEY].get('footprint','') if old else ''
-            if source_id and not source: abort(404)
+            if not isinstance(selected_ref,str):raise ValueError('Select one side Reference.')
+            selected_ref=selected_ref.strip().upper()
+            if not re.fullmatch(r'[A-Z][A-Z0-9 ._:/-]{0,79}',selected_ref):raise ValueError('Enter a Reference of up to 80 characters.')
+            patch=payload.get('sides')
+            if not isinstance(patch,list) or len(patch)!=1 or not isinstance(patch[0],dict) or str(patch[0].get('reference','')).strip().upper()!=selected_ref:
+                raise ValueError('Save one selected side at a time.')
+            patch=deepcopy(patch[0]);patch['reference']=selected_ref
+            previous=old['data'][KEY] if old else {}
+            active=previous.get('sides',[])
+            editing=payload.get('editing_side')
+            if editing is not None and (editing!=selected_ref or not any(row['reference']==editing for row in active)):
+                raise ValueError('Select the existing side through Edit.')
+            if editing is None and any(row['reference']==selected_ref for row in active):
+                raise ValueError('This Reference is already captured. Use Edit to amend it.')
+            footprint=previous.get('footprint','')
+            key=reference_key(selected_ref,footprint)
+            if any(row['reference']!=editing and reference_key(row['reference'],footprint)==key for row in active):
+                raise ValueError('This side or its reversed Reference is already captured.')
+            for other in saved:
+                if other['id']==gid:continue
+                other_capture=other['data'][KEY]
+                if any(reference_key(row['reference'],other_capture.get('footprint',''))==key for row in other_capture.get('sides',[])):
+                    raise ValueError('This side or its reversed Reference is already captured for this Level.')
+            saved_side=next((row for row in active+previous.get('retired_sides',[]) if row['reference']==selected_ref),{})
+            bound_id=saved_side.get('source_geometry_id')
+            root=next((entry for entry in sources if entry['id']==previous.get('source_footprint_id')),None)
+            source=next((entry for entry in sources if entry['id']==bound_id),None) if bound_id else root
+            if source and matching_segment(source,selected_ref) is None:source=None
+            if not source and not bound_id:
+                matches=[entry for entry in sources if matching_segment(entry,selected_ref)]
+                source=matches[0] if len(matches)==1 else None
+            if bound_id and not source:raise ValueError('The saved geometry source is unavailable for this side.')
+            segment=matching_segment(source,selected_ref) if source else None
             if source:
-                if int(payload.get('source_footprint_revision') or 0)!=source['revision']:
-                    abort(409,description='The shared footprint changed. Reload before saving foundation measurements.')
-                if payload.get('unit') not in UNITS: raise ValueError('Select a measurement unit.')
-                payload['footprint']=source['data']['footprint']['labels']
-                lengths=source_lengths(source,payload['unit'])
-                payload['_source_horizontal_lengths']={ref:entry['length'] for ref,entry in lengths.items() if entry['length']!=''}
-                submitted_sides=payload.get('sides',[])
-                if not isinstance(submitted_sides,list): raise ValueError('Invalid side capture.')
-                for side in submitted_sides:
-                    if not isinstance(side,dict) or side.get('reference') not in lengths: raise ValueError('Use the shared footprint side references.')
-                    if not (payload.get('strip_estimation') and side['reference']==selected_ref):
-                        side['length']=lengths[side['reference']]['length']
+                expected=patch.get('source_geometry_revision') or payload.get('source_footprint_revision')
+                if int(expected or 0)!=source['revision']:abort(409,description='Shared geometry changed. Reload Measurement before saving.')
+                source_value=source_lengths(source,payload['unit'])[segment['reference']]['length'] if payload.get('unit') in UNITS else ''
+                payload['_source_horizontal_lengths']={selected_ref:source_value} if source_value else {}
+            merged={row['reference']:deepcopy(row) for row in active}
+            merged[selected_ref]=patch
+            payload['selected_side']=selected_ref
+            payload['sides']=list(merged.values())
+            # Independent references do not alter or require a closed Level footprint.
+            payload['strip_estimation']=True
+            payload['footprint']=footprint
             data[KEY]=validate(payload,data,sid)
-            data[KEY]['source_footprint_id']=source_id or None
-            if selected_ref is not None: data[KEY]['last_side_reference']=selected_ref
+            data[KEY]['last_side_reference']=selected_ref
+            selected=next(row for row in data[KEY]['sides'] if row['reference']==selected_ref)
+            points=reference_points(selected_ref,footprint or (source['data']['footprint']['labels'] if source else ''))
+            if points:selected['start_point'],selected['end_point']=points
             if source:
-                if payload.get('strip_estimation') and selected_ref:
-                    selected=next(row for row in data[KEY]['sides'] if row['reference']==selected_ref)
-                    # Update shared physical geometry only; keep activity dimensions/overrides and every other JSON key.
-                    source_data=deepcopy(source['data'])
-                    segment=next(row for row in source_data['footprint']['segments'] if row['reference']==selected_ref)
-                    with localcontext() as precision:
-                        precision.prec=120
-                        length_mm=Decimal(selected['horizontal_length'])*{'mm':Decimal(1),'cm':Decimal(10),'m':Decimal(1000)}[payload['unit']]
-                    before=segment.get('length_mm')
-                    if before in (None,'') or Decimal(str(before))!=length_mm:
-                        segment['length_mm']=format(length_mm,'f')
-                        validate_data(source_data)
-                        changed_source=db.session.execute(text("""UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP
-                            WHERE id=:gid AND project_id=:pid AND user_id=:uid AND node_id=:nid AND revision=:revision"""),dict(data=json.dumps(source_data),gid=source_id,pid=project_id,uid=uid,nid=nid,revision=source['revision']))
-                        if changed_source.rowcount!=1:abort(409,description='Shared geometry changed in another session. Reload before saving.')
-                        source['revision']+=1
-                data[KEY]['source_footprint_revision']=source['revision']
-                for side in data[KEY]['sides']:
-                    side['length_source_segment_id']=lengths[side['reference']]['id']
-                    side.pop('length',None)  # Keep the length once, in its existing Level footprint.
-
+                source_data=deepcopy(source['data'])
+                segment=next(row for row in source_data['footprint']['segments'] if row['id']==segment['id'])
+                with localcontext() as precision:
+                    precision.prec=120
+                    length_mm=Decimal(selected['horizontal_length'])*{'mm':Decimal(1),'cm':Decimal(10),'m':Decimal(1000)}[payload['unit']]
+                before=segment.get('length_mm')
+                if before in (None,'') or Decimal(str(before))!=length_mm:
+                    segment['length_mm']=format(length_mm,'f')
+                    validate_data(source_data)
+                    changed_source=db.session.execute(text("""UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP
+                        WHERE id=:gid AND project_id=:pid AND user_id=:uid AND node_id=:nid AND revision=:revision"""),dict(data=json.dumps(source_data),gid=source['id'],pid=project_id,uid=uid,nid=nid,revision=source['revision']))
+                    if changed_source.rowcount!=1:abort(409,description='Shared geometry changed in another session. Reload before saving.')
+                    source['revision']+=1
+                selected['source_geometry_id']=source['id']
+                selected['source_geometry_revision']=source['revision']
+                selected['length_source_segment_id']=segment['id']
+                if not old:
+                    data[KEY]['source_footprint_id']=source['id']
+                    data[KEY]['footprint']=source['data']['footprint']['labels']
+                if data[KEY].get('source_footprint_id')==source['id']:data[KEY]['source_footprint_revision']=source['revision']
             params=dict(pid=project_id,uid=uid,nid=nid,gid=gid,sid=sid,label='Shared foundation measurements',data=json.dumps(data))
             if old:
                 params['revision']=int(request.form.get('revision') or 0)

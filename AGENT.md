@@ -6364,3 +6364,47 @@ Remove, navigation, CSRF, ownership and optimistic revision guards are preserved
 
 No migrations or catalogue restructuring. All testing remains on HOLD: no tests,
 compilation checks, live browser verification or production data operations ran.
+
+
+## BOQ flexible measurement references and register (12 December 2026)
+
+Place Add Side and Register together at the right of the Measurement workspace.
+Register toggles all saved measurements and their calculation displays; remove
+the Saved sides and footing groups expandable heading. Add Side opens the blue
+capture and hides the register. Save restores the updated visible register.
+Cancel restores it, and Register can return from capture without showing two
+working areas. Preserve existing Close navigation and retained save-error input.
+
+Foundation strip references are independent: allow AB, BC, AC, DE, EF, GH and
+other unique references without requiring a continuous or closed footprint.
+Keep existing footprint metadata and geometry records; do not extend a closed
+legacy footprint with arbitrary edges or delete sides outside its perimeter.
+Use optional matching geometry for defaults/stable source links only. Unmatched
+or ambiguous source edges permit independent capture instead of forcing a
+geometry selection or polygon closure.
+
+Recognise shared endpoints across all saved sides, regardless of capture order
+or orientation. Support ordinary two-point labels and existing multi-character
+labels, with explicit separators when needed. Unrelated/unknown points remain
+fresh editable inputs. Retain preceding-entry Width/Thickness defaults and all
+contractor overrides; copied endpoint values never force updates onto other saved
+sides. No inheritance checkbox or extra confirmation control.
+
+Prevent duplicate references and reversed endpoints, including AB/BA and
+A1-B1/B1-A1, with client feedback and a server check under the existing owned
+project lock. Editing an existing side is explicit; Add cannot silently overwrite
+it. Check saved Level captures for the same undirected reference. Preserve old
+records, IDs and archived sides; never merge or delete legacy duplicates silently.
+
+Existing geometry links are optional per-side JSON references within migration
+027. Validate their owned Level scope and source revision. Where an existing edge
+is linked, an explicit horizontal-length correction can update that edge using
+the established validator, preserving activity-owned dimensions and overrides.
+Keep current horizontal geometry and first-recorded snapshots separate from
+Estimated foundation adjustments. Every side retains the same independent
+absolute-depth-difference, allowance and volume formulas and rounding rules.
+No overlap deduction, automatic polygon closure or new costing integration.
+Columns, piling, grouping, removal/archive behavior and financial records remain
+unchanged. No schema changes. Migrations, catalogue restructuring and all testing
+remain on HOLD; no tests, compilation checks, live browser verification or
+production operations were run.

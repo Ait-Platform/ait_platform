@@ -5,7 +5,7 @@
   const form=document.getElementById('foundation-form');if(!form)return;
   const $=id=>document.getElementById(id),clone=value=>JSON.parse(JSON.stringify(value));
   const records=JSON.parse($('foundation-records').textContent),footprints=JSON.parse($('foundation-footprints').textContent);
-  const capture=$('foundation-capture'),register=$('foundation-register'),error=$('foundation-error'),unit=$('foundation-unit');
+  const capture=$('foundation-capture'),register=$('foundation-register'),error=$('foundation-error'),unit=$('foundation-unit'),registerToggle=$('foundation-register-toggle');
   const fields={ffl:'foundation-ffl',slab_top:'foundation-slab-top',slab_thickness:'foundation-slab-thickness'};
   let draft={},side=null,source=null,busy=false,uncertain=false,editingReference=null;
   const overridden=new Set();
@@ -38,21 +38,31 @@
     const matches=draft.sides.filter(row=>row.reference!==side.reference&&row.reference.length===2&&side.reference.length===2&&row.reference[1]===side.reference[0]);
     return matches.length===1?matches[0]:null;
   }
+  function parsedPoints(reference,labels=''){
+    if(labels){const text=labels.trim().toUpperCase(),points=/[\s,;]/.test(text)?text.split(/[\s,;]+/):[...text];
+      const matches=points.flatMap(a=>points.filter(b=>b!==a&&a+b===reference).map(b=>[a,b]));if(matches.length===1)return matches[0];}
+    const match=reference.match(/^([A-Z][A-Z0-9]{0,7})[-/: ]([A-Z][A-Z0-9]{0,7})$/)||reference.match(/^([A-Z][0-9]*)([A-Z][0-9]*)$/);
+    return match?[match[1],match[2]]:[];
+  }
+  function edgeKey(reference,labels=''){
+    const points=parsedPoints(reference,labels);return JSON.stringify(points.length?['points',...points.sort()]:['reference',[reference,[...reference].reverse().join('')].sort()[0]]);
+  }
+  function sourceSegment(entry,reference){
+    const footprint=entry.data.footprint,key=edgeKey(reference,footprint.labels);
+    const matches=footprint.segments.filter(row=>edgeKey(row.reference,footprint.labels)===key);return matches.length===1?matches[0]:null;
+  }
   function retrieveGeometry(reference){
-    if(draft.source_footprint_id)source=footprints.find(row=>row.id===draft.source_footprint_id)||null;
-    else if(!form.elements.geometry_id.value){
-      const matches=footprints.filter(row=>row.data.footprint.segments.some(segment=>segment.reference===reference));
-      source=footprints.length===1?footprints[0]:matches.length===1?matches[0]:null;
-    }else source=null;
-    if(source){draft.source_footprint_id=source.id;draft.source_footprint_revision=source.revision;draft.footprint=source.data.footprint.labels;}
+    const existing=draft.sides.find(row=>row.reference===reference)||(draft.retired_sides||[]).find(row=>row.reference===reference);
+    source=footprints.find(row=>row.id===existing?.source_geometry_id)||footprints.find(row=>row.id===draft.source_footprint_id&&sourceSegment(row,reference))||null;
+    if(!source){const matches=footprints.filter(row=>sourceSegment(row,reference));source=matches.length===1?matches[0]:null;}
   }
   function endpoints(reference){
-    if(source||draft.footprint){
-      const raw=source?.data.footprint.labels||draft.footprint,text=raw.trim().toUpperCase(),points=/[\s,;]/.test(text)?text.split(/[\s,;]+/):[...text];
-      const index=points.findIndex((point,i)=>point+points[(i+1)%points.length]===reference);
-      if(index>=0)return [points[index],points[(index+1)%points.length]];
-    }
-    return /^[A-Z]{2}$/.test(reference)?[reference[0],reference[1]]:[];
+    const saved=draft.sides.find(row=>row.reference===reference);
+    if(saved?.start_point&&saved?.end_point)return [saved.start_point,saved.end_point];
+    const labels=[draft.footprint,...footprints.map(row=>row.data.footprint.labels)].filter(Boolean),known=[];
+    for(const label of labels){const points=parsedPoints(reference,label);if(points.length)known.push(points);}
+    const distinct=[...new Map(known.map(points=>[JSON.stringify(points),points])).values()];
+    return distinct.length===1?distinct[0]:parsedPoints(reference);
   }
   function recordedDepth(row,end){
     return end?(row.depth_end??row.display_depth_end??row.end_bottom):(row.depth_start??row.display_depth_start??(row.continuous_start?row.resolved_start_bottom:row.start_bottom));
@@ -79,8 +89,9 @@
       if(previous){side.width=previous.width??'';side.thickness=previous.thickness??'';}
       const points=endpoints(reference);side.depth_start=pointDefault(points[0]);side.depth_end=pointDefault(points[1]);
     }
+    if(source){side.source_geometry_id=source.id;side.source_geometry_revision=source.revision;}
     if(existing)side.length=existing.horizontal_length??existing.length??existing.original_horizontal_length??'';
-    else if(source){const segment=source.data.footprint.segments.find(row=>row.reference===reference),factor={mm:1,cm:10,m:1000}[unit.value];side.length=factor&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/factor):'';}
+    else if(source){const segment=sourceSegment(source,reference),factor={mm:1,cm:10,m:1000}[unit.value];side.length=factor&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/factor):'';}
     renderSide();
   }
   function renderEstimate(){
@@ -105,7 +116,7 @@
     grid.append(input('Depth at Start Point',side.depth_start,value=>{overridden.add('depth_start');side.depth_start=value;renderEstimate();},{signed:true,required:true}).wrap,input('Depth at End Point',side.depth_end,value=>{overridden.add('depth_end');side.depth_end=value;renderEstimate();},{signed:true,required:true}).wrap);
     section.append(grid);const estimate=document.createElement('div');estimate.id='foundation-concrete-preview';estimate.className='mt-3 rounded border border-blue-200 bg-white p-3';section.append(estimate);host.append(section);renderEstimate();
   }
-  unit.addEventListener('change',()=>{if(source&&!overridden.has('length')){const segment=source.data.footprint.segments.find(row=>row.reference===side.reference),factor={mm:1,cm:10,m:1000}[unit.value];side.length=factor&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/factor):'';renderSide();}else renderEstimate();});
+  unit.addEventListener('change',()=>{if(source&&!overridden.has('length')){const segment=sourceSegment(source,side.reference),factor={mm:1,cm:10,m:1000}[unit.value];side.length=factor&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/factor):'';renderSide();}else renderEstimate();});
   function renderGroups(name){
     const host=$('foundation-'+name);host.replaceChildren();
     draft[name].forEach((group,index)=>{
@@ -124,18 +135,19 @@
     form.elements.geometry_id.value=record?.id||'';form.elements.revision.value=record?.revision||'';
     unit.value=draft.unit;unit.disabled=Boolean(record);source=null;
     Object.entries(fields).forEach(([key,id])=>$(id).value=draft[key]??'');
-    const existingRefs=new Set(draft.sides.map(row=>row.reference));
-    const selectedSource=footprints.find(row=>row.id===draft.source_footprint_id)||(!record&&footprints.length===1?footprints[0]:null);
-    const next=selectedSource?.data.footprint.segments.find(row=>!existingRefs.has(row.reference))?.reference;
-    const selected=reference||(add?next||'':draft.sides[0]?.reference)||next||'';
-    editingReference=!add&&reference?reference:null;selectSide(selected);
-    renderGroups('columns');renderGroups('piles');register.hidden=true;scope.hidden=true;capture.hidden=false;error.hidden=true;uncertain=false;$('foundation-save').disabled=false;
+    const selected=reference||(!add?draft.sides[0]?.reference:'')||'';
+    editingReference=!add&&draft.sides.some(row=>row.reference===selected)?selected:null;selectSide(selected);
+    renderGroups('columns');renderGroups('piles');register.hidden=true;registerToggle.setAttribute('aria-expanded','false');scope.hidden=true;capture.hidden=false;error.hidden=true;uncertain=false;$('foundation-save').disabled=false;
     (record?$('foundation-reference'):unit).focus();
     if(draft.source_unavailable)fail('The original geometry is unavailable. Reopen Measurement when it is accessible.');
   }
-  $('foundation-add')?.addEventListener('click',()=>open(null,null,true));
+  $('foundation-add')?.addEventListener('click',()=>{if(!busy)open(records[0]||null,null,true);});
   document.querySelectorAll('[data-foundation-edit]').forEach(button=>button.addEventListener('click',()=>open(records.find(row=>String(row.id)===button.dataset.foundationEdit),button.dataset.foundationSide||null)));
-  document.querySelectorAll('[data-foundation-add-side]').forEach(button=>button.addEventListener('click',()=>open(records.find(row=>String(row.id)===button.dataset.foundationAddSide),null,true)));
+  registerToggle.addEventListener('click',()=>{
+    if(busy)return;if(uncertain){document.dispatchEvent(new Event('boq-capture-clean'));window.location.reload();return;}
+    if(!capture.hidden){capture.hidden=true;scope.hidden=false;document.dispatchEvent(new Event('boq-capture-clean'));}
+    register.hidden=!register.hidden;registerToggle.setAttribute('aria-expanded',String(!register.hidden));
+  });
   for(const [id,name,prefix] of [['foundation-add-column','columns','C'],['foundation-add-pile','piles','P']])$(id).addEventListener('click',()=>{if(draft[name].length>=200){fail('Use at most 200 groups.');return;}draft[name].push({id:crypto.randomUUID(),reference:prefix+(draft[name].length+1),count:1,kind:'piling'});renderGroups(name);});
   let removing=false;
   document.querySelectorAll('[data-foundation-remove-side]').forEach(button=>button.addEventListener('click',async()=>{
@@ -153,14 +165,16 @@
     }catch(failure){if(failure instanceof TypeError)unknown=true;message.textContent=unknown?'Removal could not be confirmed. Reload Measurement before trying again.':failure.message;message.hidden=false;}
     finally{removing=confirmed||unknown;button.disabled=removing;}
   }));
-  $('foundation-cancel').addEventListener('click',()=>{if(busy)return;document.dispatchEvent(new Event('boq-capture-clean'));if(uncertain){window.location.reload();return;}capture.hidden=true;register.hidden=false;scope.hidden=false;($('foundation-add')||register.querySelector('button'))?.focus();});
+  $('foundation-cancel').addEventListener('click',()=>{if(busy)return;document.dispatchEvent(new Event('boq-capture-clean'));if(uncertain){window.location.reload();return;}capture.hidden=true;register.hidden=false;registerToggle.setAttribute('aria-expanded','true');scope.hidden=false;($('foundation-add')||register.querySelector('button'))?.focus();});
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy||uncertain)return;
     const reference=$('foundation-reference').value.trim().toUpperCase();
     if(reference!==side.reference){fail('Select the Reference before saving its dimensions.');return;}
-    if(!/^[A-Z][A-Z0-9]{1,15}$/.test(reference)){fail('Enter a Reference, for example AB.');return;}
+    if(!/^[A-Z][A-Z0-9 ._:/-]{0,79}$/.test(reference)){fail('Enter a Reference of up to 80 characters.');return;}
+    const key=edgeKey(reference,draft.footprint||'');
+    if(draft.sides.some(row=>row.reference!==editingReference&&edgeKey(row.reference,draft.footprint||'')===key)){fail('This Reference or its reverse is already captured. Use Edit for the existing side.');return;}
     draft.unit=unit.value;Object.entries(fields).forEach(([key,id])=>draft[key]=$(id).value);
-    form.elements.capture_data.value=JSON.stringify({...draft,strip_estimation:true,selected_side:reference,sides:[side]});
+    form.elements.capture_data.value=JSON.stringify({...draft,strip_estimation:true,selected_side:reference,editing_side:editingReference,sides:[side]});
     const payload=new FormData(form);busy=true;$('foundation-save').disabled=true;$('foundation-cancel').disabled=true;error.hidden=true;
     let confirmed=false;
     try{

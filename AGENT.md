@@ -6232,3 +6232,39 @@ Navigation/layout only: no changes to measurement capture validation/storage,
 calculations, costing writes or records. Catalogue restructuring, migrations and
 all testing remain on HOLD. No automated tests, compilation checks, browser
 verification or production data operations were run.
+
+
+## BOQ simplified one-side foundation capture (12 December 2026)
+
+Remove Existing Level footprint, Footprint point labels, Generate Sides and the
+lengthy explanation from Measurement capture. Retrieve the saved geometry source
+automatically: retain an existing source association, use the unique Level
+footprint, or match a new Reference to one unambiguous Level footprint. Do not
+guess when multiple geometry sources match; retain input and report ambiguity.
+Keep source revision checks and existing geometry lengths/segment IDs read-only
+without duplicating or modifying them. If no earlier geometry exists, allow a
+manually entered side Reference and Length without fabricating a polygon.
+
+Retain Measurement Unit, Finished Floor Level, Top of Slab Level and Slab Thickness
+as common Block/Level information. Capture one side at a time: Reference (AB),
+Length, Foundation Width, Foundation Thickness, Point A Bottom Level, Point B
+Bottom Level and Number of Steps. Use Add Side/per-side Edit in the Measurement
+Register; Save closes capture and displays the updated register. Merge only the
+selected side into the saved schedule, retaining all other sides, stable IDs,
+steps, common information and optional footing/piling groups. Footprint schedules
+may be captured incrementally; do not require uncaptured sides to be completed
+together. Preserve removed geometry references in the existing archive fields.
+
+Use plain level labels throughout; remove signed-level terminology while keeping
+positive/negative numeric inputs. Inherit Point A from the unambiguous adjoining
+side's Point B where available; the user can clear inheritance and override.
+Resolve adjacency through existing footprint references or a unique shared point
+for simple two-point references, never through arbitrary partial-register order.
+Missing/ambiguous adjoining values require an explicit override.
+
+Keep actual step schedules, editable estimate formulas, consistency warnings,
+column footings, grouped identical entries and piling/auger capture unchanged.
+Keep Save/Cancel/Close, scoped Item Costing navigation, ownership, stale-revision
+checks and retained error input. No volume, pricing or costing calculation changes.
+Migrations, catalogue restructuring and all testing remain on HOLD. No tests,
+compilation checks, live browser verification or production operations were run.

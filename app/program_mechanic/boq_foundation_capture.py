@@ -2,6 +2,7 @@
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 import json
+import re
 import uuid
 from flask import abort, jsonify, request, url_for
 from flask_login import current_user, login_required
@@ -98,18 +99,26 @@ def validate(payload, old, structural_id):
     if unit not in UNITS: raise ValueError('Select a measurement unit.')
     if previous.get('unit') and previous['unit']!=unit:
         raise ValueError('The saved measurement unit cannot be changed without converting its measurements. Keep its existing unit.')
-    points, refs = footprint_references(payload.get('footprint',''))
-    result.update(version=1,unit=unit,footprint=', '.join(points))
-    for field, label in (('ffl','FFL'),('slab_top','slab top level'),('slab_thickness','slab thickness')):
-        result[field]=number(payload.get(field),label,signed=field!='slab_thickness',required=True)
-    if Decimal(result['slab_thickness'])<=0: raise ValueError('Slab thickness must be greater than zero.')
+    footprint=payload.get('footprint','')
     supplied=payload.get('sides')
-    if not isinstance(supplied,list) or len(supplied)!=len(refs): raise ValueError('Generate the sides for the footprint before saving.')
+    if not isinstance(supplied,list) or not 1<=len(supplied)<=100: raise ValueError('Capture a side reference.')
     incoming={row.get('reference'):row for row in supplied if isinstance(row,dict)}
-    if len(incoming)!=len(refs) or set(incoming)!=set(refs): raise ValueError('Side references must match the footprint.')
+    if len(incoming)!=len(supplied) or any(not isinstance(ref,str) or not re.fullmatch(r'[A-Z][A-Z0-9]{1,15}',ref) for ref in incoming):
+        raise ValueError('Use distinct side references, for example AB.')
+    if footprint:
+        points,refs=footprint_references(footprint)
+        if set(incoming)-set(refs): raise ValueError('Use references from the existing Level geometry.')
+    else:
+        points=[]
+        refs=list(incoming)
+    result.update(version=1,unit=unit,footprint=', '.join(points))
+    for field, label in (('ffl','Finished Floor Level'),('slab_top','Top of Slab Level'),('slab_thickness','Slab Thickness')):
+        result[field]=number(payload.get(field),label,signed=field!='slab_thickness',required=True)
+    if Decimal(result['slab_thickness'])<=0: raise ValueError('Slab Thickness must be greater than zero.')
     known={row['reference']:row for row in previous.get('retired_sides',[])+previous.get('sides',[])}
     sides=[]
     for ref in refs:
+        if ref not in incoming: continue
         patch=incoming[ref]
         row=deepcopy(known.get(ref,{}))
         row.update(id=row.get('id') or str(uuid.uuid5(uuid.UUID(structural_id),'foundation-side:'+ref)),reference=ref)
@@ -118,8 +127,8 @@ def validate(payload, old, structural_id):
             if Decimal(row[field])<=0: raise ValueError(ref+' '+field+' must be greater than zero.')
         if not isinstance(patch.get('continuous_start'),bool): raise ValueError('Specify side continuity.')
         row['continuous_start']=patch['continuous_start']
-        row['start_bottom']=number(patch.get('start_bottom'),ref+' start bottom level',signed=True,required=not row['continuous_start'])
-        row['end_bottom']=number(patch.get('end_bottom'),ref+' end bottom level',signed=True,required=True)
+        row['start_bottom']=number(patch.get('start_bottom'),ref+' Point A Bottom Level',signed=True,required=not row['continuous_start'])
+        row['end_bottom']=number(patch.get('end_bottom'),ref+' Point B Bottom Level',signed=True,required=True)
         row['step_count']=integer(patch.get('step_count'),ref+' number of steps')
         mode=patch.get('step_mode','actual')
         if mode not in ('actual','estimate'): raise ValueError('Select Actual or Editable estimates for steps.')
@@ -134,7 +143,7 @@ def validate(payload, old, structural_id):
             entry=deepcopy(old_steps.get(step.get('id'),{}))
             entry['id']=entry.get('id') or str(uuid.uuid5(uuid.UUID(row['id']),'step:'+str(index)))
             entry['position']=number(step.get('position'),ref+' step position',required=True)
-            entry['height']=number(step.get('height'),ref+' signed step height',signed=True,required=True)
+            entry['height']=number(step.get('height'),ref+' step height',signed=True,required=True)
             entry['estimated']=mode=='estimate'
             position=Decimal(entry['position'])
             if position>Decimal(row['length']) or last is not None and position<=last:
@@ -143,17 +152,28 @@ def validate(payload, old, structural_id):
             schedule.append(entry)
         row['steps']=schedule
         sides.append(row)
-    # Continuity is a live reference to the preceding end, never an invented level.
-    for index,row in enumerate(sides):
-        start=sides[index-1]['end_bottom'] if row['continuous_start'] else row['start_bottom']
-        row['start_from_side_id']=sides[index-1]['id'] if row['continuous_start'] else None
+    # Preserve the same end-to-start inheritance, resolved by adjoining reference rather than row position.
+    by_ref={row['reference']:row for row in sides}
+    for row in sides:
+        if footprint:
+            previous_ref=refs[(refs.index(row['reference'])-1)%len(refs)]
+            adjoining=by_ref.get(previous_ref)
+        else:
+            matches=[candidate for candidate in sides if len(candidate['reference'])==2 and len(row['reference'])==2
+                     and candidate['reference'][-1]==row['reference'][0] and candidate is not row]
+            adjoining=matches[0] if len(matches)==1 else None
+        if row['continuous_start'] and adjoining is None:
+            raise ValueError(row['reference']+' has no captured adjoining point level. Enter a Point A Bottom Level override.')
+        start=adjoining['end_bottom'] if row['continuous_start'] else row['start_bottom']
+        row['start_from_side_id']=adjoining['id'] if row['continuous_start'] else None
+        row['resolved_start_bottom']=start
         if row['step_count'] and sum((Decimal(step['height']) for step in row['steps']),Decimal(0)) != Decimal(row['end_bottom'])-Decimal(start):
             row['step_level_note']='Step heights do not match the entered start/end level change; review the schedule.'
         else:
             row['step_level_note']=''
         row['level_note']='Check level change against step schedule or slope.' if not row['step_count'] and Decimal(start)!=Decimal(row['end_bottom']) else ''
     result['sides']=sides
-    result['retired_sides']=[row for ref,row in known.items() if ref not in refs]
+    result['retired_sides']=[row for ref,row in known.items() if ref not in incoming]
     for name,fields in (('columns',('length','width','thickness','bottom_level')),('piles',('diameter','depth','cutoff_level','toe_level'))):
         groups=payload.get(name,[])
         if not isinstance(groups,list) or len(groups)>200: raise ValueError('Use at most 200 '+name+' groups.')
@@ -216,13 +236,30 @@ def register_routes(bp):
             payload=json.loads(request.form.get('capture_data','{}'))
             if not isinstance(payload,dict): raise ValueError('Invalid capture data.')
             sources=footprints(db.session,project_id,uid,nid)
-            source_id=int(payload.get('source_footprint_id') or 0)
+            selected_ref=payload.get('selected_side')
             previous_source=old['data'][KEY].get('source_footprint_id') if old else None
+            source_id=int(payload.get('source_footprint_id') or 0)
+            if not old and not source_id and sources:
+                matches=[entry for entry in sources if selected_ref in {side['reference'] for side in entry['data']['footprint']['segments']}]
+                if len(matches)!=1:
+                    raise ValueError('Existing Level geometry is ambiguous or unavailable for this Reference. Resolve its geometry before saving.')
+                source_id=matches[0]['id']
             if old and (previous_source or 0)!=source_id:
-                raise ValueError('A saved footprint source cannot be reassigned.')
+                raise ValueError('A saved geometry source cannot be reassigned.')
             source=next((row for row in sources if row['id']==source_id),None)
-            if sources and not old and not source:
-                raise ValueError('Select the existing Level footprint; its shared lengths must not be duplicated.')
+            if selected_ref is not None:
+                patch=payload.get('sides')
+                if not isinstance(patch,list) or len(patch)!=1 or not isinstance(patch[0],dict) or patch[0].get('reference')!=selected_ref:
+                    raise ValueError('Save one selected side at a time.')
+                merged={row['reference']:deepcopy(row) for row in old['data'][KEY].get('sides',[])} if old else {}
+                merged[selected_ref]=patch[0]
+                payload['sides']=list(merged.values())
+                if source:
+                    active={side['reference'] for side in source['data']['footprint']['segments']}
+                    if selected_ref not in active: raise ValueError('Use a Reference from the existing Level geometry.')
+                    payload['sides']=[side for side in payload['sides'] if side['reference'] in active]
+                else:
+                    payload['footprint']=old['data'][KEY].get('footprint','') if old else ''
             if source_id and not source: abort(404)
             if source:
                 if int(payload.get('source_footprint_revision') or 0)!=source['revision']:

@@ -5983,3 +5983,22 @@ behaviour and Register/Close/Back navigation otherwise remain unchanged.
 
 No schema changes or production repairs. All testing remains on HOLD; no focused
 checks, browser verification or full regression were run for this change.
+
+
+## BOQ complete Component Activity catalogue (12 December 2026)
+
+Activity opens the existing Save/Cancel modal with the complete checklist for the
+selected Component, including definitions not previously assigned or saved. Apply
+the same merge to every registered component category: reuse the comprehensive
+component checklist plus that user's shop-owned Unified Price List activity
+definitions. Exclude child costing items; do not limit the dropdown to registered
+activities. Keep the saved selection and existing in-place update/duplicate guards.
+
+Use stable source keys for dropdown choices so a legacy code and an unsaved
+checklist definition sharing that code cannot select the wrong description.
+Resolve the selected definition through the same complete catalogue on Save,
+then retain the existing permanent component-code allocator. Catalogue browsing
+is read-only and creates no reservations or records. Item Costing's rate catalogue
+is unchanged; no other workflow, schema or production data repair is in scope.
+Existing activity IDs, costing/source associations and measurements remain intact.
+All testing remains on HOLD; no focused checks or full regression were run.

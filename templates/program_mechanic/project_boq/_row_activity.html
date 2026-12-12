@@ -9,7 +9,7 @@
     <input type="hidden" name="price_category" value="{{ selected_component.component_category or '' }}">
     <label class="block">Activity<select name="activity_code[]" required autofocus class="pboq-input mt-1 block w-full rounded p-2">
       {% if saved_activity %}<option value="__saved__" selected>{{ saved_activity.activity_name }}</option>{% else %}<option value="">Select Activity</option>{% endif %}
-      {% for group in price_catalogue if group.category == selected_component.component_category %}{% for item in group['items']|sort(attribute='name') %}<option value="{{ item.code }}">{{ item.name }}</option>{% endfor %}{% endfor %}
+      {% for group in price_catalogue if group.category == selected_component.component_category %}{% for item in group['items']|sort(attribute='name') %}<option value="{{ item.source_key }}">{{ item.name }}</option>{% endfor %}{% endfor %}
     </select></label>
     <div class="flex justify-end gap-2"><button type="submit" class="rounded bg-slate-800 px-4 py-2 text-white">Save</button><a href="{{ register_url }}" class="rounded border border-slate-300 px-4 py-2">Cancel</a></div>
   </form>

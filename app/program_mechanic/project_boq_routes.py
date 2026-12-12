@@ -306,7 +306,7 @@ def register_project_boq_routes(bp) -> None:
             parent = state['nodes_by_id'].get(selected_component.get('parent_id'))
             if parent and parent['node_type']=='level':activity_measure_level=parent['id']
         activity_register = active_tab == 'activity_measure'
-        price_catalogue = load_shop_activity_catalogue(uid, selected_shop_id, session=db.session) if state and selected_shop_id else []
+        price_catalogue = load_shop_activity_catalogue(uid, selected_shop_id, session=db.session, complete_components=active_tab == "row_activity") if state and selected_shop_id else []
         activity_totals = {}
         for costs in (state.get("cost_items_by_component", {}).values() if state else []):
             for cost in costs:
@@ -889,7 +889,7 @@ def register_project_boq_routes(bp) -> None:
 
         project = _owned_project(project_id, uid)
         shop_id = project.get("shop_id")
-        groups = load_shop_activity_catalogue(uid, shop_id, session=db.session) if shop_id else []
+        groups = load_shop_activity_catalogue(uid, shop_id, session=db.session, complete_components=request.form.get('component_modal') == '1') if shop_id else []
         category = (request.form.get("price_category") or "").strip()
         code = (request.form.get("activity_code[]") or "").strip()
         modal = request.form.get('component_modal') == '1'
@@ -902,7 +902,7 @@ def register_project_boq_routes(bp) -> None:
                 _activity_scope(project_id,component_id,int(saved_id))
                 if code=='__saved__':
                     return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register'))
-        choices = [item for group in groups if group["category"] == category for item in group["items"] if item["code"] == code]
+        choices = [item for group in groups if group["category"] == category for item in group["items"] if item.get("source_key") == code or item["code"] == code]
         if len(choices) != 1:
             abort(400, description="Select an activity from this shop's Unified Price List. Add custom definitions through Price List.")
         item = dict(choices[0],category=category)

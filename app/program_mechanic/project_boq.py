@@ -945,6 +945,14 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
     from .boq_foundation_posting import state_lines
     foundation_report_lines=state_lines(sess,project_id,user_id,nodes_by_id,evaluate_cost_item)
     for report_lines in foundation_report_lines.values():all_cost_items.extend(report_lines)
+    from .boq_output_support import covered_placeholder,load_support
+    covered_placeholder_ids={c['id'] for c in all_cost_items if covered_placeholder(c,nodes_by_id,foundation_report_lines)}
+    # Keep placeholders in the direct editor, but do not require a second costing basis.
+    all_cost_items=[c for c in all_cost_items if c['id'] not in covered_placeholder_ids]
+    foundation_support=load_support(sess,project_id,user_id,nodes_by_id,foundation_report_lines)
+    outstanding_items=[dict(component_id=c['component_id'],activity_id=c['activity_id'],block_id=c.get('block_id'),level_id=c.get('level_id'),block=c.get('block_name',''),level=c.get('level_name',''),component=c.get('component_name',''),activity=c['activity_name'],issue='Item '+str(c['id'])+': '+str(c.get('description') or c['activity_name'])+' - '+c['incomplete_reason'],workspace='direct',cost_item_id=c['id']) for c in all_cost_items if c['is_incomplete']]
+    outstanding_items.extend(foundation_support['issues'])
+
 
     # -----------------------------------------------------------------------
     # 7-Level Automatic Consolidation
@@ -1027,7 +1035,7 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
         cid = int(comp["id"])
         c_meas = measurements_by_component.get(cid, [])
         c_acts = activities_by_component.get(cid, [])
-        c_costs = cost_items_by_component.get(cid, []) + foundation_report_lines.get(cid, [])
+        c_costs = [c for c in cost_items_by_component.get(cid, []) if c["id"] not in covered_placeholder_ids] + foundation_report_lines.get(cid, [])
 
         tot_lin = sum((m["linear_m"] for m in c_meas if m["linear_m"] is not None), ZERO)
         tot_area = sum((m["area_m2"] for m in c_meas if m["area_m2"] is not None), ZERO)
@@ -1234,6 +1242,8 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
         "activities_by_id": activities_by_id,
         "cost_items": all_cost_items,
         "cost_items_by_component": cost_items_by_component,
+        "foundation_output_measurements":foundation_support["rows"],
+        "outstanding_items":outstanding_items,
         "summaries": {
             "measurements": measurement_summaries,
             "measurement_by_id": measurement_summary_by_id,
@@ -1282,7 +1292,8 @@ def build_selective_report(
     cur_sym = project["currency_symbol"]
 
     measurements = list(state["measurements"])
-    cost_items = list(state["cost_items"])
+    from .boq_output_support import output_cost_lines
+    cost_items = output_cost_lines(state["cost_items"])
     components = list(state["components"])
     scope_label = f"{project['name']} — Entire Project"
 
@@ -1357,11 +1368,23 @@ def build_selective_report(
         measurements = [m for m in measurements if int(m["component_id"]) in comp_ids]
         components = [c for c in components if int(c["id"]) in comp_ids]
 
+    if stype=='project' and block_filter_id is not None:
+        blk=state['nodes_by_id'].get(int(block_filter_id))
+        if blk and blk['node_type']=='block':
+            measurements=[m for m in measurements if m.get('block_id')==int(block_filter_id)]
+            cost_items=[c for c in cost_items if c.get('block_id')==int(block_filter_id)]
+            components=[c for c in components if c.get('block_id')==int(block_filter_id)]
+            scope_label+=' / '+blk['name']
+    component_ids={c['id'] for c in components}
+    outstanding=[entry for entry in state.get('outstanding_items',[]) if entry.get('component_id') in component_ids or (entry.get('component_id') is None and stype=='project' and (block_filter_id is None or entry.get('block_id')==block_filter_id))]
+    if stype in ('activity','material','measurement'):
+        visible_cost_ids={c['id'] for c in cost_items}
+        outstanding=[entry for entry in outstanding if (stype!='measurement' and entry.get('workspace')=='measurement') or entry.get('cost_item_id') in visible_cost_ids]
     total_linear = sum((m["linear_m"] for m in measurements if m["linear_m"] is not None), ZERO)
     total_area = sum((m["area_m2"] for m in measurements if m["area_m2"] is not None), ZERO)
     total_volume = sum((m["volume_m3"] for m in measurements if m["volume_m3"] is not None), ZERO)
     total_cost = sum((c["amount_exact"] for c in cost_items if c["amount_exact"] is not None), ZERO)
-    incomplete_count = sum(1 for c in cost_items if c["is_incomplete"])
+    incomplete_count = len(outstanding)
 
     # Scoped Material & Activity aggregations (compatible unit + spec rules enforced)
     mat_agg: Dict[Tuple[str, str], Dict[str, Any]] = {}
@@ -1433,6 +1456,7 @@ def build_selective_report(
     serialised_measurements = [
         {
             "id": int(m["id"]),
+            "component_id":m["component_id"],
             "component_breadcrumb": m["component_breadcrumb"],
             "reference": m["reference"],
             "description": m.get("description") or "",
@@ -1449,6 +1473,17 @@ def build_selective_report(
         }
         for m in measurements
     ]
+
+    # JSON foundation measurements join the Output payload only, never direct-cost quantity evaluation.
+    existing_refs={(m.get('component_id'),m['reference'].upper()) for m in serialised_measurements}
+    if stype!='measurement':
+        for row in state.get('foundation_output_measurements',[]):
+            if row['component_id'] not in component_ids or (row['component_id'],row['reference'].upper()) in existing_refs:continue
+            serialised_measurements.append(row)
+            existing_refs.add((row['component_id'],row['reference'].upper()))
+            total_linear+=parse_decimal(row.get('linear_raw')) or ZERO
+            total_area+=parse_decimal(row.get('area_raw')) or ZERO
+            total_volume+=parse_decimal(row.get('volume_raw')) or ZERO
 
     serialised_cost_items = []
     client_detailed_rows = []
@@ -1598,6 +1633,7 @@ def build_selective_report(
         "client_summary_rows": client_summary_rows,
         "client_detailed_rows": client_detailed_rows,
         "measurements": serialised_measurements,
+        "outstanding_items":outstanding,
         "cost_items": serialised_cost_items,
         "geometry_disclosures": [
             str(c.get('description') or c['activity_name']) + ' — ' + c.get('geometry_label','') +
@@ -1821,7 +1857,7 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
     if int(report["totals"].get("incomplete_count", 0)) > 0:
         story.append(
             Paragraph(
-                f"<b>Notice:</b> {report['totals']['incomplete_count']} costing item(s) within this scope are incomplete or unpriced and excluded from completed totals.",
+                f"<b>Notice:</b> {report['totals']['incomplete_count']} outstanding item(s) require review. Open the Outstanding Items Register in BOQ Output for locations and fixes. Saved report charges remain included.",
                 warn_s,
             )
         )

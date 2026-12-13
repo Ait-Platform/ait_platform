@@ -6841,3 +6841,68 @@ All measurements, point histories, original geometry, rate origins/overrides,
 contractor allowances and previous report histories remain preserved. No tests,
 compilation checks, browser verification, migrations or production data operations
 were executed. This narrow saved-report integration is the only lifted HOLD.
+
+
+## BOQ simplified Output and Outstanding Items (13 December 2026)
+
+Use BOQ Output heading with Close top-right. Default the existing Cost Summary
+report type to its Summary BOQ client presentation, Entire Project scope and All
+Blocks. Retain all existing report types and presentation choices. Use wide
+selectors; show only the applicable Block/Level/Component/legacy-reference target
+or Activity/Material value, disabling irrelevant fields. Apply the optional Block
+filter consistently to project Output as well as activity/material scopes. Keep
+Preview | Print | Download PDF | Email on one row using existing Output routes.
+Print opens the standard preview print view; no alternate report generator. Show
+recipient/subject/message only after Email is selected, retaining signed email
+claims, CSRF and duplicate-send safeguards. Keep Issue Frozen BOQ and immutable
+issued history inside one collapsible section.
+
+Source investigation identified two disconnected paths: Output read physical
+measurements only from protrade_project_measurement, ignoring migration-027 shared
+foundation JSON; and every incomplete direct placeholder was counted even where
+its component's work was already represented by a complete posted foundation
+report. Do not require duplicate direct costing to clear such warnings.
+
+Keep all direct rows in the editor and database. Exclude only incomplete, empty,
+unlinked Foundation/Column/Slab placeholders covered by the Level's saved report
+from consolidated warning/cost-item lists. Explicit descriptions/specifications,
+measurement/geometry links, entered dimensions and meaningful quantities remain
+real outstanding work. No priced amount is removed: the predicate requires an
+incomplete item, whose amount is None. Keep the posted charge and Earthworks/TLB
+amounts unchanged. Do not hard-code R139,136.10, rewrite rates, repost, or repair
+production data; existing financial amounts remain the source of project totals.
+
+Output warning counts now identify actual outstanding records with Block, Level,
+Component, Activity, Issue and Fix. The authenticated Outstanding Items Register
+opens the relevant direct or shared measurement workspace, or main Register for a
+missing Foundation component. Recompute from current records so resolved warnings
+clear. Flag shared-point conflicts, duplicate segments, missing posted reports and
+measurement/report-input revisions newer than the posted charge with a concrete
+correction instruction. Historical issued warnings open current diagnostics without
+altering frozen history. A stale report charge stays included until explicit Save;
+never silently recalculate its amount to clear a warning.
+
+Attach foundation measurement rows to the shared Output payload only, never to
+legacy cost-quantity evaluation. Include original strip horizontal lengths, grouped
+footing/column dimensions, piling and supplied slab area, with correct unit conversion
+and separate supporting quantities. Do not duplicate legacy references or reversed
+JSON segments. New saved report snapshots retain output_measurements in their
+existing JSON history. Older unchanged saved captures can supply their original
+physical rows using snapshot revision evidence. If those measurements have changed,
+retain the saved calculation quantities, flag the missing/stale physical snapshot
+and require explicit review/Save rather than guessing old dimensions.
+
+For Output only, expand a saved financial charge into its original material rows
+using the saved raw quantities/rates, allowing correct material/activity filtering
+and detailed schedules. Replace the lump-sum representation rather than adding to
+it; expand only when the material sum exactly equals the posted amount. Otherwise
+retain the saved lump sum. Never reprice the charge.
+
+Preview, standard printing, PDF, Email and newly issued frozen reports consume the
+same corrected payload, including the already-posted single financial charge.
+Preserve Summary/Detail client confidentiality and the Internal Working Copy's
+measurement/rate detail. Existing issued snapshots, report history, measurements,
+calculations, rates and contractor overrides are not rewritten. Keep raw monetary
+arithmetic and the project total unchanged unless a later explicit costing Save
+changes it. No migrations, automated tests, compilation checks, browser/print/email
+verification or production data operations were executed. All remaining HOLDs apply.

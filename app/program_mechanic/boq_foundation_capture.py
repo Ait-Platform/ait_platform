@@ -673,9 +673,11 @@ def register_routes(bp):
                         snapshot=build_report(states,saved['foundation_footprints'],options)
                         from .boq_foundation_posting import prepare_posting
                         posting=prepare_posting(db.session,project_id,uid,nid,bid,snapshot,request.args.get('component_id'),data[KEY].get('report_posting'))
+                        from .boq_output_support import measurement_rows
+                        snapshot['output_measurements']=measurement_rows(states,saved['foundation_footprints'])
                         snapshot_id=str(uuid.uuid4());saved_at=datetime.now(timezone.utc).isoformat()
                         posting.update(snapshot_id=snapshot_id,saved_at=saved_at)
-                        data[KEY].setdefault('report_history',[]).append(dict(id=snapshot_id,saved_at=saved_at,rows=snapshot['rows'],details=snapshot['details'],grand_total=snapshot['grand_total'],amount_exact=posting['amount_exact'],component_id=posting['component_id'],notes=snapshot['notes'],measurement_revisions=snapshot['records'],source_revisions=snapshot.get('sources',[])))
+                        data[KEY].setdefault('report_history',[]).append(dict(id=snapshot_id,saved_at=saved_at,rows=snapshot['rows'],details=snapshot['details'],grand_total=snapshot['grand_total'],amount_exact=posting['amount_exact'],component_id=posting['component_id'],output_measurements=snapshot['output_measurements'],notes=snapshot['notes'],measurement_revisions=snapshot['records'],source_revisions=snapshot.get('sources',[])))
                         data[KEY]['report_posting']=posting
                         # Supersede a previous pointer on another retained capture, never its history.
                         for other in saved['foundation_records'][1:]:

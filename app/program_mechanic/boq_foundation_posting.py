@@ -89,6 +89,7 @@ def state_lines(session,pid,uid,nodes,evaluate):
         activity=dict(activity_name='Foundation to Slab report',activity_code='FND-REPORT',category='foundation',unit='Sum',material_group='Foundation to Slab')
         line=evaluate(raw,[],{},activity)
         for key in ('block_id','block_name','level_id','level_name'):line[key]=node.get(key)
-        line.update(component_name=node['name'],component_breadcrumb=node['breadcrumb'],foundation_report=posting,report_geometry_id=row['id'])
+        snapshot=next((entry for entry in row['data']['foundation_capture'].get('report_history',[]) if entry.get('id')==posting.get('snapshot_id')),{})
+        line.update(component_name=node['name'],component_breadcrumb=node['breadcrumb'],foundation_report=posting,report_geometry_id=row['id'],foundation_saved_rows=snapshot.get('rows',[]))
         lines.setdefault(cid,[]).append(line)
     return lines

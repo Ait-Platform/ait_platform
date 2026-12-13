@@ -333,7 +333,7 @@ def register_project_boq_routes(bp) -> None:
         price_list_options = []
         report_preview = None
         email_token = ""
-        selected_report_type = request.args.get("report_type") or "detailed_boq"
+        selected_report_type = request.args.get("report_type") or "cost_summary"
         raw_presentation = (request.args.get("presentation") or "").strip() or None
         resolved_pres, _, _ = resolve_presentation_mode(selected_report_type, raw_presentation)
 
@@ -1527,6 +1527,26 @@ def register_project_boq_routes(bp) -> None:
             presentation=(request.values.get("presentation") or "").strip() or None,
         )
 
+    @bp.route('/mechanic/project-boq/<int:project_id>/output/outstanding',methods=['GET'],endpoint='project_boq_output_outstanding')
+    @login_required
+    def output_outstanding(project_id):
+        uid=int(current_user.id)
+        report=_resolve_report_from_request(project_id,uid)
+        items=report.get('outstanding_items',[])
+        # Historical documents remain frozen; their links diagnose the current owned project.
+        if request.args.get('issue_id'):
+            current=compute_project_state(project_id,uid,session=db.session)
+            if not current:abort(404)
+            items=current.get('outstanding_items',[])
+        for item in items:
+            params=dict(project_id=project_id,component_id=item.get('component_id'))
+            if item['workspace']=='measurement':
+                params.update(tab='foundation_measurements',block_id=item.get('block_id'),measurement_node_id=item.get('level_id'))
+            elif item['workspace']=='register':params.update(tab='boq_register')
+            else:params.update(tab='activity_cost',activity_id=item.get('activity_id'),cost_workspace='direct')
+            item['fix_url']=url_for('mechanic_bp.project_boq_hub',**params)
+        return render_template('program_mechanic/project_boq/outstanding_items.html',items=items,project_id=project_id)
+
     @bp.route("/mechanic/project-boq/<int:project_id>/output/preview", methods=["GET"], endpoint="project_boq_output_preview")
     @login_required
     def project_boq_output_preview(project_id: int):
@@ -1654,3 +1674,4 @@ def register_project_boq_routes(bp) -> None:
         if code == 409:
             return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="output")), 302
         return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="output"))
+

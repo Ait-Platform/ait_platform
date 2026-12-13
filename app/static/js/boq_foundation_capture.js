@@ -4,10 +4,11 @@
   scope?.querySelector('#foundation-block')?.addEventListener('change',()=>{scope.elements.measurement_node_id.disabled=true;scope.requestSubmit();});
   const form=document.getElementById('foundation-form');if(!form)return;
   const $=id=>document.getElementById(id),clone=value=>JSON.parse(JSON.stringify(value));
-  const records=JSON.parse($('foundation-records').textContent),footprints=JSON.parse($('foundation-footprints').textContent);
+  const records=JSON.parse($('foundation-records').textContent),footprints=JSON.parse($('foundation-footprints').textContent),sharedPoints=JSON.parse($('foundation-points').textContent);
   const capture=$('foundation-capture'),register=$('foundation-register'),error=$('foundation-error'),unit=$('foundation-unit'),registerToggle=$('foundation-register-toggle');
   const fields={slab_thickness:'foundation-slab-thickness'};
   let draft={},side=null,source=null,busy=false,uncertain=false,editingReference=null;
+  let run=null,pointEdit=null;
   const overridden=new Set();
   let captureKind='side',group=null,editingGroupId=null,reportRequest=0;
   const steelScopes=[['strip','Strip foundations'],['footings','Column footings'],['columns','Columns'],['piles','Piling / augering'],['slab','Ground slab']];
@@ -96,6 +97,21 @@
     else if(source){const segment=sourceSegment(source,reference),factor={mm:1,cm:10,m:1000}[unit.value];side.length=factor&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/factor):'';}
     renderSide();
   }
+  function parseRun(raw){
+    const text=String(raw||'').trim().toUpperCase(),points=/[\s,;:/-]/.test(text)?text.split(/[\s,;:/-]+/):[...text];
+    return points.length>=2&&points.length<=50&&new Set(points).size===points.length&&points.every(point=>/^[A-Z][A-Z0-9]{0,7}$/.test(point))?points:[];
+  }
+  function renderRun(){
+    const host=$('foundation-sides');host.replaceChildren();const grid=document.createElement('div');grid.className='foundation-fields';
+    const reference=input(run.mapEndpoints?'Existing segment endpoints (two points)':'Run reference',run.reference,value=>run.reference=value,{text:true,required:true});reference.field.readOnly=Boolean(editingReference)&&!run.mapEndpoints;reference.field.placeholder=run.mapEndpoints?'Existing segment endpoints, e.g. A,F':'AB or ABCDEF';
+    reference.field.addEventListener('change',()=>{run.reference=run.reference.toUpperCase();renderRun();});grid.append(reference.wrap,input('Width',run.width,value=>run.width=value,{required:true}).wrap,input('Thickness',run.thickness,value=>run.thickness=value,{required:true}).wrap);
+    const points=parseRun(run.reference);
+    points.forEach(point=>{const known=sharedPoints.find(row=>row.reference===point);
+      if(known){const info=document.createElement('p');info.textContent=point+': '+(known.conflict?'Conflicting depths - edit Shared Points':(known.depths?.[unit.value]??known.depth)+' '+unit.value+' (shared)');grid.append(info);}
+      else grid.append(input(point+' depth below slab top',run.depths[point]??'',value=>run.depths[point]=value,{required:true}).wrap);
+    });
+    points.slice(0,-1).forEach((point,index)=>{const key=point+'-'+points[index+1];if(editingReference&&points.length===2&&!(key in run.lengths))run.lengths[key]=run.legacy_length??'';grid.append(input(key+' horizontal length',run.lengths[key]??'',value=>run.lengths[key]=value,{required:true}).wrap);});host.append(grid);
+  }
   function renderEstimate(){
     const host=$('foundation-concrete-preview');host.replaceChildren();
     const values=[side.length,side.width,side.thickness,side.depth_start,side.depth_end].map(optionalNumber);
@@ -179,8 +195,14 @@
     $('foundation-common-settings').hidden=kind!=='common';$('foundation-sides').replaceChildren();$('foundation-group').replaceChildren();
     $('foundation-steel').replaceChildren();
     if(kind==='side'){
-      const selected=reference||(!add?draft.sides[0]?.reference:'')||'';
-      editingReference=!add&&draft.sides.some(row=>row.reference===selected)?selected:null;selectSide(selected);
+      captureKind='run';const existing=!add?draft.sides.find(row=>row.reference===reference):null;editingReference=existing?.reference||null;
+      const points=existing?(existing.start_point&&existing.end_point?[existing.start_point,existing.end_point]:parsedPoints(existing.reference,draft.footprint||'')):[];points.forEach((point,index)=>points[index]=point.toUpperCase());
+      run={reference:existing?points.join(','):'',mapEndpoints:Boolean(existing)&&points.length!==2,width:existing?.width??draft.sides.at(-1)?.width??'',thickness:existing?.thickness??draft.sides.at(-1)?.thickness??'',lengths:{},depths:{},legacy_length:existing?.horizontal_length??existing?.length??existing?.original_horizontal_length};
+      if(existing&&points.length===2)run.lengths[points.join('-')]=existing.horizontal_length??existing.length??existing.original_horizontal_length??'';
+      renderRun();
+    }else if(kind==='point'){
+      captureKind='point';pointEdit=reference;const known=sharedPoints.find(row=>row.reference===reference);
+      const control=input(reference+' depth below slab top',known?.conflict?'':known?.depth??'',value=>draft.point_depth=value,{required:true});draft.point_depth=control.field.value;$('foundation-group').append(control.wrap);
     }else if(kind==='footing'||kind==='pile'){
       const list=kind==='footing'?draft.columns:draft.piles,existing=list.find(row=>row.id===groupId);
       group=clone(existing||{id:crypto.randomUUID(),reference:'',count:1,kind:'piling',column_height_mode:'derived'});editingGroupId=existing?.id||null;
@@ -191,8 +213,9 @@
       $('foundation-floor-area').value=draft.floor_area_m2??'';$('foundation-brickwork-width').value=draft.brickwork_thickness??'';renderSteel();renderReportInputs();
     }
     register.hidden=true;registerToggle.setAttribute('aria-expanded','false');scope.hidden=true;capture.hidden=false;$('foundation-report').hidden=true;error.hidden=true;uncertain=false;$('foundation-save').disabled=false;
-    (kind==='side'&&record?$('foundation-reference'):kind==='common'?(record?$('foundation-slab-thickness'):unit):$('foundation-group').querySelector('input')||unit).focus();
+    (kind==='side'?$('foundation-sides').querySelector('input'):kind==='common'?(record?$('foundation-slab-thickness'):unit):$('foundation-group').querySelector('input')||unit).focus();
   }
+  document.querySelectorAll('[data-foundation-point]').forEach(button=>button.addEventListener('click',()=>{if(!busy)open(records[0]||null,button.dataset.foundationPoint,false,'point');}));
   $('foundation-add').addEventListener('click',()=>{if(!busy)open(records[0]||null,null,true,'side');});
   $('foundation-add-footing').addEventListener('click',()=>{if(!busy)open(records[0]||null,null,true,'footing');});
   $('foundation-add-pile').addEventListener('click',()=>{if(!busy)open(records[0]||null,null,true,'pile');});
@@ -226,13 +249,11 @@
     event.preventDefault();if(busy||uncertain)return;
     draft.unit=unit.value;Object.entries(fields).forEach(([key,id])=>draft[key]=$(id).value);
     let body={...draft,capture_kind:captureKind};
-    if(captureKind==='side'){
-      const reference=$('foundation-reference').value.trim().toUpperCase();
-      if(reference!==side.reference){fail('Select the Reference before saving its dimensions.');return;}
-      if(!/^[A-Z][A-Z0-9 ._:/-]{0,79}$/.test(reference)){fail('Enter a Reference of up to 80 characters.');return;}
-      const key=edgeKey(reference,draft.footprint||'');
-      if(draft.sides.some(row=>row.reference!==editingReference&&edgeKey(row.reference,draft.footprint||'')===key)){fail('This Reference or its reverse is already captured. Use Edit for the existing side.');return;}
-      Object.assign(body,{strip_estimation:true,selected_side:reference,editing_side:editingReference,sides:[side]});
+    if(captureKind==='run'){
+      const points=parseRun(run.reference);if(!points.length){fail('Enter a run such as AB or ABCDEF.');return;}
+      Object.assign(body,{run_reference:run.reference,run_width:run.width,run_thickness:run.thickness,run_lengths:points.slice(0,-1).map((point,index)=>run.lengths[point+'-'+points[index+1]]),point_depths:run.depths,editing_side:editingReference,network_revisions:records.map(row=>({id:row.id,revision:row.revision})),network_sources:footprints.map(row=>({id:row.id,revision:row.revision}))});
+    }else if(captureKind==='point'){
+      Object.assign(body,{point:pointEdit,depth:draft.point_depth,network_revisions:records.map(row=>({id:row.id,revision:row.revision}))});
     }else if(captureKind==='common'){
       delete body.reinforcement;
       Object.assign(body,{floor_area_m2:$('foundation-floor-area').value,brickwork_thickness:$('foundation-brickwork-width').value,estimating_allowances:draft.allowance_edits,report_inputs:{mesh_reference:draft.report_inputs?.mesh_reference??'Ref. 193',mesh_overlap_percent:draft.report_inputs?.mesh_overlap_percent??'10'}});
@@ -285,6 +306,13 @@
     const title=document.createElement('p');title.className='font-semibold mb-3';title.textContent=data.block+' / '+data.level;host.append(title);
     const symbol=unit=>unit==='m3'?'m\u00b3':unit==='m2'?'m\u00b2':unit;
     if(data.requirements.length){additionalMeasurements(data,host);return;}
+    if(data.entry_report){
+      $('foundation-report-close').hidden=false;title.textContent+=' / '+data.entry_reference;
+      reportTable(host,['Description','Quantity','Rate (R)','Total (R)'],data.rows.map(row=>[row.description+' ('+symbol(row.unit)+')',row.quantity,row.rate,row.total]));
+      const grand=document.createElement('p');grand.className='font-semibold text-right';grand.textContent='Total: R '+data.grand_total;host.append(grand);
+      reportTable(host,['Calculation','Quantity'],data.details.map(row=>[row.description+' ('+symbol(row.unit)+')',row.quantity]));
+      [...(data.warnings||[]),...data.notes].forEach(text=>{const note=document.createElement('p');note.className='text-xs mt-2';note.textContent=text;host.append(note);});return;
+    }
     $('foundation-report-close').hidden=true;
     const panel=document.createElement('form');panel.className='foundation-priced-report';
     const table=document.createElement('table'),head=document.createElement('thead'),header=document.createElement('tr');
@@ -353,6 +381,11 @@
     });
     grid.querySelector('input,select')?.focus();
   }
+  document.querySelectorAll('[data-foundation-entry]').forEach(button=>button.addEventListener('click',async()=>{
+    if(busy)return;capture.hidden=true;register.hidden=true;scope.hidden=true;$('foundation-report').hidden=false;$('foundation-report-close').hidden=false;const requestId=++reportRequest,host=$('foundation-report-body');host.textContent='Retrieving entry report...';
+    const url=new URL($('foundation-generate-report').dataset.url,window.location.href);url.searchParams.set('entry_kind',button.dataset.foundationEntry);url.searchParams.set('geometry_id',button.dataset.entryRecord);url.searchParams.set('entry_id',button.dataset.entryId);
+    try{const response=await fetch(url,{credentials:'same-origin',headers:{Accept:'application/json'}});if(!response.ok||response.redirected)throw new Error('Entry report unavailable. Reload Measurement.');const result=await response.json();if(requestId===reportRequest)showReport(result);}catch(error){if(requestId===reportRequest)host.textContent=error.message;}
+  }));
   $('foundation-generate-report').addEventListener('click',async()=>{
     if(busy)return;capture.hidden=true;register.hidden=true;scope.hidden=true;registerToggle.setAttribute('aria-expanded','false');$('foundation-report').hidden=false;document.dispatchEvent(new Event('boq-capture-clean'));
     const requestId=++reportRequest,host=$('foundation-report-body');host.textContent='Retrieving saved measurements and material rates...';

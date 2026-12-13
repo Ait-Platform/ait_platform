@@ -11,13 +11,15 @@
   {% else %}
   <p class="text-sm text-slate-700">{{ foundation_block.name }} / {{ foundation_level.name }}.</p>
   <div class="foundation-menu mb-3">
-    <button type="button" id="foundation-add" style="background:#2563eb;color:white" class="rounded bg-slate-800 px-4 py-2 text-white">Add Side</button>
+    <button type="button" id="foundation-add" style="background:#2563eb;color:white" class="rounded bg-slate-800 px-4 py-2 text-white">Add Run</button>
     <button type="button" id="foundation-add-footing" style="background:#0f766e;color:white" class="rounded bg-slate-800 px-4 py-2 text-white">Add Footing</button>
     <button type="button" id="foundation-add-pile" style="background:#7e22ce;color:white" class="rounded bg-slate-800 px-4 py-2 text-white">Add Pile</button>
     <button type="button" id="foundation-register-toggle" style="background:#475569;color:white" aria-controls="foundation-register" aria-expanded="true" class="rounded border border-slate-300 bg-white px-4 py-2">Register</button>
     <button type="button" id="foundation-generate-report" style="background:#15803d;color:white" data-url="{{ url_for('mechanic_bp.project_boq_foundation_quantity_report',project_id=pid,node_id=foundation_level.id,block_id=foundation_block.id) }}" class="rounded border border-blue-300 bg-blue-50 px-4 py-2">Generate Report</button>
   </div>
   <div id="foundation-register">
+    <details class="mb-3"><summary class="font-semibold">Shared Points</summary><table><thead><tr><th>Point</th><th>Depth ({{ foundation_records[0].data.foundation_capture.unit if foundation_records else '' }})</th><th>Edit</th></tr></thead><tbody>{% for point in foundation_points %}<tr><td>{{ point.reference }}</td><td>{% if point.conflict %}Conflict: {{ point.observations|join(' / ') }} mm{% else %}{{ point.depth }}{% endif %}</td><td><button type="button" class="text-blue-800 underline" data-foundation-point="{{ point.reference }}">Edit</button></td></tr>{% endfor %}</tbody></table></details>
+
     <p id="foundation-register-error" role="alert" class="rounded border border-rose-300 bg-rose-50 p-3 text-rose-900" hidden></p>
 
     <table class="w-full text-sm"><thead><tr><th>Block / Level</th><th>Unit</th><th>Slab thickness</th><th>Edit</th><th>Remove</th></tr></thead><tbody>
@@ -26,26 +28,16 @@
     </tbody></table>
     {% for record in foundation_records %}{% set capture=record.data.foundation_capture %}
     <div class="mt-3">
-      <table class="w-full text-sm"><thead><tr><th>Reference</th><th>Horizontal Length</th><th>Width</th><th>Thickness</th><th>Depth below slab top at Start Point</th><th>Depth below slab top at End Point</th><th>Edit</th><th>Remove</th></tr></thead><tbody>
-      {% for side in capture.sides %}<tr><td>{{ side.reference }}</td><td>{{ side.get('horizontal_length',side.get('length',side.get('original_horizontal_length',''))) }}</td><td>{{ side.width }}</td><td>{{ side.thickness }}</td><td>{{ side.display_depth_start }}</td><td>{{ side.display_depth_end }}</td><td><button type="button" data-foundation-edit="{{ record.id }}" data-foundation-side="{{ side.reference }}" class="text-blue-800 underline">Edit</button></td><td><button type="button" data-foundation-remove-record="{{ record.id }}" data-foundation-remove-side="{{ side.reference }}" class="text-rose-700 underline">Remove</button></td></tr>
-      {% if side.concrete_estimate %}{% set estimate=side.concrete_estimate %}<tr><td colspan="8"><dl class="foundation-fields text-left">
-        <div><dt>Level Difference ({{ capture.unit }})</dt><dd>{{ estimate.level_difference_display }}</dd></div>
-        <div><dt>Estimated Transition Allowance ({{ capture.unit }})</dt><dd>{{ estimate.transition_allowance_display }}</dd></div>
-        <div><dt>Estimated Effective Foundation Length ({{ capture.unit }})</dt><dd>{{ estimate.effective_length_display }}</dd></div>
-        <div><dt>Horizontal Concrete Volume (m&sup3;)</dt><dd>{{ estimate.horizontal_volume_display }}</dd></div>
-        <div><dt>Estimated Additional Transition Volume (m&sup3;)</dt><dd>{{ estimate.transition_volume_display }}</dd></div>
-        <div><dt>Estimated Total Concrete Volume (m&sup3;)</dt><dd class="font-semibold">{{ estimate.total_volume_display }}</dd></div>
-      </dl></td></tr>{% else %}<tr><td colspan="8">Complete the endpoint depths and dimensions to display the concrete estimate.</td></tr>{% endif %}{% endfor %}
-      </tbody></table>
-      <p class="text-xs mt-2">Estimated transition quantities are for concrete estimation only, not structural design. Totals use unrounded quantities.</p>
-      {% if capture.get('source_unavailable') %}<p class="text-amber-900">The original shared footprint is unavailable. Its reference and measurements are retained.</p>{% endif %}
+      <table class="w-full text-sm"><thead><tr><th>Segment</th><th>Length</th><th>Width</th><th>Thickness</th><th>Start Depth</th><th>End Depth</th><th>Edit</th><th>Remove</th></tr></thead><tbody>
+      {% for side in capture.sides %}<tr><td><button type="button" class="text-blue-800 underline" data-foundation-entry="side" data-entry-record="{{ record.id }}" data-entry-id="{{ side.id }}">{{ side.reference }}</button>{% if side.point_conflict %}<span class="text-amber-900">Depth conflict</span>{% endif %}{% if side.network_duplicate %}<span class="text-amber-900">Duplicate</span>{% endif %}</td><td>{{ side.get('horizontal_length',side.get('length',side.get('original_horizontal_length',''))) }}</td><td>{{ side.width }}</td><td>{{ side.thickness }}</td><td>{{ side.display_depth_start }}</td><td>{{ side.display_depth_end }}</td><td><button type="button" data-foundation-edit="{{ record.id }}" data-foundation-side="{{ side.reference }}" class="text-blue-800 underline">Edit</button></td><td><button type="button" data-foundation-remove-record="{{ record.id }}" data-foundation-remove-side="{{ side.reference }}" class="text-rose-700 underline">Remove</button></td></tr>
+      {% endfor %}</tbody></table>
       <h3 class="font-semibold mt-4 mb-2">Grouped Column Footings</h3>
-      <table class="w-full text-sm"><thead><tr><th>Reference</th><th>Qty</th><th>Footing L / W / T</th><th>Depth below slab top</th><th>Column L / W / H</th><th>Footing m&sup3;</th><th>Column m&sup3;</th><th>Edit</th><th>Remove</th></tr></thead><tbody>
-      {% for group in capture.columns %}<tr><td>{{ group.reference }}</td><td>{{ group.count }}</td><td>{{ group.length or 'Measurement Required' }} / {{ group.width or 'Measurement Required' }} / {{ group.thickness or 'Measurement Required' }}</td><td>{{ group.get('display_slab_depth') or 'Measurement Required' }}</td><td>{{ group.get('column_length') or 'Measurement Required' }} / {{ group.get('column_width') or 'Measurement Required' }} / {{ group.quantity_display.height_display }} ({{ group.quantity_display.height_mode }})</td><td>{{ group.quantity_display.footing_display }}</td><td>{{ group.quantity_display.column_display }}</td><td><button type="button" data-foundation-group-record="{{ record.id }}" data-foundation-group-edit="{{ group.id }}" data-foundation-group-kind="footing" class="text-blue-800 underline">Edit</button></td><td><button type="button" data-foundation-remove-record="{{ record.id }}" data-foundation-remove-kind="footing" data-foundation-remove-id="{{ group.id }}" class="text-rose-700 underline">Remove</button></td></tr>{% else %}<tr><td colspan="9">No footing groups captured.</td></tr>{% endfor %}
+      <table class="w-full text-sm"><thead><tr><th>Reference</th><th>Qty</th><th>Footing L / W / T</th><th>Depth below slab top</th><th>Column L / W / H</th><th>Edit</th><th>Remove</th></tr></thead><tbody>
+      {% for group in capture.columns %}<tr><td><button type="button" class="text-blue-800 underline" data-foundation-entry="footing" data-entry-record="{{ record.id }}" data-entry-id="{{ group.id }}">{{ group.reference }}</button></td><td>{{ group.count }}</td><td>{{ group.length or 'Measurement Required' }} / {{ group.width or 'Measurement Required' }} / {{ group.thickness or 'Measurement Required' }}</td><td>{{ group.get('display_slab_depth') or 'Measurement Required' }}</td><td>{{ group.get('column_length') or 'Measurement Required' }} / {{ group.get('column_width') or 'Measurement Required' }} / {{ group.quantity_display.height_display }} ({{ group.quantity_display.height_mode }})</td><td><button type="button" data-foundation-group-record="{{ record.id }}" data-foundation-group-edit="{{ group.id }}" data-foundation-group-kind="footing" class="text-blue-800 underline">Edit</button></td><td><button type="button" data-foundation-remove-record="{{ record.id }}" data-foundation-remove-kind="footing" data-foundation-remove-id="{{ group.id }}" class="text-rose-700 underline">Remove</button></td></tr>{% else %}<tr><td colspan="7">No footing groups captured.</td></tr>{% endfor %}
       </tbody></table>
       <h3 class="font-semibold mt-4 mb-2">Grouped Piling / Augering</h3>
-      <table class="w-full text-sm"><thead><tr><th>Reference</th><th>Type</th><th>Qty</th><th>Diameter</th><th>Depth</th><th>Drilling m</th><th>Nominal concrete m&sup3;</th><th>Edit</th><th>Remove</th></tr></thead><tbody>
-      {% for group in capture.piles %}<tr><td>{{ group.reference }}</td><td>{{ group.kind|title }}</td><td>{{ group.count }}</td><td>{{ group.diameter or 'Measurement Required' }}</td><td>{{ group.depth or 'Measurement Required' }}</td><td>{{ group.quantity_display.drilling_display }}</td><td>{{ group.quantity_display.concrete_display }}</td><td><button type="button" data-foundation-group-record="{{ record.id }}" data-foundation-group-edit="{{ group.id }}" data-foundation-group-kind="pile" class="text-blue-800 underline">Edit</button></td><td><button type="button" data-foundation-remove-record="{{ record.id }}" data-foundation-remove-kind="pile" data-foundation-remove-id="{{ group.id }}" class="text-rose-700 underline">Remove</button></td></tr>{% else %}<tr><td colspan="9">No piling / auger groups captured.</td></tr>{% endfor %}
+      <table class="w-full text-sm"><thead><tr><th>Reference</th><th>Type</th><th>Qty</th><th>Diameter</th><th>Depth</th><th>Edit</th><th>Remove</th></tr></thead><tbody>
+      {% for group in capture.piles %}<tr><td><button type="button" class="text-blue-800 underline" data-foundation-entry="pile" data-entry-record="{{ record.id }}" data-entry-id="{{ group.id }}">{{ group.reference }}</button></td><td>{{ group.kind|title }}</td><td>{{ group.count }}</td><td>{{ group.diameter or 'Measurement Required' }}</td><td>{{ group.depth or 'Measurement Required' }}</td><td><button type="button" data-foundation-group-record="{{ record.id }}" data-foundation-group-edit="{{ group.id }}" data-foundation-group-kind="pile" class="text-blue-800 underline">Edit</button></td><td><button type="button" data-foundation-remove-record="{{ record.id }}" data-foundation-remove-kind="pile" data-foundation-remove-id="{{ group.id }}" class="text-rose-700 underline">Remove</button></td></tr>{% else %}<tr><td colspan="7">No piling / auger groups captured.</td></tr>{% endfor %}
       </tbody></table>
     </div>{% endfor %}
   </div>
@@ -79,6 +71,7 @@
     <div id="foundation-report-body"></div>
   </section>
   <script id="foundation-records" type="application/json">{{ foundation_records|tojson }}</script>
+  <script id="foundation-points" type="application/json">{{ foundation_points|tojson }}</script>
   <script id="foundation-footprints" type="application/json">{{ foundation_footprints|tojson }}</script>
   {% endif %}
 </section>

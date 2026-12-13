@@ -47,7 +47,9 @@ def slab_depths(capture,side,start,end):
     """Adapt old absolute levels / FFL depths without changing their stored meaning."""
     top=value(capture.get('slab_top'))
     if top is None:top=Decimal(0)
-    def depth(raw):
+    def depth(raw,ref):
+        override=value(side.get('point_depth_overrides',{}).get(str(ref).upper()))
+        if override is not None:return override
         amount=value(raw)
         if amount is None:return None
         if side.get('depth_reference')=='slab_top':return amount
@@ -55,7 +57,10 @@ def slab_depths(capture,side,start,end):
             ffl=value(capture.get('ffl'))
             return top-ffl+amount if ffl is not None else None
         return top-amount
-    return depth(start),depth(end)
+    from .boq_foundation_capture import reference_points
+    pair=(side.get('start_point'),side.get('end_point'))
+    if not all(pair):pair=reference_points(side.get('reference',''),capture.get('footprint','')) or (None,None)
+    return depth(start,pair[0]),depth(end,pair[1])
 
 
 @decimal_quantities

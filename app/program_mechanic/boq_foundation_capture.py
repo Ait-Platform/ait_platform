@@ -167,9 +167,19 @@ def context(session, state, uid, block_id=None, node_id=None):
             group['quantity_display']={key:val for key,val in quantities.items() if key.endswith('_display')}
 
 
+    from .boq_measurement_network import hydrate
+    network=hydrate(saved)
+    for record in saved:
+        capture=record['data'][KEY]
+        for side in capture.get('sides',[]):side['concrete_estimate']=concrete_estimate(side,capture['unit'],side.get('display_depth_start'),side.get('display_depth_end'))
+    primary_scale={'mm':Decimal(1000),'cm':Decimal(100),'m':Decimal(1)}.get(saved[0]['data'][KEY].get('unit')) if saved else None
+    with localcontext() as precision:
+        precision.prec=120
+        shared_points=[dict(reference=ref,depth=format(Decimal(entry['depth_mm'])*primary_scale/1000,'f') if entry['depth_mm'] is not None and primary_scale else '',depths={unit:format(Decimal(entry['depth_mm'])*scale/1000,'f') if entry['depth_mm'] is not None else '' for unit,scale in [('mm',Decimal(1000)),('cm',Decimal(100)),('m',Decimal(1))]},conflict=entry['conflict'],observations=entry['observations']) for ref,entry in network['points'].items()]
+
     return dict(foundation_ready=ready,foundation_blocks=blocks,foundation_levels=levels,
         foundation_block=nodes.get(block_id),foundation_level=level,
-        foundation_records=saved,foundation_units=UNITS,foundation_footprints=sources)
+        foundation_records=saved,foundation_points=shared_points,foundation_units=UNITS,foundation_footprints=sources)
 
 
 def validate(payload, old, structural_id):
@@ -496,6 +506,11 @@ def register_routes(bp):
             payload=json.loads(request.form.get('capture_data','{}'))
             if not isinstance(payload,dict): raise ValueError('Invalid capture data.')
             mode=payload.get('capture_kind','side')
+            if mode in ('run','point'):
+                from .boq_measurement_network import save as save_network
+                save_network(db.session,project_id,uid,nid,saved,old,payload)
+                db.session.commit()
+                return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
             if mode in ('common','footing','pile'):
                 data[KEY]=common_values(data.get(KEY,{}),payload,report_settings=mode=='common')
                 if mode!='common':save_group(data[KEY],payload,'columns' if mode=='footing' else 'piles')
@@ -503,6 +518,7 @@ def register_routes(bp):
                 return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],
                     tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,
                     component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
+            if mode=='side':raise ValueError('Use Add Run or Edit to save shared-point segments.')
             if mode!='side':raise ValueError('Invalid measurement capture type.')
             payload.pop('_source_horizontal_lengths',None)
             sources=footprints(db.session,project_id,uid,nid)
@@ -681,5 +697,11 @@ def register_routes(bp):
                 db.session.rollback();abort(400,description=str(exc))
             saved=context(db.session,state,uid,bid,nid)
             result=build_report(saved['foundation_records'],saved['foundation_footprints'],options)
+        entry_kind=request.args.get('entry_kind')
+        if entry_kind:
+            if request.method!='GET':abort(400,description='Entry reports are read-only. Edit rates in the consolidated report.')
+            from .boq_foundation_report import build_entry_report
+            try:result=build_entry_report(saved['foundation_records'],saved['foundation_footprints'],options,entry_kind,int(request.args.get('geometry_id') or 0),request.args.get('entry_id',''))
+            except (ValueError,StopIteration):abort(404)
         result.update(block=owned['block_name'],level=owned['level_name'])
         return jsonify(result)

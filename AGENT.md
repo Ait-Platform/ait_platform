@@ -6690,3 +6690,64 @@ Costing, activity totals and the Unified Price List; never automatically post th
 Testing, migrations, catalogue restructuring, foundation overlap deductions and
 automatic Item Costing integration remain on HOLD. No tests, compilation checks,
 browser verification, migrations or production data operations were executed.
+
+
+## BOQ shared point/run network and compact register (13 December 2026)
+
+Project Setup and Output appear exclusively on the main BOQ Register. Hide that
+menu inside Item Costing, its choices, measurement, direct costing and other internal
+workspaces. Preserve existing Back/Close ownership/context navigation.
+
+Rename Add Side to Add Run, retaining blue. Accept AB / ABCDEF, or separated labels
+such as A1,B1,C1. Generate one positive slab-top depth input per new point and one
+horizontal length per consecutive segment; width/thickness are common to the entered
+straight run. Existing points show their shared depths without recapture. Save each
+segment with its own stable ID, original length and physical measurements. Reject
+repeated run points, existing segments and reversals across the entire owned Level.
+Never silently split the length of an old opaque reference: editing such a legacy
+entry requires explicit two-point endpoint mapping while preserving its identity.
+
+Persistent points reuse migration-027 foundation_capture JSON: measurement_points
+on the Level's first active shared capture stores uppercase point references and
+canonical depths in millimetres. No table or schema migration is required. Aggregate
+all active Level captures, adapt legacy datums with the established conversion, and
+compare observations before choosing a depth. Conflicting/missing/above-slab depths
+are flagged in Shared Points and connected rows; no last-write-wins resolution.
+An explicit central point Edit resolves the depth for every connected segment via
+point_depth_overrides, preserving original endpoint fields and recording previous
+observations. Keep independent point storage after segment removal. Case-insensitive
+point uniqueness and undirected segment uniqueness apply within Block/Level only.
+
+Central edits and run saves retain shop/project/Block/Level ownership, CSRF, the
+shared project lock and optimistic revisions for every participating capture; run
+length saves also recheck source geometry revisions. Mixed saved units are converted
+with unrounded Decimal arithmetic. Preserve legacy endpoint metadata, measured
+horizontal geometry, first-recorded lengths, source segment IDs, activity overrides,
+archived entries and report histories. A length edit updates only its matching
+shared geometry segment using the existing validator, in the same transaction.
+Do not revive compulsory inheritance, migrate records or rewrite other activities.
+
+Show compact segment rows: Segment | Length | Width | Thickness | Start Depth |
+End Depth | Edit | Remove. Keep shared-point editing in a compact collapsed register.
+Remove calculation/volume/cost blocks beneath measurement rows. Footing and piling
+registers also show measurement fields and actions only; their references open
+isolated calculation/cost reports. Each segment reference opens a read-only scoped
+report with horizontal/transition concrete, depth difference/allowance/effective
+length, steel, brickwork and material costs. Footing reports include footing/column
+quantities; pile reports include drilling length and nominal concrete. Close returns
+to Measurement Register with the selected context. Edit rates through the existing
+consolidated report, retaining provisional estimates and contractor overrides.
+
+Generate Report uses hydrated shared point depths and original segment lengths,
+counting each undirected segment once. Existing duplicates remain visible/flagged
+for correction and are excluded from duplicate charging, never deleted/merged.
+Conflicting shared depths leave dependent quantities Measurement Required. Scoped
+reports exclude unrelated segments, slab/mesh and category-wide specified bars that
+have no explicit matching entry reference; never allocate unspecified bars by guess.
+Consolidated calculations, supplied slab area, shared rates, overrides, Save/report
+snapshot behavior and reinforcement disclaimer remain intact. No excavation charge,
+new cost posting or automatic Item Costing integration is introduced.
+
+Testing, migrations, catalogue restructuring, overlap deductions and automatic
+Item Costing integration remain on HOLD. No tests, compilation checks, browser
+verification, migrations or production data operations were executed.

@@ -81,6 +81,7 @@
       <!-- Main BOQ Menu -->
       {% set pid = state.project.id %}
       {% set cid = selected_component.id if selected_component else none %}
+      {% if active_tab in ('', 'boq_register') %}
       <nav aria-label="Active Project BOQ" id="project-boq-nav" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-b border-slate-200 pb-4">
         {% set project_tabs = [
           ('project_setup', 'Project Setup', '#f0f9ff', '#7dd3fc'),
@@ -95,6 +96,7 @@
         </a>
         {% endfor %}
       </nav>
+      {% endif %}
 
       {% set permanent_register = true %}
       {% if active_tab not in ('foundation_measurements', 'row_activity', 'activity_cost', 'activity_measure', 'geometry', 'footprint', 'project_setup', 'output') %}

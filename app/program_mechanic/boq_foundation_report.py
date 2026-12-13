@@ -1,5 +1,6 @@
 """Saved, scoped Foundation-to-Slab report; never posts financial records."""
 import re
+from copy import deepcopy
 from decimal import Decimal
 from .boq_foundation_quantities import value, display, factor, product, footing_quantities, pile_quantities, decimal_quantities, explicit_area, REQUIRED
 
@@ -21,7 +22,7 @@ def rate_options(options,unit):
 
 
 @decimal_quantities
-def build_report(records,sources,options):
+def build_report(records,sources,options,include_slab=True):
     requirements=[];details=[];materials={};saved=[];warnings=[]
     def add(description,material,unit,quantity,estimated=False,billable=True):
         details.append(dict(description=description,material=material,unit=unit,quantity=display(quantity),estimated=estimated))
@@ -47,6 +48,9 @@ def build_report(records,sources,options):
         if capture.get('sides'):
             number('slab_thickness','Slab thickness')
         for i,side in enumerate(capture.get('sides',[])):
+            if side.get('network_duplicate'):
+                warnings.append('Duplicate segment '+side['reference']+' is excluded; correct the saved duplicate.');continue
+            if side.get('point_conflict'):warnings.append('Conflicting shared point at '+side['reference']+'. Resolve in Shared Points.')
             prefix='sides.'+str(i)+'.';ref=side['reference']
             length=value(side.get('horizontal_length',side.get('length',side.get('original_horizontal_length'))),True)
             if length is None:need(prefix+'horizontal_length',ref+' horizontal length')
@@ -83,7 +87,7 @@ def build_report(records,sources,options):
             for key in ('count','diameter','depth'):number('piles.'+str(i)+'.'+key,group['reference']+' '+key)
             q=pile_quantities(group,capture.get('unit'));add(group['reference']+' nominal piling concrete','Concrete','m3',q['concrete_volume']);scope['piles'].append((group['reference'],q['concrete_volume']))
             add(group['reference']+' drilling length (covered by TLB hire; not charged)','Drilling','m',q['drilling_length'],billable=False)
-        if record['id']==records[0]['id']:
+        if include_slab and record['id']==records[0]['id']:
             area=explicit_area(capture,sources)
             slab=number('slab_thickness','Slab thickness');slab_volume=area*slab/scale if area is not None and slab is not None and scale else None
             add('Ground slab concrete','Concrete','m3',slab_volume);scope['slab'].append(('Ground slab',slab_volume))
@@ -110,7 +114,7 @@ def build_report(records,sources,options):
                 if allowance is None or allowance<0:need('reinforcement.'+key+'.kg_per_m3',key+' Estimated reinforcement allowance (kg/m3)'+(' excluding BRC mesh' if key=='slab' else ''));allowance=None
                 for ref,volume in entries:add(ref+' Estimated '+key+' reinforcement','Reinforcement steel','kg',product([volume,allowance]),True)
     if not records:return dict(requirements=[],rows=[],details=[],grand_total=REQUIRED,notes=['Measurement Required: capture common information and measurements first.'],records=[])
-    rows=[];grand=Decimal(0);complete=True
+    rows=[];grand=Decimal(0);complete=bool(materials)
     primary=records[0]['data']['foundation_capture'];rate_settings=primary.get('report_inputs',{}).get('rates',{})
     for (material,unit),entry in materials.items():
         key=material+'|'+unit;choices=rate_options(options,unit);choice=rate_settings.get(key,{})
@@ -142,5 +146,28 @@ def build_report(records,sources,options):
     area=explicit_area(primary,sources);wall=value(primary.get('brickwork_thickness'),True)
     additional=[dict(key=str(rid)+':floor_area_m2',record_id=rid,path='floor_area_m2',label='Slab area (m2) - supplied from drawing',kind='number',value=str(area) if area is not None else ''),
         dict(key=str(rid)+':brickwork_thickness',record_id=rid,path='brickwork_thickness',label='Foundation brickwork thickness (mm)',kind='number',value=str(wall*1000/scale) if wall is not None and scale else '',input_unit='mm')]
-    if area is None or wall is None:requirements=additional
+    if include_slab and (area is None or wall is None):requirements=additional
     return dict(requirements=requirements,rows=rows,details=details,grand_total=display(grand) if complete else REQUIRED,known_subtotal=display(grand),records=saved,additional=additional,warnings=warnings,sources=[dict(id=source['id'],revision=source['revision']) for source in sources],notes=['Conservative reinforcement allowances have been included for budgeting purposes to minimise the risk of underestimating material costs. Actual reinforcement requirements shall comply with the structural engineer’s specifications. Any reduction in material requirements may result in a saving to the contractor.'])
+
+
+@decimal_quantities
+def build_entry_report(records,sources,options,kind,gid,entry_id):
+    name={'side':'sides','footing':'columns','pile':'piles'}.get(kind)
+    if not name:raise ValueError('Invalid entry type.')
+    record=deepcopy(next(row for row in records if row['id']==gid));capture=record['data']['foundation_capture']
+    entry=next(row for row in capture.get(name,[]) if str(row.get('id'))==entry_id)
+    for key in ('sides','columns','piles'):capture[key]=[entry] if key==name else []
+    capture.setdefault('report_inputs',{})['rates']=deepcopy(records[0]['data']['foundation_capture'].get('report_inputs',{}).get('rates',{}))
+    if not value(capture.get('brickwork_thickness'),True):
+        primary=records[0]['data']['foundation_capture'];wall=value(primary.get('brickwork_thickness'),True);source_scale=factor(primary.get('unit'));target_scale=factor(capture.get('unit'))
+        if wall is not None and source_scale and target_scale:capture['brickwork_thickness']=format(wall*target_scale/source_scale,'f')
+    scopes=['strip'] if kind=='side' else ['footings','columns'] if kind=='footing' else ['piles']
+    for key in scopes:
+        spec=capture.get('reinforcement',{}).get(key,{})
+        if spec.get('mode')=='bars':spec['groups']=[bar for bar in spec.get('groups',[]) if str(bar.get('reference','')).strip().upper()==entry['reference'].upper()]
+    result=build_report([record],sources,options,include_slab=False);result.update(entry_report=True,entry_reference=entry['reference'])
+    if kind=='side':
+        estimate=entry.get('concrete_estimate') or {};scale=factor(capture.get('unit'))
+        for key,label in [('original_length','Horizontal length'),('level_difference','Endpoint depth difference'),('transition_allowance','Estimated transition allowance'),('effective_length','Estimated effective foundation length')]:
+            amount=value(estimate.get(key));result['details'].insert(0,dict(description=label,unit='m',quantity=display(amount/scale) if amount is not None and scale else REQUIRED))
+    return result

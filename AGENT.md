@@ -7124,3 +7124,38 @@ The user-reported R139,136.10 remains sourced from existing saved costs; no
 hard-coded total, repricing or reposting. Verification is manual source/diff review
 only. No migrations, automated tests, compilation checks, live browser/database
 verification or production data operations ran. All other HOLDs remain unchanged.
+
+
+## Workspace button colours, headings and immediate Back (13 December 2026)
+
+Start from 826512e5. Presentation/navigation only. Item Costing's Direct Costing
+choice uses light green (#dcfce7), Measurement uses light blue (#dbeafe), both
+with dark text (#0f172a) and visible borders. Preserve both existing destinations.
+
+Use BOQ - [Shop Name] followed by the actual active workspace name in the main
+heading and browser title: Item Costing, Direct Costing, Measurement, Footprint,
+Footprint & Heights, Column References, Add Beam Run, Register, Shared Points,
+Add Run, Add Footing, Add Pile, Common Information or the selected report.
+Footprint is the structural-layout menu's page heading; retain the descriptive
+Footprint & Structural Layout menu label. Opening Footprint starts at its menu;
+capture is opened by selecting Footprint & Heights rather than automatically.
+
+Keep one far-right main Back beside the heading, using the shared presentation
+controller in boq_workspace_header.js. Root Footprint returns to Measurement;
+its capture actions/Register return to Footprint. Editing from Register returns
+to that Register. Measurement's register/points/actions return to Measurement;
+edits or entry reports opened from Register/Shared Points return to that parent.
+Retain Item Costing -> BOQ Register -> ProTrade Dashboard. Preserve the existing
+scoped URLs, ordinary anchor fallback and unsaved-change protection. Back and
+the structural Close respect pending/uncertain saves; refresh stale data before
+restoring an explicitly selected Measurement register/points parent when needed.
+
+Maintain one menu, one active workspace: menu buttons and unrelated panels stay
+hidden during capture/Register/report views. Existing Measurement Close/Cancel
+still return to its clean menu; structural Cancel returns to its clean Footprint
+menu. Keep Save payloads, measurement inheritance, validation and financial
+calculations unchanged. No stored records, financial amounts or Output are edited.
+The user-reported R139,136.10 is still read from saved costs; no repricing,
+hard-coded total or reposting. Manual source/diff review only; no migrations,
+automated tests, compilation checks, browser/database verification or production
+data operations ran. All other HOLDs remain unchanged.

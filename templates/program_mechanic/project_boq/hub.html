@@ -1,5 +1,5 @@
 {% extends 'layout.html' %}
-{% block title %}{% if state %}BOQ — {{ selected_shop.business_name if selected_shop else state.project.name }} {{ 'Measurement' if (active_tab == 'activity_cost' and costing_workspace in ('measurement', 'superstructure')) or active_tab == 'foundation_measurements' else 'Item Costing' if active_tab == 'activity_cost' else 'Register' }}{% else %}Bill of Quantities (BOQ){% endif %}{% endblock %}
+{% block title %}{% if state %}BOQ — {{ selected_shop.business_name if selected_shop else state.project.name }} {{ 'Footprint' if active_tab == 'activity_cost' and costing_workspace == 'superstructure' else 'Measurement' if (active_tab == 'activity_cost' and costing_workspace == 'measurement') or active_tab == 'foundation_measurements' else 'Direct Costing' if active_tab == 'activity_cost' and costing_workspace == 'direct' else 'Item Costing' if active_tab == 'activity_cost' else 'Register' }}{% else %}Bill of Quantities (BOQ){% endif %}{% endblock %}
 {% block flashes %}{% endblock %}
 
 {% block content %}
@@ -63,7 +63,7 @@
       {% endif %}
       <div class="flex items-start justify-between gap-4 border-b border-slate-200 pb-4" style="display:flex;flex-wrap:nowrap;align-items:flex-start">
         <div style="min-width:0;flex:1">
-          <h1 class="text-2xl font-bold text-slate-900">BOQ — {{ selected_shop.business_name if selected_shop else state.project.name }} {{ 'Measurement' if (active_tab == 'activity_cost' and costing_workspace in ('measurement', 'superstructure')) or active_tab == 'foundation_measurements' else 'Item Costing' if active_tab == 'activity_cost' else 'Register' }}</h1>
+          <h1 id="boq-workspace-title" data-prefix="BOQ &mdash; {{ selected_shop.business_name if selected_shop else state.project.name }}" class="text-2xl font-bold text-slate-900">BOQ — {{ selected_shop.business_name if selected_shop else state.project.name }} {{ 'Footprint' if active_tab == 'activity_cost' and costing_workspace == 'superstructure' else 'Measurement' if (active_tab == 'activity_cost' and costing_workspace == 'measurement') or active_tab == 'foundation_measurements' else 'Direct Costing' if active_tab == 'activity_cost' and costing_workspace == 'direct' else 'Item Costing' if active_tab == 'activity_cost' else 'Register' }}</h1>
           <p class="mt-0.5 text-sm text-slate-700">
             {% if selected_shop %}
               Active Shop: <strong class="text-slate-900">{{ selected_shop.business_name }}</strong> &middot;
@@ -82,6 +82,8 @@
              class="rounded-lg bg-slate-100 border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200 transition">Back</a>
         </div>
       </div>
+
+      <script src="{{ url_for('static',filename='js/boq_workspace_header.js') }}"></script>
 
       {% if shop_projects|length > 1 %}
       <p id="boq-saved-project-context" class="text-sm text-slate-700">Project: {{ state.project.name }}. Separate saved projects are preserved.</p>

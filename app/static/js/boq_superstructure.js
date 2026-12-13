@@ -3,7 +3,7 @@
   const $=id=>document.getElementById(id),form=$('lgf-form');if(!form)return;
   const record=JSON.parse($('lgf-record').textContent),seed=JSON.parse($('lgf-seed').textContent),saved=record?.data.superstructure_capture;
   const clone=value=>JSON.parse(JSON.stringify(value)),fields=$('lgf-fields'),register=$('lgf-register'),error=$('lgf-error');
-  let draft=null,mode='common',entry=null,editingId=null,useFoundation='',sourceLevel='',networkRole='floor',busy=false,uncertain=false;
+  let draft=null,mode='common',entry=null,editingId=null,useFoundation='',sourceLevel='',networkRole='floor',parentView='menu',busy=false,uncertain=false;
   const list=raw=>String(raw||'').split(/[\s,;]+/).filter(Boolean).map(ref=>ref.toUpperCase()),edge=(a,b)=>[a,b].sort().join('|');
   function pairs(beam){return beam.pairs||[{a:beam.a,b:beam.b}];}
   function beamLength(data,a,b){
@@ -101,13 +101,27 @@
     grid.append(field('Column connections',initial,value=>entry.pairs_input=value,{text:true,long:true,required:true}).wrap,field('Common centre-to-centre length (mm; blank = known)',measured,value=>entry.length_mm=value).wrap,field('Beam width (mm)',entry.width_mm,value=>entry.width_mm=value,{required:networkRole!=='foundation'}).wrap,field('Beam depth (mm)',entry.depth_mm,value=>entry.depth_mm=value,{required:networkRole!=='foundation'}).wrap);fields.append(grid);
   }
 
+  function showMenu(){
+    form.hidden=true;register.hidden=true;$('lgf-menu').hidden=false;
+    window.AITBOQWorkspaceHeader?.set('Footprint');
+  }
+  function showRegister(){
+    form.hidden=true;$('lgf-menu').hidden=true;register.hidden=false;
+    window.AITBOQWorkspaceHeader?.set('Register',()=>{if(!busy)showMenu();});
+  }
+  function backFromCapture(){
+    if(busy)return;if(uncertain){window.location.reload();return;}
+    document.dispatchEvent(new Event('boq-capture-clean'));
+    if(parentView==='register')showRegister();else showMenu();
+  }
   function open(kind,group=null){
     if(busy)return;if(uncertain){window.location.reload();return;}
+    parentView=register.hidden?'menu':'register';
     mode=kind;editingId=group?.id||null;draft=clone(saved||{points:{},segments:[],distances:{},columns:[],beams:[]});entry=group?clone(group):{id:crypto.randomUUID(),reference:'',quantity:1,length_mm:draft.columns.at(-1)?.length_mm??'',width_mm:draft.columns.at(-1)?.width_mm??'',positions:[]};
     useFoundation=saved?.use_foundation||'';networkRole=saved?.network_role||'floor';sourceLevel='';fields.replaceChildren();error.hidden=true;
-    if(kind==='common')drawCommon();else if(kind==='column')drawColumn();else drawBeam();$('lgf-menu').hidden=true;register.hidden=true;form.hidden=false;fields.querySelector('input,select')?.focus();
+    if(kind==='common')drawCommon();else if(kind==='column')drawColumn();else drawBeam();window.AITBOQWorkspaceHeader?.set(({common:'Footprint & Heights',column:'Column References',beam:'Add Beam Run'})[kind],backFromCapture);$('lgf-menu').hidden=true;register.hidden=true;form.hidden=false;fields.querySelector('input,select')?.focus();
   }
-  function close(){if(busy)return;if(uncertain){window.location.reload();return;}form.hidden=true;register.hidden=true;$('lgf-menu').hidden=false;document.dispatchEvent(new Event('boq-capture-clean'));}
+  function close(){if(busy)return;if(uncertain){window.location.reload();return;}showMenu();document.dispatchEvent(new Event('boq-capture-clean'));}
   async function submit(payload){
     if(busy||uncertain)return;form.elements.capture_data.value=JSON.stringify(payload);busy=true;error.hidden=true;$('lgf-save').disabled=true;$('lgf-cancel').disabled=true;
     try{
@@ -127,6 +141,7 @@
     }
     submit(payload);
   });
-  $('lgf-common').addEventListener('click',()=>open('common'));$('lgf-column').addEventListener('click',()=>open('column'));$('lgf-beam').addEventListener('click',()=>open('beam'));$('lgf-cancel').addEventListener('click',close);$('lgf-register-toggle').addEventListener('click',()=>{if(busy)return;form.hidden=true;$('lgf-menu').hidden=true;register.hidden=false;});
-  drawRegister();if(!record)open('common');
+  $('lgf-common').addEventListener('click',()=>open('common'));$('lgf-column').addEventListener('click',()=>open('column'));$('lgf-beam').addEventListener('click',()=>open('beam'));$('lgf-cancel').addEventListener('click',close);$('lgf-register-toggle').addEventListener('click',()=>{if(!busy)showRegister();});
+  $('lgf-workspace-close').addEventListener('click',event=>{if(busy){event.preventDefault();return;}if(window.AITBOQWorkspaceHeader){event.preventDefault();window.AITBOQWorkspaceHeader.goBack();}});
+  drawRegister();showMenu();
 })();

@@ -105,9 +105,9 @@
     if(busy)return;if(uncertain){window.location.reload();return;}
     mode=kind;editingId=group?.id||null;draft=clone(saved||{points:{},segments:[],distances:{},columns:[],beams:[]});entry=group?clone(group):{id:crypto.randomUUID(),reference:'',quantity:1,length_mm:draft.columns.at(-1)?.length_mm??'',width_mm:draft.columns.at(-1)?.width_mm??'',positions:[]};
     useFoundation=saved?.use_foundation||'';networkRole=saved?.network_role||'floor';sourceLevel='';fields.replaceChildren();error.hidden=true;
-    if(kind==='common')drawCommon();else if(kind==='column')drawColumn();else drawBeam();register.hidden=true;form.hidden=false;fields.querySelector('input,select')?.focus();
+    if(kind==='common')drawCommon();else if(kind==='column')drawColumn();else drawBeam();$('lgf-menu').hidden=true;register.hidden=true;form.hidden=false;fields.querySelector('input,select')?.focus();
   }
-  function close(){if(busy)return;if(uncertain){window.location.reload();return;}form.hidden=true;register.hidden=false;document.dispatchEvent(new Event('boq-capture-clean'));}
+  function close(){if(busy)return;if(uncertain){window.location.reload();return;}form.hidden=true;register.hidden=true;$('lgf-menu').hidden=false;document.dispatchEvent(new Event('boq-capture-clean'));}
   async function submit(payload){
     if(busy||uncertain)return;form.elements.capture_data.value=JSON.stringify(payload);busy=true;error.hidden=true;$('lgf-save').disabled=true;$('lgf-cancel').disabled=true;
     try{
@@ -127,6 +127,6 @@
     }
     submit(payload);
   });
-  $('lgf-common').addEventListener('click',()=>open('common'));$('lgf-column').addEventListener('click',()=>open('column'));$('lgf-beam').addEventListener('click',()=>open('beam'));$('lgf-cancel').addEventListener('click',close);$('lgf-register-toggle').addEventListener('click',close);
+  $('lgf-common').addEventListener('click',()=>open('common'));$('lgf-column').addEventListener('click',()=>open('column'));$('lgf-beam').addEventListener('click',()=>open('beam'));$('lgf-cancel').addEventListener('click',close);$('lgf-register-toggle').addEventListener('click',()=>{if(busy)return;form.hidden=true;$('lgf-menu').hidden=true;register.hidden=false;});
   drawRegister();if(!record)open('common');
 })();

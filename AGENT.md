@@ -7089,3 +7089,38 @@ The user-reported current R139,136.10 remains sourced from existing financial
 records; never hard-code or repost it. No database verification or writes were
 performed. Manual source/diff review only: no migrations, automated tests,
 compilation checks or browser verification. All other HOLDs remain unchanged.
+
+
+## Measurement single-workspace menu (13 December 2026)
+
+Start from 901e030b. Apply One menu, one active workspace at a time.
+The page title and heading are BOQ - [Shop Name] Measurement for scoped
+Measurement/structural layout and the legacy standalone foundation page.
+Retain the far-right Back and the established Measurement -> Item Costing ->
+BOQ Register -> ProTrade Dashboard hierarchy. Render scoped Measurement and
+Footprint & Structural Layout directly, without the enclosing Item Costing card,
+its heading/context block or redundant Close button.
+
+The clean Measurement menu contains seven actions: Footprint & Structural Layout,
+Add Run, Add Footing, Add Pile, Shared Points, Register and Generate Report.
+Keep the existing activity-scope requirement for structural capture in the legacy
+standalone foundation page. Shared Points is a dedicated menu workspace, not an
+expandable table within Register. Start with all data panels hidden; show the
+register only after selecting Register. Do not auto-open a table on page load.
+
+Use one visibility controller for the menu, scope controls, context label,
+capture, points, register and report panels. Opening any workspace hides the
+menu and all unrelated tables. Workspace Close and capture Cancel return to the
+clean Measurement menu; report Close reloads the fresh menu, retaining the
+existing stale-record safeguards after explicit report Save. Shared point edits,
+register edits and entry reports also use this isolated working area.
+The structural layout's own capture menu likewise hides during capture/Register,
+with no automatic register display; its Close returns to clean Measurement.
+
+Preserve every existing capture action, shared-point correction, calculation,
+validation, Save/Cancel, source/revision check, report Save and Output path.
+No measurement records or stored financial amounts are modified by navigation.
+The user-reported R139,136.10 remains sourced from existing saved costs; no
+hard-coded total, repricing or reposting. Verification is manual source/diff review
+only. No migrations, automated tests, compilation checks, live browser/database
+verification or production data operations ran. All other HOLDs remain unchanged.

@@ -6783,3 +6783,61 @@ Do not change current layout, colours, menus, calculations or report functionali
 All existing HOLDs remain: no testing, migrations, catalogue restructuring, overlap
 deductions or automatic Item Costing integration. No tests, compilation checks,
 browser verification, migrations or production data operations were executed.
+
+
+## BOQ explicitly saved Foundation report integration (13 December 2026)
+
+Lift the costing-integration HOLD only for explicit Save of the consolidated
+Foundation to Slab report. Do not automatically post measurement edits, entry
+reports or other activities. All migrations, catalogue restructuring, overlap
+deductions and testing remain on HOLD; other Item Costing integration remains held.
+
+Successful report Save now requires complete quantities/rates and resolved report
+warnings. Sum unrounded quantity_raw * rate_raw with Decimal arithmetic. Retain an
+immutable snapshot and a single report_posting pointer in existing migration-027
+foundation_capture JSON, recording snapshot ID, exact amount, Foundation component,
+Block/Level and saved time. Repeated saves replace that pointer; append history,
+never sum snapshots. One active posting per owned Block/Level regardless of activity
+count. Supersede another capture's pointer while retaining its history if necessary.
+Old saved reports are not retroactively posted: the next explicit Save performs
+integration. No production repair or migration is authorised or executed.
+
+Select the owned Foundation / Footings component beneath that Level. Prefer its
+existing saved association, otherwise the explicitly selected Foundation component
+or the single unambiguous Foundation candidate. Do not attach the report to an
+Earthworks/other component, guess between Foundation candidates, or create nodes.
+If missing/ambiguous, explain that the report must be saved from the appropriate
+Foundation / Footings component. Preserve the original authenticated shop/Level
+ownership, CSRF, project lock and capture/source revision checks. Keep unchanged-rate
+Save and Report saved successfully; refresh the page's project-total display.
+
+Project-state consolidation adds exactly one read-only saved-report line to the
+associated component, Level, Block, project, activity/material summaries and Output.
+It is not inserted into protrade_project_cost_item or repeated for each activity;
+exclude it from direct Item Register edit/remove controls. Use the existing Output
+pipeline and financial formatting. Posted amount comes from the saved snapshot,
+not live measurement/rate recalculation; edits take effect financially only after
+the next successful report Save. Preserve already issued Output snapshots.
+
+The Foundation Total amount opens an authenticated saved-report viewer showing
+original stored rows/rates/totals and breakdown, with Close to the BOQ Register.
+Do not regenerate the saved report during retrieval. Cost retains the existing
+measurement/direct-capture choices. Other component Total links remain unchanged.
+Protect the posted common record and component/Level/Block association from deletion
+or reclassification that would silently orphan the charge.
+
+Preserve direct costing, including the existing R6,000 Earthworks/TLB charge; never
+rewrite, delete, subtract, absorb or copy direct items into the report. The report
+contains no excavation/drilling charge. Before posting, inspect direct work in the
+same Level: Foundation, column, slab, piling and explicit foundation brickwork
+material/combined/unspecified charges that may overlap block Save with item IDs and
+an explanation. Clearly separate labour-only/formwork/plant work, zero/uncaptured
+placeholders, Earthworks and unrelated components remain separate. Do not silently
+infer that an ambiguous combined direct charge is non-overlapping. Relevant future
+direct-cost writes use the same project lock and overlap guard so duplicates cannot
+be introduced after posting; failed writes roll back and retain existing records.
+
+All measurements, point histories, original geometry, rate origins/overrides,
+contractor allowances and previous report histories remain preserved. No tests,
+compilation checks, browser verification, migrations or production data operations
+were executed. This narrow saved-report integration is the only lifted HOLD.

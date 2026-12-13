@@ -29,7 +29,7 @@
         <td class="p-3">{% for activity in state.activities_by_component.get(component.id, []) %}
           <div class="boq-activity-line" data-action-activity="{{ activity.id }}"><a class="rounded border border-slate-300 bg-white" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',component_id=component.id,activity_id=activity.id) }}">Cost</a></div>
         {% endfor %}</td>
-        <td class="p-3 text-right font-mono"><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_output_preview',project_id=state.project.id,scope_type='component',scope_id=component.id,report_type='detailed_boq',presentation='internal_working',return_register=1) }}">{{ state.project.currency_symbol }}{{ component.summary.total_cost_display }}</a></td>
+        <td class="p-3 text-right font-mono"><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_foundation_saved_report',project_id=state.project.id,snapshot_id=component.summary.foundation_report.snapshot_id) if component.summary.foundation_report is defined else url_for('mechanic_bp.project_boq_output_preview',project_id=state.project.id,scope_type='component',scope_id=component.id,report_type='detailed_boq',presentation='internal_working',return_register=1) }}">{{ state.project.currency_symbol }}{{ component.summary.total_cost_display }}</a></td>
       </tr>
       {% endfor %}
       <tr class="border-t border-slate-200" data-block-id="{{ row.block_id or 0 }}" data-add-parent="{{ row.parent_id }}">

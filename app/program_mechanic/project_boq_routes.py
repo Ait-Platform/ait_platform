@@ -28,6 +28,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import text
 
 from app.extensions import db
+from .boq_foundation_posting import guard_direct_changes, guard_node_change
 from app.program_mechanic.boq_geometry import context as geometry_context, bind_cost, register_routes as register_geometry_routes
 from app.program_mechanic.boq_activity_codes import materialise_component_activity
 from app.program_mechanic.boq_footprints import footprint_context, register_footprint_routes
@@ -688,6 +689,8 @@ def register_project_boq_routes(bp) -> None:
         if not name:
             flash("Name cannot be empty.", "error")
             return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register"))
+        proposed_category=request.form.get('component_choice') or request.form.get('component_category')
+        if proposed_category and proposed_category!='foundation':guard_node_change(db.session,project_id,uid,node_id)
         updated = db.session.execute(
             text("""
                 UPDATE protrade_project_node
@@ -722,6 +725,7 @@ def register_project_boq_routes(bp) -> None:
         uid = int(current_user.id)
         if not _owned_project(project_id, uid):
             abort(404)
+        guard_node_change(db.session,project_id,uid,node_id)
         deleted = db.session.execute(
             text("DELETE FROM protrade_project_node WHERE id = :nid AND project_id = :pid AND user_id = :uid"),
             {"nid": node_id, "pid": project_id, "uid": uid},
@@ -955,6 +959,7 @@ def register_project_boq_routes(bp) -> None:
             if duplicate:abort(409,description='This activity is already registered for the component.')
             # Keep the activity ID, saved unit, measurements and every costing/source association.
             db.session.execute(text('UPDATE protrade_project_activity SET activity_code=:code,activity_name=:name,category=:cat WHERE id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid'),dict(code=code,name=item['name'],cat=category,aid=int(saved_id),pid=project_id,cid=component_id,uid=uid))
+            guard_direct_changes(db.session,project_id,uid)
             db.session.commit()
             flash('Activity updated. Existing measurements and costing retained.','success')
             return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register'))
@@ -974,6 +979,7 @@ def register_project_boq_routes(bp) -> None:
                 VALUES (:pid,:cid,:aid,:uid,:unit,:mode,:mq,:rmode,:cr,:mr,:lr,:source)
             """),dict(pid=project_id,cid=component_id,aid=aid,uid=uid,unit=unit,mode=mode,mq=1 if unit.lower() == "sum" else None,rmode=item["rate_mode"],
                        cr=item["combined_rate"],mr=item["material_rate"],lr=item["labour_rate"],source=item["source_key"]))
+        guard_direct_changes(db.session,project_id,uid)
         db.session.commit()
         flash("Activity added to BOQ Register.", "success")
         return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=shop_id,tab="boq_register"))
@@ -1149,6 +1155,7 @@ def register_project_boq_routes(bp) -> None:
             text("UPDATE protrade_project_boq SET updated_at = CURRENT_TIMESTAMP WHERE id = :pid AND user_id = :uid"),
             {"pid": project_id, "uid": uid},
         )
+        guard_direct_changes(db.session,project_id,uid)
         db.session.commit()
         flash("Costing schedule saved and consolidated totals updated.", "success")
         destination = url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="activity_cost" if scope_id else "costing", component_id=component_id, activity_id=scope_id, cost_workspace="direct" if scope_id else None)
@@ -1241,6 +1248,7 @@ def register_project_boq_routes(bp) -> None:
         db.session.execute(text("UPDATE protrade_project_activity SET unit=:unit WHERE id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid AND unit=''"),dict(unit=unit,aid=aid,pid=project_id,cid=cid,uid=uid))
         bind_cost(db.session,project_id,uid,cid,empty_id,request.form)
         db.session.execute(text("UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid"),dict(pid=project_id,uid=uid))
+        guard_direct_changes(db.session,project_id,uid)
         db.session.commit()
         flash("Costing item added. Activity and BOQ totals updated.", "success")
         destination = url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=project.get("shop_id"),tab="activity_cost",component_id=cid,activity_id=aid,cost_workspace="direct")
@@ -1456,6 +1464,7 @@ def register_project_boq_routes(bp) -> None:
             text("UPDATE protrade_project_boq SET updated_at = CURRENT_TIMESTAMP WHERE id = :pid AND user_id = :uid"),
             {"pid": project_id, "uid": uid},
         )
+        guard_direct_changes(db.session,project_id,uid)
         db.session.commit()
         flash(f"Direct costing item '{item_name}' added to '{comp_name}'.", "success")
         return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))

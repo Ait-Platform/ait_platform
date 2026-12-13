@@ -19,6 +19,7 @@ import logging
 import re
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from .boq_foundation_quantities import decimal_quantities
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import text
@@ -704,6 +705,7 @@ def list_historical_standard_boq_quotes(
         return []
 
 
+@decimal_quantities
 def compute_project_state(project_id: int, user_id: int, session=None) -> Optional[Dict[str, Any]]:
     """Load and dynamically recalculate the entire Project BOQ tree and all 7 consolidated summaries."""
     sess = session or db.session
@@ -939,6 +941,11 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
         cost_items_by_component.setdefault(cid, []).append(ev)
         all_cost_items.append(ev)
 
+    # Saved report totals are one read-only synthetic charge per Block/Level, never activity cost items.
+    from .boq_foundation_posting import state_lines
+    foundation_report_lines=state_lines(sess,project_id,user_id,nodes_by_id,evaluate_cost_item)
+    for report_lines in foundation_report_lines.values():all_cost_items.extend(report_lines)
+
     # -----------------------------------------------------------------------
     # 7-Level Automatic Consolidation
     # -----------------------------------------------------------------------
@@ -1020,7 +1027,7 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
         cid = int(comp["id"])
         c_meas = measurements_by_component.get(cid, [])
         c_acts = activities_by_component.get(cid, [])
-        c_costs = cost_items_by_component.get(cid, [])
+        c_costs = cost_items_by_component.get(cid, []) + foundation_report_lines.get(cid, [])
 
         tot_lin = sum((m["linear_m"] for m in c_meas if m["linear_m"] is not None), ZERO)
         tot_area = sum((m["area_m2"] for m in c_meas if m["area_m2"] is not None), ZERO)
@@ -1053,6 +1060,7 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
             "total_cost_display": fmt_money(tot_cost),
             "incomplete_count": inc_cnt,
         }
+        if foundation_report_lines.get(cid):cs["foundation_report"]=foundation_report_lines[cid][0]["foundation_report"]
         comp["summary"] = cs
         component_summaries.append(cs)
         component_summary_by_id[cid] = cs
@@ -1255,6 +1263,7 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
 # ---------------------------------------------------------------------------
 
 
+@decimal_quantities
 def build_selective_report(
     state: Dict[str, Any],
     *,

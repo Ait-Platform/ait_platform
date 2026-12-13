@@ -314,6 +314,7 @@
     const digits=String(cents).padStart(3,'0');return digits.slice(0,-2).replace(/\B(?=(\d{3})+(?!\d))/g,',')+'.'+digits.slice(-2);
   }
   function showReport(data){
+    if(data.project_total_display&&$('boq-header-total'))$('boq-header-total').textContent=data.project_total_display;
     const host=$('foundation-report-body');host.replaceChildren();
     const title=document.createElement('p');title.className='font-semibold mb-3';title.textContent=data.block+' / '+data.level;host.append(title);
     const symbol=unit=>unit==='m3'?'m\u00b3':unit==='m2'?'m\u00b2':unit;

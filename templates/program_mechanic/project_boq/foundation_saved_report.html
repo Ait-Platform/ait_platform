@@ -1,0 +1,12 @@
+{% extends 'layout.html' %}
+{% block title %}Saved Foundation to Slab Report{% endblock %}
+{% block content %}
+<div class="mx-auto w-full px-3 py-6"><div class="rounded-xl border border-slate-200 bg-white shadow overflow-hidden"><div class="h-2 bg-slate-700"></div><div class="p-5 space-y-4">
+<div class="flex justify-between items-center gap-3"><h1 class="text-xl font-bold">Saved Foundation to Slab Report</h1><a class="rounded border border-slate-300 px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register') }}">Close</a></div>
+<p>{{ block }} / {{ level }} &middot; Saved {{ snapshot.saved_at }}</p>
+<table class="saved-foundation-report"><thead><tr><th>Description</th><th>Quantity</th><th>Rate (R)</th><th>Total (R)</th></tr></thead><tbody>{% for row in snapshot.rows %}<tr><td>{{ row.description }} ({{ row.unit }}){% if row.provisional %} - Provisional estimate{% endif %}</td><td>{{ row.quantity }}</td><td>{{ row.rate }}</td><td>{{ row.total }}</td></tr>{% endfor %}</tbody></table>
+<p class="text-right font-bold">Grand Total: R {{ snapshot.grand_total }}</p>
+<details><summary>Measurement breakdown</summary><table class="saved-foundation-report"><thead><tr><th>Description</th><th>Quantity</th></tr></thead><tbody>{% for row in snapshot.details %}<tr><td>{{ row.description }} ({{ row.unit }})</td><td>{{ row.quantity }}</td></tr>{% endfor %}</tbody></table></details>
+{% for note in snapshot.notes %}<p class="text-xs">{{ note }}</p>{% endfor %}
+</div></div></div><style>.saved-foundation-report{width:100%;table-layout:fixed;border-collapse:collapse}.saved-foundation-report th,.saved-foundation-report td{text-align:right;overflow-wrap:anywhere;padding:.5rem;border-bottom:1px solid #cbd5e1}.saved-foundation-report th:first-child,.saved-foundation-report td:first-child{text-align:left;width:48%}</style>
+{% endblock %}

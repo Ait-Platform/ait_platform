@@ -1,0 +1,94 @@
+"""One explicitly saved Foundation-to-Slab charge per owned Block/Level; no new tables."""
+from decimal import Decimal
+import re
+from sqlalchemy import text
+from flask import abort
+from .boq_geometry import schema_ready
+from .boq_foundation_quantities import value, decimal_quantities
+
+
+def category(row):
+    from .project_boq_catalog import component_catalogue_category
+    return component_catalogue_category(row.get('name',''),row.get('component_category'))
+
+
+def postings(session,pid,uid):
+    if not schema_ready(session):return []
+    return [dict(row) for row in session.execute(text("""SELECT g.id,g.node_id,g.data,l.parent_id AS block_id
+        FROM protrade_boq_geometry g JOIN protrade_project_node l ON l.id=g.node_id AND l.project_id=g.project_id AND l.user_id=g.user_id
+        WHERE g.project_id=:pid AND g.user_id=:uid AND l.node_type='level'
+        AND g.data->'foundation_capture' ? 'report_posting'
+        AND COALESCE(g.data->'foundation_capture'->>'common_removed','false')<>'true' ORDER BY g.id"""),dict(pid=pid,uid=uid)).mappings()]
+
+
+def assert_no_overlap(session,pid,uid,lid):
+    """Ambiguous existing material work must be resolved explicitly; never erase direct costs."""
+    rows=session.execute(text("""SELECT c.id,c.description,c.material_spec,c.manual_quantity,c.combined_rate,c.material_rate,c.labour_rate,c.rate_mode,c.quantity_mode,
+        n.name,n.component_category,a.activity_name FROM protrade_project_cost_item c
+        JOIN protrade_project_node n ON n.id=c.component_id AND n.project_id=c.project_id AND n.user_id=c.user_id
+        JOIN protrade_project_activity a ON a.id=c.activity_id AND a.project_id=c.project_id AND a.user_id=c.user_id
+        WHERE c.project_id=:pid AND c.user_id=:uid AND n.parent_id=:lid"""),dict(pid=pid,uid=uid,lid=lid)).mappings()
+    conflicts=[]
+    for row in rows:
+        kind=category(row)
+        if kind=='earthworks':continue  # Includes the existing TLB hire / R6,000 direct charge.
+        text_value=' '.join(str(row.get(key) or '') for key in ('description','material_spec','activity_name')).lower()
+        covered=kind in ('foundation','column','slab') or ('pil' in text_value and kind in ('general','')) or (kind=='masonry' and 'foundation' in text_value)
+        if not covered:continue
+        quantity=value(row.get('manual_quantity'));combined=value(row.get('combined_rate'));material=value(row.get('material_rate'));labour=value(row.get('labour_rate'))
+        if row.get('quantity_mode')=='manual' and quantity in (None,Decimal(0)):continue
+        if combined is None and material is None and labour is None:continue
+        if row.get('rate_mode')=='split' and material in (None,Decimal(0)) and labour is not None:continue
+        if row.get('rate_mode')!='split' and combined==0:continue
+        # Clearly separate formwork/plant/labour may coexist; a material/combined or unspecified item cannot be assumed distinct.
+        if re.search(r'\b(formwork|shuttering|tlb|labou?r|plant hire|equipment hire)\b',text_value) and not re.search(r'\b(concrete|brickwork|reinforcement|steel|mesh)\b',text_value):continue
+        conflicts.append(str(row['id'])+' ('+(row.get('description') or row['activity_name'])+')')
+    if conflicts:raise ValueError('Saved report would duplicate or overlap direct costing items: '+', '.join(conflicts)+'. Resolve those items in Direct Costing first. Existing direct records have not been changed.')
+
+
+@decimal_quantities
+def prepare_posting(session,pid,uid,lid,bid,snapshot,requested_component=None,previous=None):
+    if snapshot.get('requirements') or snapshot.get('warnings') or not snapshot.get('rows'):raise ValueError('Complete the report measurements and resolve warnings before saving to the BOQ Register.')
+    total=Decimal(0)
+    for row in snapshot['rows']:
+        quantity=value(row.get('quantity_raw'));rate=value(row.get('rate_raw'))
+        if quantity is None or rate is None or quantity<0 or rate<0:raise ValueError('Complete all report quantities and rates before saving to the BOQ Register.')
+        total+=quantity*rate
+    candidates=[dict(row) for row in session.execute(text("SELECT id,name,component_category FROM protrade_project_node WHERE project_id=:pid AND user_id=:uid AND parent_id=:lid AND node_type='component' ORDER BY id"),dict(pid=pid,uid=uid,lid=lid)).mappings() if category(row)=='foundation']
+    ids={row['id'] for row in candidates};target=(previous or {}).get('component_id')
+    if target not in ids:target=int(requested_component) if str(requested_component or '').isdigit() and int(requested_component) in ids else candidates[0]['id'] if len(candidates)==1 else None
+    if target is None:raise ValueError('Open the report from the appropriate Foundation / Footings component in this Level; add that component first if it is missing.')
+    assert_no_overlap(session,pid,uid,lid)
+    return dict(component_id=target,level_id=lid,block_id=bid,amount_exact=format(total,'f'))
+
+
+def guard_direct_changes(session,pid,uid):
+    session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=pid,uid=uid))
+    try:
+        for row in postings(session,pid,uid):assert_no_overlap(session,pid,uid,row['node_id'])
+    except ValueError as exc:
+        session.rollback();abort(409,description=str(exc))
+
+
+def guard_node_change(session,pid,uid,node_id):
+    session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=pid,uid=uid))
+    for row in postings(session,pid,uid):
+        posting=row['data']['foundation_capture']['report_posting']
+        if node_id in (posting['component_id'],row['node_id'],row['block_id']):abort(409,description='This hierarchy entry has a saved Foundation to Slab report. Preserve its component and Block/Level association.')
+
+
+def state_lines(session,pid,uid,nodes,evaluate):
+    lines={};seen=set()
+    for row in postings(session,pid,uid):
+        if row['node_id'] in seen:continue
+        seen.add(row['node_id']);posting=row['data']['foundation_capture']['report_posting'];cid=int(posting['component_id']);node=nodes.get(cid)
+        if not node or node.get('level_id')!=row['node_id']:continue
+        amount=value(posting.get('amount_exact'))
+        if amount is None or amount<0:continue
+        raw=dict(id=-row['id'],component_id=cid,activity_id=0,measurement_id=None,description='Saved Foundation to Slab report',unit='Sum',quantity_mode='manual',manual_quantity='1',rate_mode='combined',combined_rate=str(amount),material_rate=None,labour_rate=None,material_spec='Foundation to Slab',price_list_source=None)
+        activity=dict(activity_name='Foundation to Slab report',activity_code='FND-REPORT',category='foundation',unit='Sum',material_group='Foundation to Slab')
+        line=evaluate(raw,[],{},activity)
+        for key in ('block_id','block_name','level_id','level_name'):line[key]=node.get(key)
+        line.update(component_name=node['name'],component_breadcrumb=node['breadcrumb'],foundation_report=posting,report_geometry_id=row['id'])
+        lines.setdefault(cid,[]).append(line)
+    return lines

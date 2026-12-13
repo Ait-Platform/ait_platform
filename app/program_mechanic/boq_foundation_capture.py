@@ -484,6 +484,7 @@ def register_routes(bp):
                 if not old:abort(404)
                 data=deepcopy(old['data']);capture=data[KEY]
                 if remove_kind=='common':
+                    if capture.get('report_posting'):raise ValueError('This Block/Level has a saved report included in the BOQ total; retain its common measurement record.')
                     if any(capture.get(name) for name in ('sides','columns','piles')):raise ValueError('Common information has dependent measurements. Remove those entries first.')
                     protect_removal(db.session,project_id,uid,gid,capture)
                     capture['common_removed']=True
@@ -670,7 +671,18 @@ def register_routes(bp):
                         states=deepcopy(saved['foundation_records'])
                         states[0]['data'][KEY]['report_inputs']=deepcopy(data[KEY].get('report_inputs',{}))
                         snapshot=build_report(states,saved['foundation_footprints'],options)
-                        data[KEY].setdefault('report_history',[]).append(dict(id=str(uuid.uuid4()),saved_at=datetime.now(timezone.utc).isoformat(),rows=snapshot['rows'],details=snapshot['details'],grand_total=snapshot['grand_total'],notes=snapshot['notes'],measurement_revisions=snapshot['records'],source_revisions=snapshot.get('sources',[])))
+                        from .boq_foundation_posting import prepare_posting
+                        posting=prepare_posting(db.session,project_id,uid,nid,bid,snapshot,request.args.get('component_id'),data[KEY].get('report_posting'))
+                        snapshot_id=str(uuid.uuid4());saved_at=datetime.now(timezone.utc).isoformat()
+                        posting.update(snapshot_id=snapshot_id,saved_at=saved_at)
+                        data[KEY].setdefault('report_history',[]).append(dict(id=snapshot_id,saved_at=saved_at,rows=snapshot['rows'],details=snapshot['details'],grand_total=snapshot['grand_total'],amount_exact=posting['amount_exact'],component_id=posting['component_id'],notes=snapshot['notes'],measurement_revisions=snapshot['records'],source_revisions=snapshot.get('sources',[])))
+                        data[KEY]['report_posting']=posting
+                        # Supersede a previous pointer on another retained capture, never its history.
+                        for other in saved['foundation_records'][1:]:
+                            if other['data'][KEY].get('report_posting'):
+                                prior=updates.setdefault(other['id'],deepcopy(raw_records[other['id']]['data']))[KEY]
+                                prior.setdefault('superseded_report_postings',[]).append(prior.pop('report_posting'))
+
 
                 elif payload.get('mode') not in (None,'measurements'):raise ValueError('Invalid report save mode.')
                 for key,raw in changes.items():
@@ -692,6 +704,7 @@ def register_routes(bp):
                 for rid,data in updates.items():
                     row=next(r for r in saved['foundation_records'] if r['id']==rid)
                     write_capture(db.session,project_id,uid,nid,row,data,row['revision'])
+                if payload.get('mode')=='rates':db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),dict(pid=project_id,uid=uid))
                 db.session.commit()
             except (ValueError,TypeError,KeyError,IndexError) as exc:
                 db.session.rollback();abort(400,description=str(exc))
@@ -703,5 +716,26 @@ def register_routes(bp):
             from .boq_foundation_report import build_entry_report
             try:result=build_entry_report(saved['foundation_records'],saved['foundation_footprints'],options,entry_kind,int(request.args.get('geometry_id') or 0),request.args.get('entry_id',''))
             except (ValueError,StopIteration):abort(404)
+        if request.method=='POST' and payload.get('mode')=='rates':
+            from .project_boq import compute_project_state
+            totals=compute_project_state(project_id,uid,session=db.session)
+            result['project_total_display']=totals['project']['currency_symbol']+totals['summaries']['project_total_cost_display']
         result.update(block=owned['block_name'],level=owned['level_name'])
         return jsonify(result)
+
+
+    @bp.route('/mechanic/project-boq/<int:project_id>/foundation-saved-report/<snapshot_id>',methods=['GET'],endpoint='project_boq_foundation_saved_report')
+    @login_required
+    def saved_report(project_id,snapshot_id):
+        from flask import render_template
+        uid=int(current_user.id)
+        rows=db.session.execute(text("""SELECT g.data,l.name AS level_name,b.name AS block_name,p.shop_id
+            FROM protrade_boq_geometry g JOIN protrade_project_boq p ON p.id=g.project_id AND p.user_id=g.user_id
+            JOIN protrade_project_node l ON l.id=g.node_id AND l.project_id=p.id AND l.user_id=p.user_id
+            JOIN protrade_project_node b ON b.id=l.parent_id AND b.project_id=p.id AND b.user_id=p.user_id
+            WHERE p.id=:pid AND p.user_id=:uid AND l.node_type='level' AND b.node_type='block' AND g.data ? 'foundation_capture'
+            AND (p.shop_id IS NULL OR EXISTS(SELECT 1 FROM mech_shops s WHERE s.id=p.shop_id AND s.user_id=:uid))"""),dict(pid=project_id,uid=uid)).mappings()
+        for row in rows:
+            snapshot=next((entry for entry in row['data'][KEY].get('report_history',[]) if entry.get('id')==snapshot_id),None)
+            if snapshot:return render_template('program_mechanic/project_boq/foundation_saved_report.html',snapshot=snapshot,block=row['block_name'],level=row['level_name'],project_id=project_id,shop_id=row['shop_id'])
+        abort(404)

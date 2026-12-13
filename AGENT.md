@@ -6906,3 +6906,69 @@ calculations, rates and contractor overrides are not rewritten. Keep raw monetar
 arithmetic and the project total unchanged unless a later explicit costing Save
 changes it. No migrations, automated tests, compilation checks, browser/print/email
 verification or production data operations were executed. All remaining HOLDs apply.
+
+
+## LGF superstructure measurements - Stage 1 (13 December 2026)
+
+Extend the existing owned Block/Level measurement system, without changing the
+completed Foundation to Slab workflow or BOQ totals. Add LGF Superstructure
+Measurements to Item Costing choices for an existing scoped LGF activity. Close
+returns to those choices; retain the selected Block, LGF, Component and Activity.
+Accept LGF / Lower Ground Floor naming equivalents only; never create or advance
+to another floor. Normal foundation Measurement remains its separate unchanged
+workspace. Project Setup/Output remain exclusive to the main Register.
+
+Migration 027's existing protrade_boq_geometry JSON supports a separate
+superstructure_capture record at that same LGF Level; no migration is required.
+Use a fresh permanent structural UUID, existing owner/Level scope and revisions.
+This is a snapshot copy, not an inherits_id relation or live foundation binding.
+Exclude Stage 1 records from generic geometry evaluation and cost pickers; reject
+injection through the generic geometry editor. Do not add prices, cost rows, Output
+quantities, postings or new incomplete-cost warnings for this measurements-only stage.
+
+First capture asks Use existing foundation footprint? Yes / No. Yes retrieves owned
+foundation points, each original horizontal segment length, drawing slab area and
+active grouped column quantities/section dimensions on the same Block/LGF. Convert
+source mm/cm/m values exactly into millimetres; retain source IDs/revisions and an
+immutable foundation_snapshot. Recheck all source versions on the initial Save.
+Do not silently choose among conflicting duplicate source lengths: import a blank
+length flagged as requiring capture. No starts fresh. Subsequent edits affect only
+the saved superstructure copy; do not reimport over contractor amendments or modify
+foundation points, lengths, depths, groups, rates or report history.
+
+Capture floor-to-floor height, suspended slab thickness (default 170 mm, editable)
+and supplied slab area (m2). Show height to slab underside as floor-to-floor height
+minus suspended thickness. Require positive height/thickness with height greater
+than thickness. Preserve grouped column section length/width and quantity defaults;
+foundation-column height is retained as source audit metadata, not mistaken for the
+new superstructure height. Derive superstructure column height to the new slab
+underside; an optional explicit group height override remains editable/authoritative.
+No concrete volume, steel, formwork or junction calculation is introduced.
+
+Each grouped column requires one unique case-insensitive position reference per
+column. Reuse footprint points or add explicit interior point references; never
+invent positions or merge columns at the same point. Inherited groups may remain
+visibly Positions required until edited. Only assigned column points can be beam
+endpoints. The contractor selects each connection; there is no assumed beam count
+or pre-generated 13-segment arrangement. Retrieve the known horizontal distance for
+the selected pair, otherwise require it; capture beam width and depth separately.
+Reject duplicate/reversed beams and same-point connections.
+
+Stage 1 keeps one editable local distance per undirected point pair. Copied footprint
+segments and matching beams share that distance, so an explicit length amendment
+stays consistent within the superstructure copy. Do not infer diagonal distances
+from paths, floor area or assumed geometry. Preserve previous distances/entry values
+in local history. Protect points/column groups used by beams from accidental removal;
+archive removed groups, beams, footprint segments and unused points rather than
+altering their foundation originals. Row identities remain permanent.
+
+Use the standard single blue Capture/Register design: Footprint & Heights, Add
+Columns, Add Beam, Register; Save restores the updated register, Cancel discards
+only the draft, and failed/uncertain saves retain truthful errors. Keep the register
+to physical measurements and actions, with no material calculations or costing.
+Use existing authentication, shop/project/Block/Level/activity ownership, CSRF,
+project locking, request size/number bounds and optimistic revisions. No production
+data operations or migrations were executed. No automated tests, compilation,
+browser verification or full regression ran. Detailed concrete, reinforcement,
+formwork, junction/overlap deductions and additional costing integration remain
+on HOLD for review; all other remaining HOLDs stay in place.

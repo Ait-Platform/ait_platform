@@ -6625,3 +6625,68 @@ and require reopening before retry. Close returns to refreshed measurement regis
 Testing, migrations, catalogue restructuring, foundation overlap deductions and
 Item Costing integration remain on HOLD. No tests, compilation checks, browser
 verification, migrations or production data operations were executed.
+
+
+## BOQ consolidated Foundation to Slab simplification (13 December 2026)
+
+Routine Common Measurements exposes Measurement Unit and Slab Thickness only.
+Treat slab top as the local reference datum (zero for new captures); do not expose
+separate FFL/Slab Top or Strip Endpoint Depth Basis fields. Preserve existing stored
+FFL, slab-top and depth-basis metadata. Adapt old absolute endpoint levels using
+slab_top - bottom_level; adapt below-FFL depths using slab_top - FFL + depth. An
+absent legacy slab top retains the previously used zero datum. Do not apply abs()
+to a level: an above-slab bottom or missing FFL must not become a fabricated depth.
+Show unavailable/invalid physical depths for explicit correction.
+
+New/edited side depths are positive downwards from slab top, tagged per side with
+depth_reference=slab_top. Keep the original fields/datum in legacy_depths when an
+existing entry is explicitly edited. Do not convert untouched entries in storage.
+Use the same adapter for adjoining-point defaults and retired side retrieval;
+all defaults remain editable. New/edited footing bottom depths also use slab top,
+with legacy depth metadata preserved. Derived column height is depth below slab
+top minus slab thickness minus footing thickness; manual heights stay authoritative.
+Preserve all lengths, original geometry, step metadata, grouped entries and IDs.
+Foundation transition rules remain unchanged; brickwork endpoint heights are depth
+below slab top minus slab thickness minus foundation thickness.
+
+Remove reinforcement-basis dropdowns, bar capture, ordered boundary and diagonal
+inputs from routine capture. A collapsed Edit estimating allowances section exposes
+separate strip/footing/column/pile kg/m3 allowances and mesh reference/overlap only.
+Use 120 kg/m3 for new/default strip estimates, retaining existing saved contractor
+allowances/specifications. Other element defaults remain 80 kg/m3 until separately
+revised. Retain BRC Ref. 193 and 10 percent overlap as editable slab defaults.
+An explicit allowance edit preserves saved bar groups while making the entered
+allowance authoritative; unchanged saved specifications are not rewritten. Slab
+area remains supplied from the drawing. Preserve hidden geometry/catalogue data.
+
+The report has one reinforcement note: Conservative reinforcement allowances have
+been included for budgeting purposes to minimise the risk of underestimating
+material costs. Actual reinforcement requirements shall comply with the structural
+engineer's specifications. Any reduction in material requirements may result in a
+saving to the contractor.
+
+Common Block/Level Register columns are Block/Level | Unit | Slab Thickness | Edit
+| Remove. Removing displayed columns never deletes saved sides or levels. Arrange
+Add Side (blue), Add Footing (teal), Add Pile (purple), Register (slate grey), Generate
+Report (green) in one horizontal row, with equal heights, natural widths and spacing.
+Use responsive sizing without introducing horizontal scrolling.
+
+Remove Unit columns from the report and collapsed measurement breakdown; put units
+in descriptions. Keep wider inline rate fields and raw-decimal totals. Remove
+duplicate Close controls while the report is visible and repetitive estimate text.
+Save always writes a server-calculated report snapshot, even with unchanged rates,
+into append-only report_history in the existing capture JSON; preserve older
+snapshots, quantities, rate origins, overrides and source/measurement revisions.
+Show Report saved successfully and remain on the report. Close returns to the
+measurement workspace in the retained Block/Level/Component/Activity context.
+Retain CSRF, ownership, project locking, optimistic revisions and failed-save drafts.
+
+Make the existing component Total amount in the BOQ Register a link to the existing
+owned component-scoped detailed costing report. Retain Cost for capture/editing;
+no extra action button or duplicated cost. Close a report opened from that amount
+back to the BOQ Register. Measurement report estimates remain separate from Item
+Costing, activity totals and the Unified Price List; never automatically post them.
+
+Testing, migrations, catalogue restructuring, foundation overlap deductions and
+automatic Item Costing integration remain on HOLD. No tests, compilation checks,
+browser verification, migrations or production data operations were executed.

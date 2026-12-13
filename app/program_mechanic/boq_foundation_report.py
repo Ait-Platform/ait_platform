@@ -45,32 +45,29 @@ def build_report(records,sources,options):
         if not scale:need('unit','Measurement unit',kind='select',options=[['mm','mm'],['cm','cm'],['m','m']])
         scope={key:[] for key in ('strip','footings','columns','piles','slab')}
         if capture.get('sides'):
-            number('slab_top','Top of Slab',False);number('slab_thickness','Slab thickness')
-            if capture.get('depth_basis')=='below_ffl':number('ffl','FFL',False)
+            number('slab_thickness','Slab thickness')
         for i,side in enumerate(capture.get('sides',[])):
             prefix='sides.'+str(i)+'.';ref=side['reference']
             length=value(side.get('horizontal_length',side.get('length',side.get('original_horizontal_length'))),True)
             if length is None:need(prefix+'horizontal_length',ref+' horizontal length')
             width=number(prefix+'width',ref+' foundation width');thickness=number(prefix+'thickness',ref+' foundation thickness')
             a=value(side.get('display_depth_start'));b=value(side.get('display_depth_end'))
-            if a is None:a=number(prefix+'depth_start',ref+' depth at start',False)
-            if b is None:b=number(prefix+'depth_end',ref+' depth at end',False)
+            if a is None:need(prefix+'depth_start',ref+' depth from slab top at start')
+            if b is None:need(prefix+'depth_end',ref+' depth from slab top at end')
             horizontal=product([length,width,thickness]);horizontal=horizontal/scale**3 if horizontal is not None and scale else None
             allowance=abs(a-b)+2*thickness if a is not None and b is not None and thickness is not None and a!=b else Decimal(0) if a is not None and b is not None and thickness is not None else None
             transition=product([allowance,width,thickness]);transition=transition/scale**3 if transition is not None and scale else None
             total=horizontal+transition if horizontal is not None and transition is not None else None
             add(ref+' horizontal foundation concrete','Concrete','m3',horizontal);add(ref+' Estimated transition concrete','Concrete','m3',transition,True);scope['strip'].append((ref,total))
-            top=value(capture.get('slab_top'));slab=value(capture.get('slab_thickness'),True);ffl=value(capture.get('ffl'))
-            if capture.get('depth_basis')=='below_ffl' and ffl is not None and a is not None and b is not None:a,b=ffl-a,ffl-b
-            elif capture.get('depth_basis','levels') not in ('','levels'):a=b=None
+            slab=value(capture.get('slab_thickness'),True)
             wall=value(side.get('brickwork_thickness',capture.get('brickwork_thickness')),True)
             if wall is None and scale:
                 primary_capture=records[0]['data']['foundation_capture'];primary_scale=factor(primary_capture.get('unit'))
                 shared_wall=value(primary_capture.get('brickwork_thickness'),True)
                 if shared_wall is not None and primary_scale:wall=shared_wall*scale/primary_scale
             masonry=None
-            if all(v is not None for v in (length,thickness,a,b,top,slab,wall,scale)):
-                heights=(top-slab-a-thickness,top-slab-b-thickness)
+            if all(v is not None for v in (length,thickness,a,b,slab,wall,scale)):
+                heights=(a-slab-thickness,b-slab-thickness)
                 if min(heights)>=0:masonry=length*sum(heights)*wall/(2*scale**3)
                 else:
                     need(prefix+'depth_start',ref+' invalid brickwork height: correct start depth');need(prefix+'depth_end',ref+' invalid brickwork height: correct end depth')
@@ -100,7 +97,7 @@ def build_report(records,sources,options):
             spec=capture.get('reinforcement',{}).get(key,{})
             if key=='slab' and not spec.get('mode') and spec.get('kg_per_m3') in (None,''):continue  # Default slab reinforcement is BRC mesh only.
             allowance=value(spec.get('kg_per_m3'))
-            if key!='slab' and spec.get('mode')!='bars' and spec.get('kg_per_m3') in (None,''):allowance=Decimal(80)
+            if key!='slab' and spec.get('mode')!='bars' and spec.get('kg_per_m3') in (None,''):allowance=Decimal(120 if key=='strip' else 80)
             if spec.get('mode')=='bars':
                 weights=[]
                 for bar in spec.get('groups',[]):
@@ -140,10 +137,10 @@ def build_report(records,sources,options):
         quantity=entry['quantity'] if entry['complete'] else None;total=product([quantity,rate])
         if total is None:complete=False
         else:grand+=total
-        rows.append(dict(description=material+(' '+str(primary.get('report_inputs',{}).get('mesh_reference') or 'Ref. 193') if material=='BRC mesh' else '')+(' (includes Estimated quantities)' if entry['estimated'] else ''),unit=unit,quantity=display(quantity),quantity_raw=format(quantity,'f') if quantity is not None else None,rate_raw=format(rate,'f') if rate is not None else '',rate_key=key,rate=display(rate) if rate is not None else rate_status,total=display(total),rate_basis=rate_status,provisional=provisional,price_source=selected['source'] if selected else choice.get('source','')))
+        rows.append(dict(description=material+(' '+str(primary.get('report_inputs',{}).get('mesh_reference') or 'Ref. 193') if material=='BRC mesh' else ''),unit=unit,quantity=display(quantity),quantity_raw=format(quantity,'f') if quantity is not None else None,rate_raw=format(rate,'f') if rate is not None else '',rate_key=key,rate=display(rate) if rate is not None else rate_status,total=display(total),rate_basis=rate_status,provisional=provisional,price_source=selected['source'] if selected else choice.get('source','')))
     rid=records[0]['id'];scale=factor(primary.get('unit'))
     area=explicit_area(primary,sources);wall=value(primary.get('brickwork_thickness'),True)
     additional=[dict(key=str(rid)+':floor_area_m2',record_id=rid,path='floor_area_m2',label='Slab area (m2) - supplied from drawing',kind='number',value=str(area) if area is not None else ''),
         dict(key=str(rid)+':brickwork_thickness',record_id=rid,path='brickwork_thickness',label='Foundation brickwork thickness (mm)',kind='number',value=str(wall*1000/scale) if wall is not None and scale else '',input_unit='mm')]
     if area is None or wall is None:requirements=additional
-    return dict(requirements=requirements,rows=rows,details=details,grand_total=display(grand) if complete else REQUIRED,known_subtotal=display(grand),records=saved,additional=additional,warnings=warnings,sources=[dict(id=source['id'],revision=source['revision']) for source in sources],notes=['Estimating allowances and provisional rates are not structural specifications or supplier quotations. No excavation charge or Item Costing posting.'])
+    return dict(requirements=requirements,rows=rows,details=details,grand_total=display(grand) if complete else REQUIRED,known_subtotal=display(grand),records=saved,additional=additional,warnings=warnings,sources=[dict(id=source['id'],revision=source['revision']) for source in sources],notes=['Conservative reinforcement allowances have been included for budgeting purposes to minimise the risk of underestimating material costs. Actual reinforcement requirements shall comply with the structural engineer’s specifications. Any reduction in material requirements may result in a saving to the contractor.'])

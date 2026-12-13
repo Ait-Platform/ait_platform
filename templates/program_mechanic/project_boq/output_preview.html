@@ -22,7 +22,7 @@
     <div class="flex flex-wrap items-center gap-2">
       <button type="button" onclick="window.print()" class="rounded-lg bg-slate-800 px-4 py-2 text-xs font-semibold text-white">Print</button>
       <a href="{{ url_for('mechanic_bp.project_boq_output_pdf', project_id=project_id, **query_params) }}" class="rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-900">Download PDF</a>
-      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=project_id, tab='output', report_type=query_params.report_type, presentation=query_params.presentation) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800">Close</a>
+      <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=project_id, tab='boq_register' if request.args.get('return_register')=='1' else 'output', report_type=query_params.report_type, presentation=query_params.presentation) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800">Close</a>
     </div>
   </div>
 

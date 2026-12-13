@@ -43,6 +43,35 @@ def product(items):
 
 
 @decimal_quantities
+def slab_depths(capture,side,start,end):
+    """Adapt old absolute levels / FFL depths without changing their stored meaning."""
+    top=value(capture.get('slab_top'))
+    if top is None:top=Decimal(0)
+    def depth(raw):
+        amount=value(raw)
+        if amount is None:return None
+        if side.get('depth_reference')=='slab_top':return amount
+        if capture.get('depth_basis')=='below_ffl':
+            ffl=value(capture.get('ffl'))
+            return top-ffl+amount if ffl is not None else None
+        return top-amount
+    return depth(start),depth(end)
+
+
+@decimal_quantities
+def footing_depth(group,capture):
+    if group.get('depth_reference')=='slab_top':return value(group.get('depth'))
+    top=value(capture.get('slab_top'))
+    if top is None:top=Decimal(0)
+    depth=value(group.get('depth'))
+    if depth is not None:
+        ffl=value(capture.get('ffl'))
+        return top-ffl+depth if ffl is not None else None
+    bottom=value(group.get('bottom_level'))
+    return top-bottom if bottom is not None else None
+
+
+@decimal_quantities
 def footing_quantities(group,capture):
     scale=factor(capture.get('unit'))
     count=value(group.get('count'),True)
@@ -53,12 +82,8 @@ def footing_quantities(group,capture):
     mode=group.get('column_height_mode') or ('manual' if group.get('column_height') not in (None,'') else 'derived')
     if mode=='manual':height=value(group.get('column_height'))
     else:
-        top=value(capture.get('slab_top'));slab=value(capture.get('slab_thickness'),True)
-        bottom=value(group.get('bottom_level'))
-        if group.get('depth') not in (None,''):
-            ffl=value(capture.get('ffl'));depth=value(group.get('depth'))
-            bottom=ffl-depth if ffl is not None and depth is not None and depth>=0 else None
-        if top is not None and slab is not None and bottom is not None and dims[2] is not None:height=top-slab-bottom-dims[2]
+        slab=value(capture.get('slab_thickness'),True);depth=footing_depth(group,capture)
+        if slab is not None and depth is not None and dims[2] is not None:height=depth-slab-dims[2]
     if height is not None and height<0:height=None
     column=product([count,value(group.get('column_length'),True),value(group.get('column_width'),True),height])
     column=column/scale**3 if column is not None and scale else None

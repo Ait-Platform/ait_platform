@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation, localcontext, ROUND_HALF_UP
 import json
 import re
 import uuid
+from datetime import datetime, timezone
 from flask import abort, jsonify, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import text
@@ -146,16 +147,19 @@ def context(session, state, uid, block_id=None, node_id=None):
                 side['source_geometry_revision']=source['revision']
                 if side.get('horizontal_length') in (None,'') and side.get('length') in (None,''):
                     side['length']=side.get('original_horizontal_length',source_lengths(source,capture['unit'])[segment['reference']]['length'])
-        for side in capture.get('sides',[]):
+        for side in capture.get('sides',[])+capture.get('retired_sides',[]):
             if 'horizontal_length' in side: side['length']=side['horizontal_length']
             elif 'original_horizontal_length' in side: side['length']=side['original_horizontal_length']
             start,end=endpoint_depths(capture,side)
-            side['display_depth_start']=start if start is not None else ''
-            side['display_depth_end']=end if end is not None else ''
+            from .boq_foundation_quantities import slab_depths
+            start,end=slab_depths(capture,side,start,end)
+            side['display_depth_start']=format(start,'f') if start is not None else ''
+            side['display_depth_end']=format(end,'f') if end is not None else ''
             side['concrete_estimate']=concrete_estimate(side,capture['unit'],start,end)
-        from .boq_foundation_quantities import footing_quantities,pile_quantities
+        from .boq_foundation_quantities import footing_quantities,pile_quantities,footing_depth
         for group in capture.get('columns',[]):
             quantities=footing_quantities(group,capture)
+            depth=footing_depth(group,capture);group['display_slab_depth']=format(depth,'f') if depth is not None else ''
             group['quantity_display']={key:val for key,val in quantities.items() if key.endswith('_display') or key=='height_mode'}
             group['derived_column_height']=format(quantities['column_height'],'f') if quantities['column_height'] is not None else ''
         for group in capture.get('piles',[]):
@@ -193,7 +197,7 @@ def validate(payload, old, structural_id):
         refs=list(incoming)
     result.update(version=1,unit=unit,footprint=previous.get('footprint',footprint) if payload.get('strip_estimation') else ', '.join(points))
     for field, label in (('ffl','Finished Floor Level'),('slab_top','Top of Slab Level'),('slab_thickness','Slab Thickness')):
-        result[field]=number(payload.get(field),label,signed=field!='slab_thickness',required=False)
+        result[field]=number(payload.get(field,previous.get(field,'0' if field=='slab_top' else '')),label,signed=field!='slab_thickness',required=False)
     if result['slab_thickness']!='' and Decimal(result['slab_thickness'])<=0: raise ValueError('Slab Thickness must be greater than zero.')
     known={row['reference']:row for row in previous.get('retired_sides',[])+previous.get('sides',[])}
     sides=[]
@@ -216,8 +220,11 @@ def validate(payload, old, structural_id):
             original=known.get(ref,{}).get('original_horizontal_length',known.get(ref,{}).get('length',payload.get('_source_horizontal_lengths',{}).get(ref,row['length'])))
             row['original_horizontal_length']=number(original,ref+' original horizontal length',required=True)
             row['horizontal_length']=row['length']
-            row['depth_start']=number(patch.get('depth_start'),ref+' Depth at Start Point',signed=True,required=True)
-            row['depth_end']=number(patch.get('depth_end'),ref+' Depth at End Point',signed=True,required=True)
+            if patch.get('depth_reference')=='slab_top':
+                if ref in known and row.get('depth_reference')!='slab_top':row.setdefault('legacy_depths',dict(depth_start=row.get('depth_start'),depth_end=row.get('depth_end'),start_bottom=row.get('start_bottom'),end_bottom=row.get('end_bottom'),depth_basis=previous.get('depth_basis'),ffl=previous.get('ffl'),slab_top=previous.get('slab_top')))
+                row['depth_reference']='slab_top'
+            row['depth_start']=number(patch.get('depth_start'),ref+' depth from slab top at start',signed=row.get('depth_reference')!='slab_top',required=True)
+            row['depth_end']=number(patch.get('depth_end'),ref+' depth from slab top at end',signed=row.get('depth_reference')!='slab_top',required=True)
             row['strip_estimation']=True
             sides.append(row)
             continue
@@ -311,13 +318,13 @@ def common_values(previous,payload,report_settings=False):
     result['unit']=unit
     for name in ('ffl','slab_top','slab_thickness'):
         if name in payload:result[name]=number(payload[name],name.replace('_',' '),signed=name!='slab_thickness')
-        else:result.setdefault(name,'')
+        else:result.setdefault(name,'0' if name=='slab_top' else '')
     if result['slab_thickness']!='' and Decimal(result['slab_thickness'])<=0:raise ValueError('Slab Thickness must be greater than zero.')
     for name in ('sides','columns','piles'):result.setdefault(name,[])
     result.setdefault('footprint','')
     if report_settings:
         for name in ('floor_area_m2','brickwork_thickness'):result[name]=number(payload.get(name),name.replace('_',' '))
-        basis=payload.get('depth_basis','')
+        basis=payload.get('depth_basis',previous.get('depth_basis',''))
         if basis not in ('','levels','below_ffl'):raise ValueError('Select a supported endpoint depth basis.')
         result['depth_basis']=basis
         specifications=payload.get('reinforcement',{})
@@ -325,7 +332,8 @@ def common_values(previous,payload,report_settings=False):
         from .boq_foundation_quantities import STEEL_SCOPES
         saved=deepcopy(result.get('reinforcement',{}))
         for key,label in STEEL_SCOPES:
-            spec=specifications.get(key,{})
+            if key not in specifications:continue
+            spec=specifications[key]
             if not isinstance(spec,dict):raise ValueError('Invalid reinforcement specification.')
             mode=spec.get('mode','')
             if mode not in ('','bars','allowance'):raise ValueError('Select specified bars or an estimated steel allowance.')
@@ -341,17 +349,23 @@ def common_values(previous,payload,report_settings=False):
                 clean.append(dict(reference=str(group.get('reference',''))[:120],count=count,
                     length_m=number(group.get('length_m'),'Bar length in metres'),kg_per_m=number(group.get('kg_per_m'),'Specified kg/m')))
             entry['groups']=clean;saved[key]=entry
+        allowances=payload.get('estimating_allowances',{})
+        if not isinstance(allowances,dict) or set(allowances)-{'strip','footings','columns','piles'}:raise ValueError('Invalid estimating allowance.')
+        for key,raw in allowances.items():
+            clean=number(raw,key+' estimating allowance',required=True)
+            entry=deepcopy(saved.get(key,{}));entry.update(mode='allowance',kg_per_m3=clean);saved[key]=entry
         result['reinforcement']=saved
         if 'report_inputs' in payload:
             inputs=payload['report_inputs']
             if not isinstance(inputs,dict):raise ValueError('Invalid additional report inputs.')
             prior=deepcopy(result.get('report_inputs',{}))
-            prior['mesh_reference']=str(inputs.get('mesh_reference','')).strip()[:400]
-            prior['mesh_overlap_percent']=number(inputs.get('mesh_overlap_percent'),'Mesh overlap allowance')
-            boundary=str(inputs.get('boundary','')).strip()
-            if boundary:footprint_references(boundary)
+            prior['mesh_reference']=str(inputs.get('mesh_reference',prior.get('mesh_reference','Ref. 193'))).strip()[:400]
+            prior['mesh_overlap_percent']=number(inputs.get('mesh_overlap_percent',prior.get('mesh_overlap_percent','10')),'Mesh overlap allowance')
+            boundary=str(inputs.get('boundary',prior.get('boundary',''))).strip()
+            if 'boundary' in inputs and boundary:footprint_references(boundary)
             prior['boundary']=boundary
             for name in ('diagonals','triangle_layout'):
+                if name not in inputs:continue
                 entries=inputs.get(name,{})
                 if not isinstance(entries,dict) or len(entries)>500:raise ValueError('Invalid slab layout.')
                 clean={}
@@ -386,6 +400,9 @@ def save_group(capture,payload,name):
     group=deepcopy(existing or {})
     group.update(id=key,reference=reference,count=integer(patch.get('count'),'Quantity',maximum=100000,minimum=1))
     fields=('length','width','thickness','depth','column_length','column_width','column_height') if name=='columns' else ('diameter','depth')
+    if name=='columns' and patch.get('depth_reference')=='slab_top':
+        if existing and existing.get('depth_reference')!='slab_top':group.setdefault('legacy_depth',dict(depth=existing.get('depth'),bottom_level=existing.get('bottom_level')))
+        group['depth_reference']='slab_top'
     for field in fields:group[field]=number(patch.get(field),reference+' '+field.replace('_',' '))
     if name=='columns':
         mode=patch.get('column_height_mode','derived')
@@ -621,7 +638,7 @@ def register_routes(bp):
                     rates=payload.get('rates',{})
                     if not isinstance(rates,dict):raise ValueError('Invalid report rates.')
                     allowed_rates={row['rate_key']:row for row in result['rows']}
-                    if rates and not saved['foundation_records']:raise ValueError('Save measurements first.')
+                    if not saved['foundation_records']:raise ValueError('Save measurements first.')
                     for key,raw in rates.items():
                         if key not in allowed_rates:raise ValueError('Report materials changed. Reopen Generate Report.')
                         clean=number(raw,'Report rate',required=True)
@@ -631,6 +648,14 @@ def register_routes(bp):
                         entry=entries.setdefault(key,dict(source=allowed_rates[key].get('price_source','')))
                         entry['override']=clean
                     if changes:raise ValueError('Save report rates separately from measurements.')
+                    if saved['foundation_records']:
+                        row=saved['foundation_records'][0];rid=row['id']
+                        data=updates.setdefault(rid,deepcopy(raw_records[rid]['data']))
+                        states=deepcopy(saved['foundation_records'])
+                        states[0]['data'][KEY]['report_inputs']=deepcopy(data[KEY].get('report_inputs',{}))
+                        snapshot=build_report(states,saved['foundation_footprints'],options)
+                        data[KEY].setdefault('report_history',[]).append(dict(id=str(uuid.uuid4()),saved_at=datetime.now(timezone.utc).isoformat(),rows=snapshot['rows'],details=snapshot['details'],grand_total=snapshot['grand_total'],notes=snapshot['notes'],measurement_revisions=snapshot['records'],source_revisions=snapshot.get('sources',[])))
+
                 elif payload.get('mode') not in (None,'measurements'):raise ValueError('Invalid report save mode.')
                 for key,raw in changes.items():
                     field=allowed.get(key)

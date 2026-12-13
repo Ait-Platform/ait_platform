@@ -7063,3 +7063,29 @@ saved calculations, financial postings, BOQ totals or Output paths are rewritten
 
 Manual source/diff review only; no automated tests, compilation checks, browser
 verification, migrations or database operations were run. All other HOLDs remain.
+
+
+## Foundation navigation and layout (13 December 2026)
+
+Start from 8771c350. Item Costing offers only Direct Costing | Measurement.
+Footprint & Structural Layout belongs in the Shared Foundation Measurements
+menu alongside Add Run, Add Footing, Add Pile, Register and Generate Report.
+Its link retains the owned project/shop/Block/Level/Component/Activity context;
+the legacy standalone foundation workspace still requires an activity-scoped
+Measurement workspace to access structural capture.
+
+Both the main Back and workspace Close follow the same parent navigation:
+Footprint & Structural Layout -> Measurement -> Item Costing -> BOQ Register
+-> ProTrade Dashboard. Direct Costing also returns to Item Costing. Keep the
+existing contextual save redirects and unsaved-draft warning behaviour.
+Place the main Back at the far right of the same non-wrapping header row as
+BOQ ? [business name] Item Costing; allow the title to wrap within its own
+available width, without pushing Back onto another row. The foundation action
+menu can wrap to keep all six actions readable on narrow screens.
+
+Navigation/template layout only. Do not alter measurement capture, inheritance,
+saved records, calculations, report postings, financial consolidation or Output.
+The user-reported current R139,136.10 remains sourced from existing financial
+records; never hard-code or repost it. No database verification or writes were
+performed. Manual source/diff review only: no migrations, automated tests,
+compilation checks or browser verification. All other HOLDs remain unchanged.

@@ -6972,3 +6972,58 @@ data operations or migrations were executed. No automated tests, compilation,
 browser verification or full regression ran. Detailed concrete, reinforcement,
 formwork, junction/overlap deductions and additional costing integration remain
 on HOLD for review; all other remaining HOLDs stay in place.
+
+
+## Foundation structural layout and independent level inheritance (13 December 2026)
+
+Supersedes the compulsory individual LGF position capture in Stage 1 above.
+Start from 1021b75b. The existing Item Costing measurement choices now expose
+Footprint & Structural Layout for an owned activity on any existing Block/Level.
+Retain one blue Capture/Register working area and scoped Close navigation.
+
+Maintain two distinct networks in the existing measurement-only
+superstructure_capture JSON: footprint points/segments/distances (for example
+A, B, C, D, E and AB, BC, CD, DE, EA), and structural column references/beam runs
+(C1 through C10 or further as required). Structural references never become
+footprint points merely because their names or physical locations coincide.
+An explicit optional link such as C1=A permits exact measured-length reuse.
+Legacy Stage 1 references remain readable with separate structural identities.
+Do not infer distances from path sums, slab area, assumed spacing or geometry.
+
+At initial capture select Foundation layout (alignments only) or Floor measurements.
+Copy an explicitly selected owned source Level in the same Block, or start fresh.
+Fresh capture offers editable A-E points and AB, BC, CD, DE, EA segments with blank
+lengths; never replace the contractor's imported footprint with these defaults.
+Available sources include existing foundation measurements and saved structural
+layouts. Grouped foundation footings supply their existing count and column
+section measurements without recapture; assign distinct sequential C references.
+Editing reference assignments on a copied foundation group keeps its count and
+dimensions authoritative and read-only. No original foundation record is written.
+Optional footprint links remain editable independently from those dimensions.
+
+Continuous runs need endpoints and one centre-to-centre length, e.g. C1-C5;
+intermediate column spacing is not compulsory. Group transverse connections such
+as C1-C6, C2-C7 with one common length. Reuse an exact linked footprint distance
+or a known structural distance; require manual capture for an unknown length.
+Reject duplicate/reversed connections and inconsistent grouped lengths. Linked
+length amendments remain consistent inside this local copy and preserve history.
+Foundation alignments do not require beam width/depth or floor-height capture.
+Floor beam sections remain editable measurement fields.
+
+LGF and subsequent existing Levels can independently copy both networks from
+the selected source. Preserve an immutable source_snapshot and source IDs/revisions,
+rechecking source versions on first Save under the owned project lock. Later
+edits never reimport over the contractor's copy or mutate the preceding Level.
+Floor column references may remain blank; no compulsory per-column position or
+spacing capture is introduced. Existing assigned references used by beams remain
+protected against removal. Copying never creates or advances to another Level.
+
+Keep these records excluded from generic geometry costing and Output evaluation.
+No beam charge, cost item, report posting, quantity takeoff or new costing warning
+is generated. Preserve foundation measurements, rates, saved reports/postings,
+direct costs, BOQ totals and existing Output. Use the existing migration-027 JSON;
+no schema change, migration, production operation or financial repair is authorised.
+
+Verification for this change is manual source/diff review only. No automated tests,
+compilation checks, browser/Windows, printing/email verification or database
+operations were run. All other HOLD items remain unchanged.

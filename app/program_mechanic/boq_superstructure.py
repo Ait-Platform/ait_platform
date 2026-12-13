@@ -1,4 +1,4 @@
-"""LGF Stage 1: isolated, owned millimetre measurements using migration 027 JSON."""
+"""Independent footprint and structural networks; measurement-only migration-027 JSON."""
 from copy import deepcopy
 from decimal import Decimal
 import json
@@ -40,7 +40,7 @@ def edge(a,b):
 
 def load(session,pid,uid,lid):
     rows=[dict(row,structural_id=str(row['structural_id'])) for row in session.execute(text("SELECT id,node_id,structural_id,revision,data FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:lid AND data ? 'superstructure_capture' ORDER BY id"),dict(pid=pid,uid=uid,lid=lid)).mappings()]
-    if len(rows)>1:abort(409,description='Multiple LGF capture records require review; no record was overwritten.')
+    if len(rows)>1:abort(409,description='Multiple layout capture records require review; no record was overwritten.')
     return rows[0] if rows else None
 
 
@@ -48,7 +48,7 @@ def load(session,pid,uid,lid):
 def inheritance(session,pid,uid,lid):
     saved=foundation_records(session,pid,uid,lid);sources=footprints(session,pid,uid,lid);network=catalogue(saved)
     points={ref:dict(foundation_depth_mm=entry['depth_mm'],foundation_depth_conflict=entry['conflict']) for ref,entry in network['points'].items()}
-    distances={};segments=[];columns=[]
+    distances={};segments=[];columns=[];next_column=1
     def add(a,b,length,source):
         points.setdefault(a,{});points.setdefault(b,{})
         key=edge(a,b)
@@ -67,7 +67,8 @@ def inheritance(session,pid,uid,lid):
             pair=endpoints(side,capture)
             if pair:add(*pair,mm(side.get('horizontal_length',side.get('length',side.get('original_horizontal_length')))),dict(geometry_id=record['id'],entry_id=side.get('id')))
         for group in capture.get('columns',[]):
-            columns.append(dict(id=str(uuid.uuid5(uuid.NAMESPACE_URL,str(pid)+':'+str(lid)+':LGF:column:'+str(group.get('id')))),reference=group['reference'],quantity=group['count'],length_mm=mm(group.get('column_length')),width_mm=mm(group.get('column_width')),positions=[],foundation_column_height_mm=mm(group.get('column_height')),source_geometry_id=record['id'],source_group_id=group.get('id')))
+            columns.append(dict(id=str(uuid.uuid5(uuid.NAMESPACE_URL,str(pid)+':'+str(lid)+':LGF:column:'+str(group.get('id')))),reference=group['reference'],quantity=group['count'],length_mm=mm(group.get('column_length')),width_mm=mm(group.get('column_width')),positions=['C'+str(i) for i in range(next_column,next_column+int(group['count']))],foundation_column_height_mm=mm(group.get('column_height')),source_geometry_id=record['id'],source_group_id=group.get('id')))
+            next_column+=int(group['count'])
     # Older Level footprint segments supply missing distances, never replace captured corrections.
     source_options={}
     from .boq_foundation_capture import reference_points
@@ -86,16 +87,56 @@ def inheritance(session,pid,uid,lid):
         if len(values)>1:distances[key]['conflict']=True
     area=explicit_area(saved[0]['data']['foundation_capture'],sources) if saved else explicit_area({},sources)
     versions=[dict(id=row['id'],revision=row['revision']) for row in saved+sources]
-    return dict(points=points,segments=segments,distances=distances,columns=columns,slab_area_m2=format(area,'f') if area is not None else '',source_versions=versions,beams=[],slab_thickness_mm='170',floor_height_mm='')
+    return dict(points=points,segments=segments,distances=distances,columns=columns,slab_area_m2=format(area,'f') if area is not None else '',source_versions=versions,structural_points={ref:{} for group in columns for ref in group['positions']},structural_distances={},beams=[],slab_thickness_mm='170',floor_height_mm='')
+
+
+def normalise(capture):
+    """Keep structural identities separate even for pre-existing Stage 1 copies."""
+    capture.setdefault('structural_points',{})
+    capture.setdefault('structural_distances',{})
+    for group in capture.get('columns',[]):
+        for ref in group.get('positions',[]):
+            capture['structural_points'].setdefault(ref,dict(footprint_point=ref if ref in capture.get('points',{}) else ''))
+    for beam in capture.get('beams',[]):
+        beam.setdefault('pairs',[dict(a=beam['a'],b=beam['b'])])
+        for pair in beam['pairs']:
+            key=edge(pair['a'],pair['b'])
+            if key not in capture['structural_distances']:
+                capture['structural_distances'][key]=deepcopy(capture.get('distances',{}).get(key,{}))
+    return capture
+
+
+def source_options(session,pid,uid,lid):
+    # Explicit owned same-Block sources: no name/order guesses about the preceding floor.
+    levels=session.execute(text("""SELECT other.id,other.name FROM protrade_project_node target
+        JOIN protrade_project_node other ON other.parent_id=target.parent_id
+        AND other.project_id=target.project_id AND other.user_id=target.user_id
+        WHERE target.id=:lid AND target.project_id=:pid AND target.user_id=:uid
+        AND target.node_type='level' AND other.node_type='level' ORDER BY other.id"""),
+        dict(lid=lid,pid=pid,uid=uid)).mappings()
+    options=[]
+    for level in levels:
+        saved=load(session,pid,uid,level['id']) if level['id']!=lid else None
+        if saved:
+            seed=normalise(deepcopy(saved['data'][KEY]))
+            seed.pop('foundation_snapshot',None)
+            seed.pop('source_snapshot',None)
+            seed['source_versions']=[dict(id=saved['id'],revision=saved['revision'])]
+            options.append(dict(id=str(level['id']),name=level['name']+' - saved layout',seed=seed))
+        elif foundation_records(session,pid,uid,level['id']) or footprints(session,pid,uid,level['id']):
+            seed=normalise(inheritance(session,pid,uid,level['id']))
+            options.append(dict(id=str(level['id']),name=level['name']+' - foundation measurements',seed=seed))
+    return options
 
 
 def context(session,state,uid,lid):
     node=state['nodes_by_id'].get(lid)
-    if not node or node['node_type']!='level' or not is_lgf(node['name']):abort(404)
+    if not node or node['node_type']!='level':abort(404)
     ready=schema_ready(session)
     record=load(session,state['project']['id'],uid,lid) if ready else None
-    seed=inheritance(session,state['project']['id'],uid,lid) if ready and record is None else None
-    return dict(superstructure_ready=ready,superstructure_record=record,superstructure_seed=seed,superstructure_level=node)
+    if record:normalise(record['data'][KEY])
+    options=source_options(session,state['project']['id'],uid,lid) if ready and record is None else []
+    return dict(superstructure_ready=ready,superstructure_record=record,superstructure_seed=options,superstructure_level=node)
 
 
 def positive(raw,label,required=True):
@@ -126,12 +167,13 @@ def validate_layout(capture,payload):
         length=positive(row.get('length_mm'),a+'-'+b+' horizontal length',required=False)
         if prior.get('length_mm')!=length:prior.setdefault('history',[]).append(dict(length_mm=prior.get('length_mm','')))
         prior['length_mm']=length;prior.pop('conflict',None)
-    used={ref for group in capture.get('columns',[]) for ref in group.get('positions',[])}|{ref for beam in capture.get('beams',[]) for ref in (beam['a'],beam['b'])}
+    used={entry['footprint_point'] for entry in capture.get('structural_points',{}).values() if entry.get('footprint_point')}
     if used-set(names):raise ValueError('A column or beam depends on a removed point. Amend that entry first.')
     capture.setdefault('retired_points',{}).update({ref:row for ref,row in old.items() if ref not in names})
     capture['points']={ref:deepcopy(old.get(ref,{})) for ref in names}
     capture.setdefault('retired_segments',[]).extend(deepcopy(row) for sid,row in known.items() if sid not in {entry['id'] for entry in active})
     capture['segments']=active
+    if capture.get('network_role')=='foundation':return
     if capture.get('floor_height_mm'):capture.setdefault('common_history',[]).append({key:deepcopy(capture.get(key)) for key in ('floor_height_mm','slab_thickness_mm','slab_area_m2')})
     capture['slab_area_m2']=positive(payload.get('slab_area_m2'),'Slab area in m2',required=False)
     capture['floor_height_mm']=positive(payload.get('floor_height_mm'),'Floor-to-floor height')
@@ -146,20 +188,34 @@ def save_column(capture,payload):
     existing=next((entry for entry in capture.get('columns',[]) if entry['id']==key),None)
     if bool(editing)!=bool(existing) or editing and editing!=key:raise ValueError('Use Edit for a saved column group.')
     if existing is None and len(capture.get('columns',[]))>=500:raise ValueError('Use up to 500 column groups.')
+    if existing and existing.get('source_group_id') and capture.get('network_role')=='foundation':
+        # Reference assignment must never recapture or amend the original grouped measurements.
+        row=dict(row,quantity=existing['quantity'],length_mm=existing.get('length_mm',''),width_mm=existing.get('width_mm',''),height_override_mm=existing.get('height_override_mm',''))
     positions=refs(row.get('positions',[]));quantity=integer(row.get('quantity'),'Column quantity',maximum=500,minimum=1)
-    if len(positions)!=quantity:raise ValueError('Enter one unique position reference per column in the group.')
+    if (positions or capture.get('network_role')=='foundation') and len(positions)!=quantity:raise ValueError('When assigning references, enter one unique column reference per column; otherwise leave them blank.')
     other={ref for group in capture.get('columns',[]) if group['id']!=key for ref in group.get('positions',[])}
     if other&set(positions):raise ValueError('A column position is already assigned to another group.')
     label=str(row.get('reference','')).strip()
     if not label or len(label)>80:raise ValueError('Enter a group reference of up to 80 characters.')
     if any(group['id']!=key and group['reference'].casefold()==label.casefold() for group in capture.get('columns',[])):raise ValueError('This column group reference already exists.')
     all_positions=other|set(positions)
-    if any(beam['a'] not in all_positions or beam['b'] not in all_positions for beam in capture.get('beams',[])):raise ValueError('A beam depends on a column position being removed.')
-    entry=deepcopy(existing or {});entry.update(id=key,reference=label,quantity=quantity,positions=positions,length_mm=positive(row.get('length_mm'),'Column length'),width_mm=positive(row.get('width_mm'),'Column width'),height_override_mm=positive(row.get('height_override_mm'),'Column height override',required=False))
+    if any(pair['a'] not in all_positions or pair['b'] not in all_positions for beam in capture.get('beams',[]) for pair in beam['pairs']):raise ValueError('A beam depends on a column reference being removed.')
+    links=row.get('footprint_links',{})
+    if not isinstance(links,dict) or set(links)-set(positions):raise ValueError("Link only this group\'s column references.")
+    for ref,target in links.items():
+        if target and target not in capture.get('points',{}):raise ValueError('Link to an existing footprint point.')
+        linked=capture.setdefault('structural_points',{}).setdefault(ref,{})
+        if linked.get('footprint_point','')!=target:
+            linked.setdefault('history',[]).append(dict(footprint_point=linked.get('footprint_point','')))
+        linked['footprint_point']=target
+    required=not (existing and existing.get('source_group_id') and capture.get('network_role')=='foundation')
+    entry=deepcopy(existing or {});entry.update(id=key,reference=label,quantity=quantity,positions=positions,length_mm=positive(row.get('length_mm'),'Column length',required=required),width_mm=positive(row.get('width_mm'),'Column width',required=required),height_override_mm=positive(row.get('height_override_mm'),'Column height override',required=False))
+    for ref in set(existing.get('positions',[]) if existing else [])-set(positions):
+        capture.setdefault('retired_structural_points',{})[ref]=capture.setdefault('structural_points',{}).pop(ref,{})
     if existing:entry.setdefault('history',[]).append({key:deepcopy(existing.get(key)) for key in ('reference','quantity','positions','length_mm','width_mm','height_override_mm')})
     capture['columns']=[group for group in capture.get('columns',[]) if group['id']!=key]+[entry]
-    if len(set(capture.get('points',{}))|set(positions))>500:raise ValueError('Use up to 500 distinct points.')
-    for ref in positions:capture.setdefault('points',{}).setdefault(ref,{})
+    if len(other|set(positions))>500:raise ValueError('Use up to 500 distinct structural column references.')
+    for ref in positions:capture.setdefault('structural_points',{}).setdefault(ref,{})
 
 
 def save_beam(capture,payload):
@@ -170,15 +226,58 @@ def save_beam(capture,payload):
     if bool(editing)!=bool(existing) or editing and editing!=key:raise ValueError('Use Edit for a saved beam.')
     if existing is None and len(capture.get('beams',[]))>=500:raise ValueError('Use up to 500 beams.')
     positions={ref for group in capture.get('columns',[]) for ref in group.get('positions',[])}
-    a=point(row.get('a'));b=point(row.get('b'));pair=edge(a,b)
-    if a not in positions or b not in positions:raise ValueError('Beams must connect two existing column points.')
-    if any(beam['id']!=key and edge(beam['a'],beam['b'])==pair for beam in capture.get('beams',[])):raise ValueError('This beam segment or its reverse already exists.')
-    length=positive(row.get('length_mm'),'Beam horizontal length');prior=capture.setdefault('distances',{}).setdefault(pair,{})
-    if prior.get('length_mm')!=length:prior.setdefault('history',[]).append(dict(length_mm=prior.get('length_mm','')))
-    prior['length_mm']=length;prior.pop('conflict',None)
-    entry=deepcopy(existing or {});entry.update(id=key,a=a,b=b,width_mm=positive(row.get('width_mm'),'Beam width'),depth_mm=positive(row.get('depth_mm'),'Beam depth'))
-    if existing:entry.setdefault('history',[]).append({key:deepcopy(existing.get(key)) for key in ('a','b','width_mm','depth_mm')})
+    pairs=row.get('pairs') or [dict(a=row.get('a'),b=row.get('b'))]
+    if not isinstance(pairs,list) or not 1<=len(pairs)<=500:raise ValueError('Enter up to 500 beam connections.')
+    clean=[];seen=set()
+    occupied={edge(pair['a'],pair['b']) for beam in capture.get('beams',[]) if beam['id']!=key for pair in beam['pairs']}
+    for pair in pairs:
+        if not isinstance(pair,dict):raise ValueError('Invalid beam connection.')
+        a=point(pair.get('a'));b=point(pair.get('b'));connection=edge(a,b)
+        if a not in positions or b not in positions:raise ValueError('Beams must connect existing structural column references.')
+        if connection in seen or connection in occupied:raise ValueError('This beam run or its reverse already exists.')
+        seen.add(connection);clean.append(dict(a=a,b=b))
+    length=positive(row.get('length_mm'),'Common centre-to-centre beam length',required=False)
+    common_lengths=set()
+    for pair in clean:
+        connection=edge(pair['a'],pair['b'])
+        prior=capture.setdefault('structural_distances',{}).setdefault(connection,{})
+        links=capture.get('structural_points',{})
+        a=links.get(pair['a'],{}).get('footprint_point');b=links.get(pair['b'],{}).get('footprint_point')
+        known=capture.get('distances',{}).get(edge(a,b),{}).get('length_mm') if a and b and a!=b else None
+        measured=length or known or prior.get('length_mm')
+        measured=positive(measured,'Beam centre-to-centre length')
+        common_lengths.add(Decimal(measured))
+        if length and known and Decimal(length)!=Decimal(known):
+            raise ValueError('Amend the linked footprint length first, or unlink the column point.')
+        if prior.get('length_mm')!=measured:prior.setdefault('history',[]).append(dict(length_mm=prior.get('length_mm','')))
+        prior['length_mm']=measured;prior.pop('conflict',None)
+    if len(common_lengths)>1:raise ValueError('Grouped transverse beams require one common centre-to-centre length. Enter separate runs for different lengths.')
+    entry=deepcopy(existing or {})
+    if existing:entry.setdefault('history',[]).append(deepcopy({k:v for k,v in existing.items() if k!='history'}))
+    required=capture.get('network_role')!='foundation'
+    entry.update(id=key,a=clean[0]['a'],b=clean[0]['b'],pairs=clean,width_mm=positive(row.get('width_mm'),'Beam width',required=required),depth_mm=positive(row.get('depth_mm'),'Beam depth',required=required))
     capture['beams']=[beam for beam in capture.get('beams',[]) if beam['id']!=key]+[entry]
+
+
+def refresh_linked_lengths(capture):
+    """Reuse explicitly linked exact lengths; never infer spacing along a run."""
+    links=capture.get('structural_points',{})
+    for beam in capture.get('beams',[]):
+        lengths=set()
+        for pair in beam['pairs']:
+            a=links.get(pair['a'],{}).get('footprint_point')
+            b=links.get(pair['b'],{}).get('footprint_point')
+            known=capture.get('distances',{}).get(edge(a,b),{}) if a and b and a!=b else {}
+            prior=capture.setdefault('structural_distances',{}).setdefault(edge(pair['a'],pair['b']),{})
+            if known.get('length_mm'):
+                measured=known['length_mm']
+                if prior.get('length_mm')!=measured:
+                    prior.setdefault('history',[]).append(dict(length_mm=prior.get('length_mm','')))
+                    prior['length_mm']=measured
+            measured=prior.get('length_mm')
+            if measured:lengths.add(Decimal(measured))
+        if len(lengths)>1:
+            raise ValueError('Linked lengths differ within a transverse beam group. Amend or separate that group before changing its linked measurements.')
 
 
 def register_routes(bp):
@@ -194,36 +293,46 @@ def register_routes(bp):
             owned=db.session.execute(text("""SELECT l.name FROM protrade_project_node l JOIN protrade_project_node b ON b.id=l.parent_id AND b.project_id=l.project_id AND b.user_id=l.user_id
                 JOIN protrade_project_node c ON c.parent_id=l.id AND c.project_id=l.project_id AND c.user_id=l.user_id JOIN protrade_project_activity a ON a.component_id=c.id AND a.project_id=c.project_id AND a.user_id=c.user_id
                 WHERE l.id=:lid AND b.id=:bid AND c.id=:cid AND a.id=:aid AND l.project_id=:pid AND l.user_id=:uid AND l.node_type='level' AND b.node_type='block' AND c.node_type='component'"""),dict(lid=lid,bid=bid,cid=cid,aid=aid,pid=project_id,uid=uid)).scalar()
-            if not owned or not is_lgf(owned):abort(404)
+            if not owned:abort(404)
             if len(request.form.get('capture_data','').encode())>300000:raise ValueError('Capture is too large.')
             payload=json.loads(request.form.get('capture_data','{}'))
             if not isinstance(payload,dict):raise ValueError('Invalid capture.')
             old=load(db.session,project_id,uid,lid);gid=int(request.form.get('geometry_id') or 0);revision=int(request.form.get('revision') or 0)
-            if old and (old['id']!=gid or old['revision']!=revision):abort(409,description='LGF measurements changed. Reload before saving.')
+            if old and (old['id']!=gid or old['revision']!=revision):abort(409,description='Layout measurements changed. Reload before saving.')
             if not old and (gid or revision):abort(409,description='Saved capture is unavailable. Reload before saving.')
-            data=deepcopy(old['data']) if old else {};capture=deepcopy(data.get(KEY,{}));mode=payload.get('mode')
+            data=deepcopy(old['data']) if old else {};capture=normalise(deepcopy(data.get(KEY,{})));mode=payload.get('mode')
             if not old:
-                if mode!='common' or payload.get('use_foundation') not in ('yes','no'):raise ValueError('Choose whether to use the foundation footprint first.')
+                if mode!='common' or payload.get('use_foundation') not in ('yes','no'):raise ValueError('Choose whether to copy an existing layout first.')
                 if payload['use_foundation']=='yes':
-                    seed=inheritance(db.session,project_id,uid,lid)
-                    if seed['source_versions']!=payload.get('source_versions'):abort(409,description='Foundation measurements changed. Reopen LGF capture before copying.')
-                    capture=deepcopy(seed);capture['foundation_snapshot']=deepcopy(seed)
-                else:capture=dict(points={},segments=[],distances={},columns=[],beams=[],slab_area_m2='',slab_thickness_mm='170')
+                    options=source_options(db.session,project_id,uid,lid)
+                    selected=next((option for option in options if option['id']==str(payload.get('source_level_id'))),None)
+                    if not selected:raise ValueError('Select an available source Level in this Block.')
+                    seed=selected['seed']
+                    if seed['source_versions']!=payload.get('source_versions'):abort(409,description='Source measurements changed. Reopen capture before copying.')
+                    capture=deepcopy(seed);capture['source_snapshot']=deepcopy(seed);capture['source_level_id']=selected['id']
+                else:capture=dict(points={},segments=[],distances={},columns=[],beams=[],structural_points={},structural_distances={},slab_area_m2='',slab_thickness_mm='170')
                 capture['use_foundation']=payload['use_foundation']
+                if payload.get('network_role') not in ('foundation','floor'):raise ValueError('Select Foundation layout or Floor measurements.')
+                capture['network_role']=payload['network_role']
+            normalise(capture)
             if mode=='common':validate_layout(capture,payload)
             elif mode=='column':save_column(capture,payload)
             elif mode=='beam':save_beam(capture,payload)
             elif mode in ('remove_column','remove_beam'):
                 name='columns' if mode=='remove_column' else 'beams';key=payload.get('entry_id');entry=next((row for row in capture.get(name,[]) if row['id']==key),None)
                 if not entry:raise ValueError('Select a saved entry.')
-                if name=='columns' and any(beam['a'] in entry.get('positions',[]) or beam['b'] in entry.get('positions',[]) for beam in capture.get('beams',[])):raise ValueError('Remove or amend connected beams before removing this column group.')
+                if name=='columns' and any(pair['a'] in entry.get('positions',[]) or pair['b'] in entry.get('positions',[]) for beam in capture.get('beams',[]) for pair in beam['pairs']):raise ValueError('Remove or amend connected beams before removing this column group.')
+                if name=='columns':
+                    for ref in entry.get('positions',[]):
+                        capture.setdefault('retired_structural_points',{})[ref]=capture.setdefault('structural_points',{}).pop(ref,{})
                 capture.setdefault('retired_'+name,[]).append(entry);capture[name]=[row for row in capture[name] if row['id']!=key]
             else:raise ValueError('Select a supported capture action.')
+            refresh_linked_lengths(capture)
             data[KEY]=capture;params=dict(pid=project_id,uid=uid,lid=lid,data=json.dumps(data),sid=str(uuid.uuid4()))
             if old:
                 changed=db.session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:gid AND project_id=:pid AND user_id=:uid AND node_id=:lid AND revision=:revision'),dict(params,gid=gid,revision=revision))
-                if changed.rowcount!=1:abort(409,description='LGF capture changed. Reload before saving.')
-            else:db.session.execute(text("INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data) VALUES(:pid,:uid,:lid,CAST(:sid AS uuid),'LGF superstructure measurements',CAST(:data AS jsonb))"),params)
+                if changed.rowcount!=1:abort(409,description='Layout capture changed. Reload before saving.')
+            else:db.session.execute(text("INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data) VALUES(:pid,:uid,:lid,CAST(:sid AS uuid),'Footprint and structural layout measurements',CAST(:data AS jsonb))"),params)
             db.session.commit()
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
             db.session.rollback();abort(400,description=str(exc))

@@ -21,7 +21,7 @@
         {% if scoped_activity and row_context.level_id and row_context.block_id %}
         <a class="rounded-lg border border-blue-300 bg-blue-50 px-4 py-3 text-center font-semibold" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='activity_cost',component_id=selected_component.id,activity_id=scoped_activity.id,cost_workspace='measurement',block_id=row_context.block_id,measurement_node_id=row_context.level_id) }}">Measurement</a>
         {% else %}<span class="rounded-lg border border-slate-200 px-4 py-3 text-center text-slate-600" aria-disabled="true">Measurement requires an Activity within a Block and Level.</span>{% endif %}
-        {% if scoped_activity and is_lgf_workspace and row_context.block_id %}<a class="rounded-lg border border-teal-300 bg-teal-50 px-4 py-3 text-center font-semibold" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='activity_cost',component_id=selected_component.id,activity_id=scoped_activity.id,cost_workspace='superstructure',block_id=row_context.block_id,measurement_node_id=row_context.level_id) }}">LGF Superstructure Measurements</a>{% endif %}
+        {% if scoped_activity and row_context.level_id and row_context.block_id %}<a class="rounded-lg border border-teal-300 bg-teal-50 px-4 py-3 text-center font-semibold" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='activity_cost',component_id=selected_component.id,activity_id=scoped_activity.id,cost_workspace='superstructure',block_id=row_context.block_id,measurement_node_id=row_context.level_id) }}">Footprint &amp; Structural Layout</a>{% endif %}
       </nav>
     {% endif %}
   {% endif %}

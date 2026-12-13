@@ -33,7 +33,7 @@ from app.program_mechanic.boq_geometry import context as geometry_context, bind_
 from app.program_mechanic.boq_activity_codes import materialise_component_activity
 from app.program_mechanic.boq_footprints import footprint_context, register_footprint_routes
 from app.program_mechanic.boq_foundation_capture import context as foundation_capture_context, register_routes as register_foundation_capture_routes
-from .boq_superstructure import context as superstructure_context, register_routes as register_superstructure_routes, is_lgf
+from .boq_superstructure import context as superstructure_context, register_routes as register_superstructure_routes
 from app.program_mechanic.boq_dynamic_prices import capture_price, UNIT_IDS, activity_price_options
 from app.program_mechanic.project_boq import (
     DIRECT_COMPONENT_LUMPSUM_CODE,
@@ -321,8 +321,6 @@ def register_project_boq_routes(bp) -> None:
             costing_measure_level=row_context['level_id']
             if measurement_node_id is not None and measurement_node_id!=costing_measure_level:abort(404)
             if request.args.get('block_id') is not None and _int_arg('block_id')!=row_context['block_id']:abort(404)
-        is_lgf_workspace=bool(row_context and is_lgf(row_context.get('level')))
-        if costing_workspace=='superstructure' and not is_lgf_workspace:abort(404)
         activity_register = active_tab == 'activity_measure'
         price_catalogue = load_shop_activity_catalogue(uid, selected_shop_id, session=db.session, complete_components=active_tab != "activity_cost") if state and selected_shop_id else []
         activity_totals = {}
@@ -421,7 +419,6 @@ def register_project_boq_routes(bp) -> None:
             active_tab=active_tab, costing_workspace=costing_workspace,
             **(foundation_capture_context(db.session,state,uid,row_context['block_id'],costing_measure_level) if costing_measure_level and costing_workspace=='measurement' else {}),
             **(superstructure_context(db.session,state,uid,costing_measure_level) if costing_measure_level and costing_workspace=='superstructure' else {}),
-            is_lgf_workspace=is_lgf_workspace,
             activity_register=activity_register,activity_measure_level=activity_measure_level,
             **(footprint_context(db.session,state['project']['id'],uid,state,activity_measure_level,request.args.get('geometry_id'),activity_id=activity_id) if activity_register and activity_measure_level else {}),
             **(foundation_capture_context(db.session,state,uid,_int_arg('block_id'),measurement_node_id) if active_tab=='foundation_measurements' else {}),

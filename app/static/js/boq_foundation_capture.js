@@ -101,13 +101,21 @@
     const text=String(raw||'').trim().toUpperCase(),points=/[\s,;:/-]/.test(text)?text.split(/[\s,;:/-]+/):[...text];
     return points.length>=2&&points.length<=50&&new Set(points).size===points.length&&points.every(point=>/^[A-Z][A-Z0-9]{0,7}$/.test(point))?points:[];
   }
+  function conflictCapture(host,point,known,state){
+    const section=document.createElement('div');section.className='rounded border border-blue-200 bg-blue-50 p-3';
+    const values=document.createElement('p');values.className='text-sm';values.textContent=point+' existing depths: '+(known.observations.length?known.observations.join(' / ')+' mm':'unavailable / invalid')+'.';section.append(values);
+    let confirmation;
+    const correct=input('Correct Depth ('+unit.value+' below slab top)',state.depth,value=>{state.depth=value;state.confirmed=false;confirmation.field.checked=false;},{required:true});
+    confirmation=input('Confirm correct depth for '+point,state.confirmed,value=>state.confirmed=value,{checkbox:true,required:true});section.append(correct.wrap,confirmation.wrap);host.append(section);
+  }
   function renderRun(){
     const host=$('foundation-sides');host.replaceChildren();const grid=document.createElement('div');grid.className='foundation-fields';
     const reference=input(run.mapEndpoints?'Existing segment endpoints (two points)':'Run reference',run.reference,value=>run.reference=value,{text:true,required:true});reference.field.readOnly=Boolean(editingReference)&&!run.mapEndpoints;reference.field.placeholder=run.mapEndpoints?'Existing segment endpoints, e.g. A,F':'AB or ABCDEF';
     reference.field.addEventListener('change',()=>{run.reference=run.reference.toUpperCase();renderRun();});grid.append(reference.wrap,input('Width',run.width,value=>run.width=value,{required:true}).wrap,input('Thickness',run.thickness,value=>run.thickness=value,{required:true}).wrap);
     const points=parseRun(run.reference);
     points.forEach(point=>{const known=sharedPoints.find(row=>row.reference===point);
-      if(known){const info=document.createElement('p');info.textContent=point+': '+(known.conflict?'Conflicting depths - edit Shared Points':(known.depths?.[unit.value]??known.depth)+' '+unit.value+' (shared)');grid.append(info);}
+      if(known?.conflict){const state=run.corrections[point]=run.corrections[point]||{depth:'',confirmed:false};conflictCapture(grid,point,known,state);}
+      else if(known){const info=document.createElement('p');info.textContent=point+': '+(known.depths?.[unit.value]??known.depth)+' '+unit.value+' (shared)';grid.append(info);}
       else grid.append(input(point+' depth below slab top',run.depths[point]??'',value=>run.depths[point]=value,{required:true}).wrap);
     });
     points.slice(0,-1).forEach((point,index)=>{const key=point+'-'+points[index+1];if(editingReference&&points.length===2&&!(key in run.lengths))run.lengths[key]=run.legacy_length??'';grid.append(input(key+' horizontal length',run.lengths[key]??'',value=>run.lengths[key]=value,{required:true}).wrap);});host.append(grid);
@@ -197,12 +205,13 @@
     if(kind==='side'){
       captureKind='run';const existing=!add?draft.sides.find(row=>row.reference===reference):null;editingReference=existing?.reference||null;
       const points=existing?(existing.start_point&&existing.end_point?[existing.start_point,existing.end_point]:parsedPoints(existing.reference,draft.footprint||'')):[];points.forEach((point,index)=>points[index]=point.toUpperCase());
-      run={reference:existing?points.join(','):'',mapEndpoints:Boolean(existing)&&points.length!==2,width:existing?.width??draft.sides.at(-1)?.width??'',thickness:existing?.thickness??draft.sides.at(-1)?.thickness??'',lengths:{},depths:{},legacy_length:existing?.horizontal_length??existing?.length??existing?.original_horizontal_length};
+      run={reference:existing?points.join(','):'',mapEndpoints:Boolean(existing)&&points.length!==2,width:existing?.width??draft.sides.at(-1)?.width??'',thickness:existing?.thickness??draft.sides.at(-1)?.thickness??'',lengths:{},depths:{},corrections:{},legacy_length:existing?.horizontal_length??existing?.length??existing?.original_horizontal_length};
       if(existing&&points.length===2)run.lengths[points.join('-')]=existing.horizontal_length??existing.length??existing.original_horizontal_length??'';
       renderRun();
     }else if(kind==='point'){
       captureKind='point';pointEdit=reference;const known=sharedPoints.find(row=>row.reference===reference);
-      const control=input(reference+' depth below slab top',known?.conflict?'':known?.depth??'',value=>draft.point_depth=value,{required:true});draft.point_depth=control.field.value;$('foundation-group').append(control.wrap);
+      if(known?.conflict){draft.point_correction={depth:'',confirmed:false};conflictCapture($('foundation-group'),reference,known,draft.point_correction);}
+      else{const control=input(reference+' depth below slab top',known?.depth??'',value=>draft.point_depth=value,{required:true});draft.point_depth=control.field.value;$('foundation-group').append(control.wrap);}
     }else if(kind==='footing'||kind==='pile'){
       const list=kind==='footing'?draft.columns:draft.piles,existing=list.find(row=>row.id===groupId);
       group=clone(existing||{id:crypto.randomUUID(),reference:'',count:1,kind:'piling',column_height_mode:'derived'});editingGroupId=existing?.id||null;
@@ -251,9 +260,12 @@
     let body={...draft,capture_kind:captureKind};
     if(captureKind==='run'){
       const points=parseRun(run.reference);if(!points.length){fail('Enter a run such as AB or ABCDEF.');return;}
-      Object.assign(body,{run_reference:run.reference,run_width:run.width,run_thickness:run.thickness,run_lengths:points.slice(0,-1).map((point,index)=>run.lengths[point+'-'+points[index+1]]),point_depths:run.depths,editing_side:editingReference,network_revisions:records.map(row=>({id:row.id,revision:row.revision})),network_sources:footprints.map(row=>({id:row.id,revision:row.revision}))});
+      const corrections=Object.fromEntries(points.filter(point=>sharedPoints.some(row=>row.reference===point&&row.conflict)).map(point=>[point,run.corrections[point]]));
+      if(Object.values(corrections).some(state=>!state||state.depth===''||state.confirmed!==true)){fail('Enter and confirm the correct depth for each conflicting point.');return;}
+      Object.assign(body,{point_corrections:corrections,run_reference:run.reference,run_width:run.width,run_thickness:run.thickness,run_lengths:points.slice(0,-1).map((point,index)=>run.lengths[point+'-'+points[index+1]]),point_depths:run.depths,editing_side:editingReference,network_revisions:records.map(row=>({id:row.id,revision:row.revision})),network_sources:footprints.map(row=>({id:row.id,revision:row.revision}))});
     }else if(captureKind==='point'){
-      Object.assign(body,{point:pointEdit,depth:draft.point_depth,network_revisions:records.map(row=>({id:row.id,revision:row.revision}))});
+      if(draft.point_correction&&(!draft.point_correction.confirmed||draft.point_correction.depth==='')){fail('Enter and confirm the correct point depth.');return;}
+      Object.assign(body,{point:pointEdit,depth:draft.point_correction?.depth??draft.point_depth,depth_confirmed:draft.point_correction?.confirmed===true,network_revisions:records.map(row=>({id:row.id,revision:row.revision}))});
     }else if(captureKind==='common'){
       delete body.reinforcement;
       Object.assign(body,{floor_area_m2:$('foundation-floor-area').value,brickwork_thickness:$('foundation-brickwork-width').value,estimating_allowances:draft.allowance_edits,report_inputs:{mesh_reference:draft.report_inputs?.mesh_reference??'Ref. 193',mesh_overlap_percent:draft.report_inputs?.mesh_overlap_percent??'10'}});

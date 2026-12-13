@@ -25,7 +25,8 @@ def catalogue(records):
     from .boq_foundation_capture import endpoint_depths
     points={};segments={};duplicates=[]
     def observe(ref,depth):
-        entry=points.setdefault(ref,dict(depths=set(),missing=False))
+        entry=points.setdefault(ref,dict(depths=set(),observed=set(),missing=False))
+        if depth is not None:entry['observed'].add(depth)
         if depth is None or depth<0:entry['missing']=True
         else:entry['depths'].add(depth)
     for record in records:
@@ -40,7 +41,7 @@ def catalogue(records):
             depths=slab_depths(capture,side,*endpoint_depths(capture,side))
             for ref,depth in zip(pair,depths):observe(ref,depth*1000/scale if depth is not None and scale else None)
     return dict(points={ref:dict(depth_mm=format(next(iter(entry['depths'])),'f') if len(entry['depths'])==1 and not entry['missing'] else None,
-        conflict=len(entry['depths'])>1 or entry['missing'],observations=[format(d,'f') for d in sorted(entry['depths'])]) for ref,entry in sorted(points.items())},segments=segments,duplicates=duplicates)
+        conflict=len(entry['depths'])>1 or entry['missing'],observations=[format(d,'f') for d in sorted(entry['observed'])]) for ref,entry in sorted(points.items())},segments=segments,duplicates=duplicates)
 
 
 @decimal_quantities
@@ -71,30 +72,43 @@ def save(session,pid,uid,nid,records,current,payload):
     data=deepcopy(current['data']) if current else {}
     capture=common_values(data.get(KEY,{}),payload);data[KEY]=capture
     scale=factor(capture['unit']);canonical=deepcopy(primary['data'][KEY].get('measurement_points',{})) if primary else {}
-    if payload['capture_kind']=='point':
-        ref=str(payload.get('point','')).strip().upper()
-        if ref not in network['points']:raise ValueError('Select an existing shared point.')
-        depth=Decimal(number(payload.get('depth'),'Point depth below slab top',required=True))*1000/scale
-        previous=canonical.get(ref,{})
+    def resolve(ref,raw):
+        depth=Decimal(number(raw,'Correct depth for '+ref,required=True))*1000/scale
+        previous=deepcopy(canonical.get(ref,{}))
+        for label,entry in canonical.items():
+            if label.upper()==ref:entry['depth_mm']=format(depth,'f')
         canonical[ref]=dict(previous,depth_mm=format(depth,'f'),history=previous.get('history',[])+[dict(observations=network['points'][ref]['observations'])])
         for record in records:
-            item=deepcopy(record['data']);cap=item[KEY];unit_scale=factor(cap.get('unit'))
-            if ref in cap.get('measurement_points',{}):cap['measurement_points'][ref]['depth_mm']=format(depth,'f')
+            item=updates.setdefault(record['id'],deepcopy(record['data']));cap=item[KEY];unit_scale=factor(cap.get('unit'))
+            for label,entry in cap.get('measurement_points',{}).items():
+                if label.upper()==ref:entry['depth_mm']=format(depth,'f')
             for side in cap.get('sides',[]):
                 pair=endpoints(side,cap)
                 if not pair or ref not in pair:continue
-                # Preserve old per-segment depths; this explicit central resolution wins on read.
                 side.setdefault('point_depth_overrides',{})[ref]=format(depth*unit_scale/1000,'f')
-            updates[record['id']]=item
+        network['points'][ref]=dict(network['points'][ref],depth_mm=format(depth,'f'),conflict=False)
+    if payload['capture_kind']=='point':
+        ref=str(payload.get('point','')).strip().upper()
+        if ref not in network['points']:raise ValueError('Select an existing shared point.')
+        if network['points'][ref]['conflict'] and payload.get('depth_confirmed') is not True:raise ValueError('Confirm the correct depth for '+ref+' before saving.')
+        resolve(ref,payload.get('depth'))
     else:
         points=run_points(payload.get('run_reference'));rows=payload.get('run_lengths',[])
         if not isinstance(rows,list) or len(rows)!=len(points)-1:raise ValueError('Enter one length for each run segment.')
+        corrections=payload.get('point_corrections',{})
+        if not isinstance(corrections,dict):raise ValueError('Invalid point corrections.')
+        for ref,correction in corrections.items():
+            if ref not in points or ref not in network['points'] or not network['points'][ref]['conflict']:raise ValueError('Point conflicts changed. Reload Measurement before saving.')
+            if not isinstance(correction,dict) or correction.get('confirmed') is not True:raise ValueError('Confirm the correct depth for '+ref+' before saving.')
+            resolve(ref,correction.get('depth'))
+        if current and current['id'] in updates:
+            data=updates[current['id']];capture=common_values(data[KEY],payload);data[KEY]=capture
         incoming=payload.get('point_depths',{})
         if not isinstance(incoming,dict):raise ValueError('Enter depths for new points.')
         for ref in points:
             known=network['points'].get(ref)
             if known:
-                if known['conflict']:raise ValueError('Resolve conflicting depth for '+ref+' in Shared Points first.')
+                if known['conflict']:raise ValueError('Enter and confirm the correct depth for '+ref+' before saving.')
                 canonical.setdefault(ref,dict(depth_mm=known['depth_mm']))
             else:canonical[ref]=dict(depth_mm=format(Decimal(number(incoming.get(ref),'Depth for '+ref,required=True))*1000/scale,'f'))
         editing=payload.get('editing_side');active=capture.get('sides',[])

@@ -6751,3 +6751,35 @@ new cost posting or automatic Item Costing integration is introduced.
 Testing, migrations, catalogue restructuring, overlap deductions and automatic
 Item Costing integration remain on HOLD. No tests, compilation checks, browser
 verification, migrations or production data operations were executed.
+
+
+## BOQ inline shared-point conflict resolution (13 December 2026)
+
+Supersedes directing a contractor away from Add Run/Edit to resolve point conflicts.
+Within the existing blue capture area, show the conflicting point's existing depths
+in millimetres, a blank Correct Depth field in the selected measurement unit, and
+an explicit Confirm correct depth checkbox. Do not preselect a depth or confirmation.
+Changing the entered correction clears its confirmation. Request correction only
+for conflicting points; retain read-only shared depths for consistent existing
+points and normal depth capture for new points. Shared Point Edit uses the same
+inline conflict controls when its saved observations conflict.
+
+Require entered depth and explicit boolean confirmation on both client and server.
+Accept correction keys only for currently conflicting points in the selected run;
+stale revisions or changed conflicts require reloading. Use the same central point
+resolution path for inline and standalone edits, preserving old endpoint fields,
+point observation history, mixed-unit Decimal conversion and all connected records.
+Update canonical point depth and every connected endpoint override before evaluating
+the run. Current quantities/cost reports recalculate from resolved shared depths;
+historical report snapshots, rates and contractor overrides remain unchanged.
+
+Run/segment validation, duplicate/reversed-segment protection, source geometry
+validation and central corrections are one transaction under the existing owned
+project lock and Level/capture revision guards. Any failed run save rolls back the
+corrections as well. Successful Save returns to Measurement Register; its freshly
+hydrated depths clear resolved warnings automatically. Cancel performs no write.
+Do not change current layout, colours, menus, calculations or report functionality.
+
+All existing HOLDs remain: no testing, migrations, catalogue restructuring, overlap
+deductions or automatic Item Costing integration. No tests, compilation checks,
+browser verification, migrations or production data operations were executed.

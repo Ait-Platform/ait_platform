@@ -7027,3 +7027,39 @@ no schema change, migration, production operation or financial repair is authori
 Verification for this change is manual source/diff review only. No automated tests,
 compilation checks, browser/Windows, printing/email verification or database
 operations were run. All other HOLD items remain unchanged.
+
+
+## Simplified structural column capture (13 December 2026)
+
+Start from 68935f26. Supersedes the editable height-override and optional-link
+controls and blank-reference capture described above. Column capture contains
+only Group Reference, Quantity, Column Length, Column Width, editable Column
+References and read-only calculated Column Height, followed by Save | Cancel.
+
+Generate C1 through C10 for the first quantity-10 group; subsequent groups
+continue beyond the largest active C number. Preserve existing/custom references
+when opening a group, append references when quantity grows, and validate the
+count and case-insensitive uniqueness on Save. The server generates references
+when none are supplied, using the same sequential rule. Do not require separate
+individual column-position capture. Subsequent-floor snapshot copying retains
+the saved references without renumbering.
+
+Reference edits rename the same ordinal columns atomically: update their active
+beam endpoints, structural distance keys and structural-point metadata together.
+Keep beam IDs, measured lengths, links and histories. Reject duplicates, merged
+measured connections and quantity reductions that would remove a beam endpoint.
+Retain the existing project lock, ownership and optimistic-revision protection.
+
+Floor Column Height displays floor-to-floor height minus slab thickness; foundation
+layout displays the existing inherited foundation column height when available.
+Do not capture a new override. Preserve stored legacy overrides and their history
+without overwriting them from the simplified form. Existing foundation group
+counts and dimensions remain authoritative during reference assignment.
+
+Remove optional-link capture and omit link changes from column Save. Preserve
+existing links, including during reference renames, and retain exact linked-length
+reuse and its consistency validation. No foundation measurements, source snapshots,
+saved calculations, financial postings, BOQ totals or Output paths are rewritten.
+
+Manual source/diff review only; no automated tests, compilation checks, browser
+verification, migrations or database operations were run. All other HOLDs remain.

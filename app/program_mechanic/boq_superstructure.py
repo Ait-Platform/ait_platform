@@ -181,6 +181,51 @@ def validate_layout(capture,payload):
     if Decimal(capture['floor_height_mm'])<=Decimal(capture['slab_thickness_mm']):raise ValueError('Floor-to-floor height must exceed slab thickness.')
 
 
+def generated_references(capture,quantity,current=(),editing_id=None):
+    """Keep saved references; append beyond the largest active C number."""
+    result=list(current[:quantity])
+    used={ref for group in capture.get('columns',[]) if group['id']!=editing_id for ref in group.get('positions',[])}
+    used.update(current)
+    next_number=max((int(ref[1:]) for ref in used if re.fullmatch(r'C[1-9][0-9]*',ref)),default=0)+1
+    while len(result)<quantity:
+        ref='C'+str(next_number);next_number+=1
+        if ref not in used:result.append(ref);used.add(ref)
+    return result
+
+
+def rename_column_references(capture,old,new):
+    """References are editable labels; move their beam/measurement associations atomically."""
+    mapping=dict(zip(old,new))
+    removed=set(old[len(new):])
+    if any(ref in removed for beam in capture.get('beams',[]) for pair in beam['pairs'] for ref in (pair['a'],pair['b'])):
+        raise ValueError('A beam uses a column being removed. Amend that beam before reducing the quantity.')
+    if all(a==b for a,b in mapping.items()) and not removed:return
+    points=capture.setdefault('structural_points',{})
+    prior={ref:deepcopy(points.get(ref,{})) for ref in old}
+    for ref in old:points.pop(ref,None)
+    for ref in removed:capture.setdefault('retired_structural_points',{})[ref]=prior[ref]
+    for ref,target in mapping.items():
+        item=prior[ref]
+        if ref!=target:item.setdefault('reference_history',[]).append(ref)
+        points[target]=item
+    distances={}
+    for key,value in capture.get('structural_distances',{}).items():
+        a,b=key.split('|')
+        if a in removed or b in removed:
+            capture.setdefault('retired_structural_distances',[]).append(dict(pair=key,data=deepcopy(value)))
+            continue
+        target=edge(mapping.get(a,a),mapping.get(b,b))
+        if target in distances:raise ValueError('These column references would merge existing measured connections.')
+        distances[target]=value
+    capture['structural_distances']=distances
+    for beam in capture.get('beams',[]):
+        if not any(ref in mapping and mapping[ref]!=ref for pair in beam['pairs'] for ref in (pair['a'],pair['b'])):continue
+        beam.setdefault('history',[]).append(deepcopy({key:value for key,value in beam.items() if key!='history'}))
+        for pair in beam['pairs']:
+            pair['a']=mapping.get(pair['a'],pair['a']);pair['b']=mapping.get(pair['b'],pair['b'])
+        beam['a']=beam['pairs'][0]['a'];beam['b']=beam['pairs'][0]['b']
+
+
 def save_column(capture,payload):
     row=payload.get('entry',{})
     if not isinstance(row,dict):raise ValueError('Invalid measurement entry.')
@@ -191,27 +236,18 @@ def save_column(capture,payload):
     if existing and existing.get('source_group_id') and capture.get('network_role')=='foundation':
         # Reference assignment must never recapture or amend the original grouped measurements.
         row=dict(row,quantity=existing['quantity'],length_mm=existing.get('length_mm',''),width_mm=existing.get('width_mm',''),height_override_mm=existing.get('height_override_mm',''))
-    positions=refs(row.get('positions',[]));quantity=integer(row.get('quantity'),'Column quantity',maximum=500,minimum=1)
-    if (positions or capture.get('network_role')=='foundation') and len(positions)!=quantity:raise ValueError('When assigning references, enter one unique column reference per column; otherwise leave them blank.')
+    quantity=integer(row.get('quantity'),'Column quantity',maximum=500,minimum=1)
+    positions=refs(row.get('positions',[]))
+    if not positions:positions=generated_references(capture,quantity,(existing or {}).get('positions',[]),key)
+    if len(positions)!=quantity:raise ValueError('Use one unique column reference per column.')
     other={ref for group in capture.get('columns',[]) if group['id']!=key for ref in group.get('positions',[])}
     if other&set(positions):raise ValueError('A column position is already assigned to another group.')
     label=str(row.get('reference','')).strip()
     if not label or len(label)>80:raise ValueError('Enter a group reference of up to 80 characters.')
     if any(group['id']!=key and group['reference'].casefold()==label.casefold() for group in capture.get('columns',[])):raise ValueError('This column group reference already exists.')
-    all_positions=other|set(positions)
-    if any(pair['a'] not in all_positions or pair['b'] not in all_positions for beam in capture.get('beams',[]) for pair in beam['pairs']):raise ValueError('A beam depends on a column reference being removed.')
-    links=row.get('footprint_links',{})
-    if not isinstance(links,dict) or set(links)-set(positions):raise ValueError("Link only this group\'s column references.")
-    for ref,target in links.items():
-        if target and target not in capture.get('points',{}):raise ValueError('Link to an existing footprint point.')
-        linked=capture.setdefault('structural_points',{}).setdefault(ref,{})
-        if linked.get('footprint_point','')!=target:
-            linked.setdefault('history',[]).append(dict(footprint_point=linked.get('footprint_point','')))
-        linked['footprint_point']=target
+    rename_column_references(capture,(existing or {}).get('positions',[]),positions)
     required=not (existing and existing.get('source_group_id') and capture.get('network_role')=='foundation')
-    entry=deepcopy(existing or {});entry.update(id=key,reference=label,quantity=quantity,positions=positions,length_mm=positive(row.get('length_mm'),'Column length',required=required),width_mm=positive(row.get('width_mm'),'Column width',required=required),height_override_mm=positive(row.get('height_override_mm'),'Column height override',required=False))
-    for ref in set(existing.get('positions',[]) if existing else [])-set(positions):
-        capture.setdefault('retired_structural_points',{})[ref]=capture.setdefault('structural_points',{}).pop(ref,{})
+    entry=deepcopy(existing or {});entry.update(id=key,reference=label,quantity=quantity,positions=positions,length_mm=positive(row.get('length_mm'),'Column length',required=required),width_mm=positive(row.get('width_mm'),'Column width',required=required))
     if existing:entry.setdefault('history',[]).append({key:deepcopy(existing.get(key)) for key in ('reference','quantity','positions','length_mm','width_mm','height_override_mm')})
     capture['columns']=[group for group in capture.get('columns',[]) if group['id']!=key]+[entry]
     if len(other|set(positions))>500:raise ValueError('Use up to 500 distinct structural column references.')

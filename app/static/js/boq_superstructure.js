@@ -29,7 +29,7 @@
     if(saved.network_role!=='foundation')table(register,['Floor-to-floor (mm)','Slab thickness (mm)','To slab underside (mm)','Slab area (m2)'],[[saved.floor_height_mm,saved.slab_thickness_mm,underside(saved),saved.slab_area_m2||'Measurement Required']]);
     const points=document.createElement('p');points.className='text-sm';points.textContent='Footprint points: '+Object.keys(saved.points).join(', ');register.append(points);
     heading(register,'Footprint segments');table(register,['From','To','Length (mm)'],saved.segments.map(row=>[row.a,row.b,saved.distances[edge(row.a,row.b)]?.length_mm||'Measurement Required']));
-    heading(register,'Grouped Columns');table(register,['Reference','Qty','Length (mm)','Width (mm)','Height (mm)','Column references','Actions'],saved.columns.map(group=>[group.reference,group.quantity,group.length_mm||'Measurement Required',group.width_mm||'Measurement Required',saved.network_role==='foundation'?(group.foundation_column_height_mm||'\u2014'):(group.height_override_mm||underside(saved)),group.positions?.join(', ')||'Unassigned (optional)',actions(group,'column')]));
+    heading(register,'Grouped Columns');table(register,['Reference','Qty','Length (mm)','Width (mm)','Height (mm)','Column references','Actions'],saved.columns.map(group=>[group.reference,group.quantity,group.length_mm||'Measurement Required',group.width_mm||'Measurement Required',saved.network_role==='foundation'?(group.foundation_column_height_mm||'\u2014'):underside(saved),group.positions?.join(', ')||'Unassigned (optional)',actions(group,'column')]));
     heading(register,'Structural beam runs');table(register,['Connections','Centre-to-centre (mm)','Width (mm)','Depth (mm)','Actions'],saved.beams.map(beam=>[pairs(beam).map(pair=>pair.a+'-'+pair.b).join(', '),pairs(beam).map(pair=>beamLength(saved,pair.a,pair.b)||'Measurement Required').join(', '),beam.width_mm||'\u2014',beam.depth_mm||'\u2014',actions(beam,'beam')]));
     const links=document.createElement('p');links.className='text-sm';links.textContent='Column / footprint links: '+Object.entries(saved.structural_points||{}).filter(([,row])=>row.footprint_point).map(([ref,row])=>ref+' = '+row.footprint_point).join(', ');register.append(links);
   }
@@ -66,13 +66,30 @@
     }else commonFields(details);
   }
 
+  function columnReferences(quantity,current=[]){
+    const count=Number(quantity);if(!Number.isInteger(count)||count<1||count>500)return current;
+    const used=new Set(draft.columns.filter(group=>group.id!==entry.id).flatMap(group=>group.positions||[]));
+    const result=current.slice(0,count);result.forEach(ref=>used.add(ref));
+    const numbers=[...used,...current].filter(ref=>/^C[1-9][0-9]*$/.test(ref)).map(ref=>Number(ref.slice(1)));
+    let next=Math.max(0,...numbers)+1;
+    while(result.length<count){const ref='C'+next++;if(!used.has(ref)){result.push(ref);used.add(ref);}}
+    return result;
+  }
   function drawColumn(){
-    heading(fields,'Grouped columns and structural references');const grid=document.createElement('div');grid.className='lgf-fields';
-    grid.append(field('Group reference',entry.reference,value=>entry.reference=value,{text:true,required:true}).wrap,field('Quantity',entry.quantity,value=>entry.quantity=value,{integer:true,required:true}).wrap,field('Column length (mm)',entry.length_mm,value=>entry.length_mm=value,{required:true}).wrap,field('Column width (mm)',entry.width_mm,value=>entry.width_mm=value,{required:true}).wrap,field('Column references (C1, C2...; optional on floors)',entry.positions.join(', '),value=>entry.positions_input=value,{text:true,long:true}).wrap,field('Column height override (mm, optional)',entry.height_override_mm,value=>entry.height_override_mm=value).wrap);
-    entry.positions_input=entry.positions.join(', ');fields.append(grid);
-    if(entry.source_group_id&&networkRole==='foundation')grid.querySelectorAll('input').forEach((input,index)=>{if([1,2,3,5].includes(index)){input.readOnly=true;input.required=false;}});
-    const linkInput=field('Optional links: C1=A, C5=E (distinct identities)',entry.positions.map(ref=>{const target=draft.structural_points?.[ref]?.footprint_point;return target?ref+'='+target:'';}).filter(Boolean).join(', '),value=>entry.links_input=value,{text:true,long:true});
-    entry.links_input=linkInput.control.value;fields.append(linkInput.wrap);const derived=document.createElement('p');derived.className='text-sm';derived.textContent=networkRole==='foundation'?'Existing grouped footing quantities and dimensions are retained. References identify columns, not footprint points.':'Height to slab underside: '+underside(draft)+' mm';fields.append(derived);
+    heading(fields,'Grouped columns');const grid=document.createElement('div');grid.className='lgf-fields';
+    entry.positions=columnReferences(entry.quantity,entry.positions||[]);
+    entry.positions_input=entry.positions.join(', ');
+    const references=field('Column References',entry.positions_input,value=>entry.positions_input=value,{text:true,long:true,required:true});
+    grid.append(
+      field('Group Reference',entry.reference,value=>entry.reference=value,{text:true,required:true}).wrap,
+      field('Quantity',entry.quantity,value=>{entry.quantity=value;entry.positions=columnReferences(value,list(entry.positions_input));entry.positions_input=entry.positions.join(', ');references.control.value=entry.positions_input;},{integer:true,required:true}).wrap,
+      field('Column Length (mm)',entry.length_mm,value=>entry.length_mm=value,{required:true}).wrap,
+      field('Column Width (mm)',entry.width_mm,value=>entry.width_mm=value,{required:true}).wrap,
+      references.wrap,
+      field('Column Height (mm)',networkRole==='foundation'?(entry.foundation_column_height_mm||'Measurement Required'):underside(draft),null,{readonly:true,text:true}).wrap
+    );
+    if(entry.source_group_id&&networkRole==='foundation')grid.querySelectorAll('input').forEach((input,index)=>{if([1,2,3].includes(index)){input.readOnly=true;input.required=false;}});
+    fields.append(grid);
   }
   function drawBeam(){
     heading(fields,'Continuous / grouped beam runs');
@@ -104,13 +121,9 @@
     event.preventDefault();let payload;
     if(mode==='common')payload={mode,use_foundation:useFoundation,source_level_id:sourceLevel,source_versions:seed.find(option=>option.id===sourceLevel)?.seed.source_versions,network_role:networkRole,points:list(draft.point_input),segments:draft.segments.map(segment=>({...segment,length_mm:segment.edit_length??draft.distances[edge(segment.a,segment.b)]?.length_mm??''})),floor_height_mm:draft.floor_height_mm,slab_thickness_mm:draft.slab_thickness_mm,slab_area_m2:draft.slab_area_m2};
     else {
-      const links={};if(mode==='column'){
-        entry.positions=list(entry.positions_input);
-        for(const ref of entry.positions)links[ref]='';
-        for(const item of String(entry.links_input||'').toUpperCase().replace(/\s*=\s*/g,'=').split(/[\s,;]+/).filter(Boolean)){const parts=item.split('=');if(parts.length!==2){error.textContent='Use links such as C1=A, C5=E.';error.hidden=false;return;}links[parts[0]]=parts[1];}
-      }
+      if(mode==='column')entry.positions=list(entry.positions_input);
       const connections=mode==='beam'?String(entry.pairs_input||'').split(/[,;]+/).map(text=>{const parts=text.trim().toUpperCase().split(/\s*[-\u2013\u2014]\s*/);return {a:parts.length===2?parts[0]:'',b:parts[1]};}):undefined;
-      payload={mode,editing_id:editingId,entry:{...entry,positions:mode==='column'?entry.positions:undefined,footprint_links:links,pairs:connections}};
+      payload={mode,editing_id:editingId,entry:{...entry,positions:mode==='column'?entry.positions:undefined,pairs:connections}};
     }
     submit(payload);
   });

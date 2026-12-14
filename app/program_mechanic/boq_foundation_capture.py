@@ -118,6 +118,15 @@ def concrete_estimate(side, unit, start, end):
     except (InvalidOperation,ValueError,TypeError):return None
 
 
+def structural_run_source(session,pid,uid,lid):
+    rows=session.execute(text("""SELECT id,revision,data->'superstructure_capture' AS capture FROM protrade_boq_geometry
+        WHERE project_id=:pid AND user_id=:uid AND node_id=:lid AND data ? 'superstructure_capture' ORDER BY id"""),
+        dict(pid=pid,uid=uid,lid=lid)).mappings().all()
+    if len(rows)!=1:return None
+    row=rows[0];capture=row['capture']
+    return dict(id=row['id'],revision=row['revision'],segments=capture.get('segments',[]),distances=capture.get('distances',{}))
+
+
 def context(session, state, uid, block_id=None, node_id=None):
     nodes = state['nodes_by_id']
     blocks = sorted((n for n in nodes.values() if n['node_type']=='block'), key=lambda n:n['name'].casefold())
@@ -179,7 +188,7 @@ def context(session, state, uid, block_id=None, node_id=None):
 
     return dict(foundation_ready=ready,foundation_blocks=blocks,foundation_levels=levels,
         foundation_block=nodes.get(block_id),foundation_level=level,
-        foundation_records=saved,foundation_points=shared_points,foundation_units=UNITS,foundation_footprints=sources)
+        foundation_records=saved,foundation_points=shared_points,foundation_units=UNITS,foundation_footprints=sources,foundation_run_source=structural_run_source(session,state['project']['id'],uid,level['id']) if ready and level else None)
 
 
 def validate(payload, old, structural_id):
@@ -395,7 +404,17 @@ def common_values(previous,payload,report_settings=False):
     return result
 
 
-def save_group(capture,payload,name):
+def next_group_reference(captures,name):
+    prefix='FT' if name=='columns' else 'PL'
+    references={str(row.get('reference','')).strip().upper() for capture in captures for row in capture.get(name,[])+capture.get('retired_'+name,[])}
+    largest=max((int(ref[len(prefix):]) for ref in references if re.fullmatch(prefix+r'[0-9]+',ref)),default=0)
+    candidate=prefix+str(largest+1).zfill(2)
+    while candidate in references:
+        largest+=1;candidate=prefix+str(largest+1).zfill(2)
+    return candidate
+
+
+def save_group(capture,payload,name,level_captures=None):
     patch=payload.get('group')
     if not isinstance(patch,dict):raise ValueError('Enter the grouped measurement.')
     key=str(uuid.UUID(str(patch.get('id'))));editing=payload.get('editing_group_id')
@@ -404,9 +423,11 @@ def save_group(capture,payload,name):
     if editing and (editing!=key or existing is None):raise ValueError('Select the saved group through Edit.')
     if not editing and existing:raise ValueError('This group already exists. Use Edit.')
     if not existing and len(active)>=200:raise ValueError('Use at most 200 groups.')
-    reference=str(patch.get('reference','')).strip()
+    reference=str(patch.get('reference','')).strip() or (existing.get('reference') if existing else next_group_reference(level_captures or [capture],name))
     if not reference or len(reference)>80:raise ValueError('Enter a Reference of up to 80 characters.')
     if any(row['id']!=key and row['reference'].strip().casefold()==reference.casefold() for row in active):raise ValueError('This group Reference is already captured.')
+    if (not existing or reference.casefold()!=existing['reference'].casefold()) and any(row['id']!=key and str(row.get('reference','')).strip().casefold()==reference.casefold() for other in (level_captures or [capture]) for row in other.get(name,[])):
+        raise ValueError('This group Reference is already captured in this Level.')
     group=deepcopy(existing or {})
     group.update(id=key,reference=reference,count=integer(patch.get('count'),'Quantity',maximum=100000,minimum=1))
     fields=('length','width','thickness','depth','column_length','column_width','column_height') if name=='columns' else ('diameter','depth')
@@ -508,13 +529,18 @@ def register_routes(bp):
             if not isinstance(payload,dict): raise ValueError('Invalid capture data.')
             mode=payload.get('capture_kind','side')
             if mode in ('run','point'):
+                expected=payload.get('structural_source')
+                if mode=='run' and expected is not None:
+                    current_source=structural_run_source(db.session,project_id,uid,nid)
+                    if not isinstance(expected,dict) or current_source is None or expected!={key:current_source[key] for key in ('id','revision')}:
+                        abort(409,description='The source footprint changed. Reopen Add Foundation Run before saving.')
                 from .boq_measurement_network import save as save_network
                 save_network(db.session,project_id,uid,nid,saved,old,payload)
                 db.session.commit()
                 return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
             if mode in ('common','footing','pile'):
                 data[KEY]=common_values(data.get(KEY,{}),payload,report_settings=mode=='common')
-                if mode!='common':save_group(data[KEY],payload,'columns' if mode=='footing' else 'piles')
+                if mode!='common':save_group(data[KEY],payload,'columns' if mode=='footing' else 'piles',[row['data'][KEY] for row in saved])
                 write_capture(db.session,project_id,uid,nid,old,data,int(request.form.get('revision') or 0));db.session.commit()
                 return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],
                     tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,

@@ -7381,3 +7381,63 @@ Output path is rewritten. No hard-coded example values or equal-length assumptio
 Manual source/diff review only: no migrations, automated tests, compilation checks,
 live browser/database verification or production data operations were run.
 All other HOLDs remain unchanged.
+
+
+## Grouped Measurement workflow and automatic references (14 December 2026)
+
+Start from 5251e620. Measurement's menu is a left-aligned responsive grouped
+layout with consistent pale coloured buttons, dark text and visible borders:
+Footprint -> Footprint & Heights; Foundations -> Add Foundation Run,
+Add Column Footings, Add Pile; Columns -> Column Groups, Column References;
+Beams -> Perimeter Alignment, Additional Column Connections; Foundation Depths;
+Register; Generate Report. Foundation Depths replaces the Shared Points display
+name only; keep its canonical point store, units, conflict controls and API intact.
+
+Column Groups retrieves existing source footing groups and provides their existing
+Edit capture, preserving source IDs and group dimensions/quantities. Column
+References retrieves the same source associations; never create a second group to
+assign references. Structural links enter their requested capture directly with
+the owned project/shop/Block/Level/Component/Activity and explicit foundation scope.
+Perimeter Alignment and Additional Column Connections open the same combined
+capture; the latter focuses its inline connection section. Do not recapture or
+separate the perimeter and connection records. Hide optional centre-offset inputs
+in a collapsed Adjust Inherited Lengths section, retaining all saved/draft values.
+
+Remove the separate Additional Alignment menu entry. Existing independent groups
+remain editable/removable from Register through a compatibility editor labelled
+Beam Alignment; do not convert, duplicate, discard or silently merge those records.
+One menu, one active workspace remains mandatory. Direct captures hide unrelated
+menu buttons/tables. Back and Close return to the immediate parent, including a
+source group/depth/register parent for edits. Structural captures entered from
+Measurement return there on explicit Save. Refresh reports/uncertain saves before
+restoring the appropriate parent so stale revisions cannot be reused.
+
+New footing groups default to FT01, FT02... and piles PL01, PL02..., continuing
+beyond active and archived references within the owned Level. Display the defaults
+in capture; generate a missing new reference on the server too. Preserve an
+existing group's reference when its submitted value is blank. Permit explicit
+edits while rejecting case-insensitive duplicates across active captures in the
+same Level under the existing project lock. Retain legacy unchanged references,
+stable UUIDs and existing associations; never renumber saved groups automatically.
+
+Column references continue to generate/retrieve C1, C2... from saved quantities.
+Column-group labels come from their source footing references. New foundation
+runs default to the next uncaptured saved footprint segment, derive the run
+reference from its endpoint labels and retrieve an unambiguous saved length in
+the selected unit without floating-point conversion. When no legacy footprint segment applies, reuse the same Level's saved structural
+footprint segment and guard its ID/revision on explicit run Save. Never write that
+structural source through the legacy footprint adapter. Leave uncertain source
+lengths blank for review and preserve explicitly edited lengths. Beam references
+remain derived from column connections; do not invent another reference capture.
+
+Footprint & Heights preselects the existing same-Level owned source when present,
+retaining the explicit source choice and first-Save version checks. No source is
+selected from another Level by guess, and no navigation operation writes data.
+Capture once, retrieve and reuse; preserve every existing measurement/calculation
+action, ownership/revision/CSRF safeguards, inheritance and Save/Cancel behaviour.
+
+Financial calculation, saved report/posting, costing and Output paths are unchanged.
+The user-reported R139,136.10 is not hard-coded, recalculated or reposted by this
+workflow change. Manual source/diff review only: no migrations, automated tests,
+compilation checks, live browser/database verification or production operations
+were run. All other HOLDs remain unchanged.

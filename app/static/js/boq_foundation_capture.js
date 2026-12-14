@@ -5,26 +5,27 @@
   const form=document.getElementById('foundation-form');if(!form)return;
   const $=id=>document.getElementById(id),clone=value=>JSON.parse(JSON.stringify(value));
   const records=JSON.parse($('foundation-records').textContent),footprints=JSON.parse($('foundation-footprints').textContent),sharedPoints=JSON.parse($('foundation-points').textContent);
+  const layoutSource=JSON.parse($('foundation-run-source').textContent);
   const capture=$('foundation-capture'),register=$('foundation-register'),error=$('foundation-error'),unit=$('foundation-unit'),registerToggle=$('foundation-register-toggle');
-  const menu=$('foundation-menu'),pointsPanel=$('foundation-shared-points'),pointsToggle=$('foundation-points-toggle'),workspaceHeading=$('foundation-workspace-heading');
+  const menu=$('foundation-menu'),pointsPanel=$('foundation-shared-points'),groupsPanel=$('foundation-column-groups'),pointsToggle=$('foundation-points-toggle'),workspaceHeading=$('foundation-workspace-heading');
   let activeWorkspace='menu',captureParent='menu',reportParent='menu';
   function showWorkspace(name,title=''){
     menu.hidden=name!=='menu';scope.hidden=name!=='menu';$('foundation-menu-context').hidden=name!=='menu';
-    capture.hidden=name!=='capture';register.hidden=name!=='register';pointsPanel.hidden=name!=='points';$('foundation-report').hidden=name!=='report';
+    capture.hidden=name!=='capture';register.hidden=name!=='register';pointsPanel.hidden=name!=='points';groupsPanel.hidden=name!=='groups';$('foundation-report').hidden=name!=='report';
     workspaceHeading.hidden=name==='menu'||name==='report';$('foundation-workspace-title').textContent=title;
-    registerToggle.setAttribute('aria-expanded',String(name==='register'));pointsToggle.setAttribute('aria-expanded',String(name==='points'));
+    $('foundation-groups-toggle').setAttribute('aria-expanded',String(name==='groups'));registerToggle.setAttribute('aria-expanded',String(name==='register'));pointsToggle.setAttribute('aria-expanded',String(name==='points'));
     activeWorkspace=name;
-    window.AITBOQWorkspaceHeader?.set(title||({menu:'Measurement',register:'Register',points:'Shared Points',report:'Generate Report'})[name],name==='menu'?null:backFromWorkspace);
+    window.AITBOQWorkspaceHeader?.set(title||({menu:'Measurement',register:'Register',points:'Foundation Depths',groups:'Column Groups',report:'Generate Report'})[name],name==='menu'?null:backFromWorkspace);
   }
   function restoreWorkspace(name){
-    showWorkspace(name,({register:'Register',points:'Shared Points',menu:'Measurement'})[name]);
+    showWorkspace(name,({register:'Register',points:'Foundation Depths',groups:'Column Groups',menu:'Measurement'})[name]);
     document.dispatchEvent(new Event('boq-capture-clean'));
   }
   function backFromWorkspace(){
     if(busy)return;
     if(removing){if(removalUncertain)window.location.reload();return;}
     const parent=activeWorkspace==='capture'?captureParent:activeWorkspace==='report'?reportParent:'menu';
-    if(uncertain||(activeWorkspace==='report'&&reportSaved)){
+    if(uncertain||activeWorkspace==='report'){
       // Reload changed data while retaining the explicitly selected parent view.
       const url=new URL(window.location.href);url.hash=parent==='menu'?'':'measurement-'+parent;
       document.dispatchEvent(new Event('boq-capture-clean'));window.history.replaceState(null,'',url);window.location.reload();return;
@@ -133,6 +134,33 @@
     const correct=input('Correct Depth ('+unit.value+' below slab top)',state.depth,value=>{state.depth=value;state.confirmed=false;confirmation.field.checked=false;},{required:true});
     confirmation=input('Confirm correct depth for '+point,state.confirmed,value=>state.confirmed=value,{checkbox:true,required:true});section.append(correct.wrap,confirmation.wrap);host.append(section);
   }
+  function nextGroupReference(kind){
+    const name=kind==='footing'?'columns':'piles',prefix=kind==='footing'?'FT':'PL';
+    const used=records.flatMap(row=>[...(row.data.foundation_capture[name]||[]),...(row.data.foundation_capture['retired_'+name]||[])]).map(row=>String(row.reference||'').trim().toUpperCase());
+    let next=used.reduce((max,ref)=>{if(!new RegExp('^'+prefix+'[0-9]+$').test(ref))return max;const value=BigInt(ref.slice(prefix.length));return value>max?value:max;},0n)+1n;
+    while(used.includes(prefix+String(next).padStart(2,'0')))next++;
+    return prefix+String(next).padStart(2,'0');
+  }
+  function knownRunLength(a,b){
+    let candidates=footprints.flatMap(source=>source.data.footprint.segments.filter(segment=>edgeKey(segment.reference,source.data.footprint.labels)===edgeKey(a+'-'+b)).map(segment=>segment.length_mm));
+    if(!candidates.length&&layoutSource){
+      const matching=layoutSource.segments.filter(row=>edgeKey(row.a+'-'+row.b)===edgeKey(a+'-'+b));
+      candidates=matching.map(row=>layoutSource.distances[[row.a,row.b].sort().join('|')]?.length_mm);
+    }
+    if(candidates.length!==1||!['mm','cm','m'].includes(unit.value))return '';
+    const parsed=reportDecimal(candidates[0]);if(!parsed)return '';
+    const scale=parsed.scale+({mm:0,cm:1,m:3}[unit.value]),digits=String(parsed.n).padStart(scale+1,'0');
+    return scale?(digits.slice(0,-scale)+'.'+digits.slice(-scale)).replace(/\.?0+$/,''):digits;
+  }
+  function nextFoundationRun(){
+    const captured=new Set(records.flatMap(record=>(record.data.foundation_capture.sides||[]).map(row=>edgeKey(row.start_point&&row.end_point?row.start_point+'-'+row.end_point:row.reference,record.data.foundation_capture.footprint||''))));
+    for(const source of footprints)for(const segment of source.data.footprint.segments){
+      const pair=parsedPoints(segment.reference,source.data.footprint.labels);
+      if(pair.length&&!captured.has(edgeKey(pair.join('-'))))return pair.join(',');
+    }
+    for(const segment of layoutSource?.segments||[])if(!captured.has(edgeKey(segment.a+'-'+segment.b)))return segment.a+','+segment.b;
+    return '';
+  }
   function renderRun(){
     const host=$('foundation-sides');host.replaceChildren();const grid=document.createElement('div');grid.className='foundation-fields';
     const reference=input(run.mapEndpoints?'Existing segment endpoints (two points)':'Run reference',run.reference,value=>run.reference=value,{text:true,required:true});reference.field.readOnly=Boolean(editingReference)&&!run.mapEndpoints;reference.field.placeholder=run.mapEndpoints?'Existing segment endpoints, e.g. A,F':'AB or ABCDEF';
@@ -143,7 +171,11 @@
       else if(known){const info=document.createElement('p');info.textContent=point+': '+(known.depths?.[unit.value]??known.depth)+' '+unit.value+' (shared)';grid.append(info);}
       else grid.append(input(point+' depth below slab top',run.depths[point]??'',value=>run.depths[point]=value,{required:true}).wrap);
     });
-    points.slice(0,-1).forEach((point,index)=>{const key=point+'-'+points[index+1];if(editingReference&&points.length===2&&!(key in run.lengths))run.lengths[key]=run.legacy_length??'';grid.append(input(key+' horizontal length',run.lengths[key]??'',value=>run.lengths[key]=value,{required:true}).wrap);});host.append(grid);
+    points.slice(0,-1).forEach((point,index)=>{
+      const key=point+'-'+points[index+1];if(editingReference&&points.length===2&&!(key in run.lengths))run.lengths[key]=run.legacy_length??'';
+      if(!(key in run.lengths)||(!run.lengths[key]&&!run.length_edits.includes(key)))run.lengths[key]=knownRunLength(point,points[index+1]);
+      grid.append(input(key+' horizontal length',run.lengths[key]??'',value=>{run.lengths[key]=value;if(!run.length_edits.includes(key))run.length_edits.push(key);},{required:true}).wrap);
+    });host.append(grid);
   }
   function renderEstimate(){
     const host=$('foundation-concrete-preview');host.replaceChildren();
@@ -212,13 +244,14 @@
     host.append(input('BRC mesh reference',settings.mesh_reference||'Ref. 193',value=>settings.mesh_reference=value,{text:true}).wrap,input('Mesh overlap allowance (%)',settings.mesh_overlap_percent??'10',value=>settings.mesh_overlap_percent=value).wrap);
   }
   unit.addEventListener('change',()=>{
+    if(captureKind==='run'&&run){const points=parseRun(run.reference);points.slice(0,-1).forEach((point,index)=>{const key=point+'-'+points[index+1];if(!run.length_edits.includes(key))run.lengths[key]=knownRunLength(point,points[index+1]);});renderRun();return;}
     if(captureKind!=='side'){groupPreview();return;}
     if(source&&!overridden.has('length')){const segment=sourceSegment(source,side.reference),scale={mm:1,cm:10,m:1000}[unit.value];side.length=scale&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/scale):'';renderSide();}else renderEstimate();
   });
   Object.values(fields).forEach(id=>$(id).addEventListener('input',()=>{if(group)groupPreview();}));
   function open(record,reference=null,add=false,kind='side',groupId=null){
     if(reportSaved){window.location.reload();return;}
-    captureParent=activeWorkspace==='register'?'register':activeWorkspace==='points'?'points':'menu';
+    captureParent=activeWorkspace==='register'?'register':activeWorkspace==='points'?'points':activeWorkspace==='groups'?'groups':'menu';
     reportRequest++;captureKind=kind;group=null;editingGroupId=null;
     draft=clone(record?.data.foundation_capture||{unit:'',footprint:'',ffl:'',slab_top:'0',slab_thickness:'',sides:[],columns:[],piles:[]});
     draft.allowance_edits={};
@@ -231,7 +264,7 @@
     if(kind==='side'){
       captureKind='run';const existing=!add?draft.sides.find(row=>row.reference===reference):null;editingReference=existing?.reference||null;
       const points=existing?(existing.start_point&&existing.end_point?[existing.start_point,existing.end_point]:parsedPoints(existing.reference,draft.footprint||'')):[];points.forEach((point,index)=>points[index]=point.toUpperCase());
-      run={reference:existing?points.join(','):'',mapEndpoints:Boolean(existing)&&points.length!==2,width:existing?.width??draft.sides.at(-1)?.width??'',thickness:existing?.thickness??draft.sides.at(-1)?.thickness??'',lengths:{},depths:{},corrections:{},legacy_length:existing?.horizontal_length??existing?.length??existing?.original_horizontal_length};
+      run={reference:existing?points.join(','):nextFoundationRun(),mapEndpoints:Boolean(existing)&&points.length!==2,width:existing?.width??draft.sides.at(-1)?.width??'',thickness:existing?.thickness??draft.sides.at(-1)?.thickness??'',lengths:{},length_edits:[],depths:{},corrections:{},legacy_length:existing?.horizontal_length??existing?.length??existing?.original_horizontal_length};
       if(existing&&points.length===2)run.lengths[points.join('-')]=existing.horizontal_length??existing.length??existing.original_horizontal_length??'';
       renderRun();
     }else if(kind==='point'){
@@ -240,14 +273,14 @@
       else{const control=input(reference+' depth below slab top',known?.depth??'',value=>draft.point_depth=value,{required:true});draft.point_depth=control.field.value;$('foundation-group').append(control.wrap);}
     }else if(kind==='footing'||kind==='pile'){
       const list=kind==='footing'?draft.columns:draft.piles,existing=list.find(row=>row.id===groupId);
-      group=clone(existing||{id:crypto.randomUUID(),reference:'',count:1,kind:'piling',column_height_mode:'derived'});editingGroupId=existing?.id||null;
+      group=clone(existing||{id:crypto.randomUUID(),reference:nextGroupReference(kind),count:1,kind:'piling',column_height_mode:'derived'});editingGroupId=existing?.id||null;
       if(kind==='footing'){group.depth=existing?.display_slab_depth??(existing?'':group.depth??'');group.depth_reference='slab_top';}
       if(existing&&!group.column_height_mode)group.column_height_mode=![undefined,null,''].includes(group.column_height)?'manual':'derived';
       renderGroup();
     }else{
       $('foundation-floor-area').value=draft.floor_area_m2??'';$('foundation-brickwork-width').value=draft.brickwork_thickness??'';renderSteel();renderReportInputs();
     }
-    showWorkspace('capture',({side:'Add Run',footing:'Add Footing',pile:'Add Pile',point:'Shared Point '+reference,common:'Common Information'})[kind]);error.hidden=true;uncertain=false;$('foundation-save').disabled=false;
+    showWorkspace('capture',({side:'Add Foundation Run',footing:'Add Column Footings',pile:'Add Pile',point:'Foundation Depth '+reference,common:'Common Information'})[kind]);error.hidden=true;uncertain=false;$('foundation-save').disabled=false;
     (kind==='side'?$('foundation-sides').querySelector('input'):kind==='common'?(record?$('foundation-slab-thickness'):unit):$('foundation-group').querySelector('input')||unit).focus();
   }
   document.querySelectorAll('[data-foundation-point]').forEach(button=>button.addEventListener('click',()=>{if(!busy)open(records[0]||null,button.dataset.foundationPoint,false,'point');}));
@@ -258,11 +291,10 @@
   document.querySelectorAll('[data-foundation-common-edit]').forEach(button=>button.addEventListener('click',()=>open(records.find(row=>String(row.id)===button.dataset.foundationCommonEdit)||null,null,false,'common')));
   document.querySelectorAll('[data-foundation-group-edit]').forEach(button=>button.addEventListener('click',()=>open(records.find(row=>String(row.id)===button.dataset.foundationGroupRecord),null,false,button.dataset.foundationGroupKind,button.dataset.foundationGroupEdit)));
   registerToggle.addEventListener('click',()=>{if(!busy)showWorkspace('register','Register');});
-  pointsToggle.addEventListener('click',()=>{if(!busy)showWorkspace('points','Shared Points');});
+  $('foundation-groups-toggle').addEventListener('click',()=>{if(!busy)showWorkspace('groups','Column Groups');});
+  pointsToggle.addEventListener('click',()=>{if(!busy)showWorkspace('points','Foundation Depths');});
   $('foundation-workspace-close').addEventListener('click',()=>{
-    if(busy)return;if(removing){if(removalUncertain)window.location.reload();return;}
-    if(!capture.hidden){$('foundation-cancel').click();return;}
-    document.dispatchEvent(new Event('boq-capture-clean'));showWorkspace('menu');registerToggle.focus();
+    if(window.AITBOQWorkspaceHeader)window.AITBOQWorkspaceHeader.goBack();else backFromWorkspace();
   });
   let removing=false,removalUncertain=false;
   document.querySelectorAll('[data-foundation-remove-side],[data-foundation-remove-kind]').forEach(button=>button.addEventListener('click',async()=>{
@@ -280,7 +312,7 @@
     }catch(failure){if(failure instanceof TypeError)unknown=true;message.textContent=unknown?'Removal could not be confirmed. Reload Measurement before trying again.':failure.message;message.hidden=false;}
     finally{removalUncertain=unknown;removing=confirmed||unknown;button.disabled=removing;}
   }));
-  $('foundation-cancel').addEventListener('click',()=>{if(busy)return;document.dispatchEvent(new Event('boq-capture-clean'));if(uncertain){window.location.reload();return;}showWorkspace('menu');$('foundation-add').focus();});
+  $('foundation-cancel').addEventListener('click',()=>{if(busy)return;document.dispatchEvent(new Event('boq-capture-clean'));if(uncertain){window.location.reload();return;}restoreWorkspace(captureParent);if(captureParent==='menu')$('foundation-add').focus();});
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy||uncertain)return;
     draft.unit=unit.value;Object.entries(fields).forEach(([key,id])=>draft[key]=$(id).value);
@@ -289,7 +321,7 @@
       const points=parseRun(run.reference);if(!points.length){fail('Enter a run such as AB or ABCDEF.');return;}
       const corrections=Object.fromEntries(points.filter(point=>sharedPoints.some(row=>row.reference===point&&row.conflict)).map(point=>[point,run.corrections[point]]));
       if(Object.values(corrections).some(state=>!state||state.depth===''||state.confirmed!==true)){fail('Enter and confirm the correct depth for each conflicting point.');return;}
-      Object.assign(body,{point_corrections:corrections,run_reference:run.reference,run_width:run.width,run_thickness:run.thickness,run_lengths:points.slice(0,-1).map((point,index)=>run.lengths[point+'-'+points[index+1]]),point_depths:run.depths,editing_side:editingReference,network_revisions:records.map(row=>({id:row.id,revision:row.revision})),network_sources:footprints.map(row=>({id:row.id,revision:row.revision}))});
+      Object.assign(body,{structural_source:layoutSource?{id:layoutSource.id,revision:layoutSource.revision}:undefined,point_corrections:corrections,run_reference:run.reference,run_width:run.width,run_thickness:run.thickness,run_lengths:points.slice(0,-1).map((point,index)=>run.lengths[point+'-'+points[index+1]]),point_depths:run.depths,editing_side:editingReference,network_revisions:records.map(row=>({id:row.id,revision:row.revision})),network_sources:footprints.map(row=>({id:row.id,revision:row.revision}))});
     }else if(captureKind==='point'){
       if(draft.point_correction&&(!draft.point_correction.confirmed||draft.point_correction.depth==='')){fail('Enter and confirm the correct point depth.');return;}
       Object.assign(body,{point:pointEdit,depth:draft.point_correction?.depth??draft.point_depth,depth_confirmed:draft.point_correction?.confirmed===true,network_revisions:records.map(row=>({id:row.id,revision:row.revision}))});
@@ -432,8 +464,8 @@
     const requestId=++reportRequest,host=$('foundation-report-body');host.textContent='Retrieving saved measurements and material rates...';
     try{const response=await fetch($('foundation-generate-report').dataset.url,{credentials:'same-origin',headers:{Accept:'application/json'}});if(!response.ok||response.redirected||!response.headers.get('content-type')?.includes('application/json'))throw new Error('Report unavailable. Reopen Measurement and check your access.');const result=await response.json();if(requestId===reportRequest)showReport(result);}catch(failure){if(requestId===reportRequest)host.textContent=failure.message;}
   });
-  $('foundation-report-close').addEventListener('click',()=>{if(busy)return;reportRequest++;document.dispatchEvent(new Event('boq-capture-clean'));window.location.reload();});
+  $('foundation-report-close').addEventListener('click',()=>{if(busy)return;reportRequest++;document.dispatchEvent(new Event('boq-capture-clean'));const url=new URL(window.location.href);url.hash=reportParent==='menu'?'':'measurement-'+reportParent;window.history.replaceState(null,'',url);window.location.reload();});
 
-  const returnView=({'#measurement-register':'register','#measurement-points':'points'})[window.location.hash];
+  const returnView=({'#measurement-register':'register','#measurement-points':'points','#measurement-groups':'groups'})[window.location.hash];
   if(returnView){restoreWorkspace(returnView);const url=new URL(window.location.href);url.hash='';window.history.replaceState(null,'',url);}else showWorkspace('menu');
 })();

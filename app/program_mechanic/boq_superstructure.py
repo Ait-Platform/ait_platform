@@ -346,7 +346,7 @@ def context(session,state,uid,lid,component=None):
         try:boundary=footprint_sequence(preview,local)
         except ValueError as exc:boundary_error=str(exc)
     return dict(superstructure_ready=ready,superstructure_record=record,superstructure_seed=options,superstructure_level=node,
-        superstructure_foundation=dict(role=role,columns=preview.get('columns',[]) if preview else [],source_versions=local['source_versions'] if local else [],error=column_error,distances=preview.get('distances',{}) if preview else {},structural_points=preview.get('structural_points',{}) if preview else {},boundary=boundary,boundary_error=boundary_error,reference_segments=[dict(id=row['id'],reference=row['a']+'-'+row['b'],length_mm=preview.get('distances',{}).get(edge(row['a'],row['b']),{}).get('length_mm','')) for row in preview.get('segments',[])] if preview else []))
+        superstructure_foundation=dict(role=role,entry_view=request.args.get('structural_view','') if request.args.get('structural_view','') in ('common','columns','beam','connections','register') else '',parent_menu='measurement' if request.values.get('parent_menu')=='measurement' else 'footprint',columns=preview.get('columns',[]) if preview else [],source_versions=local['source_versions'] if local else [],error=column_error,distances=preview.get('distances',{}) if preview else {},structural_points=preview.get('structural_points',{}) if preview else {},boundary=boundary,boundary_error=boundary_error,reference_segments=[dict(id=row['id'],reference=row['a']+'-'+row['b'],length_mm=preview.get('distances',{}).get(edge(row['a'],row['b']),{}).get('length_mm','')) for row in preview.get('segments',[])] if preview else []))
 
 
 def positive(raw,label,required=True):
@@ -688,4 +688,4 @@ def register_routes(bp):
             db.session.commit()
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
             db.session.rollback();abort(400,description=str(exc))
-        return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='activity_cost',component_id=cid,activity_id=aid,cost_workspace='superstructure',block_id=bid,measurement_node_id=lid,layout_scope=effective_role))
+        return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='activity_cost',component_id=cid,activity_id=aid,cost_workspace='measurement' if request.form.get('parent_menu')=='measurement' else 'superstructure',block_id=bid,measurement_node_id=lid,layout_scope=effective_role))

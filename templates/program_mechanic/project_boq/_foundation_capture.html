@@ -10,16 +10,25 @@
   {% elif not foundation_level or not foundation_block %}<p>Add the required Block and Level through Project Setup before capturing measurements.</p>
   {% else %}
   <p id="foundation-menu-context" class="text-sm text-slate-700">{{ foundation_block.name }} / {{ foundation_level.name }}.</p>
-  <div id="foundation-menu" class="foundation-menu mb-3">
-    {% if scoped_activity is defined and scoped_activity and selected_component %}
-    <a id="foundation-structural-layout" style="background:#0f766e;color:white" class="rounded px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='activity_cost',component_id=selected_component.id,activity_id=scoped_activity.id,cost_workspace='superstructure',block_id=foundation_block.id,measurement_node_id=foundation_level.id,layout_scope='foundation') }}">Footprint &amp; Structural Layout</a>
-    {% endif %}
-    <button type="button" id="foundation-add" style="background:#2563eb;color:white" class="rounded bg-slate-800 px-4 py-2 text-white">Add Run</button>
-    <button type="button" id="foundation-add-footing" style="background:#0f766e;color:white" class="rounded bg-slate-800 px-4 py-2 text-white">Add Footing</button>
-    <button type="button" id="foundation-add-pile" style="background:#7e22ce;color:white" class="rounded bg-slate-800 px-4 py-2 text-white">Add Pile</button>
-    <button type="button" id="foundation-points-toggle" style="background:#0369a1;color:white" aria-controls="foundation-shared-points" aria-expanded="false" class="rounded px-4 py-2">Shared Points</button>
-    <button type="button" id="foundation-register-toggle" style="background:#475569;color:white" aria-controls="foundation-register" aria-expanded="false" class="rounded border border-slate-300 bg-white px-4 py-2">Register</button>
-    <button type="button" id="foundation-generate-report" style="background:#15803d;color:white" data-url="{{ url_for('mechanic_bp.project_boq_foundation_quantity_report',project_id=pid,node_id=foundation_level.id,block_id=foundation_block.id,component_id=selected_component.id if selected_component else none) }}" class="rounded border border-blue-300 bg-blue-50 px-4 py-2">Generate Report</button>
+  {% if scoped_activity is defined and scoped_activity and selected_component %}
+    {% set structural_url = url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='activity_cost',component_id=selected_component.id,activity_id=scoped_activity.id,cost_workspace='superstructure',block_id=foundation_block.id,measurement_node_id=foundation_level.id,layout_scope='foundation',parent_menu='measurement') %}
+  {% endif %}
+  <nav id="foundation-menu" class="foundation-menu mb-3" aria-label="Measurement">
+    <div class="foundation-menu-group" style="--menu-bg:#dbeafe;--menu-border:#93c5fd"><h3>Footprint</h3><div>{% if structural_url is defined %}<a id="foundation-structural-layout" href="{{ structural_url }}&amp;structural_view=common">Footprint &amp; Heights</a>{% else %}<span>Open an activity to capture Footprint &amp; Heights.</span>{% endif %}</div></div>
+    <div class="foundation-menu-group" style="--menu-bg:#dcfce7;--menu-border:#86efac"><h3>Foundations</h3><div><button type="button" id="foundation-add">Add Foundation Run</button><button type="button" id="foundation-add-footing">Add Column Footings</button><button type="button" id="foundation-add-pile">Add Pile</button></div></div>
+    <div class="foundation-menu-group" style="--menu-bg:#ccfbf1;--menu-border:#5eead4"><h3>Columns</h3><div><button type="button" id="foundation-groups-toggle" aria-controls="foundation-column-groups" aria-expanded="false">Column Groups</button>{% if structural_url is defined %}<a href="{{ structural_url }}&amp;structural_view=columns">Column References</a>{% endif %}</div></div>
+    <div class="foundation-menu-group" style="--menu-bg:#f3e8ff;--menu-border:#d8b4fe"><h3>Beams</h3><div>{% if structural_url is defined %}<a href="{{ structural_url }}&amp;structural_view=beam">Perimeter Alignment</a><a href="{{ structural_url }}&amp;structural_view=connections">Additional Column Connections</a>{% else %}<span>Open an activity to capture structural alignment.</span>{% endif %}</div></div>
+    <div class="foundation-menu-group" style="--menu-bg:#e0f2fe;--menu-border:#7dd3fc"><h3>Foundation Depths</h3><div><button type="button" id="foundation-points-toggle" aria-controls="foundation-shared-points" aria-expanded="false">Foundation Depths</button></div></div>
+    <div class="foundation-menu-group" style="--menu-bg:#f1f5f9;--menu-border:#cbd5e1"><h3>Register</h3><div><button type="button" id="foundation-register-toggle" aria-controls="foundation-register" aria-expanded="false">Register</button></div></div>
+    <div class="foundation-menu-group" style="--menu-bg:#ecfccb;--menu-border:#bef264"><h3>Generate Report</h3><div><button type="button" id="foundation-generate-report" data-url="{{ url_for('mechanic_bp.project_boq_foundation_quantity_report',project_id=pid,node_id=foundation_level.id,block_id=foundation_block.id,component_id=selected_component.id if selected_component else none) }}">Generate Report</button></div></div>
+  </nav>
+  <div id="foundation-column-groups" hidden>
+    <table><thead><tr><th>Group Reference</th><th>Quantity</th><th>Unit</th><th>Column Length / Width / Height</th><th>Actions</th></tr></thead><tbody>
+    {% for record in foundation_records %}{% set capture=record.data.foundation_capture %}{% for group in capture.columns %}
+    <tr><td>{{ group.reference }}</td><td>{{ group.count }}</td><td>{{ capture.unit }}</td><td>{{ group.column_length or 'Measurement Required' }} / {{ group.column_width or 'Measurement Required' }} / {{ group.quantity_display.height_display }}</td><td><button type="button" data-foundation-group-record="{{ record.id }}" data-foundation-group-edit="{{ group.id }}" data-foundation-group-kind="footing" class="text-blue-800 underline">Edit</button></td></tr>
+    {% endfor %}{% endfor %}
+    {% if not foundation_records or not foundation_records|selectattr('data.foundation_capture.columns')|list %}<tr><td colspan="5">No saved column footing groups. Capture them once through Add Column Footings.</td></tr>{% endif %}
+    </tbody></table>
   </div>
   <div id="foundation-shared-points" hidden><table><thead><tr><th>Point</th><th>Depth ({{ foundation_records[0].data.foundation_capture.unit if foundation_records else '' }})</th><th>Edit</th></tr></thead><tbody>{% for point in foundation_points %}<tr><td>{{ point.reference }}</td><td>{% if point.conflict %}Conflict: {{ point.observations|join(' / ') }} mm{% else %}{{ point.depth }}{% endif %}</td><td><button type="button" class="text-blue-800 underline" data-foundation-point="{{ point.reference }}">Edit</button></td></tr>{% endfor %}</tbody></table></div>
   <div id="foundation-register" hidden>
@@ -75,6 +84,7 @@
     <div class="flex items-center justify-between gap-3 mb-3"><h3 class="font-semibold">Foundation to Slab Report</h3><button type="button" id="foundation-report-close" class="rounded border border-slate-300 px-3 py-2">Close</button></div>
     <div id="foundation-report-body"></div>
   </section>
+  <script id="foundation-run-source" type="application/json">{{ foundation_run_source|tojson }}</script>
   <script id="foundation-records" type="application/json">{{ foundation_records|tojson }}</script>
   <script id="foundation-points" type="application/json">{{ foundation_points|tojson }}</script>
   <script id="foundation-footprints" type="application/json">{{ foundation_footprints|tojson }}</script>
@@ -82,7 +92,7 @@
 </section>
 <style>
 #foundation-scope[data-context-locked]{display:none!important}
-#boq-hub-shell:has(#foundation-report:not([hidden])){width:100%;max-width:none;padding-inline:0}#workspace-activity-cost:has(#foundation-report:not([hidden])),#boq-foundation-workspace:has(#foundation-report:not([hidden])){padding:.5rem}#foundation-report{width:100%;max-width:none;box-sizing:border-box;padding:.75rem}#foundation-report input{text-align:right}#foundation-report small{display:block;font-size:.7rem}#foundation-report th:first-child{width:42%}#foundation-report th:nth-child(3){width:24%}#foundation-report .foundation-priced-report input{min-height:2.5rem;width:100%;font-size:1rem}.foundation-menu{display:flex;justify-content:flex-end;align-items:center;gap:.5rem;flex-wrap:wrap}.foundation-menu button,.foundation-menu a{min-height:2.6rem;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:0 1 auto;white-space:nowrap;padding:.4rem .7rem;font-size:.85rem;border-radius:.3rem}@media(max-width:560px){.foundation-menu{gap:.2rem}.foundation-menu button,.foundation-menu a{font-size:.8rem;padding:.4rem .5rem}}#boq-foundation-workspace{min-width:0;overflow-wrap:anywhere}#boq-foundation-workspace [hidden]{display:none!important}
+#boq-hub-shell:has(#foundation-report:not([hidden])){width:100%;max-width:none;padding-inline:0}#workspace-activity-cost:has(#foundation-report:not([hidden])),#boq-foundation-workspace:has(#foundation-report:not([hidden])){padding:.5rem}#foundation-report{width:100%;max-width:none;box-sizing:border-box;padding:.75rem}#foundation-report input{text-align:right}#foundation-report small{display:block;font-size:.7rem}#foundation-report th:first-child{width:42%}#foundation-report th:nth-child(3){width:24%}#foundation-report .foundation-priced-report input{min-height:2.5rem;width:100%;font-size:1rem}.foundation-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:.8rem;text-align:left}.foundation-menu-group{border:1px solid #e2e8f0;border-radius:.5rem;padding:.75rem}.foundation-menu-group h3{font-weight:600;margin-bottom:.5rem}.foundation-menu-group>div{display:flex;justify-content:flex-start;flex-wrap:wrap;gap:.5rem}.foundation-menu button,.foundation-menu a{background:var(--menu-bg);border:1px solid var(--menu-border);color:#0f172a}.foundation-menu button,.foundation-menu a{min-height:2.6rem;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:0 1 auto;white-space:nowrap;padding:.4rem .7rem;font-size:.85rem;border-radius:.3rem}@media(max-width:560px){.foundation-menu{gap:.2rem}.foundation-menu button,.foundation-menu a{font-size:.8rem;padding:.4rem .5rem}}#boq-foundation-workspace{min-width:0;overflow-wrap:anywhere}#boq-foundation-workspace [hidden]{display:none!important}
 #boq-foundation-workspace label{display:block;min-width:0;font-size:.8rem}#boq-foundation-workspace input:not([type=hidden]):not([type=checkbox]),#boq-foundation-workspace select{display:block;width:100%;min-width:0;box-sizing:border-box;border:1px solid #94a3b8;border-radius:.3rem;padding:.45rem;background:white;color:#0f172a}
 #boq-foundation-workspace input[readonly],#boq-foundation-workspace select:disabled{background:#f1f5f9}
 .foundation-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem}
@@ -90,4 +100,4 @@
 .foundation-side,.foundation-group{border:1px solid #bfdbfe;border-radius:.4rem;padding:.75rem;background:#eff6ff}
 @media(max-width:640px){.foundation-fields{grid-template-columns:minmax(0,1fr)}#boq-foundation-workspace td,#boq-foundation-workspace th{font-size:.7rem;padding:.2rem}}
 </style>
-<script src="{{ url_for('static',filename='js/boq_foundation_capture.js') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_foundation_capture.js',v='measurement-menu-20261214-5') }}"></script>

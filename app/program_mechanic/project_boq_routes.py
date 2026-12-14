@@ -418,7 +418,7 @@ def register_project_boq_routes(bp) -> None:
             component_catalogue_categories={c['id']: component_catalogue_category(c['name'],c.get('component_category')) for c in state['components']},
             active_tab=active_tab, costing_workspace=costing_workspace,
             **(foundation_capture_context(db.session,state,uid,row_context['block_id'],costing_measure_level) if costing_measure_level and costing_workspace=='measurement' else {}),
-            **(superstructure_context(db.session,state,uid,costing_measure_level) if costing_measure_level and costing_workspace=='superstructure' else {}),
+            **(superstructure_context(db.session,state,uid,costing_measure_level,selected_component) if costing_measure_level and costing_workspace=='superstructure' else {}),
             activity_register=activity_register,activity_measure_level=activity_measure_level,
             **(footprint_context(db.session,state['project']['id'],uid,state,activity_measure_level,request.args.get('geometry_id'),activity_id=activity_id) if activity_register and activity_measure_level else {}),
             **(foundation_capture_context(db.session,state,uid,_int_arg('block_id'),measurement_node_id) if active_tab=='foundation_measurements' else {}),

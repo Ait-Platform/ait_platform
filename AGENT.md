@@ -7213,3 +7213,64 @@ and Output are not rewritten. The user-reported R139,136.10 remains sourced from
 existing saved costs; no hard-coded total or reposting. Manual source/diff review
 only; no migrations, automated tests, compilation checks, browser/database
 verification or production data operations ran. All other HOLDs remain unchanged.
+
+
+## Foundation workspace corrections and live routing diagnosis (14 December 2026)
+
+Start from d372fb3b. The requested read-only live investigation was performed
+before implementation. Render's ait_platform service Events page identified
+d372fb3b7835604ce23bfbc612be58973e0a2179 as its last successfully deployed
+commit, live on 14 December 2026 at 06:55 as displayed by Render. This was not
+a missing deployment. The refreshed Almond workspace used the existing
+cost_workspace=superstructure route, showed R139,136.10, and still opened
+Column References as a new quantity-1 group with section defaults 220/220.
+Add Beam Run remained disabled. No live form was saved and no database command ran.
+
+Root cause: the shared route served both foundation and floor layouts without
+explicit foundation context. Both server context and JavaScript preferred the
+saved legacy floor/default role, so the new foundation retrieval/pairing branches
+were bypassed. Missing assigned references then disabled the beam button.
+Do not treat a successful Git push as live functional verification.
+
+Foundation Measurement's structural-layout link now carries layout_scope=foundation.
+Resolve the view scope consistently for GET and POST: explicit owned-workspace
+scope first, then the existing canonical Foundation component classification for
+older links, then the saved role/default for other callers. Validate the original
+owned shop/project/Block/Level/Component/Activity tuple before saving. Permit
+layout_scope=floor for actual floor capture; retain Add Beam Run there.
+Pass the resolved scope through a hidden field and save redirect. The transient
+_workspace_role is validation context only and must never be persisted. Preserve
+existing saved network_role, dimensions, source snapshots and all original records;
+a navigation visit never reclassifies or repairs production data.
+
+Use the resolved server role in the template and JavaScript, including column/
+alignment actions, heights and Register. Foundation Column References shows
+retrieved source groups with read-only quantity/section/height and editable
+references. Display one group directly; use Foundation Footing Group dropdown
+when several exist. Retain drafts for other groups while switching. Retrieve
+source data through existing ownership, unit conversion, source-group deduplication,
+source revision and local optimistic-revision checks. For the user's Almond case,
+the expected source is FT01, quantity 10, column section 220 x 220 mm, with C1-C10;
+none of those project-specific values is hard-coded into application logic.
+
+Beam Alignment opens the existing dependent-pairing/group-length workspace using
+retrieved column references immediately, without a separate recapture prerequisite.
+If references have not yet been saved, explicit alignment Save imports/verifies
+them and saves the alignment in the same transaction. Require source-version
+checks for this path too. Preserve group-local availability, Edit/Remove,
+known-length reuse, inheritance and no foundation beam-section/cost capture.
+
+Footprint & Heights uses light-green Add Segment and light-red Remove Segment
+buttons with dark text and borders. Each Remove Segment is right-aligned alongside
+its own From/To/Length fields, with a responsive two-column layout on narrow screens.
+Only the draft changes until Save; Add/Remove mark the draft dirty. Version the
+changed structural script URL so matching template/data and updated handlers load
+together after deployment.
+
+Keep one menu, one active workspace, current headings and immediate-parent Back.
+Financial calculations, report posting, saved costs and Output paths are unchanged.
+R139,136.10 was observed live before this change; no total was hard-coded or reposted.
+Verification of the new implementation is manual source/diff review only. No
+migrations, automated tests, compilation checks, production writes, or live
+verification of the newly changed workflow were performed. Existing remaining
+HOLDs, including unrelated programme and folder work, remain unchanged.

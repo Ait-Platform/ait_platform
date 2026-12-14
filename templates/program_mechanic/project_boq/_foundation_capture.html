@@ -12,7 +12,7 @@
   <p id="foundation-menu-context" class="text-sm text-slate-700">{{ foundation_block.name }} / {{ foundation_level.name }}.</p>
   <div id="foundation-menu" class="foundation-menu mb-3">
     {% if scoped_activity is defined and scoped_activity and selected_component %}
-    <a id="foundation-structural-layout" style="background:#0f766e;color:white" class="rounded px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='activity_cost',component_id=selected_component.id,activity_id=scoped_activity.id,cost_workspace='superstructure',block_id=foundation_block.id,measurement_node_id=foundation_level.id) }}">Footprint &amp; Structural Layout</a>
+    <a id="foundation-structural-layout" style="background:#0f766e;color:white" class="rounded px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='activity_cost',component_id=selected_component.id,activity_id=scoped_activity.id,cost_workspace='superstructure',block_id=foundation_block.id,measurement_node_id=foundation_level.id,layout_scope='foundation') }}">Footprint &amp; Structural Layout</a>
     {% endif %}
     <button type="button" id="foundation-add" style="background:#2563eb;color:white" class="rounded bg-slate-800 px-4 py-2 text-white">Add Run</button>
     <button type="button" id="foundation-add-footing" style="background:#0f766e;color:white" class="rounded bg-slate-800 px-4 py-2 text-white">Add Footing</button>

@@ -161,7 +161,22 @@ def merge_foundation_columns(capture,seed):
     return capture
 
 
-def context(session,state,uid,lid):
+def workspace_role(capture):
+    return capture.get('_workspace_role',capture.get('network_role','floor'))
+
+
+def resolve_workspace_role(capture,component,local=None):
+    """Navigation context outranks the legacy Stage 1 floor-mode default."""
+    from .project_boq_catalog import component_catalogue_category
+    requested=request.values.get('layout_scope','')
+    if requested not in ('','foundation','floor'):abort(400,description='Select Foundation or Floor layout.')
+    if requested:return requested
+    if component and component_catalogue_category(component.get('name',''),component.get('component_category'))=='foundation':
+        return 'foundation'
+    return capture.get('network_role') or ('foundation' if local and local.get('columns') else 'floor')
+
+
+def context(session,state,uid,lid,component=None):
     node=state['nodes_by_id'].get(lid)
     if not node or node['node_type']!='level':abort(404)
     ready=schema_ready(session)
@@ -169,14 +184,14 @@ def context(session,state,uid,lid):
     if record:normalise(record['data'][KEY])
     options=source_options(session,state['project']['id'],uid,lid) if ready and record is None else []
     local=normalise(inheritance(session,state['project']['id'],uid,lid)) if ready else None
-    role=record['data'][KEY].get('network_role','floor') if record else ('foundation' if local and local['columns'] else 'floor')
+    role=resolve_workspace_role(record['data'][KEY] if record else {},component,local)
     preview=deepcopy(record['data'][KEY]) if record else deepcopy(local)
     column_error=''
     if role=='foundation' and preview:
         try:merge_foundation_columns(preview,local)
         except ValueError as exc:column_error=str(exc)
     return dict(superstructure_ready=ready,superstructure_record=record,superstructure_seed=options,superstructure_level=node,
-        superstructure_foundation=dict(role=role,columns=preview.get('columns',[]) if preview else [],source_versions=local['source_versions'] if local else [],error=column_error))
+        superstructure_foundation=dict(role=role,columns=preview.get('columns',[]) if preview else [],source_versions=local['source_versions'] if local else [],error=column_error,distances=preview.get('distances',{}) if preview else {},structural_points=preview.get('structural_points',{}) if preview else {}))
 
 
 def positive(raw,label,required=True):
@@ -213,7 +228,7 @@ def validate_layout(capture,payload):
     capture['points']={ref:deepcopy(old.get(ref,{})) for ref in names}
     capture.setdefault('retired_segments',[]).extend(deepcopy(row) for sid,row in known.items() if sid not in {entry['id'] for entry in active})
     capture['segments']=active
-    if capture.get('network_role')=='foundation':return
+    if workspace_role(capture)=='foundation':return
     if capture.get('floor_height_mm'):capture.setdefault('common_history',[]).append({key:deepcopy(capture.get(key)) for key in ('floor_height_mm','slab_thickness_mm','slab_area_m2')})
     capture['slab_area_m2']=positive(payload.get('slab_area_m2'),'Slab area in m2',required=False)
     capture['floor_height_mm']=positive(payload.get('floor_height_mm'),'Floor-to-floor height')
@@ -272,9 +287,9 @@ def save_column(capture,payload):
     key=str(uuid.UUID(str(row.get('id'))));editing=payload.get('editing_id')
     existing=next((entry for entry in capture.get('columns',[]) if entry['id']==key),None)
     if bool(editing)!=bool(existing) or editing and editing!=key:raise ValueError('Use Edit for a saved column group.')
-    if existing is None and capture.get('network_role')=='foundation':raise ValueError('Retrieve the existing foundation groups through Column References; do not recapture a group.')
+    if existing is None and workspace_role(capture)=='foundation':raise ValueError('Retrieve the existing foundation groups through Column References; do not recapture a group.')
     if existing is None and len(capture.get('columns',[]))>=500:raise ValueError('Use up to 500 column groups.')
-    if existing and existing.get('source_group_id') and capture.get('network_role')=='foundation':
+    if existing and existing.get('source_group_id') and workspace_role(capture)=='foundation':
         # Reference assignment must never recapture or amend the original grouped measurements.
         row=dict(row,quantity=existing['quantity'],length_mm=existing.get('length_mm',''),width_mm=existing.get('width_mm',''),height_override_mm=existing.get('height_override_mm',''))
     quantity=integer(row.get('quantity'),'Column quantity',maximum=500,minimum=1)
@@ -287,7 +302,7 @@ def save_column(capture,payload):
     if not label or len(label)>80:raise ValueError('Enter a group reference of up to 80 characters.')
     if any(group['id']!=key and group['reference'].casefold()==label.casefold() for group in capture.get('columns',[])):raise ValueError('This column group reference already exists.')
     rename_column_references(capture,(existing or {}).get('positions',[]),positions)
-    required=not (existing and existing.get('source_group_id') and capture.get('network_role')=='foundation')
+    required=not (existing and existing.get('source_group_id') and workspace_role(capture)=='foundation')
     entry=deepcopy(existing or {});entry.update(id=key,reference=label,quantity=quantity,positions=positions,length_mm=positive(row.get('length_mm'),'Column length',required=required),width_mm=positive(row.get('width_mm'),'Column width',required=required))
     if existing:entry.setdefault('history',[]).append({key:deepcopy(existing.get(key)) for key in ('reference','quantity','positions','length_mm','width_mm','height_override_mm')})
     capture['columns']=[group for group in capture.get('columns',[]) if group['id']!=key]+[entry]
@@ -314,7 +329,7 @@ def save_beam(capture,payload):
         if connection in seen or connection in occupied:raise ValueError('This beam run or its reverse already exists.')
         seen.add(connection);clean.append(dict(a=a,b=b))
     alignment_type=row.get('alignment_type',existing.get('alignment_type') if existing else None) or ('transverse' if len(clean)>1 else 'longitudinal')
-    if capture.get('network_role')=='foundation':
+    if workspace_role(capture)=='foundation':
         if alignment_type not in ('longitudinal','transverse'):raise ValueError('Select a longitudinal or transverse alignment.')
         if alignment_type=='longitudinal' and len(clean)!=1:raise ValueError('A continuous longitudinal alignment uses its two end columns only.')
         paired=[ref for pair in clean for ref in (pair['a'],pair['b'])]
@@ -337,7 +352,7 @@ def save_beam(capture,payload):
     if len(common_lengths)>1:raise ValueError('Grouped transverse beams require one common centre-to-centre length. Enter separate runs for different lengths.')
     entry=deepcopy(existing or {})
     if existing:entry.setdefault('history',[]).append(deepcopy({k:v for k,v in existing.items() if k!='history'}))
-    required=capture.get('network_role')!='foundation'
+    required=workspace_role(capture)!='foundation'
     entry.update(id=key,a=clean[0]['a'],b=clean[0]['b'],pairs=clean)
     if required:entry.update(width_mm=positive(row.get('width_mm'),'Beam width'),depth_mm=positive(row.get('depth_mm'),'Beam depth'))
     else:entry['alignment_type']=alignment_type
@@ -375,9 +390,9 @@ def register_routes(bp):
         if not schema_ready(db.session):abort(409,description='Existing measurement storage is unavailable; no migration has been run.')
         try:
             lid=int(request.form.get('node_id') or 0);bid=int(request.form.get('block_id') or 0);cid=int(request.form.get('component_id') or 0);aid=int(request.form.get('activity_id') or 0)
-            owned=db.session.execute(text("""SELECT l.name FROM protrade_project_node l JOIN protrade_project_node b ON b.id=l.parent_id AND b.project_id=l.project_id AND b.user_id=l.user_id
+            owned=db.session.execute(text("""SELECT l.name AS level_name,c.name,c.component_category FROM protrade_project_node l JOIN protrade_project_node b ON b.id=l.parent_id AND b.project_id=l.project_id AND b.user_id=l.user_id
                 JOIN protrade_project_node c ON c.parent_id=l.id AND c.project_id=l.project_id AND c.user_id=l.user_id JOIN protrade_project_activity a ON a.component_id=c.id AND a.project_id=c.project_id AND a.user_id=c.user_id
-                WHERE l.id=:lid AND b.id=:bid AND c.id=:cid AND a.id=:aid AND l.project_id=:pid AND l.user_id=:uid AND l.node_type='level' AND b.node_type='block' AND c.node_type='component'"""),dict(lid=lid,bid=bid,cid=cid,aid=aid,pid=project_id,uid=uid)).scalar()
+                WHERE l.id=:lid AND b.id=:bid AND c.id=:cid AND a.id=:aid AND l.project_id=:pid AND l.user_id=:uid AND l.node_type='level' AND b.node_type='block' AND c.node_type='component'"""),dict(lid=lid,bid=bid,cid=cid,aid=aid,pid=project_id,uid=uid)).mappings().first()
             if not owned:abort(404)
             if len(request.form.get('capture_data','').encode())>300000:raise ValueError('Capture is too large.')
             payload=json.loads(request.form.get('capture_data','{}'))
@@ -386,16 +401,19 @@ def register_routes(bp):
             if old and (old['id']!=gid or old['revision']!=revision):abort(409,description='Layout measurements changed. Reload before saving.')
             if not old and (gid or revision):abort(409,description='Saved capture is unavailable. Reload before saving.')
             data=deepcopy(old['data']) if old else {};capture=normalise(deepcopy(data.get(KEY,{})));mode=payload.get('mode')
-            if mode=='columns':
-                source_seed=normalise(inheritance(db.session,project_id,uid,lid))
+            source_seed=normalise(inheritance(db.session,project_id,uid,lid)) if mode in ('columns','beam') or not old else None
+            effective_role=resolve_workspace_role(capture,owned,source_seed)
+            capture['_workspace_role']=effective_role
+            retrieve_columns=mode=='columns' or (mode=='beam' and effective_role=='foundation')
+            if retrieve_columns:
                 if source_seed['source_versions']!=payload.get('source_versions'):abort(409,description='Foundation groups changed. Reopen Column References before saving.')
-                if old and capture.get('network_role')!='foundation':raise ValueError('Automatic foundation-group capture is only available in Foundation layout.')
+                if old and workspace_role(capture)!='foundation':raise ValueError('Automatic foundation-group capture is only available in Foundation layout.')
                 if not old:
                     if not source_seed['columns']:raise ValueError('Save foundation footing groups in Measurement first.')
                     capture=deepcopy(source_seed);capture.update(network_role='foundation',use_foundation='yes',source_level_id=str(lid),source_snapshot=deepcopy(source_seed))
                 merge_foundation_columns(capture,source_seed)
                 capture['column_source_versions']=deepcopy(source_seed['source_versions'])
-            if not old and mode!='columns':
+            if not old and not retrieve_columns:
                 if mode!='common' or payload.get('use_foundation') not in ('yes','no'):raise ValueError('Choose whether to copy an existing layout first.')
                 if payload['use_foundation']=='yes':
                     options=source_options(db.session,project_id,uid,lid)
@@ -408,6 +426,7 @@ def register_routes(bp):
                 capture['use_foundation']=payload['use_foundation']
                 if payload.get('network_role') not in ('foundation','floor'):raise ValueError('Select Foundation layout or Floor measurements.')
                 capture['network_role']=payload['network_role']
+            capture['_workspace_role']=effective_role
             normalise(capture)
             if mode=='common':validate_layout(capture,payload)
             elif mode=='columns':
@@ -431,6 +450,7 @@ def register_routes(bp):
                 capture.setdefault('retired_'+name,[]).append(entry);capture[name]=[row for row in capture[name] if row['id']!=key]
             else:raise ValueError('Select a supported capture action.')
             refresh_linked_lengths(capture)
+            capture.pop('_workspace_role',None)
             data[KEY]=capture;params=dict(pid=project_id,uid=uid,lid=lid,data=json.dumps(data),sid=str(uuid.uuid4()))
             if old:
                 changed=db.session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:gid AND project_id=:pid AND user_id=:uid AND node_id=:lid AND revision=:revision'),dict(params,gid=gid,revision=revision))
@@ -439,4 +459,4 @@ def register_routes(bp):
             db.session.commit()
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
             db.session.rollback();abort(400,description=str(exc))
-        return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='activity_cost',component_id=cid,activity_id=aid,cost_workspace='superstructure',block_id=bid,measurement_node_id=lid))
+        return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='activity_cost',component_id=cid,activity_id=aid,cost_workspace='superstructure',block_id=bid,measurement_node_id=lid,layout_scope=effective_role))

@@ -2,7 +2,7 @@
 (()=>{
   const $=id=>document.getElementById(id),form=$('lgf-form');if(!form)return;
   const record=JSON.parse($('lgf-record').textContent),seed=JSON.parse($('lgf-seed').textContent),saved=record?.data.superstructure_capture;
-  const foundation=JSON.parse($('lgf-foundation').textContent),isFoundation=()=> (saved?.network_role||foundation.role)==='foundation';
+  const foundation=JSON.parse($('lgf-foundation').textContent),isFoundation=()=> foundation.role==='foundation';
   const clone=value=>JSON.parse(JSON.stringify(value)),fields=$('lgf-fields'),register=$('lgf-register'),error=$('lgf-error');
   let draft=null,mode='common',entry=null,editingId=null,useFoundation='',sourceLevel='',networkRole='floor',parentView='menu',busy=false,uncertain=false;
   const list=raw=>String(raw||'').split(/[\s,;]+/).filter(Boolean).map(ref=>ref.toUpperCase()),edge=(a,b)=>[a,b].sort().join('|');
@@ -25,12 +25,12 @@
   function table(host,headers,rows){const t=document.createElement('table'),head=document.createElement('thead'),tr=document.createElement('tr');headers.forEach(text=>{const th=document.createElement('th');th.textContent=text;tr.append(th);});head.append(tr);t.append(head);const body=document.createElement('tbody');rows.forEach(values=>{const row=document.createElement('tr');values.forEach(value=>{const cell=document.createElement('td');if(value instanceof Node)cell.append(value);else cell.textContent=value??'Measurement Required';row.append(cell);});body.append(row);});t.append(body);host.append(t);}
   function actions(group,kind){const host=document.createElement('span');host.append(button('Edit',()=>open(kind,group)),button('Remove',()=>submit({mode:'remove_'+kind,entry_id:group.id})));return host;}
   function drawRegister(){
-    register.replaceChildren();$('lgf-column').disabled=!saved&&!isFoundation();$('lgf-beam').textContent=isFoundation()?'Beam Alignment':'Add Beam Run';$('lgf-beam').disabled=!saved||!saved.columns.some(group=>group.positions?.length);
+    register.replaceChildren();$('lgf-column').disabled=!saved&&!isFoundation();$('lgf-beam').textContent=isFoundation()?'Beam Alignment':'Add Beam Run';$('lgf-beam').disabled=isFoundation()?Boolean(foundation.error)||!foundation.columns.some(group=>group.positions?.length):!saved||!saved.columns.some(group=>group.positions?.length);
     if(!saved){register.textContent='Choose a source layout or start fresh. Foundation alignments carry no costs.';return;}
-    if(saved.network_role!=='foundation')table(register,['Floor-to-floor (mm)','Slab thickness (mm)','To slab underside (mm)','Slab area (m2)'],[[saved.floor_height_mm,saved.slab_thickness_mm,underside(saved),saved.slab_area_m2||'Measurement Required']]);
+    if(!isFoundation())table(register,['Floor-to-floor (mm)','Slab thickness (mm)','To slab underside (mm)','Slab area (m2)'],[[saved.floor_height_mm,saved.slab_thickness_mm,underside(saved),saved.slab_area_m2||'Measurement Required']]);
     const points=document.createElement('p');points.className='text-sm';points.textContent='Footprint points: '+Object.keys(saved.points).join(', ');register.append(points);
     heading(register,'Footprint segments');table(register,['From','To','Length (mm)'],saved.segments.map(row=>[row.a,row.b,saved.distances[edge(row.a,row.b)]?.length_mm||'Measurement Required']));
-    heading(register,'Grouped Columns');table(register,['Reference','Qty','Length (mm)','Width (mm)','Height (mm)','Column references','Actions'],saved.columns.map(group=>[group.reference,group.quantity,group.length_mm||'Measurement Required',group.width_mm||'Measurement Required',saved.network_role==='foundation'?(group.foundation_column_height_mm||'\u2014'):underside(saved),group.positions?.join(', ')||'Unassigned (optional)',actions(group,'column')]));
+    heading(register,'Grouped Columns');table(register,['Reference','Qty','Length (mm)','Width (mm)','Height (mm)','Column references','Actions'],saved.columns.map(group=>[group.reference,group.quantity,group.length_mm||'Measurement Required',group.width_mm||'Measurement Required',isFoundation()?(group.foundation_column_height_mm||'\u2014'):underside(saved),group.positions?.join(', ')||'Unassigned (optional)',actions(group,'column')]));
     heading(register,isFoundation()?'Beam Alignments':'Structural beam runs');
     if(isFoundation())table(register,['Connections','Type','Centre-to-centre (mm)','Actions'],saved.beams.map(beam=>[pairs(beam).map(pair=>pair.a+'-'+pair.b).join(', '),beam.alignment_type||(pairs(beam).length>1?'transverse':'longitudinal'),pairs(beam).map(pair=>beamLength(saved,pair.a,pair.b)||'Measurement Required').join(', '),actions(beam,'beam')]));
     else table(register,['Connections','Centre-to-centre (mm)','Width (mm)','Depth (mm)','Actions'],saved.beams.map(beam=>[pairs(beam).map(pair=>pair.a+'-'+pair.b).join(', '),pairs(beam).map(pair=>beamLength(saved,pair.a,pair.b)||'Measurement Required').join(', '),beam.width_mm||'\u2014',beam.depth_mm||'\u2014',actions(beam,'beam')]));
@@ -42,20 +42,20 @@
     if(networkRole!=='foundation')grid.append(field('Floor-to-floor height (mm)',draft.floor_height_mm,value=>{draft.floor_height_mm=value;preview.control.value=underside(draft);},{required:true}).wrap,field('Suspended slab thickness (mm)',draft.slab_thickness_mm??'170',value=>{draft.slab_thickness_mm=value;preview.control.value=underside(draft);},{required:true}).wrap,preview.wrap,field('Supplied slab area (m2)',draft.slab_area_m2,value=>draft.slab_area_m2=value).wrap);grid.append(field('Footprint point references (comma separated)',Object.keys(draft.points).join(', '),value=>draft.point_input=value,{text:true,long:true}).wrap);host.append(grid);draft.point_input=Object.keys(draft.points).join(', ');
     heading(host,'Footprint segments');const rows=document.createElement('div');host.append(rows);
     function draw(){rows.replaceChildren();draft.segments.forEach((segment,index)=>{
-      const line=document.createElement('div');line.className='lgf-fields mt-2';
+      const line=document.createElement('div');line.className='lgf-segment-row mt-2';
       line.append(field('From',segment.a,value=>{segment.a=value.toUpperCase();segment.edit_length='';},{text:true,required:true}).wrap,field('To',segment.b,value=>{segment.b=value.toUpperCase();segment.edit_length='';},{text:true,required:true}).wrap);
       const length=field('Horizontal length (mm)',segment.edit_length??draft.distances[edge(segment.a,segment.b)]?.length_mm??'',value=>segment.edit_length=value);line.append(length.wrap);
       line.querySelectorAll('input[type=text]').forEach(control=>control.addEventListener('change',()=>{length.control.value=draft.distances[edge(segment.a,segment.b)]?.length_mm??'';segment.edit_length=length.control.value;}));
-      line.append(button('Remove segment',()=>{draft.segments.splice(index,1);draw();}));rows.append(line);
+      const remove=button('Remove Segment',()=>{draft.segments.splice(index,1);document.dispatchEvent(new Event('boq-capture-dirty'));draw();});remove.className='lgf-remove-segment';line.append(remove);rows.append(line);
     });}
-    draw();host.append(button('Add segment',()=>{draft.segments.push({id:crypto.randomUUID(),a:'',b:'',edit_length:''});draw();}));
+    draw();const add=button('Add Segment',()=>{draft.segments.push({id:crypto.randomUUID(),a:'',b:'',edit_length:''});document.dispatchEvent(new Event('boq-capture-dirty'));draw();});add.className='lgf-add-segment';host.append(add);
   }
   function drawCommon(){
     fields.replaceChildren();heading(fields,'Footprint and vertical measurements');
     const details=document.createElement('div');fields.append(details);
     if(!saved){
       function redraw(){details.replaceChildren();if(useFoundation&&(useFoundation==='no'||sourceLevel))commonFields(details);}
-      fields.prepend(select('Network use',networkRole,[['foundation','Foundation layout (alignments only)'],['floor','Floor measurements']],value=>{networkRole=value;redraw();}).wrap);
+      fields.prepend(select('Network use',networkRole,[['foundation','Foundation layout (alignments only)'],['floor','Floor measurements']],value=>{networkRole=value;form.elements.layout_scope.value=value;redraw();}).wrap);
       const source=select('Copy from Level',sourceLevel,seed.map(option=>[option.id,option.name]),value=>{
         sourceLevel=value;const option=seed.find(option=>option.id===value);draft=option?clone(option.seed):draft;redraw();
       });source.control.required=useFoundation==='yes';
@@ -100,12 +100,28 @@
     draft.column_entries=clone(foundation.columns);
     if(!draft.column_entries.length){const message=document.createElement('p');message.textContent='No foundation footing groups are available. Save them in Measurement first.';fields.append(message);$('lgf-save').disabled=true;return;}
     const note=document.createElement('p');note.className='text-sm';note.textContent='Existing groups, quantities and column dimensions are retrieved automatically. Save their references without recapturing the groups.';fields.append(note);
-    table(fields,['Group Reference','Quantity','Column Length (mm)','Column Width (mm)','Column References','Column Height (mm)'],draft.column_entries.map(group=>{
-      const input=field('References for '+group.reference,(group.positions||[]).join(', '),value=>group.positions=list(value),{text:true,long:true,required:true});
-      return [group.reference,group.quantity,group.length_mm||'Measurement Required',group.width_mm||'Measurement Required',input.wrap,group.foundation_column_height_mm||'Measurement Required'];
-    }));
+    const detail=document.createElement('div');fields.append(detail);
+    let selected=draft.column_entries.find(group=>group.id===editingId)||draft.column_entries[0];
+    function drawSelected(){
+      detail.replaceChildren();const grid=document.createElement('div');grid.className='lgf-fields';
+      grid.append(
+        field('Group Reference',selected.reference,null,{readonly:true,text:true}).wrap,
+        field('Quantity',selected.quantity,null,{readonly:true,text:true}).wrap,
+        field('Column Length (mm)',selected.length_mm||'Measurement Required',null,{readonly:true,text:true}).wrap,
+        field('Column Width (mm)',selected.width_mm||'Measurement Required',null,{readonly:true,text:true}).wrap,
+        field('Column References',(selected.positions||[]).join(', '),value=>selected.positions=list(value),{text:true,long:true,required:true}).wrap,
+        field('Column Height (mm)',selected.foundation_column_height_mm||'Measurement Required',null,{readonly:true,text:true}).wrap
+      );detail.append(grid);
+    }
+    if(draft.column_entries.length>1){
+      const choice=select('Foundation Footing Group',selected.id,draft.column_entries.map(group=>[group.id,group.reference+' ('+group.quantity+' columns)']),value=>{
+        const match=draft.column_entries.find(group=>group.id===value);if(match){selected=match;drawSelected();}
+      });choice.control.remove(0);fields.insertBefore(choice.wrap,detail);
+    }
+    drawSelected();
   }
   function drawAlignment(){
+    draft.columns=clone(foundation.columns);draft.structural_points=clone(foundation.structural_points);if(!saved)draft.distances=clone(foundation.distances);
     heading(fields,'Beam Alignment');
     entry.alignment_type=entry.alignment_type||(entry.a&&pairs(entry).length>1?'transverse':'longitudinal');
     entry.alignment_pairs=entry.a?clone(pairs(entry)):[];
@@ -168,6 +184,7 @@
   }
 
   function showMenu(){
+    form.elements.layout_scope.value=foundation.role;
     form.hidden=true;register.hidden=true;$('lgf-menu').hidden=false;
     window.AITBOQWorkspaceHeader?.set('Footprint');
   }
@@ -184,7 +201,7 @@
     if(busy)return;if(uncertain){window.location.reload();return;}
     parentView=register.hidden?'menu':'register';
     mode=kind==='column'&&isFoundation()?'columns':kind;editingId=group?.id||null;draft=clone(saved||{points:{},segments:[],distances:{},columns:[],beams:[]});entry=group?clone(group):{id:crypto.randomUUID(),reference:'',quantity:1,length_mm:draft.columns.at(-1)?.length_mm??'',width_mm:draft.columns.at(-1)?.width_mm??'',positions:[]};
-    useFoundation=saved?.use_foundation||'';networkRole=saved?.network_role||foundation.role||'floor';sourceLevel='';fields.replaceChildren();error.hidden=true;$('lgf-save').disabled=false;
+    useFoundation=saved?.use_foundation||'';networkRole=foundation.role||saved?.network_role||'floor';form.elements.layout_scope.value=networkRole;sourceLevel='';fields.replaceChildren();error.hidden=true;$('lgf-save').disabled=false;
     if(kind==='common')drawCommon();else if(kind==='column'){if(isFoundation())drawFoundationColumns();else drawColumn();}else if(isFoundation())drawAlignment();else drawBeam();window.AITBOQWorkspaceHeader?.set(({common:'Footprint & Heights',column:'Column References',beam:isFoundation()?'Beam Alignment':'Add Beam Run'})[kind],backFromCapture);$('lgf-menu').hidden=true;register.hidden=true;form.hidden=false;fields.querySelector('input,select')?.focus();
   }
   function close(){if(busy)return;if(uncertain){window.location.reload();return;}showMenu();document.dispatchEvent(new Event('boq-capture-clean'));}
@@ -207,7 +224,7 @@
       if(mode==='beam'&&isFoundation()&&entry.pendingAlignment?.()){error.textContent='Add or update the selected pair before saving this alignment group.';error.hidden=false;return;}
       if(mode==='column')entry.positions=list(entry.positions_input);
       const connections=mode==='beam'&&isFoundation()?entry.alignment_pairs:mode==='beam'?String(entry.pairs_input||'').split(/[,;]+/).map(text=>{const parts=text.trim().toUpperCase().split(/\s*[-\u2013\u2014]\s*/);return {a:parts.length===2?parts[0]:'',b:parts[1]};}):undefined;
-      payload={mode,editing_id:editingId,entry:{...entry,positions:mode==='column'?entry.positions:undefined,pairs:connections}};
+      payload={mode,source_versions:mode==='beam'&&isFoundation()?foundation.source_versions:undefined,editing_id:editingId,entry:{...entry,positions:mode==='column'?entry.positions:undefined,pairs:connections}};
     }
     submit(payload);
   });

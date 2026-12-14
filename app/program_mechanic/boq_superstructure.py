@@ -228,6 +228,56 @@ def footprint_sequence(capture,source=None):
     return result
 
 
+def save_additional_connections(capture,submitted,previous,perimeter,alignment_id,assignments):
+    if not isinstance(submitted,list) or len(submitted)>500:raise ValueError('Use up to 500 additional column connections.')
+    columns={ref for group in capture.get('columns',[]) for ref in group.get('positions',[])}
+    known={row['id']:row for row in previous.get('additional_connections',[])}
+    segments={row['id']:row for row in capture.get('segments',[])}
+    occupied={edge(pair['a'],pair['b']) for pair in perimeter}
+    legacy={edge(pair['a'],pair['b']) for beam in capture.get('beams',[]) for pair in beam['pairs']}
+    accounted={ref for beam in capture.get('beams',[]) for pair in beam['pairs'] for ref in (pair['a'],pair['b'])}
+    accounted.update(ref for ref in assignments.values() if ref)
+    result=[];ids=set();from_columns=set()
+    for row in submitted:
+        if not isinstance(row,dict):raise ValueError('Invalid additional connection.')
+        key=str(uuid.UUID(str(row.get('id'))))
+        if key in ids:raise ValueError('Use each additional connection once.')
+        ids.add(key);a=point(row.get('a'));b=point(row.get('b'));pair=edge(a,b);old=known.get(key)
+        if a not in columns or b not in columns:raise ValueError('Select registered From and To columns.')
+        if a in from_columns or (a in accounted and (not old or old['a']!=a)):
+            raise ValueError('From Column must be a remaining unassigned column. Use accounted columns as To Column.')
+        if pair in occupied or (pair in legacy and (not old or edge(old['a'],old['b'])!=pair)):
+            raise ValueError('This column connection or its reverse already exists.')
+        occupied.add(pair);from_columns.add(a);accounted.update((a,b))
+        sid=str(row.get('reference_segment_id') or '')
+        if sid:
+            segment=segments.get(sid)
+            if not segment:raise ValueError('The reference segment is no longer available. Select another segment or capture a manual length.')
+            inherited=positive(capture.get('distances',{}).get(edge(segment['a'],segment['b']),{}).get('length_mm'),'Reference segment length')
+            manual='';label=segment['a']+'-'+segment['b']
+        else:inherited='';manual=positive(row.get('manual_length_mm'),'Manual connection length');label=''
+        item=deepcopy(old or {})
+        same=old and (old['a'],old['b'],old.get('reference_segment_id',''),old.get('manual_length_mm',''))==(a,b,sid,manual)
+        actual=old.get('actual_length_mm','') if same else ''
+        item.update(id=key,a=a,b=b,reference_segment_id=sid,reference_segment=label,inherited_length_mm=inherited,
+            manual_length_mm=manual,actual_length_mm=actual,length_mm=actual or inherited or manual)
+        item.pop('reference_unavailable',None)
+        if old and {k:v for k,v in item.items() if k!='history'}!={k:v for k,v in old.items() if k!='history'}:
+            item.setdefault('history',[]).append(deepcopy({k:v for k,v in old.items() if k!='history'}))
+        prior=capture.setdefault('structural_distances',{}).setdefault(pair,{})
+        if prior.get('length_mm')!=item['length_mm']:
+            prior.setdefault('history',[]).append(deepcopy({k:v for k,v in prior.items() if k!='history'}))
+        prior.update(length_mm=item['length_mm'],inherited_length_mm=inherited,actual_length_mm=actual,
+            manual_length_mm=manual,reference_segment_id=sid,additional_connection_id=key,footprint_alignment_id=alignment_id)
+        result.append(item)
+    return result
+
+
+def footprint_columns(capture):
+    alignment=capture.get('footprint_alignment',{})
+    return set(alignment.get('assignments',{}).values())|{ref for row in alignment.get('additional_connections',[]) for ref in (row['a'],row['b'])}
+
+
 def save_footprint_alignment(capture,payload,source=None):
     if workspace_role(capture)!='foundation':raise ValueError('Use Foundation layout for footprint alignment.')
     rows=footprint_sequence(capture,source)
@@ -269,7 +319,9 @@ def save_footprint_alignment(capture,payload,source=None):
         prior.update(length_mm=measured,actual_length_mm=actual,inherited_length_mm=row['length_mm'],
             footprint_alignment_id=alignment_id,source_segment_id=row['segment_id'])
         connections.append(dict(a=a,b=b,segment_key=row['segment_key']))
-    result=dict(id=alignment_id,point_sequence=[row['point'] for row in rows],assignments=assigned,spans=spans,connections=connections)
+    additional=save_additional_connections(capture,payload.get('additional_connections',previous.get('additional_connections',[])),previous,connections,alignment_id,assigned)
+    connections.extend(dict(a=row['a'],b=row['b'],additional_connection_id=row['id']) for row in additional)
+    result=dict(id=alignment_id,point_sequence=[row['point'] for row in rows],assignments=assigned,spans=spans,connections=connections,additional_connections=additional)
     result['history']=deepcopy(previous.get('history',[]))
     if previous:result['history'].append(deepcopy({key:value for key,value in previous.items() if key!='history'}))
     capture['footprint_alignment']=result
@@ -294,7 +346,7 @@ def context(session,state,uid,lid,component=None):
         try:boundary=footprint_sequence(preview,local)
         except ValueError as exc:boundary_error=str(exc)
     return dict(superstructure_ready=ready,superstructure_record=record,superstructure_seed=options,superstructure_level=node,
-        superstructure_foundation=dict(role=role,columns=preview.get('columns',[]) if preview else [],source_versions=local['source_versions'] if local else [],error=column_error,distances=preview.get('distances',{}) if preview else {},structural_points=preview.get('structural_points',{}) if preview else {},boundary=boundary,boundary_error=boundary_error))
+        superstructure_foundation=dict(role=role,columns=preview.get('columns',[]) if preview else [],source_versions=local['source_versions'] if local else [],error=column_error,distances=preview.get('distances',{}) if preview else {},structural_points=preview.get('structural_points',{}) if preview else {},boundary=boundary,boundary_error=boundary_error,reference_segments=[dict(id=row['id'],reference=row['a']+'-'+row['b'],length_mm=preview.get('distances',{}).get(edge(row['a'],row['b']),{}).get('length_mm','')) for row in preview.get('segments',[])] if preview else []))
 
 
 def positive(raw,label,required=True):
@@ -357,7 +409,7 @@ def rename_column_references(capture,old,new):
     """References are editable labels; move their beam/measurement associations atomically."""
     mapping=dict(zip(old,new))
     removed=set(old[len(new):])
-    if removed&set(capture.get('footprint_alignment',{}).get('assignments',{}).values()):
+    if removed&footprint_columns(capture):
         raise ValueError('Unassign footprint columns before reducing their quantity.')
     if any(ref in removed for beam in capture.get('beams',[]) for pair in beam['pairs'] for ref in (pair['a'],pair['b'])):
         raise ValueError('A beam uses a column being removed. Amend that beam before reducing the quantity.')
@@ -386,7 +438,7 @@ def rename_column_references(capture,old,new):
         alignment['assignments']={ref:mapping.get(column,column) for ref,column in alignment['assignments'].items()}
         for span in alignment.get('spans',[]):
             for key in ('column_a','column_b'):span[key]=mapping.get(span.get(key),span.get(key))
-        for pair in alignment.get('connections',[]):
+        for pair in alignment.get('additional_connections',[])+alignment.get('connections',[]):
             pair['a']=mapping.get(pair['a'],pair['a']);pair['b']=mapping.get(pair['b'],pair['b'])
     for beam in capture.get('beams',[]):
         if not any(ref in mapping and mapping[ref]!=ref for pair in beam['pairs'] for ref in (pair['a'],pair['b'])):continue
@@ -458,14 +510,15 @@ def save_beam(capture,payload):
         a=links.get(pair['a'],{}).get('footprint_point');b=links.get(pair['b'],{}).get('footprint_point')
         known=capture.get('distances',{}).get(edge(a,b),{}).get('length_mm') if a and b and a!=b else None
         offset=prior.get('actual_length_mm')
-        measured=length or offset or known or prior.get('length_mm')
+        referenced=prior.get('additional_connection_id')
+        measured=length or offset or (prior.get('length_mm') if referenced else None) or known or prior.get('length_mm')
         measured=positive(measured,'Beam centre-to-centre length')
         common_lengths.add(Decimal(measured))
-        if length and known and not offset and Decimal(length)!=Decimal(known):
+        if length and known and not offset and not referenced and Decimal(length)!=Decimal(known):
             raise ValueError('Amend the linked footprint length first, or unlink the column point.')
         if prior.get('length_mm')!=measured:prior.setdefault('history',[]).append(dict(length_mm=prior.get('length_mm','')))
         prior['length_mm']=measured
-        if offset:
+        if offset or (referenced and length):
             prior['actual_length_mm']=measured
             alignment=capture.get('footprint_alignment',{})
             if alignment.get('id')==prior.get('footprint_alignment_id'):
@@ -473,6 +526,10 @@ def save_beam(capture,payload):
                 if changed:
                     alignment.setdefault('history',[]).append(deepcopy({key:value for key,value in alignment.items() if key!='history'}))
                     for span in changed:span['actual_length_mm']=measured
+                for connection_row in alignment.get('additional_connections',[]):
+                    if connection_row['id']==referenced and connection_row.get('actual_length_mm')!=measured:
+                        alignment.setdefault('history',[]).append(deepcopy({key:value for key,value in alignment.items() if key!='history'}))
+                        connection_row.update(actual_length_mm=measured,length_mm=measured)
         prior.pop('conflict',None)
     if len(common_lengths)>1:raise ValueError('Grouped transverse beams require one common centre-to-centre length. Enter separate runs for different lengths.')
     entry=deepcopy(existing or {})
@@ -504,6 +561,24 @@ def refresh_linked_lengths(capture):
                 prior.setdefault('history',[]).append(deepcopy({key:value for key,value in prior.items() if key!='history'}))
                 prior['length_mm']=measured
             prior.update(inherited_length_mm=length,actual_length_mm=actual)
+        for row in alignment.get('additional_connections',[]):
+            sid=row.get('reference_segment_id')
+            segment=next((item for item in capture.get('segments',[]) if item['id']==sid),None) if sid else None
+            inherited=capture.get('distances',{}).get(edge(segment['a'],segment['b']),{}).get('length_mm','') if segment else ''
+            if sid and not inherited:
+                if not row.get('reference_unavailable'):changed=True;row['reference_unavailable']=True
+                continue
+            old=deepcopy(row);row.pop('reference_unavailable',None)
+            row['inherited_length_mm']=inherited
+            if segment:row['reference_segment']=segment['a']+'-'+segment['b']
+            row['length_mm']=row.get('actual_length_mm') or inherited or row.get('manual_length_mm','')
+            if old!=row:
+                changed=True;row.setdefault('history',[]).append({key:value for key,value in old.items() if key!='history'})
+            prior=capture.setdefault('structural_distances',{}).setdefault(edge(row['a'],row['b']),{})
+            if prior.get('length_mm')!=row['length_mm']:
+                prior.setdefault('history',[]).append(deepcopy({key:value for key,value in prior.items() if key!='history'}))
+            prior.update(length_mm=row['length_mm'],inherited_length_mm=inherited,actual_length_mm=row.get('actual_length_mm',''),
+                reference_segment_id=sid,additional_connection_id=row['id'],footprint_alignment_id=alignment['id'])
         if changed:alignment.setdefault('history',[]).append(snapshot)
     for beam in capture.get('beams',[]):
         lengths=set()
@@ -512,7 +587,7 @@ def refresh_linked_lengths(capture):
             b=links.get(pair['b'],{}).get('footprint_point')
             known=capture.get('distances',{}).get(edge(a,b),{}) if a and b and a!=b else {}
             prior=capture.setdefault('structural_distances',{}).setdefault(edge(pair['a'],pair['b']),{})
-            if known.get('length_mm') and not prior.get('actual_length_mm'):
+            if known.get('length_mm') and not prior.get('actual_length_mm') and not prior.get('additional_connection_id'):
                 measured=known['length_mm']
                 if prior.get('length_mm')!=measured:
                     prior.setdefault('history',[]).append(dict(length_mm=prior.get('length_mm','')))
@@ -595,7 +670,7 @@ def register_routes(bp):
             elif mode in ('remove_column','remove_beam'):
                 name='columns' if mode=='remove_column' else 'beams';key=payload.get('entry_id');entry=next((row for row in capture.get(name,[]) if row['id']==key),None)
                 if not entry:raise ValueError('Select a saved entry.')
-                if name=='columns' and set(entry.get('positions',[]))&set(capture.get('footprint_alignment',{}).get('assignments',{}).values()):
+                if name=='columns' and set(entry.get('positions',[]))&footprint_columns(capture):
                     raise ValueError('Unassign these footprint columns before removing the group.')
                 if name=='columns' and any(pair['a'] in entry.get('positions',[]) or pair['b'] in entry.get('positions',[]) for beam in capture.get('beams',[]) for pair in beam['pairs']):raise ValueError('Remove or amend connected beams before removing this column group.')
                 if name=='columns':

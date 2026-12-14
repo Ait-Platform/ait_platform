@@ -8,7 +8,7 @@
   const list=raw=>String(raw||'').split(/[\s,;]+/).filter(Boolean).map(ref=>ref.toUpperCase()),edge=(a,b)=>[a,b].sort().join('|');
   function pairs(beam){return beam.pairs||[{a:beam.a,b:beam.b}];}
   function beamLength(data,a,b){
-    const actual=data.structural_distances?.[edge(a,b)]?.actual_length_mm;if(actual)return actual;
+    const distance=data.structural_distances?.[edge(a,b)],actual=distance?.actual_length_mm;if(actual)return actual;if(distance?.additional_connection_id)return distance.length_mm||'';
     const links=data.structural_points||{},x=links[a]?.footprint_point,y=links[b]?.footprint_point;
     if(x&&y&&x!==y&&data.distances[edge(x,y)]?.length_mm)return data.distances[edge(x,y)].length_mm;
     return data.structural_distances?.[edge(a,b)]?.length_mm||'';
@@ -36,6 +36,7 @@
       heading(register,'Footprint and Structural Alignment');
       const map=saved.footprint_alignment;
       table(register,['Footprint Point','Column Reference','Segment','Inherited Length (mm)','Actual Structural Length (mm)'],map.spans.map((row,index)=>[row.point+(index===0?' (Start)':''),map.assignments[row.point]||'No column',row.point+'-'+row.next_point,row.length_mm||'Measurement Required',row.actual_length_mm||'Inherited']));
+      if(map.additional_connections?.length)table(register,['From Column','To Column','Reference Segment','Inherited Length (mm)'],map.additional_connections.map(row=>[row.a,row.b,row.reference_segment||'Manual',row.inherited_length_mm||row.manual_length_mm]));
       const controls=document.createElement('p');controls.append(button('Edit',()=>open('beam')),button('Remove',()=>submit({mode:'remove_footprint_alignment'})));register.append(controls);
     }
     heading(register,isFoundation()?'Beam Alignments':'Structural beam runs');
@@ -140,7 +141,11 @@
     }
     const positions=[...new Set(foundation.columns.flatMap(group=>group.positions||[]))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
     const prior=saved?.footprint_alignment||{};
-    draft.footprint_assignments={};draft.actual_lengths={};
+    draft.footprint_assignments={};draft.actual_lengths={};draft.additional_connections=clone(prior.additional_connections||[]);
+    const referenceSegments=foundation.reference_segments||[];
+    let connectionFrom='',connectionTo='',connectionReference='',connectionManual='',editingConnection=null,editingIndex=-1;
+    const legacyPairs=new Set((saved?.beams||[]).flatMap(beam=>pairs(beam).map(pair=>edge(pair.a,pair.b))));
+    const legacyColumns=new Set((saved?.beams||[]).flatMap(beam=>pairs(beam).flatMap(pair=>[pair.a,pair.b])));
     for(const row of boundary){
       const candidates=Object.entries(foundation.structural_points||{}).filter(([ref,metadata])=>positions.includes(ref)&&metadata.footprint_point===row.point).map(([ref])=>ref);
       draft.footprint_assignments[row.point]=prior.assignments?.[row.point]??(candidates.length===1?candidates[0]:'');
@@ -148,7 +153,59 @@
     }
     const note=document.createElement('p');note.className='text-sm';note.textContent='A footprint point may have no column. Inherited lengths remain read-only. Enter an actual structural length separately only where column centres are offset.';fields.append(note);
     const editedLengths=new Set();
-    const rows=document.createElement('div'),actuals=document.createElement('div'),available=document.createElement('p');actuals.className='lgf-fields mt-3';available.className='text-sm';fields.append(rows,actuals,available);
+    const rows=document.createElement('div'),additional=document.createElement('div'),actuals=document.createElement('div'),available=document.createElement('p');actuals.className='lgf-fields mt-3';available.className='text-sm';
+    fields.append(rows);heading(fields,'Additional Column Connections');fields.append(additional,actuals,available);
+    function accounted(){
+      return new Set([...Object.values(draft.footprint_assignments).filter(Boolean),...legacyColumns,...draft.additional_connections.flatMap(row=>[row.a,row.b])]);
+    }
+    function perimeterPairs(){
+      return new Set(boundary.flatMap(row=>{const a=draft.footprint_assignments[row.point],b=draft.footprint_assignments[row.next_point];return a&&b?[edge(a,b)]:[];}));
+    }
+    function clearConnection(){connectionFrom='';connectionTo='';connectionReference='';connectionManual='';editingConnection=null;editingIndex=-1;}
+    function drawConnections(){
+      additional.replaceChildren();
+      const used=accounted(),ownPair=editingConnection?edge(editingConnection.a,editingConnection.b):null,occupied=new Set([...legacyPairs].filter(pair=>pair!==ownPair).concat([...perimeterPairs(),...draft.additional_connections.map(row=>edge(row.a,row.b))]));
+      const fromChoices=positions.filter(ref=>!used.has(ref)||ref===editingConnection?.a);
+      if(!fromChoices.includes(connectionFrom))connectionFrom='';
+      const toChoices=positions.filter(ref=>ref!==connectionFrom&&(!connectionFrom||!occupied.has(edge(connectionFrom,ref))));
+      if(!toChoices.includes(connectionTo))connectionTo='';
+      const from=select('From Column',connectionFrom,fromChoices.map(ref=>[ref,ref]),value=>{connectionFrom=value;connectionTo='';drawConnections();});
+      const to=select('To Column',connectionTo,toChoices.map(ref=>[ref,ref]),value=>{connectionTo=value;drawConnections();});
+      from.control.required=false;to.control.required=false;to.control.disabled=!connectionFrom;
+      const reference=select('Reference Segment',connectionReference,referenceSegments.map(row=>[row.id,row.reference]),value=>{connectionReference=value;connectionManual='';drawConnections();});
+      reference.control.required=false;reference.control.options[0].text='Manual / No reference segment';
+      const selected=referenceSegments.find(row=>row.id===connectionReference);
+      if(connectionReference&&!selected){reference.control.append(new Option('Saved reference unavailable',connectionReference));reference.control.value=connectionReference;}
+      const inherited=selected?.length_mm||'';
+      const measured=connectionReference?inherited:connectionManual;
+      let add;
+      const length=field('Inherited Length (mm)',measured,value=>{connectionManual=value;const amount=decimal(value);if(add)add.disabled=!connectionFrom||!connectionTo||!amount||amount.n<=0n;},{readonly:Boolean(connectionReference)});
+      length.control.placeholder=connectionReference?'No saved length; select Manual':'Enter manual length';
+      add=button(editingConnection?'Update':'Add',()=>{
+        const amount=decimal(connectionReference?inherited:connectionManual);
+        if(!connectionFrom||!connectionTo||!amount||amount.n<=0n)return;
+        const row={...(editingConnection||{}),id:editingConnection?.id||crypto.randomUUID(),a:connectionFrom,b:connectionTo,
+          reference_segment_id:connectionReference,reference_segment:selected?.reference||'',inherited_length_mm:inherited,
+          manual_length_mm:connectionReference?'':connectionManual};
+        if(editingConnection)draft.additional_connections.splice(editingIndex,0,row);else draft.additional_connections.push(row);
+        clearConnection();document.dispatchEvent(new Event('boq-capture-dirty'));draw();
+      });
+      const amount=decimal(measured);add.disabled=!connectionFrom||!connectionTo||!amount||amount.n<=0n;
+      table(additional,['From Column','To Column','Reference Segment','Inherited Length (mm)',editingConnection?'Update':'Add'],[[from.wrap,to.wrap,reference.wrap,length.wrap,add]]);
+      if(editingConnection)additional.append(button('Cancel Edit',()=>{draft.additional_connections.splice(editingIndex,0,editingConnection);clearConnection();draw();}));
+      else if(connectionFrom||connectionTo||connectionReference||connectionManual)additional.append(button('Clear',()=>{clearConnection();draw();}));
+      if(draft.additional_connections.length)table(additional,['From Column','To Column','Reference Segment','Inherited Length (mm)','Actions'],draft.additional_connections.map((row,index)=>{
+        const actions=document.createElement('span');
+        actions.append(button('Edit',()=>{
+          if(editingConnection)draft.additional_connections.splice(editingIndex,0,editingConnection);
+          editingConnection=row;editingIndex=draft.additional_connections.findIndex(item=>item.id===row.id);draft.additional_connections.splice(editingIndex,1);
+          connectionFrom=row.a;connectionTo=row.b;connectionReference=row.reference_segment_id||'';connectionManual=row.manual_length_mm||'';
+          draw();
+        }),button('Remove',()=>{draft.additional_connections.splice(index,1);if(editingConnection&&index<editingIndex)editingIndex--;document.dispatchEvent(new Event('boq-capture-dirty'));draw();}));
+        actions.querySelector('button').disabled=Boolean(editingConnection);
+        return [row.a,row.b,row.reference_segment||'Manual',row.inherited_length_mm||row.manual_length_mm,actions];
+      }));
+    }
     function draw(){
       rows.replaceChildren();actuals.replaceChildren();
       const chosen=Object.values(draft.footprint_assignments).filter(Boolean);
@@ -169,8 +226,9 @@
       const start=boundary[0].point;
       values.push([start+' (Close to Start)',draft.footprint_assignments[start]||'No column','Closed','\u2014']);
       table(rows,['Footprint Point','Column Reference','Segment','Inherited Length (mm)'],values);
-      available.textContent='Unassigned columns available for subsequent alignment: '+(positions.filter(ref=>!chosen.includes(ref)).join(', ')||'None');
+      drawConnections();const used=accounted();available.textContent='Remaining unassigned columns: '+(positions.filter(ref=>!used.has(ref)).join(', ')||'None');
     }
+    draft.pending_additional=()=>Boolean(connectionFrom||connectionTo||connectionReference||connectionManual||editingConnection);
     draw();
   }
   function drawAlignment(){
@@ -266,7 +324,10 @@
   form.addEventListener('submit',event=>{
     event.preventDefault();let payload;
     if(mode==='common')payload={mode,use_foundation:useFoundation,source_level_id:sourceLevel,source_versions:seed.find(option=>option.id===sourceLevel)?.seed.source_versions,network_role:networkRole,points:list(draft.point_input),segments:draft.segments.map(segment=>({...segment,length_mm:segment.edit_length??draft.distances[edge(segment.a,segment.b)]?.length_mm??''})),floor_height_mm:draft.floor_height_mm,slab_thickness_mm:draft.slab_thickness_mm,slab_area_m2:draft.slab_area_m2};
-    else if(mode==='footprint_alignment')payload={mode,source_versions:foundation.source_versions,point_sequence:foundation.boundary.map(row=>row.point),assignments:draft.footprint_assignments,actual_lengths:draft.actual_lengths};
+    else if(mode==='footprint_alignment'){
+      if(draft.pending_additional?.()){error.textContent='Add or update the pending connection, or cancel its edit, before saving.';error.hidden=false;return;}
+      payload={mode,source_versions:foundation.source_versions,point_sequence:foundation.boundary.map(row=>row.point),assignments:draft.footprint_assignments,actual_lengths:draft.actual_lengths,additional_connections:draft.additional_connections.map(row=>({id:row.id,a:row.a,b:row.b,reference_segment_id:row.reference_segment_id,manual_length_mm:row.manual_length_mm}))};
+    }
     else if(mode==='columns')payload={mode,source_versions:foundation.source_versions,entries:(draft.column_entries||[]).map(group=>({id:group.id,positions:group.positions}))};
     else {
       if(mode==='beam'&&isFoundation()&&!entry.alignment_pairs.length){error.textContent='Add at least one column pair to this alignment group.';error.hidden=false;return;}

@@ -7330,3 +7330,54 @@ Output are unchanged. Do not hard-code or repost the user-reported R139,136.10.
 Verification is manual source/diff review only: no automated tests, compilation,
 migrations, live browser/database verification or production data operations ran.
 All other HOLDs remain unchanged.
+
+
+## Complete inline structural alignment (14 December 2026)
+
+Start from fa3c16e4. Retain the existing perimeter capture, Start/closing row,
+saved sequence, optional assignments, read-only inherited lengths and separate
+perimeter centre-offset measurements. Directly below its perimeter table add
+Additional Column Connections:
+From Column | To Column | Reference Segment | Inherited Length (mm) | Add.
+
+From Column contains remaining unassigned columns. Account for perimeter
+assignments, earlier independent alignment groups and both endpoints of staged
+additional connections. To Column continues to offer all registered references,
+including perimeter/previously accounted columns, subject only to self/duplicate/
+reversed-connection restrictions. A column accounted as a target also leaves the
+From list but remains a valid target. Remove restores its availability when no
+other assignment/connection still accounts for it. Edit temporarily releases the
+row, retains its stable identity and supports Update or Cancel Edit; do not lose
+another pending edit or silently discard unfinished connection inputs on Save.
+
+Each connection explicitly selects its own saved reference segment, retrieving
+that segment's length into the read-only inherited-length cell. Manual / No
+reference segment enables positive manual length capture in that cell. Do not
+copy a length into another row, assume equality or infer a reference from column
+labels. The supplied C3/C8 etc. examples are illustrative, not application defaults.
+Persist each connection's permanent ID, endpoints, reference segment ID/label,
+inherited/manual length and history inside footprint_alignment.additional_connections.
+Keep perimeter spans and all older beam/alignment records unchanged.
+
+Validate submitted endpoints, remaining From availability, unique IDs and undirected
+connection uniqueness on the server, including perimeter/legacy connections.
+Recognise unchanged existing From assignments when later rows use them as targets.
+Always obtain an inherited length from the owned current segment, ignoring a
+client-supplied inherited amount. Reject unavailable reference segments with a
+manual-capture correction path. Use the existing source-version, project lock,
+ownership, CSRF and optimistic-revision safeguards, saving perimeter and additional
+connections atomically only on explicit Save.
+
+Structural reuse prioritises a connection's selected reference/manual measurement
+over an unrelated direct footprint distance between its endpoints. Local source
+length edits refresh that reference measurement with history; missing sources are
+flagged rather than guessed. Preserve copied actual superstructure amendments as
+separate actual lengths. Reference renames/removal guards, Register and snapshot
+inheritance include these connections. Retain the existing independent alignment
+editor for prior records and keep one menu, one active workspace throughout.
+
+No original foundation measurement, financial calculation/posting, BOQ total or
+Output path is rewritten. No hard-coded example values or equal-length assumptions.
+Manual source/diff review only: no migrations, automated tests, compilation checks,
+live browser/database verification or production data operations were run.
+All other HOLDs remain unchanged.

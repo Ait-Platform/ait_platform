@@ -122,6 +122,9 @@ def source_options(session,pid,uid,lid):
         WHERE target.id=:lid AND target.project_id=:pid AND target.user_id=:uid
         AND target.node_type='level' AND other.node_type='level' ORDER BY other.id"""),
         dict(lid=lid,pid=pid,uid=uid)).mappings()
+    from .boq_level_heights import structure_names
+    central=structure_names(session,pid,uid)
+    levels=sorted((level for level in levels if not central.get(level['id'],{}).get('inactive_structure')),key=lambda level:(central.get(level['id'],{}).get('construction_level',10000),level['id']))
     options=[]
     for level in levels:
         saved=load(session,pid,uid,level['id']) if level['id']!=lid else None
@@ -130,10 +133,10 @@ def source_options(session,pid,uid,lid):
             seed.pop('foundation_snapshot',None)
             seed.pop('source_snapshot',None)
             seed['source_versions']=[dict(id=saved['id'],revision=saved['revision'])]
-            options.append(dict(id=str(level['id']),name=level['name']+' - saved layout',seed=seed))
+            options.append(dict(id=str(level['id']),name=central.get(level['id'],{}).get('name',level['name'])+' - saved layout',seed=seed))
         elif foundation_records(session,pid,uid,level['id']) or footprints(session,pid,uid,level['id']):
             seed=normalise(inheritance(session,pid,uid,level['id']))
-            options.append(dict(id=str(level['id']),name=level['name']+' - foundation measurements',seed=seed))
+            options.append(dict(id=str(level['id']),name=central.get(level['id'],{}).get('name',level['name'])+' - foundation measurements',seed=seed))
     from .boq_level_heights import applicable
     vertical=applicable(session,pid,uid,lid)
     if vertical and vertical.get('layout_snapshot'):
@@ -623,6 +626,8 @@ def register_routes(bp):
                 JOIN protrade_project_node c ON c.parent_id=l.id AND c.project_id=l.project_id AND c.user_id=l.user_id JOIN protrade_project_activity a ON a.component_id=c.id AND a.project_id=c.project_id AND a.user_id=c.user_id
                 WHERE l.id=:lid AND b.id=:bid AND c.id=:cid AND a.id=:aid AND l.project_id=:pid AND l.user_id=:uid AND l.node_type='level' AND b.node_type='block' AND c.node_type='component'"""),dict(lid=lid,bid=bid,cid=cid,aid=aid,pid=project_id,uid=uid)).mappings().first()
             if not owned:abort(404)
+            from .boq_level_heights import guard_active_level
+            guard_active_level(db.session,project_id,uid,lid)
             if len(request.form.get('capture_data','').encode())>300000:raise ValueError('Capture is too large.')
             payload=json.loads(request.form.get('capture_data','{}'))
             if not isinstance(payload,dict):raise ValueError('Invalid capture.')

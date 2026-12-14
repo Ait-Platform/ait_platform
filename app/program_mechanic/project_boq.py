@@ -770,6 +770,8 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
             {"pid": int(project_id), "uid": int(user_id)},
         ).mappings().all()
     ]
+    from .boq_level_heights import apply_structure
+    apply_structure(sess,project_id,user_id,node_rows)
     nodes_by_id: Dict[int, Dict[str, Any]] = {int(n["id"]): n for n in node_rows}
 
     # Build breadcrumb paths and ancestry maps for every node
@@ -812,7 +814,7 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
             blocks.append(n)
         elif n["node_type"] == "level":
             n["components"] = []
-            levels.append(n)
+            if not n.get("inactive_structure"):levels.append(n)
         elif n["node_type"] == "component":
             n["inferred_category"] = infer_component_category(n["name"], n.get("component_category"))
             n["category_label"] = COMPONENT_CATEGORY_LABELS.get(n["inferred_category"], n["inferred_category"].title())
@@ -836,6 +838,8 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
                 direct_project_components.append(comp)
         else:
             direct_project_components.append(comp)
+
+    for block in blocks:block["levels"].sort(key=lambda node:(node.get("construction_level",10000),node.get("sort_order",0),node["id"]))
 
     # Load measurements & evaluate dynamically
     meas_rows_raw = [

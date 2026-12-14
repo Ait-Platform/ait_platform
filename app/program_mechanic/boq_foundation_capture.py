@@ -147,7 +147,7 @@ def context(session, state, uid, block_id=None, node_id=None):
         block_id = level.get('parent_id')
     elif block_id is None and blocks:
         block_id = blocks[0]['id']
-    levels = sorted((n for n in nodes.values() if n['node_type']=='level' and n.get('parent_id')==block_id), key=lambda n:n['name'].casefold())
+    levels = sorted((n for n in nodes.values() if n['node_type']=='level' and n.get('parent_id')==block_id and not n.get('inactive_structure')), key=lambda n:(n.get('construction_level',10000),n.get('sort_order',0),n['id']))
     if not level: level = next(iter(levels), None)
     ready = schema_ready(session)
     saved = records(session,state['project']['id'],uid,level['id']) if ready and level else []
@@ -520,6 +520,8 @@ def register_routes(bp):
                 JOIN protrade_project_node b ON b.id=l.parent_id AND b.project_id=l.project_id AND b.user_id=l.user_id
                 WHERE l.id=:nid AND b.id=:bid AND l.project_id=:pid AND l.user_id=:uid AND l.node_type='level' AND b.node_type='block'"""),dict(nid=nid,bid=bid,pid=project_id,uid=uid)).scalar()
             if not owned: abort(404)
+            from .boq_level_heights import guard_active_level
+            guard_active_level(db.session,project_id,uid,nid)
             return_component=request.args.get('return_component_id')
             return_activity=request.args.get('return_activity_id')
             if return_component is not None or return_activity is not None:
@@ -701,6 +703,8 @@ def register_routes(bp):
         if not owned:abort(404)
         if not schema_ready(db.session):abort(409,description='Measurement storage is unavailable.')
         state=dict(project=dict(id=project_id),nodes_by_id={bid:dict(id=bid,name=owned['block_name'],node_type='block'),nid:dict(id=nid,parent_id=bid,name=owned['level_name'],node_type='level')})
+        from .boq_level_heights import apply_structure
+        apply_structure(db.session,project_id,uid,list(state['nodes_by_id'].values()))
         saved=context(db.session,state,uid,bid,nid)
         from .boq_foundation_report import build_report
         from .project_boq import load_shop_price_list_options
@@ -796,7 +800,7 @@ def register_routes(bp):
             from .project_boq import compute_project_state
             totals=compute_project_state(project_id,uid,session=db.session)
             result['project_total_display']=totals['project']['currency_symbol']+totals['summaries']['project_total_cost_display']
-        result.update(block=owned['block_name'],level=owned['level_name'])
+        result.update(block=state['nodes_by_id'][bid]['name'],level=state['nodes_by_id'][nid]['name'])
         return jsonify(result)
 
 

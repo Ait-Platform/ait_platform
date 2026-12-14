@@ -1,13 +1,22 @@
-<section class="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-  <h3 class="text-base font-bold text-slate-900">Number of Storeys</h3>
-  {% for block in block_storeys|default([]) %}
-  <form class="boq-storeys-form flex flex-wrap items-end gap-3" method="POST" action="{{ url_for('mechanic_bp.project_boq_storeys_save',project_id=pid,block_id=block.id) }}" data-scope="{{ loop.index }}" data-previous="{{ block.number_of_storeys if block.number_of_storeys is not none else '' }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label class="text-sm font-semibold">{{ block.name }} ? Number of Storeys<input name="number_of_storeys" type="number" min="1" max="199" step="1" required value="{{ block.number_of_storeys if block.number_of_storeys is not none else '' }}" class="pboq-input block rounded px-3 py-2"></label>
-    <button class="rounded bg-slate-800 text-white px-4 py-2">Save</button><button type="reset" class="rounded border px-4 py-2">Cancel</button>
-    <p role="alert" class="w-full text-sm text-rose-900" {% if not block.error %}hidden{% endif %}>{{ block.error }}</p>
-  </form>
-  <script type="application/json" id="boq-storeys-{{ loop.index }}">{{ {'versions':block.versions,'node_signature':block.node_signature}|tojson }}</script>
-  {% else %}<p class="text-sm">Add a Block before setting its Number of Storeys.</p>{% endfor %}
+<section id="boq-building" class="rounded-xl border border-slate-200 bg-white p-5 space-y-3" data-save-url="{{ url_for('mechanic_bp.project_boq_block_save',project_id=pid) }}">
+  <input type="hidden" id="boq-building-csrf" value="{{ csrf_token() }}">
+  <button type="button" id="boq-building-open" class="rounded border bg-blue-100 px-4 py-2" hidden>Block Register</button>
+  <div id="boq-building-register">
+    <div class="flex items-center justify-between gap-3"><h3 class="text-base font-bold text-slate-900">Block Register</h3><div class="flex gap-2"><button type="button" id="boq-building-add" class="rounded border border-green-300 bg-green-100 px-4 py-2">Add Block</button><button type="button" id="boq-building-close" class="rounded border px-4 py-2">Close</button></div></div>
+    <div class="overflow-x-auto"><table class="w-full mt-3 text-left"><thead><tr><th>Block</th><th>Description</th><th>Storeys</th><th>Basements</th><th>Edit</th></tr></thead><tbody>
+    {% for block in block_storeys|default([]) %}<tr><td>{{ block.name }}</td><td>{{ block.description }}</td><td>{{ block.number_of_storeys if block.number_of_storeys is not none else 'Not set' }}</td><td>{{ block.number_of_basements }}</td><td><button type="button" data-building-edit="{{ block.id }}" class="text-blue-800 underline">Edit</button></td></tr>
+    {% if block.error %}<tr><td colspan="5" class="text-rose-900">{{ block.error }}</td></tr>{% endif %}
+    {% else %}<tr><td colspan="5">No Blocks captured.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </div>
+  <div id="boq-building-editor" hidden></div>
+  <script type="application/json" id="boq-building-data">{{ block_storeys|default([])|tojson }}</script>
 </section>
-<script src="{{ url_for('static',filename='js/boq_storeys.js',v='storey-level-heights-20261214-10') }}"></script>
+<style>
+#app-main:has(#workspace-project-setup),div:has(>#app-main #workspace-project-setup),#boq-hub-shell:has(#workspace-project-setup){max-width:none;width:100%;padding-inline:.75rem;box-sizing:border-box}
+#boq-building [hidden]{display:none!important}#boq-building th,#boq-building td{padding:.65rem;border-bottom:1px solid #cbd5e1;vertical-align:top}
+#boq-building input:not([type=hidden]),#boq-building textarea{width:100%;min-width:0;box-sizing:border-box;border:1px solid #94a3b8;border-radius:.3rem;padding:.5rem;background:white}
+#boq-building label{display:block;font-size:.85rem}#boq-building .building-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem}
+@media(max-width:700px){#boq-building .building-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<script src="{{ url_for('static',filename='js/boq_storeys.js',v='central-building-20261214-11') }}"></script>

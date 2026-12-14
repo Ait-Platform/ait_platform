@@ -1,3 +1,4 @@
+<div id="boq-project-information">
 <h3 class="text-base font-bold text-slate-900">Project Information</h3>
   <form method="POST" action="{{ url_for('mechanic_bp.project_boq_update', project_id=state.project.id) }}"
         class="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
@@ -33,4 +34,5 @@
     </div>
   </form>
 
+</div>
 {% include 'program_mechanic/project_boq/_block_storeys.html' %}

@@ -32,34 +32,75 @@ def registry(raw,bid):
     return matches[0] if matches else None
 
 
-def convention(n):
-    names={0:'Foundation & Plinth',1:'Ground Floor',2:'First Floor',3:'Second Floor',4:'Third Floor',5:'Fourth Floor',6:'Fifth Floor',7:'Sixth Floor',8:'Seventh Floor',9:'Eighth Floor',10:'Ninth Floor'}
-    return dict(level_number=n,default_name=names.get(n,'Floor '+str(n-1)),from_label='Foundations' if n==0 else 'Previous slab top',to_label='GF slab top' if n==0 else 'Next slab top')
+def convention(n,basements=0):
+    names={1:'Ground Floor',2:'First Floor',3:'Second Floor',4:'Third Floor',5:'Fourth Floor',6:'Fifth Floor',7:'Sixth Floor',8:'Seventh Floor',9:'Eighth Floor',10:'Ninth Floor'}
+    if n==0:name='Foundation & Plinth';kind='foundation';index=0
+    elif n<=basements:name='Basement '+str(basements-n+1);kind='basement';index=basements-n+1
+    else:index=n-basements;name=names.get(index,'Floor '+str(index-1));kind='storey'
+    return dict(level_number=n,default_name=name,level_kind=kind,storey_index=index if kind=='storey' else 0,
+        basement_index=index if kind=='basement' else 0,from_label='Foundations' if n==0 else 'Previous slab top',to_label='Lowest slab top' if n==0 and basements else 'GF slab top' if n==0 else 'Next slab top')
+
+
+def physical_role(entry,capture):
+    if entry.get('level_kind') in ('foundation','basement','storey'):return entry['level_kind'],entry.get('basement_index',0) if entry['level_kind']=='basement' else entry.get('storey_index',0)
+    n=int(entry['level_number'])-(0 if capture.get('convention_version',1)==2 else 1)
+    old_basements=capture.get('number_of_basements',0)
+    return ('foundation',0) if n==0 else ('basement',old_basements-n+1) if n<=old_basements else ('storey',n-old_basements)
 
 
 def node_signature(session,pid,uid,bid):
-    return [dict(row) for row in session.execute(text("""SELECT id,parent_id,node_type,name,component_category FROM protrade_project_node
+    return [dict(row) for row in session.execute(text("""SELECT id,parent_id,node_type,name,component_category,CASE WHEN node_type='block' THEN notes END AS notes FROM protrade_project_node
         WHERE project_id=:pid AND user_id=:uid AND (id=:bid OR parent_id=:bid OR parent_id IN
         (SELECT id FROM protrade_project_node WHERE project_id=:pid AND user_id=:uid AND parent_id=:bid)) ORDER BY id"""),dict(pid=pid,uid=uid,bid=bid)).mappings()]
 
 
-def verified_associations(raw,nodes,capture):
-    saved=capture.get('levels',{});version=capture.get('convention_version',1);mapped={};errors=[]
+@decimal_quantities
+def verified_associations(raw,nodes,capture,basements=None):
+    saved=capture.get('levels',{});mapped={};errors=[];basements=capture.get('number_of_basements',0) if basements is None else basements
     foundation_ids={row['level_id'] for row in raw if 'foundation_capture' in row['data'] and row.get('level_id') is not None}
     for node in nodes:
         if node['node_type']=='component' and node.get('component_category')=='foundation':foundation_ids.add(node['parent_id'])
     aliases={'foundation':0,'foundations':0,'foundationplinth':0,'gf':1,'groundfloor':1,'ff':2,'firstfloor':2,'1stfloor':2,'sf':3,'secondfloor':3,'2ndfloor':3,'tf':4,'thirdfloor':4,'3rdfloor':4}
     aliases.update({re.sub(r'[^a-z0-9]','',convention(n)['default_name'].casefold()):n for n in range(200)})
-    for node in (row for row in nodes if row['node_type']=='level'):
-        prior=saved.get(str(node['id']));name=re.sub(r'[^a-z0-9]','',node['name'].casefold())
-        descriptive=re.sub(r'^level[0-9]+','',name)
+    level_nodes=[row for row in nodes if row['node_type']=='level']
+    if any(int(key) not in {node['id'] for node in level_nodes} for key in saved):errors.append('A saved level association is unavailable. Existing records require review in Project Setup.')
+    for node in level_nodes:
+        prior=saved.get(str(node['id']));name=re.sub(r'[^a-z0-9]','',node['name'].casefold());descriptive=re.sub(r'^level[0-9]+','',name)
         if prior is not None and 'level_number' in prior:
-            n=int(prior['level_number'])-(0 if version==2 else 1)
-        elif node['id'] in foundation_ids and all(child.get('component_category')=='foundation' or re.search(r'foundation|footing|pile|plinth|earthwork|excavat',child['name'],re.I) for child in nodes if child['node_type']=='component' and child['parent_id']==node['id']):n=0
-        elif name in aliases or descriptive in aliases:n=aliases.get(name,aliases.get(descriptive))
+            kind,index=physical_role(prior,capture)
+            n=0 if kind=='foundation' else basements-index+1 if kind=='basement' else basements+index
+            if kind=='basement' and n<=0:continue  # Retain unused basement nodes; never delete them.
         else:
-            errors.append('Review the existing level name "'+node['name']+'" in Project Setup before generating construction levels.');continue
-        if n<0 or n in mapped:errors.append('Existing levels have conflicting construction associations. Review their names in Project Setup.');continue
+            ground=recover(raw,node['id'],'slab_thickness_mm',foundation=True)
+            height=recover(raw,node['id'],'floor_height_mm');slab=recover(raw,node['id'],'slab_thickness_mm')
+            separate_gf=any(other['id']!=node['id'] and re.sub(r'[^a-z0-9]','',other['name'].casefold()) in ('gf','groundfloor') for other in level_nodes)
+            groups={(record['id'],group['id']):group for record in raw if record.get('level_id')==node['id'] for group in record['data'].get('foundation_capture',{}).get('columns',[])}
+            layouts=[record['data']['superstructure_capture'] for record in raw if record.get('level_id')==node['id'] and 'superstructure_capture' in record['data']]
+            dimensions=[]
+            for record in raw:
+                capture_source=record['data'].get('foundation_capture',{});scale=factor(capture_source.get('unit'))
+                if record.get('level_id')!=node['id'] or not scale:continue
+                for footing in capture_source.get('columns',[]):
+                    length=value(footing.get('column_length'),True);width=value(footing.get('column_width'),True)
+                    dimensions.append((str(footing['reference']).casefold(),value(footing.get('count'),True),length*1000/scale if length is not None else None,width*1000/scale if width is not None else None))
+            def source_column(group):
+                if (group.get('source_geometry_id'),group.get('source_group_id')) in groups:return True
+                signature=(str(group.get('reference','')).casefold(),value(group.get('quantity'),True),value(group.get('length_mm'),True),value(group.get('width_mm'),True))
+                return all(part is not None for part in signature) and dimensions.count(signature)==1
+            referenced=all(source_column(group) for layout in layouts for group in layout.get('columns',[]))
+            alignments_only=all(not value(beam.get('depth_mm'),True) for layout in layouts for beam in layout.get('beams',[]))
+            legacy_foundation=(name in ('lgf','lowergroundfloor') and node['id'] in foundation_ids and bool(groups) and referenced and (alignments_only or all(layout.get('network_role')=='foundation' for layout in layouts)) and separate_gf
+                and bool(ground['value']) and bool(height['value']) and bool(slab['value']) and Decimal(ground['value'])!=Decimal(slab['value']))
+            foundation_only=node['id'] in foundation_ids and all(child.get('component_category')=='foundation' or re.search(r'foundation|footing|pile|plinth|earthwork|excavat',child['name'],re.I) for child in nodes if child['node_type']=='component' and child['parent_id']==node['id'])
+            basement=re.fullmatch(r'(?:basement|b)([1-9][0-9]*)',descriptive or name)
+            if legacy_foundation or foundation_only:n=0
+            elif basement:
+                n=basements-int(basement.group(1))+1
+                if n<=0:errors.append('Basement count does not include the existing level "'+node['name']+'".');continue
+            elif name in aliases or descriptive in aliases:
+                above=aliases.get(name,aliases.get(descriptive));n=0 if above==0 else basements+above
+            else:errors.append('Unresolved legacy level "'+node['name']+'": saved measurements do not establish a unique construction association.');continue
+        if n<0 or n in mapped:errors.append('Conflicting saved levels require review in Project Setup; their identities were preserved.');continue
         mapped[n]=node['id']
     return mapped,foundation_ids,errors
 
@@ -99,20 +140,21 @@ def recover(raw,lid,field,foundation=False):
 
 
 @decimal_quantities
-def context(session,pid,uid,bid):
+def context(session,pid,uid,bid,basements_override=None,storeys_override=None):
     raw=sources(session,pid,uid,bid);record=registry(raw,bid);capture=(record or {}).get('data',{}).get(KEY,{})
-    saved=capture.get('levels',{});nodes=node_signature(session,pid,uid,bid);mapped,foundation_ids,errors=verified_associations(raw,nodes,capture)
+    saved=capture.get('levels',{});nodes=node_signature(session,pid,uid,bid);basements=capture.get('number_of_basements',0) if basements_override is None else basements_override
+    mapped,foundation_ids,errors=verified_associations(raw,nodes,capture,basements)
     foundation_source=next(iter(foundation_ids)) if len(foundation_ids)==1 else mapped.get(0)
     count=capture.get('number_of_storeys');inferred=max(mapped,default=0)
-    if foundation_source and recover(raw,foundation_source,'floor_height_mm')['value']:inferred=max(inferred,1)
-    maximum=count if count is not None else inferred
+    if foundation_source and recover(raw,foundation_source,'floor_height_mm')['value']:inferred=max(inferred,basements+1)
+    maximum=storeys_override if storeys_override is not None else count if count is not None else inferred
     rows=[]
     for n in range(maximum+1):
-        lid=mapped.get(n);prior=deepcopy(saved.get(str(lid),{})) if lid else {};row=dict(prior,**convention(n),node_id=lid)
-        source=prior.get('measurement_source_node_id') or lid or (foundation_source if n in (0,1) else None)
+        lid=mapped.get(n);prior=deepcopy(saved.get(str(lid),{})) if lid else {};row=dict(prior,**convention(n,basements),node_id=lid)
+        source=prior.get('measurement_source_node_id') or lid or (foundation_source if n in (0,basements+1) else None)
         def measurement(field):
             recovered=recover(raw,source,field,foundation=n==0) if source else dict(value='',observations=[],conflict=False)
-            if n==1 and not recovered['observations'] and foundation_source and foundation_source!=source:recovered=recover(raw,foundation_source,field)
+            if n==basements+1 and not recovered['observations'] and foundation_source and foundation_source!=source:recovered=recover(raw,foundation_source,field)
             return recovered
         height=measurement('floor_height_mm');slab=measurement('slab_thickness_mm')
         row.update(level_name=prior.get('level_name') if capture.get('convention_version')==2 and prior.get('level_name') else row['default_name'],measurement_source_node_id=source,
@@ -123,7 +165,12 @@ def context(session,pid,uid,bid):
         a=value(row.get('floor_height_mm'));b=value(row.get('slab_thickness_mm'))
         row['underside_mm']=format(a-b,'f') if n>0 and a is not None and b is not None and a>b else ''
         rows.append(row)
-    return dict(rows=rows,number_of_storeys=count,common_height_mm=capture.get('common_height_mm',''),common_slab_mm=capture.get('common_slab_mm',''),
+    active_ids={row['node_id'] for row in rows}
+    retained=[]
+    for key,entry in saved.items():
+        if int(key) not in active_ids:
+            kind,index=physical_role(entry,capture);retained.append(dict(node_id=int(key),level_name=entry.get('level_name',''),level_kind=kind,storey_index=index if kind=='storey' else 0,basement_index=index if kind=='basement' else 0))
+    return dict(rows=rows,retained_levels=retained,number_of_storeys=count,number_of_basements=basements,common_height_mm=capture.get('common_height_mm',''),common_slab_mm=capture.get('common_slab_mm',''),
         versions=[dict(id=row['id'],revision=row['revision']) for row in raw],node_signature=nodes,revision=record['revision'] if record else 0,error=' '.join(dict.fromkeys(errors)))
 
 
@@ -135,32 +182,39 @@ def write_registry(session,pid,uid,bid,old,data):
     else:session.execute(text("INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data) VALUES(:pid,:uid,:bid,CAST(:sid AS uuid),'Shared Level Heights',CAST(:data AS jsonb))"),params)
 
 
-def configure_storeys(session,pid,uid,bid,count):
+def configure_storeys(session,pid,uid,bid,count,basements=0,level_names=None):
     count=integer(count,'Number of Storeys',minimum=1,maximum=199)
-    current=context(session,pid,uid,bid)
+    basements=integer(basements,'Basements',minimum=0,maximum=count)
+    current=context(session,pid,uid,bid,basements_override=basements,storeys_override=count)
     if current['error']:raise ValueError(current['error'])
     raw=sources(session,pid,uid,bid);old=registry(raw,bid);data=deepcopy(old['data']) if old else {};previous=data.get(KEY,{})
-    mapped,foundation_ids,errors=verified_associations(raw,current['node_signature'],previous)
+    mapped,foundation_ids,errors=verified_associations(raw,current['node_signature'],previous,basements)
     def has_geometry(lid):
         return session.execute(text('SELECT EXISTS(SELECT 1 FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:lid)'),dict(pid=pid,uid=uid,lid=lid)).scalar()
     if any(n>count and (has_geometry(lid) or any(node['node_type']=='component' and node['parent_id']==lid for node in current['node_signature']) or any(row.get('level_id')==lid for row in raw) or any(previous.get('levels',{}).get(str(lid),{}).get(field) for field in ('floor_height_mm','slab_thickness_mm'))) for n,lid in mapped.items()):raise ValueError('The reduced storey count excludes saved measurements or populated levels. Existing levels were preserved.')
-    capture=deepcopy(previous);capture.update(convention_version=2,number_of_storeys=count,levels={})
+    for key,entry in previous.get('levels',{}).items():
+        if int(key) not in mapped.values() and (has_geometry(int(key)) or any(node['node_type']=='component' and node['parent_id']==int(key) for node in current['node_signature']) or entry.get('floor_height_mm') or entry.get('slab_thickness_mm')):raise ValueError('Changing basements would remove a populated level association. Its records were preserved.')
+    capture=deepcopy(previous);capture.update(convention_version=2,structure_version=3,number_of_storeys=count,number_of_basements=basements,levels=deepcopy(previous.get('levels',{})))
+    for key,entry in capture['levels'].items():
+        kind,index=physical_role(entry,previous)
+        entry.update(level_kind=kind,basement_index=index if kind=='basement' else 0,storey_index=index if kind=='storey' else 0,inactive_structure=not any(lid==int(key) and n<=count for n,lid in mapped.items()))
     if previous and previous.get('convention_version')!=2:capture.setdefault('convention_history',[]).append(deepcopy(previous))
     projected={row['level_number']:row for row in current['rows']}
+    generated={}
     for n in range(max(count,max(mapped,default=0))+1):
         lid=mapped.get(n)
         if n>count and not lid:continue
         if not lid:
-            name=convention(n)['default_name']
+            name=convention(n,basements)['default_name']
             lid=session.execute(text("""INSERT INTO protrade_project_node(project_id,user_id,parent_id,node_type,name,sort_order)
                 VALUES(:pid,:uid,:bid,'level',:name,(SELECT COALESCE(MAX(sort_order),0)+10 FROM protrade_project_node WHERE project_id=:pid)) RETURNING id"""),dict(pid=pid,uid=uid,bid=bid,name=name)).scalar_one()
         prior=deepcopy(previous.get('levels',{}).get(str(lid),{}));projection=projected.get(n,{})
-        entry=dict(prior,**convention(n),node_id=lid,level_name=projection.get('level_name') or convention(n)['default_name'],
-            floor_height_mm='' if n==0 else projection.get('floor_height_mm',previous.get('common_height_mm','')),
-            slab_thickness_mm=projection.get('slab_thickness_mm',previous.get('common_slab_mm','') if n else ''),
-            measurement_source_node_id=projection.get('measurement_source_node_id'))
+        entry=dict(prior,**convention(n,basements),node_id=lid,inactive_structure=n>count,level_name=projection.get('level_name') or prior.get('level_name') or convention(n,basements)['default_name'],
+            floor_height_mm='' if n==0 else projection.get('floor_height_mm') or prior.get('floor_height_mm') or previous.get('common_height_mm',''),
+            slab_thickness_mm=projection.get('slab_thickness_mm') or prior.get('slab_thickness_mm') or (previous.get('common_slab_mm','') if n else ''),
+            measurement_source_node_id=projection.get('measurement_source_node_id') or prior.get('measurement_source_node_id'))
         if not prior.get('layout_snapshot') and n>0:
-            source=capture['levels'].get(str(mapped.get(n-1))) or next((row for row in capture['levels'].values() if row['level_number']==n-1),{})
+            source=generated.get(n-1,{})
             source_id=source.get('node_id')
             if source_id:
                 layouts=[row['data']['superstructure_capture'] for row in raw if row['node_id']==source_id and 'superstructure_capture' in row['data']]
@@ -169,7 +223,18 @@ def configure_storeys(session,pid,uid,bid,count):
                 seed=layouts[0] if layouts else source.get('layout_snapshot') or inheritance(session,pid,uid,source_id)
                 if seed.get('segments'):
                     entry['layout_source_node_id']=source_id;entry['layout_snapshot']={key:deepcopy(seed[key]) for key in ('points','segments','point_sequence','distances','structural_points','structural_distances','columns','beams','footprint_alignment','slab_area_m2') if key in seed}
-        capture['levels'][str(lid)]=entry
+        names=level_names or {}
+        supplied_name=names.get(str(lid)) or names.get('level:'+str(n))
+        if supplied_name is not None:
+            supplied_name=str(supplied_name).strip()
+            if not supplied_name or len(supplied_name)>160:raise ValueError('Enter a level name of up to 160 characters.')
+            entry['level_name']=supplied_name
+        capture['levels'][str(lid)]=entry;generated[n]=entry
+    active_names=[' '.join(row['level_name'].split()).casefold() for row in capture['levels'].values() if not row.get('inactive_structure')]
+    if len(active_names)!=len(set(active_names)):raise ValueError('Level names must be unique within a Block.')
+    def structure_snapshot(register):
+        return dict(number_of_storeys=register.get('number_of_storeys'),number_of_basements=register.get('number_of_basements',0),levels={key:{field:entry.get(field) for field in ('level_number','level_name','level_kind','storey_index','basement_index','inactive_structure')} for key,entry in register.get('levels',{}).items()})
+    if previous and structure_snapshot(previous)!=structure_snapshot(capture):capture.setdefault('structure_history',[]).append(structure_snapshot(previous))
     data[KEY]=capture
     if not old or data!=old['data']:write_registry(session,pid,uid,bid,old,data)
 
@@ -233,12 +298,37 @@ def column_clearances(session,pid,uid,lid,capture):
     return result
 
 
+def structure_names(session,pid,uid):
+    if not schema_ready(session):return {}
+    names={}
+    for row in session.execute(text("SELECT g.node_id,g.data FROM protrade_boq_geometry g JOIN protrade_project_node b ON b.id=g.node_id AND b.project_id=g.project_id AND b.user_id=g.user_id WHERE g.project_id=:pid AND g.user_id=:uid AND b.node_type='block' AND g.data ? 'level_heights'"),dict(pid=pid,uid=uid)).mappings():
+        capture=row['data'][KEY]
+        if capture.get('number_of_storeys') is None:continue
+        for key,entry in capture.get('levels',{}).items():
+            names[int(key)]=dict(name=entry.get('level_name') or convention(entry['level_number'],capture.get('number_of_basements',0))['default_name'],
+                construction_level=entry['level_number'],inactive_structure=entry.get('inactive_structure',False) or entry['level_number']>capture['number_of_storeys'],block_id=row['node_id'])
+    return names
+
+
+def apply_structure(session,pid,uid,nodes):
+    names=structure_names(session,pid,uid)
+    for node in nodes:
+        entry=names.get(node['id'])
+        if entry and node['node_type']=='level' and node['parent_id']==entry['block_id']:
+            node['saved_name']=node['name'];node.update(name=entry['name'],construction_level=entry['construction_level'],inactive_structure=entry['inactive_structure'])
+
+
 def setup_context(session,pid,uid,blocks):
     if not schema_ready(session):return dict(block_storeys=[])
     result=[]
     for block in blocks:
-        row=context(session,pid,uid,block['id']);result.append(dict(id=block['id'],name=block['name'],**row))
+        row=context(session,pid,uid,block['id']);result.append(dict(id=block['id'],name=block.get('saved_name',block['name']),description=block.get('notes') or '',**row))
     return dict(block_storeys=result)
+
+
+def guard_active_level(session,pid,uid,lid):
+    entry=structure_names(session,pid,uid).get(lid)
+    if entry and entry['inactive_structure']:abort(409,description='This Level is outside the current building structure. Review it in Project Setup.')
 
 
 def guard_level_removal(session,pid,uid,nid):
@@ -263,7 +353,7 @@ def register_routes(bp):
         if not schema_ready(db.session):abort(409,description='Existing measurement storage is unavailable. No migration was run.')
         return uid
 
-    def read_payload(pid,uid,bid):
+    def read_payload(pid,uid,bid,check_associations=True):
         block=db.session.execute(text("SELECT id FROM protrade_project_node WHERE id=:bid AND project_id=:pid AND user_id=:uid AND node_type='block'"),dict(bid=bid,pid=pid,uid=uid)).first()
         if not block:abort(404)
         if len(request.form.get('capture_data','').encode())>100000:raise ValueError('Capture is too large.')
@@ -271,18 +361,43 @@ def register_routes(bp):
         if not isinstance(payload,dict):raise ValueError('Invalid level capture.')
         current=context(db.session,pid,uid,bid)
         if payload.get('versions')!=current['versions'] or payload.get('node_signature')!=current['node_signature']:abort(409,description='Project levels or measurements changed. Reopen the workspace.')
-        if current['error']:raise ValueError(current['error'])
+        if check_associations and current['error']:raise ValueError(current['error'])
         return payload,current
 
     @bp.route('/mechanic/project-boq/<int:project_id>/blocks/<int:block_id>/storeys',methods=['POST'],endpoint='project_boq_storeys_save')
     @login_required
     def storeys(project_id,block_id):
+        owned_project(project_id)
+        return jsonify(error='Use the Block Register in Project Setup. Reload Project Setup to retrieve the current structure.'),409
+
+    @bp.route('/mechanic/project-boq/<int:project_id>/building/block/save',methods=['POST'],endpoint='project_boq_block_save')
+    @login_required
+    def block_save(project_id):
         uid=owned_project(project_id)
         try:
-            payload,current=read_payload(project_id,uid,block_id)
-            count=integer(payload.get('number_of_storeys'),'Number of Storeys',minimum=1,maximum=199)
-            if current['number_of_storeys'] is not None and count!=current['number_of_storeys'] and payload.get('confirmed') is not True:raise ValueError('Confirm the changed Number of Storeys.')
-            configure_storeys(db.session,project_id,uid,block_id,count);db.session.commit();return jsonify(saved=True)
+            bid=int(request.form.get('block_id') or 0)
+            if bid:payload,current=read_payload(project_id,uid,bid,check_associations=False)
+            else:
+                if len(request.form.get('capture_data','').encode())>100000:raise ValueError('Block capture is too large.')
+                payload=json.loads(request.form.get('capture_data','{}'));current=None
+                if not isinstance(payload,dict):raise ValueError('Invalid Block capture.')
+            name=str(payload.get('name','')).strip();description=str(payload.get('description',''))
+            if not name or len(name)>160:raise ValueError('Enter a Block name of up to 160 characters.')
+            duplicate=db.session.execute(text("SELECT id FROM protrade_project_node WHERE project_id=:pid AND user_id=:uid AND node_type='block' AND lower(regexp_replace(trim(name),'[[:space:]]+',' ','g'))=lower(:normalized_name) AND id<>:bid"),dict(pid=project_id,uid=uid,normalized_name=' '.join(name.split()),bid=bid)).first()
+            if duplicate:raise ValueError('This Block already exists. Use Edit.')
+            count=integer(payload.get('number_of_storeys'),'Storeys',minimum=1,maximum=199);basements=integer(payload.get('number_of_basements'),'Basements',minimum=0,maximum=count)
+            names=payload.get('level_names',{})
+            if not isinstance(names,dict):raise ValueError('Invalid level names.')
+            if bid:
+                original=db.session.execute(text('SELECT name,notes FROM protrade_project_node WHERE id=:bid AND project_id=:pid AND user_id=:uid'),dict(bid=bid,pid=project_id,uid=uid)).mappings().one()
+                changed=original['name']!=name or (original['notes'] or '')!=description or current['number_of_storeys'] is not None and current['number_of_storeys']!=count or current['number_of_basements']!=basements
+                changed=changed or any(str(row['node_id']) in names and names[str(row['node_id'])]!=row['level_name'] for row in current['rows']+current['retained_levels'])
+                if changed and payload.get('confirmed') is not True:raise ValueError('Confirm changes to the existing Block structure.')
+            else:
+                bid=db.session.execute(text("INSERT INTO protrade_project_node(project_id,user_id,parent_id,node_type,name,notes,sort_order) VALUES(:pid,:uid,NULL,'block',:name,:notes,(SELECT COALESCE(MAX(sort_order),0)+10 FROM protrade_project_node WHERE project_id=:pid)) RETURNING id"),dict(pid=project_id,uid=uid,name=name,notes=description or None)).scalar_one()
+            configure_storeys(db.session,project_id,uid,bid,count,basements,names)
+            db.session.execute(text("UPDATE protrade_project_node SET name=:name,notes=:notes,updated_at=CURRENT_TIMESTAMP WHERE id=:bid AND project_id=:pid AND user_id=:uid AND (name IS DISTINCT FROM :name OR notes IS DISTINCT FROM :notes)"),dict(pid=project_id,uid=uid,bid=bid,name=name,notes=description or None))
+            db.session.commit();return jsonify(saved=True)
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
             db.session.rollback();return jsonify(error=str(exc)),400
 
@@ -314,9 +429,8 @@ def register_routes(bp):
             else:
                 lid=int(payload.get('node_id') or 0);projected=next((row for row in current['rows'] if row['node_id']==lid),None)
                 if not projected:abort(404)
-                entry=capture['levels'][str(lid)];before=deepcopy(entry);name=str(payload.get('level_name','')).strip()
-                if not name or len(name)>160:raise ValueError('Enter a level name of up to 160 characters.')
-                entry['level_name']=name
+                entry=capture['levels'][str(lid)];before=deepcopy(entry)
+                if payload.get('level_name') not in (None,entry['level_name']):raise ValueError('Edit level names in Project Setup.')
                 if entry['level_number']>0:
                     height=number(payload.get('floor_height_mm'),'Height to slab top',required=True);slab=number(payload.get('slab_thickness_mm'),'Slab thickness',required=True)
                     if Decimal(slab)<=0 or Decimal(height)<=Decimal(slab):raise ValueError('Height to slab top must exceed a positive slab thickness.')

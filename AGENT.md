@@ -7717,3 +7717,57 @@ The user-reported R139,136.10 was not recalculated or reposted; financial formul
 saved costing and Output paths remain intact. Recovery is source-driven; the live
 100 / 2870 / 170 values and live Save remain to be verified. Superstructure costing
 and all other HOLDs remain unchanged.
+
+
+## BOQ Project Setup ? central building structure (14 December 2026)
+
+Starting from `68bc044c`, Project Setup retains Project Information and owns the
+Block Register: Block | Description | Storeys | Basements | Edit, with Add Block
+and Close. Storeys includes basements. Generate Level 0 Foundation & Plinth,
+then deepest basement through shallower basements, Ground Floor and upper floors
+in construction order. Validate Storeys 1?199 and Basements 0?Storeys. Names stay
+editable in Project Setup only. The wider workspace uses the existing measurement
+JSON registry; no schema migration or automatic page-load write is authorised.
+
+**Project Setup establishes the building. Measurement defines its dimensions. Costing establishes its value. Output reports the results.**
+
+**Capture once, retrieve everywhere, confirm only when changing.**
+
+The Block Register is the sole structure writer. BOQ Register, Measurement, Item
+Costing and Output retrieve its canonical names/order through shared project
+state; Level Heights captures dimensions only. Retire independent Add Block and
+Add Level controls and reject their stale write endpoints. Register Block/Level
+links return to their corresponding Project Setup editor. Back/Cancel returns to
+the parent register; existing-value changes receive one summary confirmation.
+
+Preserve permanent node IDs, raw historical node names, component parents,
+measurements, source associations, inherited layout snapshots and costs. Display
+names are aliases in the block register. Basement edits preserve each physical
+storey's identity and dimensions while changing its construction number. Retain
+previous structure metadata in history. Reject duplicate block/level names,
+conflicting associations and exclusion of any populated/measured level. Retain
+empty excluded nodes for reuse, prevent new capture against inactive levels and
+never delete populated levels. Generated levels inherit measurements only, never
+costs. Preserve project locks, ownership, CSRF and concurrent-source guards.
+
+Legacy LGF reconciliation must use saved source evidence, never its name alone.
+Verify foundation footing records, structural column source links (or unique
+reference/quantity/dimension matches), foundation-only beam alignment, distinct
+recovered ground-bearing/suspended slab measurements, above-slab height and a
+separate existing GF identity. Preserve LGF as the foundation identity and reuse
+GF for above-slab dimensions only when that evidence is unambiguous. Other
+ambiguous/conflicting legacy associations remain explicit diagnostics and block
+saving rather than guessing or reparenting components.
+
+Read-only live investigation found Almond Block A LGF contains Earthworks,
+Foundation / Footings and Slabs & Floors, plus a separate empty GF level. The
+former all-components-must-look-like-foundations check rejected this mixed LGF.
+The live Level Heights preview recovered ground slab 100 mm and above-slab
+height/slab 2870 / 170 mm. The live BOQ total was R139,136.10. These are observed
+saved values, not defaults or hardcoded project-specific logic. No live Save was
+performed; the original unsaved Project Setup input was left untouched.
+
+Verification for this change: manual source/diff review, no automated tests,
+compilation, application startup, migrations or database writes. Financial
+formulas/posting and historical Output are unchanged. Live Save verification is
+still outstanding. Superstructure costing and all other HOLDs remain unchanged.

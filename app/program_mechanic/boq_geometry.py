@@ -53,6 +53,9 @@ def context(session, pid, uid, component_id=None, workspace_node_id=None):
     ready = schema_ready(session)
     records = load_geometry(session, pid, uid) if ready else {}
     nodes = [dict(r) for r in session.execute(text('SELECT id,parent_id,name,node_type FROM protrade_project_node WHERE project_id=:pid AND user_id=:uid ORDER BY lower(name),id'), dict(pid=pid,uid=uid)).mappings()]
+    from .boq_level_heights import apply_structure
+    apply_structure(session,pid,uid,nodes)
+    nodes=[node for node in nodes if not node.get('inactive_structure')]
     allowed = {n['id'] for n in nodes}
     if component_id:
         allowed, current = set(), int(component_id)

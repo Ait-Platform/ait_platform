@@ -13,7 +13,7 @@
 <optgroup label="Components" data-scope="component">{% for node in state.components %}<option value="{{ node.id }}" {% if selected_scope_id==node.id %}selected{% endif %}>{{ node.short_path }}</option>{% endfor %}</optgroup>
 <optgroup label="Measurement References" data-scope="measurement">{% for node in state.measurements %}<option value="{{ node.id }}" {% if selected_scope_id==node.id %}selected{% endif %}>{{ node.reference }} ({{ node.component_breadcrumb }})</option>{% endfor %}</optgroup>
 </select><span id="boq-output-target-label" class="text-xs"></span></label>
-<label id="boq-output-value">Activity / Material<input class="pboq-input" name="scope_value" value="{{ selected_scope_value }}" placeholder="Activity or material"></label>
+<label id="boq-output-value">Item / Material<input class="pboq-input" name="scope_value" value="{{ selected_scope_value }}" placeholder="Item or material"></label>
 <label id="boq-output-block">Block Filter<select name="block_filter_id" class="pboq-input"><option value="">All Blocks</option>{% for node in state.blocks %}<option value="{{ node.id }}" {% if selected_block_filter_id==node.id %}selected{% endif %}>{{ node.name }}</option>{% endfor %}</select></label>
 </div><div class="flex justify-end"><button class="rounded bg-slate-800 px-4 py-2 text-white">Apply Selection</button></div></form>
 {% if report_preview %}

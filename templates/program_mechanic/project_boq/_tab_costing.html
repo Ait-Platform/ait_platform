@@ -121,7 +121,7 @@
   <div class="rounded-lg border border-slate-200 bg-white p-6 text-center space-y-2">
     <p class="text-sm text-slate-700">No activities have been added to {{ selected_component.name }} yet.</p>
     <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='activities', component_id=selected_component.id) }}"
-       class="inline-flex rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Select Activities</a>
+       class="inline-flex rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Select Items</a>
   </div>
   {% else %}
   <form id="pboq-costing-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_save', project_id=state.project.id, activity_id=scoped_activity.id if scoped_activity else none) }}" class="space-y-4">
@@ -132,7 +132,7 @@
       <table id="pboq-costing-table" class="min-w-full divide-y divide-slate-200 text-xs text-slate-900">
         <thead class="bg-slate-100 font-bold uppercase tracking-wide text-slate-800">
           <tr>
-            <th class="px-2.5 py-2.5 text-left min-w-[170px]">Activity &amp; Material Spec</th>
+            <th class="px-2.5 py-2.5 text-left min-w-[170px]">Item &amp; Material Spec</th>
             <th class="px-2 py-2.5 text-left min-w-[165px]">Calculation Basis &amp; Link</th>
             <th class="px-2 py-2.5 text-left min-w-[180px]">Parameters (Allowance / Sides / Dims / Manual)</th>
             <th class="px-2 py-2.5 text-left w-20">Unit</th>
@@ -249,7 +249,7 @@
         <tfoot>
           <tr class="bg-slate-100 font-bold text-slate-950 border-t-2 border-slate-300 text-sm">
             <td colspan="6" class="px-3 py-3">
-              {{ 'Activity' if scoped_activity else 'Component' }} Subtotal ({{ selected_component.name }})
+              {{ 'Item' if scoped_activity else 'Component' }} Subtotal ({{ selected_component.name }})
               {% if comp_sum.incomplete_count > 0 %}
                 <span class="ml-2 text-xs font-semibold text-amber-900">&middot; {{ comp_sum.incomplete_count }} incomplete / unpriced item(s) excluded</span>
               {% endif %}
@@ -264,7 +264,7 @@
     <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
       <div class="flex flex-wrap items-center gap-2">
         <button type="submit" class="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900 transition">Save Costing</button>
-        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='activities', component_id=selected_component.id) }}" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-950">+ Add Activity</a>
+        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='activities', component_id=selected_component.id) }}" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-950">+ Add Item</a>
         <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='output') }}" class="text-xs font-semibold text-blue-800 underline ml-2">Go to Output &rarr;</a>
       </div>
       {% if not combined_workspace %}<a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100">Close</a>{% endif %}

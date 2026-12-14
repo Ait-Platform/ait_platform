@@ -45,7 +45,7 @@ REPORT_TYPES: List[Tuple[str, str]] = [
     ("detailed_boq", "Detailed BOQ"),
     ("cost_summary", "Cost Summary"),
     ("material_schedule", "Material Schedule"),
-    ("activity_schedule", "Activity Schedule"),
+    ("activity_schedule", "Item Schedule"),
 ]
 REPORT_TYPE_LABELS: Dict[str, str] = dict(REPORT_TYPES)
 
@@ -55,7 +55,7 @@ SCOPE_TYPES: List[Tuple[str, str]] = [
     ("level", "Individual Level"),
     ("component", "Individual Component"),
     ("measurement", "Individual Measurement Reference"),
-    ("activity", "Selected Activity"),
+    ("activity", "Selected Item"),
     ("material", "Selected Material"),
 ]
 SCOPE_TYPE_LABELS: Dict[str, str] = dict(SCOPE_TYPES)
@@ -1349,7 +1349,7 @@ def build_selective_report(
             components = [comp_node] if comp_node else []
     elif stype == "activity" and scope_value:
         needle = scope_value.strip().lower()
-        scope_label = f"{project['name']} — Activity: {scope_value.strip()}"
+        scope_label = f"{project['name']} — Item: {scope_value.strip()}"
         cost_items = [c for c in cost_items if needle in c["activity_name"].strip().lower()]
         if block_filter_id is not None:
             blk = state["nodes_by_id"].get(int(block_filter_id))
@@ -1963,7 +1963,7 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
 
     elif rtype == "detailed_boq":
         # Internal Working Copy: full hierarchy, measurements, calculation method, material & labour breakdown
-        headers = ["Component", "Activity / Description", "Linked Ref / Formula", "Unit", "Quantity", f"Rate Breakdown ({cur})", f"Amount ({cur})", "Status"]
+        headers = ["Component", "Item / Description", "Linked Ref / Formula", "Unit", "Quantity", f"Rate Breakdown ({cur})", f"Amount ({cur})", "Status"]
         rows_data = [headers]
         for c in report["cost_items"]:
             label = c["activity_name"] + (f" — {c['description']}" if c["description"] and c["description"].lower() != c["activity_name"].lower() else "")
@@ -2067,7 +2067,7 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
         story.append(t)
 
     else:  # activity_schedule
-        headers = ["Activity", "Unit", "Consolidated Qty", f"Estimated Cost ({cur})", "Incomplete", "Locations"]
+        headers = ["Item", "Unit", "Consolidated Qty", f"Estimated Cost ({cur})", "Incomplete", "Locations"]
         rows_data = [headers]
         for a in report["activities"]:
             rows_data.append([
@@ -2079,7 +2079,7 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
                 Paragraph(", ".join(a["locations"][:5]), cell_s),
             ])
         rows_data.append([
-            Paragraph("Total Activity Cost", cell_b), "", "",
+            Paragraph("Total Item Cost", cell_b), "", "",
             Paragraph(f"{cur}{report['totals']['cost']}", cell_br),
             Paragraph(str(report["totals"]["incomplete_count"]), cell_br), "",
         ])

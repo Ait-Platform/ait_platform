@@ -382,16 +382,27 @@ def register_project_boq_routes(bp) -> None:
                     "issue_id": issue_id,
                 })
 
+        previous_level_items = []
         view_state = state
         view_component = selected_component
         if selected_component and active_tab == 'row_activity':
             category = component_catalogue_category(selected_component['name'], selected_component.get('component_category'))
             view_component = dict(selected_component, component_category=category)
             available = next((g['items'] for g in price_catalogue if g['category'] == category), [])
+            if row_context and row_context.get('block_id') and row_context.get('level_id'):
+                block=state['nodes_by_id'][row_context['block_id']]
+                ordered=block['levels'];position=next((i for i,level in enumerate(ordered) if level['id']==row_context['level_id']),0)
+                if position>0:
+                    preceding=ordered[position-1]['id'];seen=set()
+                    for component in state['components']:
+                        if component.get('parent_id')!=preceding or component_catalogue_category(component['name'],component.get('component_category'))!=category:continue
+                        for prior in state['activities_by_component'].get(component['id'],[]):
+                            match=next((item for item in available if item['code']==prior['activity_code']),None) or next((item for item in available if item['name'].strip().casefold()==prior['activity_name'].strip().casefold()),None)
+                            if match and match['source_key'] not in seen:previous_level_items.append(match);seen.add(match['source_key'])
             if not category:
-                flash('This Component has no recognised Unified Price List mapping. Its saved activity is retained.', 'warning')
+                flash('This Component has no recognised Unified Price List mapping. Its saved Item is retained.', 'warning')
             elif not available:
-                flash('No activity definitions are registered for this Component in the Unified Price List. Its saved activity is retained.', 'warning')
+                flash('No Item definitions are registered for this Component in the Unified Price List. Its saved Item is retained.', 'warning')
         if scoped_activity and active_tab == "activity_cost":
             cid = selected_component["id"]
             # Keep saved source-code labels even when an earlier source is no longer selectable.
@@ -412,7 +423,7 @@ def register_project_boq_routes(bp) -> None:
             schema_ready=True,
             projects=project_register_rows,
             shop_projects=shop_projects,
-            register_rows=register_rows, row_context=row_context,
+            register_rows=register_rows, row_context=row_context, previous_level_items=previous_level_items,
             row_components=row_components, row_parent_id=parent_id,
             historical_boq_quotes=historical_boq_quotes,
             include_archived=include_archived,
@@ -639,6 +650,10 @@ def register_project_boq_routes(bp) -> None:
         if node_type == "level" and parent_id is None:
             abort(400, description="Select a Block for this Level.")
 
+        if node_type=='component':
+            if parent_id is None or prow['node_type']!='level':abort(409,description='Select a Level established in Project Setup before adding a Component. Existing legacy components are retained.')
+            duplicate=db.session.execute(text("SELECT id FROM protrade_project_node WHERE project_id=:pid AND user_id=:uid AND node_type='component' AND COALESCE(parent_id,0)=:parent AND lower(regexp_replace(trim(name),'[[:space:]]+',' ','g'))=lower(:name)"),dict(pid=project_id,uid=uid,parent=parent_id or 0,name=' '.join(name.split()))).scalar()
+            if duplicate:abort(409,description='This Component already exists here. Select its Items in the Register.')
         max_sort = int(
             db.session.execute(
                 text("SELECT COALESCE(MAX(sort_order), 0) FROM protrade_project_node WHERE project_id = :pid"),
@@ -951,7 +966,7 @@ def register_project_boq_routes(bp) -> None:
                     return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register'))
         choices = [item for group in groups if group["category"] == category for item in group["items"] if item.get("source_key") == code or item["code"] == code]
         if len(choices) != 1:
-            abort(400, description="Select an activity from this shop's Unified Price List. Add custom definitions through Price List.")
+            abort(400, description="Select an Item from this shop's Unified Price List. Add custom definitions through Price List.")
         item = dict(choices[0],category=category)
         unit = "" if modal else (request.form.get("activity_unit") or item.get("unit", "")).strip()
         if modal: item["unit"] = ""
@@ -974,15 +989,17 @@ def register_project_boq_routes(bp) -> None:
         if saved_id:
             if not db.session.execute(text('SELECT id FROM protrade_project_activity WHERE id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid FOR UPDATE'),dict(aid=int(saved_id),pid=project_id,cid=component_id,uid=uid)).scalar():abort(404)
             duplicate=db.session.execute(text('SELECT id FROM protrade_project_activity WHERE project_id=:pid AND component_id=:cid AND user_id=:uid AND activity_code=:code AND id<>:aid'),dict(pid=project_id,cid=component_id,uid=uid,code=code,aid=int(saved_id))).scalar()
-            if duplicate:abort(409,description='This activity is already registered for the component.')
+            if duplicate:abort(409,description='This Item is already registered for the component.')
+            old_code=db.session.execute(text('SELECT activity_code FROM protrade_project_activity WHERE id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid'),dict(aid=int(saved_id),pid=project_id,cid=component_id,uid=uid)).scalar()
+            if old_code!=code and db.session.execute(text('SELECT id FROM protrade_project_cost_item WHERE activity_id=:aid AND project_id=:pid AND user_id=:uid LIMIT 1'),dict(aid=int(saved_id),pid=project_id,uid=uid)).scalar():abort(409,description='This Item has saved costing. Add a separate Item to preserve its catalogue and cost associations.')
             # Keep the activity ID, saved unit, measurements and every costing/source association.
             db.session.execute(text('UPDATE protrade_project_activity SET activity_code=:code,activity_name=:name,category=:cat WHERE id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid'),dict(code=code,name=item['name'],cat=category,aid=int(saved_id),pid=project_id,cid=component_id,uid=uid))
             guard_direct_changes(db.session,project_id,uid)
             db.session.commit()
-            flash('Activity updated. Existing measurements and costing retained.','success')
+            flash('Item updated. Existing measurements and costing retained.','success')
             return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register'))
         if any(r[0] == code for r in existing):
-            flash("This activity code is already registered for the component.", "info")
+            flash("This Item code is already registered for the component.", "info")
             return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=shop_id,tab="boq_register"))
         order = int(db.session.execute(text("SELECT COALESCE(MAX(sort_order),0) FROM protrade_project_activity WHERE project_id=:pid AND component_id=:cid"),dict(pid=project_id,cid=component_id)).scalar() or 0) + 10
         aid = int(db.session.execute(text("""
@@ -999,7 +1016,7 @@ def register_project_boq_routes(bp) -> None:
                        cr=item["combined_rate"],mr=item["material_rate"],lr=item["labour_rate"],source=item["source_key"]))
         guard_direct_changes(db.session,project_id,uid)
         db.session.commit()
-        flash("Activity added to BOQ Register.", "success")
+        flash("Item added to BOQ Register.", "success")
         return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=shop_id,tab="boq_register"))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/activities/<int:activity_id>/delete", methods=["POST"], endpoint="project_boq_activity_delete")
@@ -1020,7 +1037,7 @@ def register_project_boq_routes(bp) -> None:
             {"aid": activity_id, "pid": project_id, "uid": uid},
         )
         db.session.commit()
-        flash("Activity removed from costing schedule.", "success")
+        flash("Item removed from costing schedule.", "success")
         return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="activities", component_id=cid))
 
     # ------------------------------------------------------------------

@@ -7783,3 +7783,61 @@ in inline Jinja templates. Corrected only that delimiter collision; no structure
 measurements, financial calculations or Output changes. Manual source/diff review
 only; no migrations or automated tests. Live page and Save verification remain
 outstanding; all HOLDs remain unchanged.
+
+
+## BOQ Component / Item / Cost workflow (14 December 2026)
+
+Build on `71d98187` and retain `79e45068`'s Project Setup template correction.
+The user-facing hierarchy is Project > Block > Level > Component > Item > Cost.
+Activity is displayed as Item; existing database tables, field/endpoint names,
+codes, permanent IDs and catalogue associations remain intact. Project Setup
+continues to own Blocks and Levels. New Components require an established Level;
+legacy project/block-direct components remain visible without moving their data.
+Reject duplicate Component names within the same parent under the project lock.
+
+**Component identifies the construction category. Item identifies the work. DC or MM determines its cost.**
+
+**Capture once, retrieve everywhere, confirm only when changing.**
+
+The BOQ Register has Block | Level | Component | Item | Cost | Total. Show one
+row per saved Item, with its existing cost total, followed by Component, Level,
+Block and Project totals using the existing exact accumulators. Do not sum the
+subtotal rows into financial calculations. Component capture uses the existing
+catalogue dropdown and + Custom; Item capture depends on its owned Component's
+catalogue mapping. + Item adds rather than silently selecting/replacing the first
+saved Item. Existing Item edits retain IDs; reject catalogue replacement once an
+Item has saved cost lines. Existing unknown mappings remain explicit warnings.
+
+Cost opens Direct Costing (DC) or Measurement Method (MM), reusing the established
+capture, quantity/rate, group-count and geometry-link paths. Cost rows beneath an
+Item are called Cost Lines. Extend the BOQ catalogue with Windows & Glazing,
+Doors & Frames, Waterproofing & Insulation and External Works & Completion;
+materialise only upon explicit selection through the existing shop-scoped Unified
+Price List mechanism. Add no default prices or production catalogue backfill.
+Custom Item definitions continue through the existing Unified Price List editor.
+
+Offer catalogue-matched Items from the immediately preceding construction level
+in the same Block as explicit choices, not automatic copies or costs. Existing
+measurement inheritance stays independent. Same-level sibling Component geometry
+is available for deliberate reuse in costing; retain owned-project filtering,
+unit compatibility and Item-specific takeoff ownership checks. MM offers the
+existing shared Item measurement workspace and Apply Rates path, with validated
+Item context returning to its Measurement menu on Save/Close. Existing grouped
+quantities support identical items without copying costs between levels.
+
+Unresolved: an opening's association to a particular wall is not established by
+its Component name. No automatic window/door-to-wall deduction or new detailed
+superstructure formula is authorised by this change. Existing shared geometry,
+group counts, explicit deduction sections and gross/net costing links remain
+available. Do not guess wall/opening matches, recalculate saved costs, fabricate
+engineering specifications or lift the detailed superstructure formula HOLD.
+Unmatched prior-level catalogue Items remain on their original levels rather than
+being recoded to a new definition. Legacy direct Components are retained, not
+reparented or deleted.
+
+Verification: manual source/diff review and whitespace checks only. No automated
+tests, migrations, application startup, database writes or live Saves were run.
+The previously observed Almond total was R139,136.10; this task has not performed
+live total/Save verification. Foundation formulas, saved costing, shop isolation,
+Unified Price List ownership and historical Output remain unchanged. All other
+HOLDs remain unchanged.

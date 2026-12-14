@@ -23,6 +23,10 @@ COMPONENT_CATEGORIES: List[Tuple[str, str]] = [
     ("masonry", "Masonry & Brickwork"),
     ("roofing", "Roofing & Ceilings"),
     ("finishes", "Finishes & Joinery"),
+    ("windows", "Windows & Glazing"),
+    ("doors", "Doors & Frames"),
+    ("waterproofing", "Waterproofing & Insulation"),
+    ("external", "External Works & Completion"),
     ("plumbing", "Plumbing & Drainage"),
     ("electrical", "Electrical Installations"),
     ("general", "General Works & Preliminaries"),
@@ -164,6 +168,17 @@ ACTIVITY_CATALOGUE: List[Dict[str, str]] = [
     {"code": "GEN-P05", "name": "Waste removal & site clean-up", "category": "general", "unit": "Loads", "quantity_mode": "manual", "material_spec": ""},
 ]
 
+# Completion definitions extend the BOQ catalogue only; no rates or saved codes change.
+ACTIVITY_CATALOGUE.extend([
+    dict(code=code,name=name,category=category,unit=unit,quantity_mode=mode,material_spec='')
+    for category,entries in (
+        ('windows',(('WIN-W01','Supply and install windows','Each','manual'),('WIN-W02','Glazing','m\u00b2','area'),('WIN-W03','Window ironmongery','Each','manual'),('WIN-W04','Window sealing','m','linear'))),
+        ('doors',(('DOR-D01','Supply and hang doors','Each','manual'),('DOR-D02','Supply and install frames','Each','manual'),('DOR-D03','Door ironmongery','Each','manual'),('DOR-D04','Fire doors and frames','Each','manual'))),
+        ('waterproofing',(('WPI-W01','Waterproofing membrane','m\u00b2','area'),('WPI-W02','Thermal insulation','m\u00b2','area'),('WPI-W03','Joint sealing','m','linear'))),
+        ('external',(('EXT-E01','Paving','m\u00b2','area'),('EXT-E02','Fencing','m','linear'),('EXT-E03','Landscaping','m\u00b2','area'),('EXT-E04','Final cleaning and handover','Sum','manual'))),
+    ) for code,name,unit,mode in entries
+])
+
 CATALOGUE_BY_CODE: Dict[str, Dict[str, str]] = {item["code"]: item for item in ACTIVITY_CATALOGUE}
 
 
@@ -193,6 +208,7 @@ def infer_component_category(component_name: str, explicit_category: Optional[st
     if any(k in low for k in ("electr", "light", "wire", "cabl", "db", "power")):
         return "electrical"
     return "general"
+
 
 
 def suggested_activities_for_component(component_name: str, explicit_category: Optional[str] = None) -> List[Dict[str, str]]:

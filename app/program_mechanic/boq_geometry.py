@@ -63,6 +63,10 @@ def context(session, pid, uid, component_id=None, workspace_node_id=None):
         while current in by_id and current not in allowed:
             allowed.add(current)
             current = by_id[current]['parent_id']
+        component=by_id.get(int(component_id))
+        level=by_id.get(component.get('parent_id')) if component else None
+        if level and level['node_type']=='level':
+            allowed.update(n['id'] for n in nodes if n['node_type']=='component' and n['parent_id']==level['id'])
     def serial(record):
         return json.loads(json.dumps(dict(record,node_name=next((n['name'] for n in nodes if n['id']==record['node_id']),'')), default=str))
     workspace=next((n for n in nodes if n['id']==workspace_node_id),None)
@@ -99,7 +103,7 @@ def bind_cost(session, pid, uid, cid, item_id, form):
     options = context(session,pid,uid,cid)['geometry_options']
     record = next((r for r in options if r['id'] == int(raw)), None)
     if record is None:
-        abort(400, description='Geometry must belong to this component, its level or block.')
+        abort(400, description='Select shared geometry from this level or its block.')
     if key:
         takeoff=record.get('segment_activities',{}).get('quantities',{}).get(key) or record.get('foundation',{}).get('quantities',{}).get(key)
         if takeoff and takeoff.get('activity_id') is not None:
@@ -135,6 +139,10 @@ def register_routes(bp):
                 abort(409,description='Edit shared measurement capture from its dedicated workspace.')
             label = request.form.get('label','').strip()
             node_id = int(request.form.get('node_id','0'))
+            return_component=int(request.form.get('return_component_id') or 0)
+            return_activity=int(request.form.get('return_activity_id') or 0)
+            if return_component or return_activity:
+                if not db.session.execute(text('''SELECT a.id FROM protrade_project_activity a JOIN protrade_project_node c ON c.id=a.component_id AND c.project_id=a.project_id AND c.user_id=a.user_id WHERE a.id=:aid AND a.component_id=:cid AND a.project_id=:pid AND a.user_id=:uid AND c.parent_id=:nid'''),dict(aid=return_activity,cid=return_component,pid=project_id,uid=uid,nid=node_id)).scalar():abort(404)
             gid = int(request.form.get('geometry_id') or 0)
             parent_id = int(request.form.get('inherits_id') or 0)
             if not label or len(label)>160:
@@ -183,4 +191,6 @@ def register_routes(bp):
             db.session.rollback()
             abort(400, description=str(exc))
         flash('Measurements saved. Linked quantities and totals updated.', 'success')
+        if return_component and return_activity:
+            return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,tab='activity_cost',cost_workspace='measurement',component_id=return_component,activity_id=return_activity))
         return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,tab='geometry',measurement_node_id=node_id,geometry_id=gid))

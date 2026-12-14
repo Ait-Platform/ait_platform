@@ -10,7 +10,7 @@
     <datalist id="boq-level-names">{% for level_name in state.levels | map(attribute='name') | unique %}<option value="{{ level_name }}">{% endfor %}</datalist>
     <label id="boq-modal-choice-label" class="block text-sm font-semibold text-slate-800" hidden>Component Name
       <select id="boq-modal-choice" name="component_choice" class="pboq-input mt-1 w-full rounded px-3 py-2" onchange="updateBoqCustomComponent()">
-        <option value="">Select Component</option>{% for key,label in component_categories|sort(attribute=1) %}<option value="{{ key }}">{{ label }}</option>{% endfor %}<option value="custom">Custom Component</option>
+        <option value="">Select Component</option>{% for key,label in component_categories|sort(attribute=1) %}<option value="{{ key }}">{{ label }}</option>{% endfor %}<option value="custom">+ Custom</option>
       </select>
     </label>
     <label id="boq-modal-custom-label" class="block text-sm font-semibold text-slate-800" hidden>Custom Component Name<input id="boq-modal-custom" name="custom_name" maxlength="160" class="pboq-input mt-1 w-full rounded px-3 py-2"></label>

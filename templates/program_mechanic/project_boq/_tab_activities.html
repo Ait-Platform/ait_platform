@@ -1,5 +1,5 @@
 <section id="{{ 'boq-activities' if combined_workspace else 'workspace-activities' }}" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
-  <h3 class="text-lg font-bold text-slate-900">Activities</h3>
+  <h3 class="text-lg font-bold text-slate-900">Items</h3>
   {% if selected_component %}
   {% set selected_acts = state.activities_by_component.get(selected_component.id, []) %}
   {% set selected_codes = selected_acts | map(attribute='activity_code') | list %}
@@ -7,15 +7,15 @@
   <form id="boq-add-activity-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_activities_add', project_id=state.project.id) }}" class="flex flex-wrap items-end gap-3">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="component_id" value="{{ selected_component.id }}">
     <label class="text-sm font-semibold text-slate-800">Category<select id="boq-activity-category" name="price_category" class="pboq-input mt-1 block rounded-lg px-3 py-2" autofocus>{% for group in full_catalogue|sort(attribute='label') %}<option value="{{ group.category }}" {% if group.category == default_category %}selected{% endif %}>{{ group.label }}</option>{% endfor %}</select></label>
-    <label class="text-sm font-semibold text-slate-800">Activity<select id="boq-activity-choice" name="activity_code[]" required class="pboq-input mt-1 block rounded-lg px-3 py-2"></select></label>
+    <label class="text-sm font-semibold text-slate-800">Item<select id="boq-activity-choice" name="activity_code[]" required class="pboq-input mt-1 block rounded-lg px-3 py-2"></select></label>
     <label class="text-sm font-semibold text-slate-800">Unit<select id="boq-activity-unit" name="activity_unit" required class="pboq-input mt-1 block rounded-lg px-3 py-2"></select></label>
-    <button id="boq-add-activity" type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Add Activity</button>
+    <button id="boq-add-activity" type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Add Item</button>
     <a href="{{ url_for('mechanic_bp.catalog_manage',shop_id=selected_shop_id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">Edit Unified Price List</a>
   </form>
   <div class="overflow-x-auto rounded-lg border border-slate-300 bg-white">
     <table id="boq-selected-activities" class="w-full text-left text-sm text-slate-900">
-      <thead class="bg-slate-100"><tr><th class="p-3">Activity</th><th class="p-3">Unit</th><th class="p-3 text-right">Remove</th></tr></thead>
-      <tbody>{% for activity in selected_acts %}<tr class="border-t border-slate-200"><td class="p-3">{{ activity.activity_name }}</td><td class="p-3">{{ activity.unit }}</td><td class="p-3 text-right"><form method="POST" action="{{ url_for('mechanic_bp.project_boq_activity_delete', project_id=state.project.id, activity_id=activity.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="text-rose-800 underline font-semibold">Remove</button></form></td></tr>{% else %}<tr><td colspan="3" class="p-3 text-slate-700">No activities selected yet.</td></tr>{% endfor %}</tbody>
+      <thead class="bg-slate-100"><tr><th class="p-3">Item</th><th class="p-3">Unit</th><th class="p-3 text-right">Remove</th></tr></thead>
+      <tbody>{% for activity in selected_acts %}<tr class="border-t border-slate-200"><td class="p-3">{{ activity.activity_name }}</td><td class="p-3">{{ activity.unit }}</td><td class="p-3 text-right"><form method="POST" action="{{ url_for('mechanic_bp.project_boq_activity_delete', project_id=state.project.id, activity_id=activity.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="text-rose-800 underline font-semibold">Remove</button></form></td></tr>{% else %}<tr><td colspan="3" class="p-3 text-slate-700">No items selected yet.</td></tr>{% endfor %}</tbody>
     </table>
   </div>
   <script id="boq-activity-catalogue" type="application/json">{{ full_catalogue | tojson }}</script>

@@ -134,7 +134,7 @@
         {% if not combined_workspace %}<a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition">Close</a>{% endif %}
       </div>
       <div class="flex items-center gap-2 text-xs">
-        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='activities', component_id=selected_component.id) }}" class="font-semibold text-blue-800 underline">Go to Activities &rarr;</a>
+        <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='activities', component_id=selected_component.id) }}" class="font-semibold text-blue-800 underline">Go to Items &rarr;</a>
         <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, tab='costing', component_id=selected_component.id) }}" class="font-semibold text-blue-800 underline">Go to Costing &rarr;</a>
       </div>
     </div>

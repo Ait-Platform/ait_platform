@@ -5,7 +5,7 @@
     <input type="hidden" name="component_modal" value="1">
     <input type="hidden" name="activity_id">
     <input type="hidden" name="price_category">
-    <div class="max-h-[65vh] overflow-auto"><table class="w-full text-left text-sm"><thead><tr><th class="p-2">Select</th><th class="p-2">Code</th><th class="p-2">Activity</th></tr></thead><tbody id="boq-reference-rows"></tbody></table></div>
+    <div class="max-h-[65vh] overflow-auto"><table class="w-full text-left text-sm"><thead><tr><th class="p-2">Select</th><th class="p-2">Code</th><th class="p-2">Item</th></tr></thead><tbody id="boq-reference-rows"></tbody></table></div>
     <div class="mt-4 flex justify-end gap-2"><button type="submit" class="rounded bg-slate-800 px-4 py-2 text-white">Save</button><button type="button" class="rounded border border-slate-300 px-4 py-2" onclick="document.getElementById('boq-activity-reference').close()">Cancel</button></div>
   </form>
 </dialog>
@@ -17,7 +17,7 @@ function openBoqActivityReference(button) {
  const form=document.getElementById('boq-reference-form');form.action=data.url;
  form.elements.activity_id.value=data.activityId;form.elements.price_category.value=data.category;
  if(!items.some(item=>item.code===data.code))items.push({code:data.code,name:data.name,unit:data.unit});
- document.getElementById('boq-reference-title').textContent=data.componentName+' - Activity Reference';
+ document.getElementById('boq-reference-title').textContent=data.componentName+' - Item Reference';
  const body=document.getElementById('boq-reference-rows');body.replaceChildren();
  for(const item of items.filter((item,i,all)=>all.findIndex(other=>other.code===item.code)===i).sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'}))){
    const row=document.createElement('tr'),select=document.createElement('td'),radio=document.createElement('input');

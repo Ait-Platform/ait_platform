@@ -43,7 +43,7 @@
   function render(){
     const p=profile(),chosen=selected(),group=data.components.find(c=>String(c.id)===component.value);
     if(activityRegister){table.hidden=!chosen?.profile;form.querySelector('button[type=submit]').hidden=!chosen?.profile;}
-    note.textContent=!data.components.length ? 'Add the Component and Activity in the Register.':group && !group.activities.length ? 'Select activities for this component in the Register.':chosen && !chosen.profile ? 'Use Item Costing for this activity.':'';
+    note.textContent=!data.components.length ? 'Add the Component and Item in the Register.':group && !group.activities.length ? 'Select Items for this component in the Register.':chosen && !chosen.profile ? 'Use Item Costing for this Item.':'';
     table.tHead.replaceChildren();const header=table.tHead.insertRow();['Segment',...p.labels,p.result].forEach(label=>text('th',label,header));
     table.tBodies[0].replaceChildren();directions.tBodies[0].replaceChildren();
     for(const segment of segments){
@@ -67,7 +67,7 @@
     catch(e){valid=false;error.textContent=labels.value ? e.message:'';labels.setCustomValidity(e.message);}
   }
   function chooseComponent(preferred=''){
-    activity.replaceChildren(new Option('Select Activity',''));
+    activity.replaceChildren(new Option('Select Item',''));
     const group=data.components.find(c=>String(c.id)===component.value);
     group?.activities.forEach(a=>activity.add(new Option(a.name,String(a.id))));
     if([...activity.options].some(o=>o.value===preferred))activity.value=preferred;render();

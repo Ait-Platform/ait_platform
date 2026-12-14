@@ -5,9 +5,9 @@ from .boq_dynamic_prices import UNIT_IDS
 
 COMPONENT_PREFIXES={'foundation':'FND','earthworks':'EWK','column':'COL','beam':'BEM','slab':'SLB',
     'retaining_wall':'RTW','roofing':'ROF','masonry':'MSN','finishes':'FIN','plumbing':'PLM',
-    'electrical':'ELC','general':'GEN'}
+    'electrical':'ELC','general':'GEN','windows':'WIN','doors':'DOR','waterproofing':'WPI','external':'EXT'}
 COMPONENT_LETTERS={'GEN':'P','EWK':'E','FND':'F','COL':'C','BEM':'B','SLB':'S','RTW':'R','ROF':'R',
-    'MSN':'M','FIN':'F','PLM':'P','ELC':'E','CMP':'C'}
+    'MSN':'M','FIN':'F','PLM':'P','ELC':'E','CMP':'C','WIN':'W','DOR':'D','WPI':'W','EXT':'E'}
 FOUNDATION_ACTIVITIES={
     'FND-F01':('Trench excavation',('trench excavation','excavate trenches','excavate foundations','foundation trench excavation')),
     'FND-F02':('Concrete strip foundations',('concrete strip foundations','strip foundation concrete','strip footing concrete','concrete strip footings','foundation concrete','place concrete')),

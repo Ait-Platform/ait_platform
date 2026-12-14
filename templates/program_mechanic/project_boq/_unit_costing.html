@@ -7,7 +7,7 @@
 <details id="boq-shared-measurements" hidden><summary>Shared component measurements (advanced)</summary>{% include 'program_mechanic/project_boq/_tab_measurements.html' %}</details>
 </div>
 <section id="boq-item-register">
-<div class="flex items-center justify-between gap-3 mb-3"><h3 class="font-semibold">Item Register</h3><button type="button" id="boq-add-item" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Add Item</button></div>
+<div class="flex items-center justify-between gap-3 mb-3"><h3 class="font-semibold">Cost Register</h3><button type="button" id="boq-add-item" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Add Cost Line</button></div>
 <table id="boq-captured-items" class="w-full text-sm">
   <thead><tr><th>Description</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Total</th><th>Edit</th><th>Remove</th></tr></thead>
   <tbody>{% for c in comp_costs %}<tr data-captured-id="{{ c.id }}">
@@ -16,7 +16,7 @@
     <td data-label="Rate" data-item-rate>{{ c.effective_rate_display }}</td><td data-label="Total" data-item-total>{{ c.amount_display }}</td>
     <td data-label="Edit"><button type="button" data-edit-item="{{ c.id }}" class="text-blue-800 underline">Edit</button></td><td data-label="Remove"><button type="submit" form="del-cost-{{ c.id }}" class="text-rose-700 underline">Remove</button></td>
   </tr>{% else %}<tr><td colspan="7">No costing items captured yet.</td></tr>{% endfor %}</tbody>
-  <tfoot><tr><td colspan="4">Activity Total</td><td id="boq-captured-total">{{ selected_component.summary.total_cost_display }}</td><td colspan="2"></td></tr></tfoot>
+  <tfoot><tr><td colspan="4">Item Total</td><td id="boq-captured-total">{{ activity_total_display.get(scoped_activity.id, '0.00') }}</td><td colspan="2"></td></tr></tfoot>
 </table>
 </section>
 <script type="application/json" id="boq-specifications">{{ saved_specifications|default([])|tojson }}</script>

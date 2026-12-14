@@ -5,7 +5,7 @@
         {% if state %}{{ state.project.name }} — Project Cost Summary{% else %}Project Cost Summary{% endif %}
       </h2>
       <p class="text-xs text-slate-700">
-        Automatic consolidation across Project, Block, Level, Component, Measurement, Activity, and Compatible Material levels. Click any item to drill down into underlying measurements and costs.
+        Automatic consolidation across Project, Block, Level, Component, Measurement, Item, and Compatible Material levels. Click any item to drill down into underlying measurements and costs.
       </p>
     </div>
     <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id if state else none) }}"
@@ -143,16 +143,16 @@
   </div>
   {% endif %}
 
-  <!-- 4 & 5. Consolidated Activity Summary & Compatible Material Schedule -->
+  <!-- 4 & 5. Consolidated Item Summary & Compatible Material Schedule -->
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
     <div class="rounded-xl border border-slate-200 bg-white overflow-hidden">
       <div class="bg-slate-100 px-4 py-2.5 border-b border-slate-200">
-        <h3 class="text-sm font-bold text-slate-900">Activity Summary (Grouped by Activity &amp; Unit)</h3>
+        <h3 class="text-sm font-bold text-slate-900">Item Summary (Grouped by Item &amp; Unit)</h3>
       </div>
       <table class="min-w-full divide-y divide-slate-200 text-xs text-slate-900">
         <thead class="bg-slate-50 font-bold uppercase text-slate-700">
           <tr>
-            <th class="px-3 py-2 text-left">Activity</th>
+            <th class="px-3 py-2 text-left">Item</th>
             <th class="px-2 py-2 text-left">Unit</th>
             <th class="px-2 py-2 text-right">Total Qty</th>
             <th class="px-3 py-2 text-right">Total Cost</th>

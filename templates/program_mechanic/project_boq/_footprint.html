@@ -15,7 +15,7 @@
     <p id="boq-footprint-error" class="text-sm text-rose-800" role="alert"></p>
     <div class="footprint-selectors" {% if activity_register %}hidden{% endif %}>
       <label>Component<select id="boq-footprint-component"><option value="">Select Component</option>{% for component in footprint_components %}<option value="{{ component.id }}">{{ component.name }}</option>{% endfor %}</select></label>
-      <label>Activity<select id="boq-footprint-activity"><option value="">Select Activity</option></select></label>
+      <label>Item<select id="boq-footprint-activity"><option value="">Select Item</option></select></label>
     </div>
     <p id="boq-footprint-activity-note" class="text-sm text-slate-700"></p>
     <table id="boq-footprint-segments" class="w-full text-sm"><thead></thead><tbody></tbody><tfoot></tfoot></table>
@@ -23,7 +23,7 @@
     <button type="submit" class="rounded bg-slate-800 px-4 py-2 text-white">Save</button>
   </form>
   <script id="boq-footprint-data" type="application/json">{{ dict(record=footprint_record,components=footprint_components,profiles=footprint_profiles)|tojson }}</script>
-  <script src="{{ url_for('static',filename='js/boq_footprint.js') }}"></script>
+  <script src="{{ url_for('static',filename='js/boq_footprint.js',v='item-hierarchy-20261214') }}"></script>
   {% endif %}
   {% endif %}
 </section>

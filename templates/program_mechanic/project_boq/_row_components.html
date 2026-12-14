@@ -5,7 +5,7 @@
   </div>
   <div class="space-y-2">
     {% for component in row_components %}
-    <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='row_activity', parent_id=row_parent_id, component_id=component.id) }}" class="inline-flex rounded-lg border border-slate-300 bg-white px-3 py-2 font-semibold text-blue-800">{{ component.name }} ? Activities / Measurements / Costing</a>
+    <a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=state.project.id, shop_id=selected_shop_id, tab='row_activity', parent_id=row_parent_id, component_id=component.id) }}" class="inline-flex rounded-lg border border-slate-300 bg-white px-3 py-2 font-semibold text-blue-800">{{ component.name }} ? Items / Measurements / Costing</a>
     {% else %}<p class="text-sm text-slate-700">No components saved for this row yet.</p>{% endfor %}
   </div>
   {% include 'program_mechanic/project_boq/_component_capture.html' %}

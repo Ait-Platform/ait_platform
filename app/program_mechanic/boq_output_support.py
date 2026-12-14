@@ -26,7 +26,7 @@ def measurement_rows(records,sources=()):
             add(side['reference'],'Strip foundation; concrete includes estimated transition',Decimal(1),length,metres(side.get('width')),metres(side.get('thickness')),linear=length,volume=value(estimate.get('total_volume')))
         for group in capture.get('columns',[]):
             q=footing_quantities(group,capture);count=value(group.get('count'))
-            add(group['reference']+' / footing','Grouped column footings',count,metres(group.get('length')),metres(group.get('width')),metres(group.get('thickness')),volume=q['footing_volume'])
+            add(group['reference']+' / footing','Grouped column footings',value(group.get('footing_count',group.get('count'))),metres(group.get('length')),metres(group.get('width')),metres(group.get('thickness')),volume=q['footing_volume'])
             add(group['reference']+' / column','Grouped columns to slab underside',count,metres(group.get('column_length')),metres(group.get('column_width')),metres(q['column_height']),volume=q['column_volume'])
         for group in capture.get('piles',[]):
             q=pile_quantities(group,capture.get('unit'))

@@ -81,7 +81,8 @@ def footing_quantities(group,capture):
     scale=factor(capture.get('unit'))
     count=value(group.get('count'),True)
     dims=[value(group.get(key),True) for key in ('length','width','thickness')]
-    footing=product([count,*dims])
+    footing_count=value(group.get('footing_count',group.get('count')))
+    footing=Decimal(0) if footing_count==0 else product([footing_count,*dims])
     footing=footing/scale**3 if footing is not None and scale else None
     height=None
     mode=group.get('column_height_mode') or ('manual' if group.get('column_height') not in (None,'') else 'derived')

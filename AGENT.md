@@ -7524,3 +7524,53 @@ persist a changed live measurement. The summary-confirmation and successful Save
 redirect paths were therefore source-reviewed rather than submitted live; the
 confirmation precedes POST and cancellation returns without writing. No live
 measurement changes, migrations or automated tests were performed.
+
+
+## Foundation Run and Column Footing reuse (14 December 2026)
+
+Start from ea745061. Reusable design principle:
+**Capture once, retrieve everywhere, confirm only when changing. Ask only for information the system does not already have.**
+
+Add Foundation Run defaults to Complete Perimeter when an established footprint
+is available. Rename Manual Run to Additional Foundation Run for internal runs.
+Display retrieved segment lengths and canonical shared depths as plain read-only
+text; show capture inputs only for missing/new measurements. Retain editable
+per-segment sections, the existing change-summary confirmation, source/revision
+guards, closing edge, duplicate/reversed-pair protection and menu navigation.
+
+Add Column Footings retrieves the existing owned-Level groups before presenting
+new capture. Open a saved group in place with a group selector and an explicit
+New Footing / Column Group choice. Keep existing IDs, references, quantity and
+column dimensions; generate references only for genuinely new groups. Never add
+a second footing or column record to edit an existing group. Reject cross-record
+group-ID duplicates as well as duplicate references under the existing project lock.
+
+Keep the established column count as the inheritance/reference quantity. Store an
+optional footing_count in the existing JSON only on explicit Save; default it to
+the column count for individual footings. A deliberate adjustment can represent
+shared footings or zero footings for pile-supported columns without renumbering
+columns or multiplying their costs. Existing records without footing_count use
+the original count for both quantities. Retain the existing volume and derived
+height formulas; feed footing quantity only into footing volume and its Output
+quantity display. Column volume/references continue using established column count.
+No saved costs, financial totals or historical Output snapshots are rewritten.
+
+Foundation Depths remains authoritative for established shared points. Footings
+can explicitly link to a known point; retrieve its canonical depth in their saved
+unit and propagate later authoritative corrections to linked footings only.
+Hydrate linked depths for display/Output from the same catalogue. Independent
+footing depths remain independent and are never guessed from unrelated perimeter
+points. Conflicts must be resolved in Foundation Depths. Guard footing Save with
+the loaded network revisions and reject missing/conflicting linked depths.
+
+Retrieve saved footing dimensions/depth and column dimensions. Calculate column
+height to slab underside using the existing applicable-depth/slab/footing-thickness
+formula and retain the explicit manual override. Summarise and confirm existing
+measurement changes once on Save; no prompt for unchanged values or new groups.
+Normal Foundation Depth edits confirm only a changed depth; keep explicit conflict
+resolution confirmation. Save and Cancel restore the immediate parent menu.
+
+Verification: manual source/diff review only. No migrations, automated tests,
+compilation, database writes or live Save verification. The previously observed
+R139,136.10 is not hardcoded or reposted. Live Save verification remains outstanding;
+all other HOLDs remain unchanged.

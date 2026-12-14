@@ -152,6 +152,8 @@ def context(session, state, uid, block_id=None, node_id=None):
     ready = schema_ready(session)
     saved = records(session,state['project']['id'],uid,level['id']) if ready and level else []
     sources = footprints(session,state['project']['id'],uid,level['id']) if ready and level else []
+    from .boq_measurement_network import hydrate
+    hydrate(saved)
     by_id={source['id']:source for source in sources}
     for record in saved:
         capture=record['data'][KEY]
@@ -423,7 +425,7 @@ def next_group_reference(captures,name):
     return candidate
 
 
-def save_group(capture,payload,name,level_captures=None):
+def save_group(capture,payload,name,level_captures=None,network=None):
     patch=payload.get('group')
     if not isinstance(patch,dict):raise ValueError('Enter the grouped measurement.')
     key=str(uuid.UUID(str(patch.get('id'))));editing=payload.get('editing_group_id')
@@ -431,6 +433,7 @@ def save_group(capture,payload,name,level_captures=None):
     existing=next((row for row in active if row['id']==key),None)
     if editing and (editing!=key or existing is None):raise ValueError('Select the saved group through Edit.')
     if not editing and existing:raise ValueError('This group already exists. Use Edit.')
+    if not existing and any(row.get('id')==key for other in (level_captures or [capture]) for row in other.get(name,[])):raise ValueError('This group already exists in this Level. Use Edit.')
     if not existing and len(active)>=200:raise ValueError('Use at most 200 groups.')
     reference=str(patch.get('reference','')).strip() or (existing.get('reference') if existing else next_group_reference(level_captures or [capture],name))
     if not reference or len(reference)>80:raise ValueError('Enter a Reference of up to 80 characters.')
@@ -448,6 +451,26 @@ def save_group(capture,payload,name,level_captures=None):
         mode=patch.get('column_height_mode','derived')
         if mode not in ('derived','manual'):raise ValueError('Invalid column height mode.')
         group['column_height_mode']=mode
+        if existing and group['count']!=existing['count']:raise ValueError('Keep the established column quantity; adjust Footing Quantity for shared or pile-supported columns.')
+        group['footing_count']=integer(patch.get('footing_count',group['count']),'Footing quantity',maximum=100000,minimum=0)
+        ref=str(patch.get('shared_depth_reference','')).strip().upper()
+        if ref:
+            shared=(network or {}).get('points',{}).get(ref)
+            if not shared or shared.get('conflict') or shared.get('depth_mm') is None:raise ValueError('Resolve the selected Foundation Depth before linking it.')
+            from .boq_foundation_quantities import factor
+            with localcontext() as precision:
+                precision.prec=80
+                group.update(depth=format(Decimal(shared['depth_mm'])*factor(capture['unit'])/1000,'f'),depth_reference='slab_top')
+        group['shared_depth_reference']=ref
+        if existing:
+            from .boq_foundation_quantities import footing_depth,value
+            def signature(row):
+                height_mode=row.get('column_height_mode') or ('manual' if row.get('column_height') not in (None,'') else 'derived')
+                return (row.get('reference'),value(row.get('count')),value(row.get('footing_count',row.get('count'))),
+                    *(value(row.get(field)) for field in ('length','width','thickness','column_length','column_width')),
+                    footing_depth(row,capture),height_mode,
+                    value(row.get('column_height')) if height_mode=='manual' else None,row.get('shared_depth_reference') or '')
+            if signature(group)!=signature(existing) and payload.get('measurements_confirmed') is not True:raise ValueError('Confirm the existing footing measurement changes before saving.')
     else:
         kind=patch.get('kind','piling')
         if kind not in ('piling','auger'):raise ValueError('Select piling or auger.')
@@ -560,7 +583,10 @@ def register_routes(bp):
                 return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
             if mode in ('common','footing','pile'):
                 data[KEY]=common_values(data.get(KEY,{}),payload,report_settings=mode=='common')
-                if mode!='common':save_group(data[KEY],payload,'columns' if mode=='footing' else 'piles',[row['data'][KEY] for row in saved])
+                if mode!='common':
+                    from .boq_measurement_network import catalogue
+                    if mode=='footing' and {str(row['id']):row['revision'] for row in payload.get('network_revisions',[])}!={str(row['id']):row['revision'] for row in saved}:raise ValueError('Shared measurements changed. Reopen Column Footings.')
+                    save_group(data[KEY],payload,'columns' if mode=='footing' else 'piles',[row['data'][KEY] for row in saved],catalogue(saved))
                 write_capture(db.session,project_id,uid,nid,old,data,int(request.form.get('revision') or 0));db.session.commit()
                 return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],
                     tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,

@@ -49,6 +49,12 @@ def hydrate(records):
     network=catalogue(records)
     for record in records:
         capture=record['data']['foundation_capture'];scale=factor(capture.get('unit'))
+        for group in capture.get('columns',[]):
+            ref=group.get('shared_depth_reference')
+            if ref:
+                shared=network['points'].get(ref,{})
+                depth=value(shared.get('depth_mm')) if not shared.get('conflict') else None
+                group.update(depth=format(depth*scale/1000,'f') if depth is not None and scale else '',depth_reference='slab_top')
         for side in capture.get('sides',[]):
             pair=endpoints(side,capture)
             if not pair:continue
@@ -82,6 +88,10 @@ def save(session,pid,uid,nid,records,current,payload):
             item=updates.setdefault(record['id'],deepcopy(record['data']));cap=item[KEY];unit_scale=factor(cap.get('unit'))
             for label,entry in cap.get('measurement_points',{}).items():
                 if label.upper()==ref:entry['depth_mm']=format(depth,'f')
+            for group in cap.get('columns',[]):
+                if group.get('shared_depth_reference')==ref:
+                    group.setdefault('depth_history',[]).append(dict(depth=group.get('depth'),depth_reference=group.get('depth_reference')))
+                    group.update(depth=format(depth*unit_scale/1000,'f'),depth_reference='slab_top')
             for side in cap.get('sides',[]):
                 pair=endpoints(side,cap)
                 if not pair or ref not in pair:continue

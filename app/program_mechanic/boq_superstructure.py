@@ -662,7 +662,7 @@ def register_routes(bp):
             if (vertical or {}).get('revision')!=payload.get('level_height_revision'):abort(409,description='Shared Level Heights changed. Reopen the workspace.')
             if mode=='common':
                 if effective_role!='foundation' and vertical:
-                    if vertical['level_number']==1:raise ValueError('The Foundation interval uses Foundation Depths. Review this Level association before capturing floor measurements.')
+                    if vertical['level_number']==0:raise ValueError('The Foundation interval uses Foundation Depths. Review this Level association before capturing floor measurements.')
                     payload=dict(payload,floor_height_mm=vertical['floor_height_mm'],slab_thickness_mm=vertical['slab_thickness_mm'])
                     capture['level_height_source']=dict(node_id=lid,revision=vertical['revision'])
                 validate_layout(capture,payload)

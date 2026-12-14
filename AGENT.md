@@ -7647,3 +7647,73 @@ compilation, app startup, database changes or live Save verification were run.
 Existing R139,136.10 was not recalculated or reposted. Saved values will be
 retrieved in the register on opening it; live recovery/deployment and live Save
 verification remain outstanding. All other HOLDs remain unchanged.
+
+
+## Storey-driven Level Heights (14 December 2026)
+
+Start from 7df3a6c2. This supersedes the previous one-based Foundation convention.
+**Number of storeys determines construction levels. Level 0 is Foundation & Plinth. Slab top is the fixed datum. Capture once, retrieve everywhere, confirm only when changing.**
+
+Project Setup captures Number of Storeys per owned Block. Four storeys generate
+Level 0 Foundation & Plinth, Level 1 Ground Floor, Level 2 First Floor, Level 3
+Second Floor and Level 4 Third Floor. New Block capture offers the same value.
+Only explicit Save creates missing Level nodes. Keep every existing node ID,
+name, parent, component, activity, measurement, inheritance link and financial
+record. Display names are register aliases; never automatically rename saved nodes.
+Use the existing measurement JSON register at the Block, with convention_version
+2 and number_of_storeys, rather than adding a schema field or migration.
+
+Internally reconcile previous explicitly saved construction mappings, unambiguous
+floor names and foundation measurement/component evidence before generation.
+Never infer storey positions from alphabetical/creation order or arbitrarily
+merge duplicates. Ambiguous/conflicting associations stop generation without
+writing and preserve all records. A former LGF foundation node can retain its
+identity while the missing Ground Floor node retrieves the known above-slab
+measurements from that source. Retain the prior convention/measurements in register
+history when the user explicitly saves the new block setup. This is ordinary
+user-initiated capture, not an automatic production migration or page-load write.
+
+Level Heights shows only Level | Name | Height to Slab Top (mm) | Slab Thickness
+(mm) | Edit. Remove IDs, association selectors/checkboxes, underside fields and
+repeated explanation. Level 0 displays Foundation Depths and its retrieved
+ground-bearing slab; its below-slab measurements stay in Foundation Depths.
+Storey heights are relative to the preceding slab top, never cumulative or measured
+from foundation bottoms. Compute underside/connected-beam clearances internally
+with the existing slab/top and total-beam-depth conventions. Above-ground consumers
+start at Level 1; Level 0 never supplies a storey column/wall height.
+
+Recovery distinguishes ground-bearing foundation slabs from suspended slabs.
+Retrieve the foundation_capture slab in its saved unit for Level 0, and saved
+floor-height/suspended-slab or legacy generic height pairs for Level 1. Include
+applicable prior storey measurements, keeping original sources untouched. Do not
+mix a foundation slab thickness with a suspended slab default or assume all slabs
+are equal. The user-reported existing measurements are Level 0 slab 100 mm and
+Level 1 height 2870 mm / slab 170 mm; retrieve these from their saved sources, not
+application constants or project/name-specific defaults. Missing/conflicting
+measurements remain unresolved rather than being guessed or silently overwritten.
+
+Common Values explicitly applies common height and slab thickness to storeys only,
+with individual per-field overrides retained. Individual Edit sets/clears an
+override by comparison with its common value. Common values can seed newly added
+storeys, but never Level 0. Confirm once only when changing saved values; filling
+missing measurements does not need confirmation. Retain exact numeric comparisons,
+source and node-association snapshots, owned-project locking, CSRF, revision guards,
+transactional creation and uncertain-save handling. Save/Cancel return to the
+register; Back/Close returns to Measurement.
+
+Regeneration reuses verified IDs and measurement-only inherited snapshots; never
+creates duplicate levels or copies costs. Reducing a storey count rejects exclusion
+of populated levels or saved measurements. Unused empty nodes are retained and can
+be reused if the count increases again; no generation operation deletes nodes.
+Manual deletion rejects managed levels and populated Blocks/Levels, including
+measurements and component descendants. Manual level creation in a managed Block
+must use Number of Storeys; reject duplicate names. Existing report/posting
+protection remains in force. Serialize ordinary node add/update with the same
+project lock to protect association verification.
+
+Verification: manual source/diff review only. No migrations, automated tests,
+compilation, application startup, database changes or live Save verification.
+The user-reported R139,136.10 was not recalculated or reposted; financial formulas,
+saved costing and Output paths remain intact. Recovery is source-driven; the live
+100 / 2870 / 170 values and live Save remain to be verified. Superstructure costing
+and all other HOLDs remain unchanged.

@@ -30,7 +30,7 @@
     const g=grid(row),reference=input(g,'reference','Section',ref(saved,sections.children.length),null,'text');reference.maxLength=40;
     const purpose=input(g,'purpose','Type',saved.purpose || 'trench',[['trench','Trench segment'],['base','Column base']]);purpose.parentElement.dataset.foundation='';
     input(g,'count','Quantity',saved.count ?? '1');
-    input(g,'length_mm','Length (mm)',saved.length_mm);input(g,'width_mm','Width (mm)',saved.width_mm);input(g,'height_mm','Depth / Height (mm)',saved.height_mm??(!current&&kind.value==='general'&&sharedHeights?.level_number>1&&/slab/i.test(form.dataset.sharedComponent)?sharedHeights.slab_thickness_mm:undefined));
+    input(g,'length_mm','Length (mm)',saved.length_mm);input(g,'width_mm','Width (mm)',saved.width_mm);input(g,'height_mm','Depth / Height (mm)',saved.height_mm??(!current&&kind.value==='general'&&sharedHeights?.level_number>0&&/slab/i.test(form.dataset.sharedComponent)?sharedHeights.slab_thickness_mm:undefined));
     const foundation=document.createElement('div');foundation.dataset.foundation='';row.append(foundation);
     const concrete=details('Concrete',foundation),cg=grid(concrete);
     const follows=input(cg,'concrete_follows_segment','Use measured segment length',saved.concrete_follows_segment ? '1':'',[['','Enter concrete length'],['1','Use segment length']]);
@@ -49,7 +49,7 @@
     if(saved.target && !targets.some(([id])=>id===saved.target))targets.push([saved.target,'Unavailable section']);
     const target=input(more,'target','Inherited section',saved.target || '',[['','Select section'],...targets]);
     const shape=input(more,'shape','Shape',saved.shape || 'rectangle',[['rectangle','Rectangle'],['triangle','Right triangle'],['circle','Circle (diameter)'],['line','Line']]);shape.parentElement.dataset.general='';
-    const height=input(more,'height_reference','Height reference',saved.height_reference || (!current&&kind.value==='general'&&sharedHeights?.level_number>1&&/wall|column/i.test(form.dataset.sharedComponent)?'underside_slab':''),[['','Entered height / depth'],['floor_to_floor','Floor-to-floor'],['underside_slab','Underside of slab'],['underside_beam','Underside of beam'],['finished_ceiling','Finished ceiling']]);height.parentElement.dataset.general='';
+    const height=input(more,'height_reference','Height reference',saved.height_reference || (!current&&kind.value==='general'&&sharedHeights?.level_number>0&&/wall|column/i.test(form.dataset.sharedComponent)?'underside_slab':''),[['','Entered height / depth'],['floor_to_floor','Floor-to-floor'],['underside_slab','Underside of slab'],['underside_beam','Underside of beam'],['finished_ceiling','Finished ceiling']]);height.parentElement.dataset.general='';
     input(more,'classification','Area classification',saved.classification || '',null,'text');
     const update=()=>{target.parentElement.hidden=operation.value!=='modify';};operation.addEventListener('change',update);update();
     target.addEventListener('change',()=>{const base=parentRecord()?.sections.find(s=>s.id===target.value);if(base){const replacement=addSection({...base,id:row.dataset.id,target:target.value,operation:'modify'});row.replaceWith(replacement);}});
@@ -75,7 +75,7 @@
     field('inherits_id').value=record?.inherits_id || '';field('inherits_id').disabled=Boolean(record);
     kind.value=record?.measurement_type || record?.data.measurement_type || form.dataset.defaultType;kind.disabled=false;
     const data=record?.data || {};
-    form.querySelectorAll('[data-height]').forEach(el=>{rawNumbers.delete(el);const defaults=!record&&sharedHeights?.level_number>1?{floor_to_floor:sharedHeights.floor_height_mm,underside_slab:sharedHeights.underside_mm}:{};el.value=data.heights?.[el.dataset.height] ?? defaults[el.dataset.height] ?? '';format(el);});
+    form.querySelectorAll('[data-height]').forEach(el=>{rawNumbers.delete(el);const defaults=!record&&sharedHeights?.level_number>0?{floor_to_floor:sharedHeights.floor_height_mm,underside_slab:sharedHeights.underside_mm}:{};el.value=data.heights?.[el.dataset.height] ?? defaults[el.dataset.height] ?? '';format(el);});
     form.querySelector('[data-far-exclusions]').value=(data.far_exclusions || []).join(', ');form.querySelector('[data-overlap-reviewed]').checked=data.overlap_reviewed===true;
     (data.sections || []).forEach(addSection);if(!record)addSection();render(record);visibility();
   }

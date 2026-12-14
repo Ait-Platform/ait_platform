@@ -29,11 +29,12 @@ from sqlalchemy import text
 
 from app.extensions import db
 from .boq_foundation_posting import guard_direct_changes, guard_node_change
-from app.program_mechanic.boq_geometry import context as geometry_context, bind_cost, register_routes as register_geometry_routes
+from app.program_mechanic.boq_geometry import context as geometry_context, bind_cost, register_routes as register_geometry_routes, schema_ready as measurement_schema_ready
 from app.program_mechanic.boq_activity_codes import materialise_component_activity
 from app.program_mechanic.boq_footprints import footprint_context, register_footprint_routes
 from app.program_mechanic.boq_foundation_capture import context as foundation_capture_context, register_routes as register_foundation_capture_routes
 from .boq_superstructure import context as superstructure_context, register_routes as register_superstructure_routes
+from .boq_level_heights import setup_context as level_setup_context, configure_storeys, guard_level_removal
 from app.program_mechanic.boq_dynamic_prices import capture_price, UNIT_IDS, activity_price_options
 from app.program_mechanic.project_boq import (
     DIRECT_COMPONENT_LUMPSUM_CODE,
@@ -424,6 +425,7 @@ def register_project_boq_routes(bp) -> None:
             activity_register=activity_register,activity_measure_level=activity_measure_level,
             **(footprint_context(db.session,state['project']['id'],uid,state,activity_measure_level,request.args.get('geometry_id'),activity_id=activity_id) if activity_register and activity_measure_level else {}),
             **(foundation_capture_context(db.session,state,uid,_int_arg('block_id'),measurement_node_id) if active_tab=='foundation_measurements' else {}),
+            **(level_setup_context(db.session,state['project']['id'],uid,state['blocks']) if state and active_tab=='project_setup' else {}),
             active_sub=active_sub,
             selected_component=view_component,
             suggested_activities=suggested_activities,
@@ -592,6 +594,7 @@ def register_project_boq_routes(bp) -> None:
     @login_required
     def project_boq_node_add(project_id: int):
         uid = int(current_user.id)
+        db.session.execute(text("SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE"),dict(pid=project_id,uid=uid))
         if not _owned_project(project_id, uid):
             abort(404)
         node_type = (request.form.get("node_type") or "").strip().lower()
@@ -632,6 +635,12 @@ def register_project_boq_routes(bp) -> None:
         if node_type == "level" and parent_id is None:
             abort(400, description="Select a Block for this Level.")
 
+        if node_type=='level':
+            duplicate=db.session.execute(text("SELECT id FROM protrade_project_node WHERE project_id=:pid AND user_id=:uid AND parent_id=:bid AND node_type='level' AND lower(name)=lower(:name)"),dict(pid=project_id,uid=uid,bid=parent_id,name=name)).first()
+            if duplicate:abort(409,description='This Level already exists. Edit it instead of creating a duplicate.')
+            from .boq_level_heights import sources as level_sources,registry as level_registry
+            managed=level_registry(level_sources(db.session,project_id,uid,parent_id),parent_id) if measurement_schema_ready(db.session) else None
+            if managed and managed['data']['level_heights'].get('number_of_storeys') is not None:abort(409,description='Use Number of Storeys in Project Setup to generate additional levels.')
         max_sort = int(
             db.session.execute(
                 text("SELECT COALESCE(MAX(sort_order), 0) FROM protrade_project_node WHERE project_id = :pid"),
@@ -663,6 +672,12 @@ def register_project_boq_routes(bp) -> None:
                 },
             ).scalar_one()
         )
+        if node_type=='block' and request.form.get('number_of_storeys'):
+            if not measurement_schema_ready(db.session):
+                db.session.rollback();abort(409,description='Existing measurement storage is unavailable. No migration was run.')
+            try:configure_storeys(db.session,project_id,uid,nid,request.form['number_of_storeys'])
+            except ValueError as exc:
+                db.session.rollback();abort(400,description=str(exc))
         db.session.commit()
         flash(f"{node_type.title()} '{name}' added.", "success")
         return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register"))
@@ -671,6 +686,7 @@ def register_project_boq_routes(bp) -> None:
     @login_required
     def project_boq_node_update(project_id: int, node_id: int):
         uid = int(current_user.id)
+        db.session.execute(text("SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE"),dict(pid=project_id,uid=uid))
         if not _owned_project(project_id, uid):
             abort(404)
         workspace_tab=request.form.get('workspace_tab')
@@ -731,6 +747,7 @@ def register_project_boq_routes(bp) -> None:
         if not _owned_project(project_id, uid):
             abort(404)
         guard_node_change(db.session,project_id,uid,node_id)
+        guard_level_removal(db.session,project_id,uid,node_id)
         deleted = db.session.execute(
             text("DELETE FROM protrade_project_node WHERE id = :nid AND project_id = :pid AND user_id = :uid"),
             {"nid": node_id, "pid": project_id, "uid": uid},

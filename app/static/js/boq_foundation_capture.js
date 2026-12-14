@@ -393,53 +393,46 @@
   let heightBusy=false,heightUncertain=false;
   function heightRegister(){
     const host=$('foundation-level-heights');host.replaceChildren();
-    const note=document.createElement('p');note.textContent='Foundation Depths controls measurements below the ground-bearing slab. Level Heights controls vertical measurements above it. Saved Level names and IDs stay unchanged until you verify their construction-level association.';host.append(note);
-    const convention=document.createElement('p');convention.textContent='Level 1: Foundation, Foundations to GF slab top. Level 2: Ground Floor, GF to FF slab top. Level 3: First Floor, FF to the next slab top. Additional levels continue sequentially.';host.append(convention);
-    const recovery=document.createElement('p');recovery.textContent='Earlier Footprint & Heights fields were hidden in Foundation layout mode. Existing values and history are retrieved below; conflicting measurements require review.';host.append(recovery);
-    runTable(host,['Level','Level Name','From','To','Floor-to-Floor Height (mm)','Slab Thickness (mm)','Height to Slab Underside (mm)','Edit'],levelHeights.rows.map(row=>{
-      const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.addEventListener('click',()=>heightEditor(row));
-      return [row.level_number?'Level '+row.level_number:'Verify association',row.level_name+' (saved: '+row.saved_name+', ID '+row.node_id+')',row.from_label||'Unassigned',row.to_label||'Unassigned',row.floor_height_mm||'Measurement Required',row.slab_thickness_mm||'Measurement Required',row.underside_mm||'Measurement Required',edit];
+    if(levelHeights.error){const error=document.createElement('p');error.textContent=levelHeights.error;host.append(error);}
+    if(levelHeights.number_of_storeys==null){
+      const setup=document.createElement('a'),url=new URL(window.location.href);url.searchParams.set('tab','project_setup');for(const key of ['component_id','activity_id','cost_workspace','measurement_node_id'])url.searchParams.delete(key);url.hash='';setup.href=url;setup.textContent='Set Number of Storeys in Project Setup';host.append(setup);
+    }
+    runTable(host,['Level','Name','Height to Slab Top (mm)','Slab Thickness (mm)','Edit'],levelHeights.rows.map(row=>{
+      const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.disabled=levelHeights.number_of_storeys==null||Boolean(levelHeights.error);edit.addEventListener('click',()=>heightEditor(row));
+      return ['Level '+row.level_number,row.level_name,row.level_number===0?'Foundation Depths':row.floor_height_mm||'Measurement Required',row.slab_thickness_mm||'Measurement Required',edit];
     }));
-    const add=document.createElement('button');add.type='button';add.textContent='Add Level';add.className='mt-3 rounded border border-blue-300 bg-blue-100 px-4 py-2';add.addEventListener('click',()=>heightEditor(null));host.append(add);
+    if(levelHeights.number_of_storeys!=null&&!levelHeights.error){const common=document.createElement('button');common.type='button';common.textContent='Common Values';common.className='bg-green-100';common.addEventListener('click',()=>heightEditor(null));host.append(common);}
   }
   function heightEditor(row){
     const host=$('foundation-level-heights');host.replaceChildren();
-    const draft=clone(row||{node_id:'',level_name:'',level_number:'',floor_height_mm:'',slab_thickness_mm:'',layout_source_node_id:''});
+    const first=levelHeights.rows.find(item=>item.level_number===1),common=!row;
+    const draft=clone(row||{floor_height_mm:levelHeights.common_height_mm||first?.floor_height_mm||'',slab_thickness_mm:levelHeights.common_slab_mm||first?.slab_thickness_mm||''});
     const editor=document.createElement('form'),grid=document.createElement('div');editor.className='space-y-3';grid.className='foundation-fields';editor.append(grid);host.append(editor);
-    const identity=document.createElement('p');identity.textContent=row?'Existing Level: '+row.saved_name+' (ID '+row.node_id+'). Its saved name, components and costs will remain associated with this ID.':'Creates one new Level in this Block. No components, activities or costs are created.';grid.append(identity);
-    const preview=document.createElement('p'),boundary=document.createElement('p');
-    const update=()=>{const item=levelHeights.conventions.find(item=>String(item.level_number)===String(draft.level_number));boundary.textContent=item?item.from_label+' to '+item.to_label:'';
-      const a=reportDecimal(draft.floor_height_mm),b=reportDecimal(draft.slab_thickness_mm);if(!a||!b){preview.textContent='Height to slab underside: Measurement Required';return;}const scale=Math.max(a.scale,b.scale),n=a.n*10n**BigInt(scale-a.scale)-b.n*10n**BigInt(scale-b.scale);const digits=String(n).padStart(scale+1,'0');preview.textContent='Height to slab underside: '+(n<0n?'Invalid height':scale?(digits.slice(0,-scale)+'.'+digits.slice(-scale)).replace(/\.?0+$/,''):digits)+' mm';};
-    grid.append(selection('Construction Level',draft.level_number,[['','Select construction interval'],...levelHeights.conventions.map(item=>[String(item.level_number),'Level '+item.level_number+' / '+item.default_name])],value=>{draft.level_number=value?Number(value):'';if(!row&&!draft.level_name){draft.level_name=levelHeights.conventions.find(item=>item.level_number===draft.level_number)?.default_name||'';name.field.value=draft.level_name;}update();}).wrap);
-    grid.querySelector('select').value=String(draft.level_number);
-    const name=input('Descriptive Level Name',draft.level_name,value=>draft.level_name=value,{text:true,required:true});name.field.maxLength=160;grid.append(name.wrap,boundary);
-    function measurement(key,label,recovery){
-      if(recovery?.observations.length){
-        const note=document.createElement('p');note.textContent=(recovery.conflict?'Conflicting saved values: select the applicable measurement: ':'Recovered measurements: ')+recovery.observations.map(item=>item.value+' mm ('+item.source+')').join('; ');grid.append(note);
-        if(recovery.conflict)grid.append(selection('Retrieve '+label,'',recovery.observations.map(item=>[item.value,item.value+' mm / '+item.source]),value=>{draft[key]=value;field.field.value=value;update();}).wrap);
-      }
-      const field=input(label+' (mm)',draft[key],value=>{draft[key]=value;update();},{required:key==='slab_thickness_mm'});grid.append(field.wrap);
+    if(row){const name=input('Name',draft.level_name,value=>draft.level_name=value,{text:true,required:true});name.field.maxLength=160;grid.append(name.wrap);}
+    if(row?.level_number===0){const slab=document.createElement('p');slab.textContent='Ground-bearing slab: '+(row.slab_thickness_mm||'Measurement Required')+' mm';grid.append(slab);const depths=document.createElement('button');depths.type='button';depths.textContent='Foundation Depths';depths.addEventListener('click',()=>{document.dispatchEvent(new Event('boq-capture-clean'));const url=new URL(window.location.href);url.searchParams.set('tab','foundation_measurements');url.searchParams.set('measurement_node_id',String(row.measurement_source_node_id||row.node_id));url.searchParams.set('block_id',form.elements.block_id.value);for(const key of ['component_id','activity_id','cost_workspace'])url.searchParams.delete(key);url.hash='measurement-points';window.location.assign(url);});grid.append(depths);}
+    else{
+      grid.append(input(common?'Common Height to Slab Top (mm)':'Height to Slab Top (mm)',draft.floor_height_mm,value=>draft.floor_height_mm=value,{required:!common}).wrap,
+        input(common?'Common Slab Thickness (mm)':'Slab Thickness (mm)',draft.slab_thickness_mm,value=>draft.slab_thickness_mm=value,{required:!common}).wrap);
     }
-    measurement('floor_height_mm','Floor-to-Floor Height',row?.recovered_height);measurement('slab_thickness_mm','Slab Thickness',row?.recovered_slab);grid.append(preview);
-    grid.append(selection('Inherit Footprint / Structural Measurements',draft.layout_source_node_id||'',[['','Keep existing / no new inheritance'],...levelHeights.rows.filter(item=>item.node_id!==row?.node_id).map(item=>[String(item.node_id),item.saved_name+' (ID '+item.node_id+')'])],value=>draft.layout_source_node_id=value).wrap);
-    const verified=input('I verified this saved Level ID and its construction-level association',false,()=>{},{checkbox:true});if(row)grid.append(verified.wrap);
     const status=document.createElement('p');status.setAttribute('role','alert');editor.append(status);
-    const save=document.createElement('button');save.textContent='Save';save.className='rounded bg-slate-800 text-white px-4 py-2';
-    const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';cancel.className='rounded border px-4 py-2';cancel.addEventListener('click',()=>{if(!heightBusy){if(heightUncertain){window.location.reload();return;}document.dispatchEvent(new Event('boq-capture-clean'));heightRegister();}});editor.append(save,cancel);update();
+    const save=document.createElement('button');save.textContent=common?'Apply Common Values':'Save';save.className='rounded bg-slate-800 text-white px-4 py-2';
+    const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';cancel.addEventListener('click',()=>{if(!heightBusy){if(heightUncertain){window.location.reload();return;}document.dispatchEvent(new Event('boq-capture-clean'));heightRegister();}});editor.append(save,cancel);
     editor.addEventListener('input',()=>document.dispatchEvent(new Event('boq-capture-dirty')));
     editor.addEventListener('submit',async event=>{
       event.preventDefault();if(heightBusy||heightUncertain)return;
       const changes=[];
-      if(!draft.level_number){status.textContent='Select the construction interval before saving.';return;}
-      if(row){for(const key of ['floor_height_mm','slab_thickness_mm']){
-        const observations=row[key]?[{value:row[key]}]:row[key==='floor_height_mm'?'recovered_height':'recovered_slab'].observations;
-        if(observations.length&&(!draft[key]||observations.some(item=>!sameMeasurement(item.value,draft[key]))))changes.push(key.replaceAll('_',' ')+': '+observations.map(item=>item.value).join(' / ')+' to '+draft[key]+' mm');
+      const targets=common?levelHeights.rows.filter(item=>item.level_number>0):[row];
+      for(const target of targets){
+        if(!common&&target.level_name!==draft.level_name)changes.push('Level '+target.level_number+' name: '+target.level_name+' to '+draft.level_name);
+        if(target.level_number===0)continue;
+        for(const [key,label,override] of [['floor_height_mm','height','height_override'],['slab_thickness_mm','slab thickness','slab_override']]){
+          if(common&&(target[override]||!draft[key]))continue;
+          if(target[key]&&!sameMeasurement(target[key],draft[key]))changes.push('Level '+target.level_number+' '+label+': '+target[key]+' to '+draft[key]+' mm');
+        }
+        if(target.recovery_conflict)changes.push('Level '+target.level_number+': resolve saved measurement differences with the entered values.');
       }
-        if(row.mapped)for(const key of ['level_number','level_name','layout_source_node_id'])if(String(row[key]??'')!==String(draft[key]??''))changes.push(key.replaceAll('_',' ')+': '+(row[key]??'')+' to '+draft[key]);
-        if(Number(row.level_number)!==Number(draft.level_number)&&!verified.field.checked){status.textContent='Verify the existing saved Level association before saving.';return;}
-      }
-      if(changes.length&&!window.confirm('Change existing Level Heights?\n\n'+changes.join('\n')))return;
-      const payload=new FormData();payload.set('csrf_token',form.elements.csrf_token.value);payload.set('block_id',form.elements.block_id.value);payload.set('capture_data',JSON.stringify({node_id:draft.node_id,level_number:draft.level_number,level_name:draft.level_name,floor_height_mm:draft.floor_height_mm,slab_thickness_mm:draft.slab_thickness_mm,layout_source_node_id:draft.layout_source_node_id,versions:levelHeights.versions,confirmed:Boolean(changes.length),association_verified:verified.field.checked}));
+      if(changes.length&&!window.confirm('Change existing measurements?\n\n'+changes.join('\n')))return;
+      const payload=new FormData();payload.set('csrf_token',form.elements.csrf_token.value);payload.set('block_id',form.elements.block_id.value);payload.set('capture_data',JSON.stringify({mode:common?'common':'individual',node_id:row?.node_id,level_name:draft.level_name,floor_height_mm:draft.floor_height_mm,slab_thickness_mm:draft.slab_thickness_mm,versions:levelHeights.versions,node_signature:levelHeights.node_signature,confirmed:Boolean(changes.length)}));
       heightBusy=true;busy=true;save.disabled=true;cancel.disabled=true;
       try{
         const response=await fetch($('foundation-heights-toggle').dataset.saveUrl,{method:'POST',credentials:'same-origin',body:payload,headers:{Accept:'application/json'}});

@@ -1,0 +1,13 @@
+<section class="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+  <h3 class="text-base font-bold text-slate-900">Number of Storeys</h3>
+  {% for block in block_storeys|default([]) %}
+  <form class="boq-storeys-form flex flex-wrap items-end gap-3" method="POST" action="{{ url_for('mechanic_bp.project_boq_storeys_save',project_id=pid,block_id=block.id) }}" data-scope="{{ loop.index }}" data-previous="{{ block.number_of_storeys if block.number_of_storeys is not none else '' }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="text-sm font-semibold">{{ block.name }} ? Number of Storeys<input name="number_of_storeys" type="number" min="1" max="199" step="1" required value="{{ block.number_of_storeys if block.number_of_storeys is not none else '' }}" class="pboq-input block rounded px-3 py-2"></label>
+    <button class="rounded bg-slate-800 text-white px-4 py-2">Save</button><button type="reset" class="rounded border px-4 py-2">Cancel</button>
+    <p role="alert" class="w-full text-sm text-rose-900" {% if not block.error %}hidden{% endif %}>{{ block.error }}</p>
+  </form>
+  <script type="application/json" id="boq-storeys-{{ loop.index }}">{{ {'versions':block.versions,'node_signature':block.node_signature}|tojson }}</script>
+  {% else %}<p class="text-sm">Add a Block before setting its Number of Storeys.</p>{% endfor %}
+</section>
+<script src="{{ url_for('static',filename='js/boq_storeys.js',v='storey-level-heights-20261214-10') }}"></script>

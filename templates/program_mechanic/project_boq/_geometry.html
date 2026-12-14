@@ -15,7 +15,7 @@
       <label>Inherit from<select name="inherits_id"><option value="">None</option>{% for g in geometry_inheritance_options|default([]) %}<option value="{{ g.id }}">{{ g.node_name|default('') }} / {{ g.label }}</option>{% endfor %}</select></label>
       <label>FAR exclusions<input data-far-exclusions placeholder="Classification names, comma separated"></label>
     </div><div class="geometry-grid">{% for key,label in [('floor_to_floor','Floor-to-floor (mm)'),('underside_slab','Underside of slab (mm)'),('underside_beam','Underside of beam (mm)'),('finished_ceiling','Finished ceiling (mm)')] %}<label>{{ label }}<input type="number" step="any" min="0" data-height="{{ key }}"></label>{% endfor %}</div></details>
-    {% if geometry_level_heights and geometry_level_heights.level_number > 1 %}<p class="text-sm">Level Heights: {{ geometry_level_heights.level_name }}. New measurement drafts retrieve this Level's height and slab thickness. Saved layouts keep their own measurements.</p>
+    {% if geometry_level_heights and geometry_level_heights.level_number > 0 %}<p class="text-sm">Level Heights: {{ geometry_level_heights.level_name }}. New measurement drafts retrieve this Level's height and slab thickness. Saved layouts keep their own measurements.</p>
     {% if geometry_level_beams %}<label>Applicable downstand beam<select id="boq-shared-beam"><option value="">Select only where applicable</option>{% for beam in geometry_level_beams %}<option value="{{ beam.underside_mm }}">{{ beam.label }} / underside {{ beam.underside_mm }} mm</option>{% endfor %}</select></label>{% endif %}{% endif %}
     <label class="block"><input type="checkbox" data-overlap-reviewed> Overlaps reviewed</label>
     <button class="rounded bg-slate-800 px-4 py-2 text-white">Save Measurements</button>
@@ -23,7 +23,7 @@
   <script type="application/json" id="boq-geometry-heights">{{ geometry_level_heights|default(none)|tojson }}</script>
   <script type="application/json" id="boq-geometry-records">{{ geometry_records|tojson }}</script>
   <script type="application/json" id="boq-geometry-inheritance">{{ geometry_inheritance_options|default([])|tojson }}</script>
-  <script src="{{ url_for('static',filename='js/boq_geometry.js',v='shared-level-heights-20261214-9') }}"></script>
+  <script src="{{ url_for('static',filename='js/boq_geometry.js',v='storey-level-heights-20261214-10') }}"></script>
   {% endif %}
 </section>
 <style>

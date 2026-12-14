@@ -16,7 +16,7 @@
     return data.structural_distances?.[edge(a,b)]?.length_mm||'';
   }
   function decimal(raw){const match=String(raw??'').match(/^(\d+(?:\.\d*)?|\.\d+)(?:e([+-]?\d+))?$/i);if(!match)return null;const parts=match[1].split('.'),exponent=Number(match[2]||0);if(Math.abs(exponent)>100)return null;let scale=(parts[1]||'').length-exponent,n=BigInt(parts.join(''));if(scale<0){n*=10n**BigInt(-scale);scale=0;}return {n,scale};}
-  function vertical(data){return sharedHeights&&sharedHeights.level_number>1?{...data,floor_height_mm:sharedHeights.floor_height_mm,slab_thickness_mm:sharedHeights.slab_thickness_mm}:data;}
+  function vertical(data){return sharedHeights&&sharedHeights.level_number>0?{...data,floor_height_mm:sharedHeights.floor_height_mm,slab_thickness_mm:sharedHeights.slab_thickness_mm}:data;}
   function underside(data){data=vertical(data);const a=decimal(data.floor_height_mm),b=decimal(data.slab_thickness_mm);if(!a||!b)return 'Measurement Required';const scale=Math.max(a.scale,b.scale),n=a.n*10n**BigInt(scale-a.scale)-b.n*10n**BigInt(scale-b.scale),sign=n<0n?'-':'',digits=String(n<0n?-n:n).padStart(scale+1,'0');return scale?sign+(digits.slice(0,-scale)+'.'+digits.slice(-scale)).replace(/\.?0+$/,''):sign+digits;}
   function field(label,value,change,options={}){
     const wrap=document.createElement('label'),control=document.createElement('input');wrap.append(document.createTextNode(label));control.type=options.text?'text':'number';control.value=value??'';

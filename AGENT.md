@@ -7471,3 +7471,34 @@ No calculation formulas, costing, saved financial records or Output code changed
 No migrations, automated tests, compilation, live browser/database verification or
 production data operations were performed. Verification was manual source/diff
 review only. All other HOLDs remain unchanged.
+
+
+## Foundation Run final refinement (14 December 2026)
+
+Start from 1a9e1cef. Reusable design principle:
+**Capture once, retrieve everywhere, confirm only when changing.**
+
+Foundation Run uses a widened active workspace with one six-column table:
+Segment | Length (mm) | Width (mm) | Thickness (mm) | Start Depth | End Depth.
+Display dimensions/depths in mm with exact conversion to each original record's
+stored unit. Do not change saved units or formulas. Remove repeated shared depth
+summaries and all per-row section-confirmation controls. Retrieve saved segment
+lengths and canonical foundation depths read-only. Enforce saved segment length
+protection server-side too; new segments retain manual capture of missing values.
+Missing shared depths are captured in the table and synchronised at both uses of
+a point. Resolve saved depth conflicts through the existing Foundation Depths
+workspace, preserving its explicit correction safeguards.
+
+Keep width/thickness editable per segment. Always label the action Save. Only when
+existing section dimensions differ numerically, request one confirmation listing
+each segment, dimension, previous value and proposed value in mm. Cancellation
+retains the draft without writing. No confirmation for unchanged dimensions or
+new segments. Retain server-side section-change confirmation validation, locked
+atomic saves, original identities/associations, revision guards, duplicate and
+reversed-pair protection. Save and Cancel return to Measurement; widening applies
+only while Foundation Run is active. Costing, formulas and Output remain unchanged.
+
+No migrations or automated tests. Source/diff review performed. The authenticated
+live baseline was inspected before push: the old layout and R139,136.10 were
+visible; no measurements were saved during verification. Deployment verification
+results are recorded separately below. All other HOLDs remain unchanged.

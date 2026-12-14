@@ -224,6 +224,7 @@ def save_run_batch(session,pid,uid,nid,initial,current,payload):
             if changed_section and row.get('section_confirmed') is not True:raise ValueError('Confirm width and thickness changes for '+a+'-'+b+'.')
         relevant={ref:dict(entry,depth=converted(entry.get('depth'),scale,'Correct depth')) for ref,entry in corrections.items() if ref in (a,b) and fresh_network['points'].get(ref,{}).get('conflict')}
         old_length=old.get('horizontal_length') or old.get('length') or old.get('original_horizontal_length') if old else None
+        if old and value(length)!=value(old_length):raise ValueError('Saved segment lengths are read-only. Reopen Foundation Run.')
         unchanged=old and endpoints(old,cap) and tuple(sorted(endpoints(old,cap)))==tuple(sorted((a,b))) and value(length)==value(old_length) and value(width)==value(old.get('width')) and value(thickness)==value(old.get('thickness'))
         if unchanged and not relevant:continue
         body=dict(cap,capture_kind='run',run_reference=a+','+b,run_lengths=[length],run_width=width,run_thickness=thickness,

@@ -16,6 +16,7 @@
     workspaceHeading.hidden=name==='menu'||name==='report';$('foundation-workspace-title').textContent=title;
     $('foundation-groups-toggle').setAttribute('aria-expanded',String(name==='groups'));registerToggle.setAttribute('aria-expanded',String(name==='register'));pointsToggle.setAttribute('aria-expanded',String(name==='points'));
     activeWorkspace=name;
+    $('boq-foundation-workspace').classList.toggle('foundation-run-active',name==='capture'&&captureKind==='run');
     window.AITBOQWorkspaceHeader?.set(title||({menu:'Measurement',register:'Register',points:'Foundation Depths',groups:'Column Groups',report:'Generate Report'})[name],name==='menu'?null:backFromWorkspace);
   }
   function restoreWorkspace(name){
@@ -148,9 +149,9 @@
       const matching=layoutSource.segments.filter(row=>edgeKey(row.a+'-'+row.b)===edgeKey(a+'-'+b));
       candidates=matching.map(row=>layoutSource.distances[[row.a,row.b].sort().join('|')]?.length_mm);
     }
-    if(candidates.length!==1||!['mm','cm','m'].includes(unit.value))return '';
+    if(candidates.length!==1||!['mm','cm','m'].includes(toUnit))return '';
     const parsed=reportDecimal(candidates[0]);if(!parsed)return '';
-    const scale=parsed.scale+({mm:0,cm:1,m:3}[unit.value]),digits=String(parsed.n).padStart(scale+1,'0');
+    const scale=parsed.scale+({mm:0,cm:1,m:3}[toUnit]),digits=String(parsed.n).padStart(scale+1,'0');
     return scale?(digits.slice(0,-scale)+'.'+digits.slice(-scale)).replace(/\.?0+$/,''):digits;
   }
   function nextFoundationRun(){
@@ -162,10 +163,10 @@
     for(const segment of layoutSource?.segments||[])if(!captured.has(edgeKey(segment.a+'-'+segment.b)))return segment.a+','+segment.b;
     return '';
   }
-  function inCaptureUnit(raw,fromUnit){
-    if(!['mm','cm','m'].includes(unit.value)||!['mm','cm','m'].includes(fromUnit))return '';
+  function inCaptureUnit(raw,fromUnit,toUnit=unit.value){
+    if(!['mm','cm','m'].includes(toUnit)||!['mm','cm','m'].includes(fromUnit))return '';
     const parsed=reportDecimal(raw);if(!parsed)return '';
-    let scale=parsed.scale+({mm:0,cm:1,m:3}[unit.value])-({mm:0,cm:1,m:3}[fromUnit]),n=parsed.n;
+    let scale=parsed.scale+({mm:0,cm:1,m:3}[toUnit])-({mm:0,cm:1,m:3}[fromUnit]),n=parsed.n;
     if(scale<0){n*=10n**BigInt(-scale);scale=0;}
     const digits=String(n).padStart(scale+1,'0');
     return scale?(digits.slice(0,-scale)+'.'+digits.slice(-scale)).replace(/\.?0+$/,''):digits;
@@ -179,6 +180,7 @@
     return matches;
   }
   function perimeterRows(){
+    if(!unit.value)return [];
     if(run.perimeter_rows)return run.perimeter_rows;
     run.perimeter_unit=unit.value;
     run.perimeter_rows=(perimeterSource.rows||[]).map(row=>{
@@ -194,53 +196,52 @@
     const table=document.createElement('table'),head=document.createElement('thead'),line=document.createElement('tr');headers.forEach(label=>{const th=document.createElement('th');th.textContent=label;line.append(th);});head.append(line);table.append(head);
     const body=document.createElement('tbody');rows.forEach(values=>{const tr=document.createElement('tr');values.forEach(value=>{const td=document.createElement('td');if(value instanceof Node)td.append(value);else td.textContent=value??'';tr.append(td);});body.append(tr);});table.append(body);host.append(table);
   }
+  function sameMeasurement(a,b){
+    const x=reportDecimal(a),y=reportDecimal(b);if(!x||!y)return String(a)===String(b);
+    const scale=Math.max(x.scale,y.scale);return x.n*10n**BigInt(scale-x.scale)===y.n*10n**BigInt(scale-y.scale);
+  }
+  function selectedRunRows(){
+    if(!unit.value)return [];
+    if(run.perimeter)return perimeterRows();
+    run.manual_rows??={};
+    const points=parseRun(run.reference);
+    return points.slice(0,-1).map((a,index)=>{
+      const b=points[index+1],key=a+'-'+b,matching=existingRun(a,b),old=matching.length===1?matching[0]:null;
+      return run.manual_rows[key]??= {a,b,
+        length:old?inCaptureUnit(old.row.horizontal_length??old.row.length??old.row.original_horizontal_length,old.record.data.foundation_capture.unit):knownRunLength(a,b),
+        width:old?inCaptureUnit(old.row.width,old.record.data.foundation_capture.unit):run.width,
+        thickness:old?inCaptureUnit(old.row.thickness,old.record.data.foundation_capture.unit):run.thickness};
+    });
+  }
   function renderRun(){
-    const host=$('foundation-sides');host.replaceChildren();
+    const host=$('foundation-sides');host.replaceChildren();$('foundation-save').textContent='Save';
     const choice=selection('Run Selection',run.perimeter?'perimeter':'manual',[['manual','Manual Run'],['perimeter','Complete Perimeter']],value=>{run.perimeter=value==='perimeter';renderRun();});
     choice.field.options[1].disabled=Boolean(perimeterSource.error)||!perimeterSource.rows.length;host.append(choice.wrap);
-    const grid=document.createElement('div');grid.className='foundation-fields';host.append(grid);
-    const rows=run.perimeter?perimeterRows():[];
-    const points=run.perimeter?[...new Set(rows.flatMap(row=>[row.a,row.b]))]:parseRun(run.reference);
-    const existing=run.perimeter?rows.filter(row=>row.existing||row.duplicate):points.slice(0,-1).flatMap((a,index)=>existingRun(a,points[index+1]));
-    $('foundation-save').textContent=existing.length?'Update Existing':'Save';
-    let sectionConfirmation;
-    const hasNew=points.slice(0,-1).some((a,index)=>!existingRun(a,points[index+1]).length);
     if(!run.perimeter){
-      const reference=input(run.mapEndpoints?'Existing segment endpoints (two points)':'Run reference',run.reference,value=>{run.reference=value;const points=parseRun(value);$('foundation-save').textContent=points.slice(0,-1).some((a,index)=>existingRun(a,points[index+1]).length)?'Update Existing':'Save';},{text:true,required:true});reference.field.readOnly=Boolean(editingReference)&&!run.mapEndpoints;reference.field.placeholder=run.mapEndpoints?'Two existing endpoints':'Enter footprint point references';
-      reference.field.addEventListener('change',()=>{run.reference=run.reference.toUpperCase();renderRun();});
-      grid.append(reference.wrap,input('Width for new segments / confirmed updates',run.width,value=>{run.width=value;run.width_edited=true;run.section_confirmed=false;if(sectionConfirmation)sectionConfirmation.field.checked=false;},{required:hasNew}).wrap,
-        input('Thickness for new segments / confirmed updates',run.thickness,value=>{run.thickness=value;run.thickness_edited=true;run.section_confirmed=false;if(sectionConfirmation)sectionConfirmation.field.checked=false;},{required:hasNew}).wrap);
-      if(existing.length){
-        const note=document.createElement('p');note.textContent='Saved segments will be updated in place. Their individual widths and thicknesses remain unchanged unless you edit and confirm the section updates.';host.append(note);
-        sectionConfirmation=input('Confirm edited width and thickness for existing segments',run.section_confirmed,value=>run.section_confirmed=value,{checkbox:true});host.append(sectionConfirmation.wrap);
-      }
+      const reference=input(run.mapEndpoints?'Existing segment endpoints (two points)':'Run reference',run.reference,value=>run.reference=value,{text:true,required:true});
+      reference.field.readOnly=Boolean(editingReference)&&!run.mapEndpoints;reference.field.placeholder='Enter footprint point references';
+      reference.field.addEventListener('change',()=>{run.reference=run.reference.toUpperCase();renderRun();});host.append(reference.wrap);
     }
-    points.forEach(point=>{const known=sharedPoints.find(row=>row.reference===point);
-      if(known?.conflict){const state=run.corrections[point]=run.corrections[point]||{depth:'',confirmed:false};conflictCapture(grid,point,known,state);}
-      else if(known){const info=document.createElement('p');info.textContent=point+': '+(known.depths?.[unit.value]??known.depth)+' '+unit.value+' (saved shared depth)';grid.append(info);}
-      else grid.append(input(point+' depth below slab top',run.depths[point]??'',value=>run.depths[point]=value,{required:true}).wrap);
-    });
-    if(run.perimeter){
-      runTable(host,['Segment','Length ('+unit.value+')','Width','Thickness','Start Depth','End Depth','Confirm Section Changes'],rows.map((row,index)=>{
-        let confirmation;
-        const length=input(row.a+'-'+row.b+' length',row.length,value=>{row.length=value;row.length_edited=true;},{required:true});
-        const width=input(row.a+'-'+row.b+' width',row.width,value=>{row.width=value;row.section_confirmed=false;if(confirmation)confirmation.field.checked=false;},{required:true});
-        const thickness=input(row.a+'-'+row.b+' thickness',row.thickness,value=>{row.thickness=value;row.section_confirmed=false;if(confirmation)confirmation.field.checked=false;},{required:true});
-        confirmation=input('Confirm width / thickness changes for '+row.a+'-'+row.b,row.section_confirmed,value=>row.section_confirmed=value,{checkbox:true});
-        const depth=ref=>sharedPoints.find(point=>point.reference===ref)?.depths?.[unit.value]??run.depths[ref]??'Capture above';
-        return [row.a+'-'+row.b+(index===rows.length-1?' (Closing)':'')+(row.existing?' (Existing)':''),length.wrap,width.wrap,thickness.wrap,depth(row.a),depth(row.b),row.existing?confirmation.wrap:'New segment'];
-      }));
-    }else{
-      points.slice(0,-1).forEach((point,index)=>{
-        const key=point+'-'+points[index+1],matching=existingRun(point,points[index+1]);
-        if(editingReference&&points.length===2&&!(key in run.lengths))run.lengths[key]=run.legacy_length??'';
-        if(!(key in run.lengths)||(!run.lengths[key]&&!run.length_edits.includes(key))){
-          run.lengths[key]=matching.length===1?inCaptureUnit(matching[0].row.horizontal_length??matching[0].row.length??matching[0].row.original_horizontal_length,matching[0].record.data.foundation_capture.unit):knownRunLength(point,points[index+1]);
-        }
-        grid.append(input(key+' horizontal length',run.lengths[key]??'',value=>{run.lengths[key]=value;if(!run.length_edits.includes(key))run.length_edits.push(key);},{required:true}).wrap);
-      });
-      if(existing.length)runTable(host,['Saved Segment','Width','Thickness'],points.slice(0,-1).flatMap((a,index)=>existingRun(a,points[index+1]).map(({record,row})=>[row.reference,inCaptureUnit(row.width,record.data.foundation_capture.unit),inCaptureUnit(row.thickness,record.data.foundation_capture.unit)])));
+    const rows=selectedRunRows(),points=[...new Set(rows.flatMap(row=>[row.a,row.b]))];
+    if(points.some(ref=>sharedPoints.find(point=>point.reference===ref)?.conflict)){
+      const note=document.createElement('p');note.textContent='Resolve conflicting saved depths in Foundation Depths before saving this run.';host.append(note);
     }
+    const depthControls=new Map();
+    function depthCell(ref){
+      const known=sharedPoints.find(point=>point.reference===ref);
+      const value=known?.conflict?'Conflict':known?known.depths?.mm??inCaptureUnit(known.depth,unit.value,'mm'):inCaptureUnit(run.depths[ref]??'',unit.value,'mm');
+      const control=input(ref+' depth (mm)',value,raw=>{run.depths[ref]=inCaptureUnit(raw,'mm');for(const field of depthControls.get(ref)||[])field.value=raw;},{text:Boolean(known?.conflict),required:!known});
+      control.field.readOnly=Boolean(known);
+      const fields=depthControls.get(ref)||[];fields.push(control.field);depthControls.set(ref,fields);return control.wrap;
+    }
+    runTable(host,['Segment','Length (mm)','Width (mm)','Thickness (mm)','Start Depth','End Depth'],rows.map((row,index)=>{
+      const matching=existingRun(row.a,row.b),old=matching.length===1?matching[0]:null;
+      const length=input(row.a+'-'+row.b+' length',inCaptureUnit(row.length,unit.value,'mm'),raw=>row.length=inCaptureUnit(raw,'mm'),{required:true});
+      length.field.readOnly=Boolean(old);
+      const width=input(row.a+'-'+row.b+' width',inCaptureUnit(row.width,unit.value,'mm'),raw=>row.width=inCaptureUnit(raw,'mm'),{required:true});
+      const thickness=input(row.a+'-'+row.b+' thickness',inCaptureUnit(row.thickness,unit.value,'mm'),raw=>row.thickness=inCaptureUnit(raw,'mm'),{required:true});
+      return [row.a+'-'+row.b+(run.perimeter&&index===rows.length-1?' (Closing)':''),length.wrap,width.wrap,thickness.wrap,depthCell(row.a),depthCell(row.b)];
+    }));
   }
   function renderEstimate(){
     const host=$('foundation-concrete-preview');host.replaceChildren();
@@ -309,7 +310,7 @@
     host.append(input('BRC mesh reference',settings.mesh_reference||'Ref. 193',value=>settings.mesh_reference=value,{text:true}).wrap,input('Mesh overlap allowance (%)',settings.mesh_overlap_percent??'10',value=>settings.mesh_overlap_percent=value).wrap);
   }
   unit.addEventListener('change',()=>{
-    if(captureKind==='run'&&run){if(run.perimeter){if(run.perimeter_rows){for(const row of run.perimeter_rows)for(const key of ['length','width','thickness'])if(row[key]!=='')row[key]=inCaptureUnit(row[key],run.perimeter_unit);run.perimeter_unit=unit.value;}renderRun();return;}const points=parseRun(run.reference);points.slice(0,-1).forEach((point,index)=>{const key=point+'-'+points[index+1];if(!run.length_edits.includes(key))run.lengths[key]=knownRunLength(point,points[index+1]);});renderRun();return;}
+    if(captureKind==='run'&&run){const previous=run.table_unit;for(const row of [...(run.perimeter_rows||[]),...Object.values(run.manual_rows||{})])for(const key of ['length','width','thickness'])if(previous&&row[key]!=='')row[key]=inCaptureUnit(row[key],previous);if(previous)for(const ref of Object.keys(run.depths))run.depths[ref]=inCaptureUnit(run.depths[ref],previous);run.table_unit=unit.value;run.perimeter_unit=unit.value;renderRun();return;}
     if(captureKind!=='side'){groupPreview();return;}
     if(source&&!overridden.has('length')){const segment=sourceSegment(source,side.reference),scale={mm:1,cm:10,m:1000}[unit.value];side.length=scale&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/scale):'';renderSide();}else renderEstimate();
   });
@@ -331,7 +332,7 @@
       const points=existing?(existing.start_point&&existing.end_point?[existing.start_point,existing.end_point]:parsedPoints(existing.reference,draft.footprint||'')):[];points.forEach((point,index)=>points[index]=point.toUpperCase());
       run={reference:existing?points.join(','):nextFoundationRun(),mapEndpoints:Boolean(existing)&&points.length!==2,width:existing?.width??draft.sides.at(-1)?.width??'',thickness:existing?.thickness??draft.sides.at(-1)?.thickness??'',lengths:{},length_edits:[],width_edited:false,thickness_edited:false,section_confirmed:false,perimeter:false,perimeter_rows:null,depths:{},corrections:{},legacy_length:existing?.horizontal_length??existing?.length??existing?.original_horizontal_length};
       if(existing&&points.length===2)run.lengths[points.join('-')]=existing.horizontal_length??existing.length??existing.original_horizontal_length??'';
-      renderRun();
+      run.table_unit=unit.value;renderRun();
     }else if(kind==='point'){
       captureKind='point';pointEdit=reference;const known=sharedPoints.find(row=>row.reference===reference);
       if(known?.conflict){draft.point_correction={depth:'',confirmed:false};conflictCapture($('foundation-group'),reference,known,draft.point_correction);}
@@ -385,18 +386,20 @@
     if(captureKind==='run'){
       const points=run.perimeter?[...new Set(perimeterRows().flatMap(row=>[row.a,row.b]))]:parseRun(run.reference);
       if(!points.length){fail('Select Complete Perimeter or enter a genuinely new run.');return;}
-      let rows;
-      if(run.perimeter)rows=perimeterRows().map(row=>({...row}));
-      else rows=points.slice(0,-1).map((a,index)=>{
-        const b=points[index+1],matching=existingRun(a,b),old=matching.length===1?matching[0]:null;
-        return {a,b,length:run.lengths[a+'-'+b],width:old&&!run.width_edited?inCaptureUnit(old.row.width,old.record.data.foundation_capture.unit):run.width,
-          thickness:old&&!run.thickness_edited?inCaptureUnit(old.row.thickness,old.record.data.foundation_capture.unit):run.thickness,section_confirmed:run.section_confirmed};
-      });
+      const rows=selectedRunRows().map(row=>({...row,section_confirmed:false}));
       if(rows.some(row=>existingRun(row.a,row.b).length>1)){fail('Duplicate saved segments require review in Register. No segments were changed.');return;}
-      const updating=rows.some(row=>existingRun(row.a,row.b).length===1);
-      if(updating&&$('foundation-save').textContent!=='Update Existing'){$('foundation-save').textContent='Update Existing';fail('These segments already exist. Choose Update Existing or Cancel.');return;}
-      const corrections=Object.fromEntries(points.filter(point=>sharedPoints.some(row=>row.reference===point&&row.conflict)).map(point=>[point,run.corrections[point]]));
-      if(Object.values(corrections).some(state=>!state||state.depth===''||state.confirmed!==true)){fail('Enter and confirm the correct depth for each conflicting point.');return;}
+      const updating=rows.some(row=>existingRun(row.a,row.b).length===1),changes=[];
+      for(const row of rows){
+        const old=existingRun(row.a,row.b)[0];if(!old)continue;
+        for(const key of ['width','thickness']){
+          const before=inCaptureUnit(old.row[key],old.record.data.foundation_capture.unit,'mm'),after=inCaptureUnit(row[key],unit.value,'mm');
+          if(!sameMeasurement(before,after))changes.push(row.a+'-'+row.b+' '+key+': '+before+' to '+after+' mm');
+        }
+      }
+      if(points.some(point=>sharedPoints.find(row=>row.reference===point)?.conflict)){fail('Resolve saved depth conflicts in Foundation Depths before saving.');return;}
+      if(changes.length&&!window.confirm('Save these changes to existing foundation dimensions?\n\n'+changes.join('\n')))return;
+      if(changes.length)rows.forEach(row=>row.section_confirmed=true);
+      const corrections={};
       Object.assign(body,{structural_source:layoutSource?{id:layoutSource.id,revision:layoutSource.revision}:undefined,
         complete_perimeter:run.perimeter,update_existing:updating,editing_side:run.perimeter?null:editingReference,run_segments:rows,
         point_corrections:corrections,run_reference:run.reference,point_depths:run.depths,

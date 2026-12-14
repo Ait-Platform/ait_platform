@@ -7159,3 +7159,57 @@ The user-reported R139,136.10 is still read from saved costs; no repricing,
 hard-coded total or reposting. Manual source/diff review only; no migrations,
 automated tests, compilation checks, browser/database verification or production
 data operations ran. All other HOLDs remain unchanged.
+
+
+## Foundation column retrieval and Beam Alignment (14 December 2026)
+
+Start from 8318fcea. Foundation Column References retrieves the owned Level's
+existing foundation footing groups, quantities and column sections automatically.
+Display these measurements read-only with editable references, not a new-group
+recapture form. Generate C1-C10 for ten columns and continue sequentially for
+additional groups. Retain already assigned references, permanent row IDs, links
+and beam associations. Generate missing legacy assignments on explicit Save.
+
+Use source capture/group IDs to import each group once. Recognise an earlier
+identical manual copy only through an unambiguous matching group label/count/
+section; reject conflicting or duplicate source associations instead of guessing.
+Do not restore intentionally archived structural groups automatically. Block new
+manual foundation groups through the column endpoint. Column References Save
+rechecks all current source versions and local revisions under the existing
+owned project lock, imports missing groups and saves reference changes atomically.
+It can initialise the foundation structural copy directly without recapturing
+the footprint or footing dimensions. No GET performs a write. Do not overwrite
+previously saved structural-copy dimensions from a later source edit.
+
+Foundation layout uses Beam Alignment instead of Add Beam Run. Show Alignment
+Type (continuous longitudinal / grouped transverse), dependent From Column and
+To Column dropdowns, a list of staged pairs with Edit/Remove, and one common
+centre-to-centre length. Longitudinal alignment records its two end columns
+without requiring intermediate spacing; transverse pairs share one measured
+length. Remove paired columns from both dropdowns within that group. Edit,
+Remove and Cancel Pair Edit restore appropriate available references. A new
+alignment group starts with all column references available again, while excluding
+already saved connections and their reverse. Preserve known exact length reuse,
+manual unknown-length capture and common-length consistency validation.
+
+Apply the same checks on the server: registered endpoints, no self/duplicate/
+reversed connections, no repeated endpoint within one pairing group, one endpoint
+pair for a continuous longitudinal alignment, and a positive common measured
+length. Save stable alignment/group IDs, type, pairs, measured distances and history
+in the existing measurement-only JSON. Register provides Edit/Remove. Retain old
+saved metadata; new foundation alignments capture no beam width/depth,
+reinforcement, formwork or costs. Ignore injected section dimensions at foundation.
+Actual floor layouts retain Add Beam Run and its required beam section fields.
+
+Foundation/floor use the saved network role; an uninitialised layout with local
+foundation footing groups defaults to Foundation. Both networks and their saved
+alignments remain available for independent snapshot inheritance into later Levels,
+without creating floors, binding live source values or charging alignment work.
+Maintain one menu, one active workspace, context headings, immediate Back,
+Save/Cancel, authentication, CSRF and ownership/revision protections.
+
+Original foundation captures, financial snapshots/postings, calculations, BOQ totals
+and Output are not rewritten. The user-reported R139,136.10 remains sourced from
+existing saved costs; no hard-coded total or reposting. Manual source/diff review
+only; no migrations, automated tests, compilation checks, browser/database
+verification or production data operations ran. All other HOLDs remain unchanged.

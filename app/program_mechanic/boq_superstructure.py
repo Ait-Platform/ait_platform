@@ -67,7 +67,7 @@ def inheritance(session,pid,uid,lid):
             pair=endpoints(side,capture)
             if pair:add(*pair,mm(side.get('horizontal_length',side.get('length',side.get('original_horizontal_length')))),dict(geometry_id=record['id'],entry_id=side.get('id')))
         for group in capture.get('columns',[]):
-            columns.append(dict(id=str(uuid.uuid5(uuid.NAMESPACE_URL,str(pid)+':'+str(lid)+':LGF:column:'+str(group.get('id')))),reference=group['reference'],quantity=group['count'],length_mm=mm(group.get('column_length')),width_mm=mm(group.get('column_width')),positions=['C'+str(i) for i in range(next_column,next_column+int(group['count']))],foundation_column_height_mm=mm(group.get('column_height')),source_geometry_id=record['id'],source_group_id=group.get('id')))
+            columns.append(dict(id=str(uuid.uuid5(uuid.NAMESPACE_URL,str(pid)+':'+str(lid)+':LGF:column:'+str(record['id'])+':'+str(group.get('id')))),reference=group['reference'],quantity=group['count'],length_mm=mm(group.get('column_length')),width_mm=mm(group.get('column_width')),positions=['C'+str(i) for i in range(next_column,next_column+int(group['count']))],foundation_column_height_mm=mm(group.get('column_height')),source_geometry_id=record['id'],source_group_id=group.get('id')))
             next_column+=int(group['count'])
     # Older Level footprint segments supply missing distances, never replace captured corrections.
     source_options={}
@@ -129,6 +129,38 @@ def source_options(session,pid,uid,lid):
     return options
 
 
+def merge_foundation_columns(capture,seed):
+    """Import each owned source group once, retaining saved measurements and identities."""
+    archived={(row.get('source_geometry_id'),row.get('source_group_id')) for row in capture.get('retired_columns',[])}
+    for source in seed['columns']:
+        identity=(source['source_geometry_id'],source['source_group_id'])
+        matches=[row for row in capture.get('columns',[]) if (row.get('source_geometry_id'),row.get('source_group_id'))==identity]
+        if len(matches)>1:raise ValueError('Duplicate source column groups require review; no groups were merged.')
+        if matches:
+            group=matches[0]
+            if not group.get('positions'):
+                group['positions']=generated_references(capture,int(group['quantity']),editing_id=group['id'])
+                for ref in group['positions']:capture.setdefault('structural_points',{}).setdefault(ref,{})
+            continue
+        if identity in archived:continue
+        labels=[row for row in capture.get('columns',[]) if row['reference'].casefold()==source['reference'].casefold()]
+        if labels:
+            if len(labels)!=1 or labels[0].get('source_group_id') or any(value(labels[0].get(key))!=value(source.get(key)) for key in ('quantity','length_mm','width_mm')):
+                raise ValueError('An existing column group conflicts with foundation group '+source['reference']+'. Review it before importing.')
+            # Recognise an earlier identical manual copy without recapturing or duplicating it.
+            labels[0].update(source_geometry_id=source['source_geometry_id'],source_group_id=source['source_group_id'])
+            if not labels[0].get('positions'):
+                labels[0]['positions']=generated_references(capture,int(labels[0]['quantity']),editing_id=labels[0]['id'])
+                for ref in labels[0]['positions']:capture.setdefault('structural_points',{}).setdefault(ref,{})
+            continue
+        item=deepcopy(source)
+        item['positions']=generated_references(capture,int(item['quantity']))
+        if len(item['positions'])+sum(len(row.get('positions',[])) for row in capture.get('columns',[]))>500:raise ValueError('Use up to 500 structural column references.')
+        capture.setdefault('columns',[]).append(item)
+        for ref in item['positions']:capture.setdefault('structural_points',{}).setdefault(ref,{})
+    return capture
+
+
 def context(session,state,uid,lid):
     node=state['nodes_by_id'].get(lid)
     if not node or node['node_type']!='level':abort(404)
@@ -136,7 +168,15 @@ def context(session,state,uid,lid):
     record=load(session,state['project']['id'],uid,lid) if ready else None
     if record:normalise(record['data'][KEY])
     options=source_options(session,state['project']['id'],uid,lid) if ready and record is None else []
-    return dict(superstructure_ready=ready,superstructure_record=record,superstructure_seed=options,superstructure_level=node)
+    local=normalise(inheritance(session,state['project']['id'],uid,lid)) if ready else None
+    role=record['data'][KEY].get('network_role','floor') if record else ('foundation' if local and local['columns'] else 'floor')
+    preview=deepcopy(record['data'][KEY]) if record else deepcopy(local)
+    column_error=''
+    if role=='foundation' and preview:
+        try:merge_foundation_columns(preview,local)
+        except ValueError as exc:column_error=str(exc)
+    return dict(superstructure_ready=ready,superstructure_record=record,superstructure_seed=options,superstructure_level=node,
+        superstructure_foundation=dict(role=role,columns=preview.get('columns',[]) if preview else [],source_versions=local['source_versions'] if local else [],error=column_error))
 
 
 def positive(raw,label,required=True):
@@ -232,6 +272,7 @@ def save_column(capture,payload):
     key=str(uuid.UUID(str(row.get('id'))));editing=payload.get('editing_id')
     existing=next((entry for entry in capture.get('columns',[]) if entry['id']==key),None)
     if bool(editing)!=bool(existing) or editing and editing!=key:raise ValueError('Use Edit for a saved column group.')
+    if existing is None and capture.get('network_role')=='foundation':raise ValueError('Retrieve the existing foundation groups through Column References; do not recapture a group.')
     if existing is None and len(capture.get('columns',[]))>=500:raise ValueError('Use up to 500 column groups.')
     if existing and existing.get('source_group_id') and capture.get('network_role')=='foundation':
         # Reference assignment must never recapture or amend the original grouped measurements.
@@ -272,6 +313,12 @@ def save_beam(capture,payload):
         if a not in positions or b not in positions:raise ValueError('Beams must connect existing structural column references.')
         if connection in seen or connection in occupied:raise ValueError('This beam run or its reverse already exists.')
         seen.add(connection);clean.append(dict(a=a,b=b))
+    alignment_type=row.get('alignment_type',existing.get('alignment_type') if existing else None) or ('transverse' if len(clean)>1 else 'longitudinal')
+    if capture.get('network_role')=='foundation':
+        if alignment_type not in ('longitudinal','transverse'):raise ValueError('Select a longitudinal or transverse alignment.')
+        if alignment_type=='longitudinal' and len(clean)!=1:raise ValueError('A continuous longitudinal alignment uses its two end columns only.')
+        paired=[ref for pair in clean for ref in (pair['a'],pair['b'])]
+        if len(set(paired))!=len(paired):raise ValueError('Use each column once within the current alignment group.')
     length=positive(row.get('length_mm'),'Common centre-to-centre beam length',required=False)
     common_lengths=set()
     for pair in clean:
@@ -291,7 +338,9 @@ def save_beam(capture,payload):
     entry=deepcopy(existing or {})
     if existing:entry.setdefault('history',[]).append(deepcopy({k:v for k,v in existing.items() if k!='history'}))
     required=capture.get('network_role')!='foundation'
-    entry.update(id=key,a=clean[0]['a'],b=clean[0]['b'],pairs=clean,width_mm=positive(row.get('width_mm'),'Beam width',required=required),depth_mm=positive(row.get('depth_mm'),'Beam depth',required=required))
+    entry.update(id=key,a=clean[0]['a'],b=clean[0]['b'],pairs=clean)
+    if required:entry.update(width_mm=positive(row.get('width_mm'),'Beam width'),depth_mm=positive(row.get('depth_mm'),'Beam depth'))
+    else:entry['alignment_type']=alignment_type
     capture['beams']=[beam for beam in capture.get('beams',[]) if beam['id']!=key]+[entry]
 
 
@@ -337,7 +386,16 @@ def register_routes(bp):
             if old and (old['id']!=gid or old['revision']!=revision):abort(409,description='Layout measurements changed. Reload before saving.')
             if not old and (gid or revision):abort(409,description='Saved capture is unavailable. Reload before saving.')
             data=deepcopy(old['data']) if old else {};capture=normalise(deepcopy(data.get(KEY,{})));mode=payload.get('mode')
-            if not old:
+            if mode=='columns':
+                source_seed=normalise(inheritance(db.session,project_id,uid,lid))
+                if source_seed['source_versions']!=payload.get('source_versions'):abort(409,description='Foundation groups changed. Reopen Column References before saving.')
+                if old and capture.get('network_role')!='foundation':raise ValueError('Automatic foundation-group capture is only available in Foundation layout.')
+                if not old:
+                    if not source_seed['columns']:raise ValueError('Save foundation footing groups in Measurement first.')
+                    capture=deepcopy(source_seed);capture.update(network_role='foundation',use_foundation='yes',source_level_id=str(lid),source_snapshot=deepcopy(source_seed))
+                merge_foundation_columns(capture,source_seed)
+                capture['column_source_versions']=deepcopy(source_seed['source_versions'])
+            if not old and mode!='columns':
                 if mode!='common' or payload.get('use_foundation') not in ('yes','no'):raise ValueError('Choose whether to copy an existing layout first.')
                 if payload['use_foundation']=='yes':
                     options=source_options(db.session,project_id,uid,lid)
@@ -352,6 +410,15 @@ def register_routes(bp):
                 capture['network_role']=payload['network_role']
             normalise(capture)
             if mode=='common':validate_layout(capture,payload)
+            elif mode=='columns':
+                entries=payload.get('entries')
+                if not isinstance(entries,list) or len(entries)>500:raise ValueError('Enter the saved column references.')
+                if any(not isinstance(row,dict) for row in entries):raise ValueError('Invalid column group.')
+                if len({row.get('id') for row in entries})!=len(entries):raise ValueError('Use each column group once.')
+                if {row.get('id') for row in entries}!={row['id'] for row in capture.get('columns',[])}:raise ValueError('Column groups changed. Reopen Column References.')
+                for row in entries:
+                    existing=next(group for group in capture['columns'] if group['id']==row['id'])
+                    save_column(capture,dict(editing_id=existing['id'],entry=dict(existing,positions=row.get('positions',[]))))
             elif mode=='column':save_column(capture,payload)
             elif mode=='beam':save_beam(capture,payload)
             elif mode in ('remove_column','remove_beam'):

@@ -7771,3 +7771,15 @@ Verification for this change: manual source/diff review, no automated tests,
 compilation, application startup, migrations or database writes. Financial
 formulas/posting and historical Output are unchanged. Live Save verification is
 still outstanding. Superstructure costing and all other HOLDs remain unchanged.
+
+
+### Project Setup template rendering correction (14 December 2026)
+
+The deployed Block Register mobile CSS contained an opening brace immediately
+followed by an ID selector. Jinja interpreted those adjacent characters as its
+comment opener and raised Missing end of comment tag, causing Project Setup GET
+to return HTTP 500. Keep whitespace between CSS block braces and ID selectors
+in inline Jinja templates. Corrected only that delimiter collision; no structure,
+measurements, financial calculations or Output changes. Manual source/diff review
+only; no migrations or automated tests. Live page and Save verification remain
+outstanding; all HOLDs remain unchanged.

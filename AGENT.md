@@ -7274,3 +7274,59 @@ Verification of the new implementation is manual source/diff review only. No
 migrations, automated tests, compilation checks, production writes, or live
 verification of the newly changed workflow were performed. Existing remaining
 HOLDs, including unrelated programme and folder work, remain unchanged.
+
+
+## Footprint-linked structural alignment (14 December 2026)
+
+Start from 72a6934d. Foundation Beam Alignment uses the existing saved footprint
+boundary rather than compulsory longitudinal/transverse classification. Capture
+Footprint Point | Column Reference | Segment | Inherited Length (mm).
+Use a saved explicit footprint point sequence when available; otherwise follow
+connected saved segments from the first segment in its recorded direction. Reuse
+a source declaration only when its boundary edges are still present in this copy.
+Never alphabetise labels, invent dimensions or select a branch by guess. Branched
+or disconnected boundaries require correction in Footprint & Heights. Mark the
+first point Start and show a read-only closing row using that same point/column.
+If a closing segment has no saved length, show Measurement Required; never derive
+its distance from other sides, floor area or assumed geometry.
+
+Each footprint point has an optional column-reference dropdown. Exclude references
+already assigned to other points, restore them when unassigned, and mirror the
+starting selection in the closing row automatically. No point is required to have
+a column. Preserve existing explicit links where unambiguous; do not invent column
+positions. List remaining unassigned columns and retain Additional Alignment for
+subsequent/internal connections in its own isolated workspace. Additional pairing
+still reuses known lengths and captures a common unknown length without requiring
+classification; retain legacy saved type metadata without imposing it on capture.
+
+Inherited lengths in the four-column capture are read-only and come from server
+geometry, not submitted client values. Optional actual structural lengths are
+separate inputs per segment for column-centre offsets. Store inherited and actual
+measurements separately; actual measurements take precedence for structural reuse
+and survive linked-distance refresh without changing footprint lengths. A segment
+only establishes a structural connection when both its endpoint columns are
+assigned. Do not bridge over an unassigned footprint point or infer spacing.
+
+Keep footprint_alignment as a stable, independently editable measurement record
+inside the existing structural JSON, with ordered assignments, source segment IDs,
+span measurements, connections and history. Do not regenerate, replace or remove
+existing beam groups when saving this map. Register provides map Edit/Remove;
+removal archives it and releases only its managed links. Preserve known measured
+distances/history. Column-reference edits carry the map and existing beam/link
+associations together; removing a referenced column requires explicit unassignment.
+Additional alignment saves reject duplicates/reversals including mapped perimeter
+connections, while retaining edit access to earlier saved records.
+
+Initial explicit Save can retrieve missing owned foundation column references and
+save the map atomically with existing source-version, project-lock and local
+revision checks. Subsequent-floor source copying includes the map and actual
+lengths as an independent snapshot; edits remain local. No GET writes, migrations,
+new beam dimensions, reinforcement, formwork or foundation costing are introduced.
+Preserve one menu, one active workspace, contextual headings, immediate Back and
+Save/Cancel. Actual superstructure Add Beam Run remains available in floor scope.
+
+Original foundation captures, calculations, saved costs/postings, BOQ totals and
+Output are unchanged. Do not hard-code or repost the user-reported R139,136.10.
+Verification is manual source/diff review only: no automated tests, compilation,
+migrations, live browser/database verification or production data operations ran.
+All other HOLDs remain unchanged.

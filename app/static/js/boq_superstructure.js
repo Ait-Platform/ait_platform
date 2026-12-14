@@ -8,6 +8,7 @@
   const list=raw=>String(raw||'').split(/[\s,;]+/).filter(Boolean).map(ref=>ref.toUpperCase()),edge=(a,b)=>[a,b].sort().join('|');
   function pairs(beam){return beam.pairs||[{a:beam.a,b:beam.b}];}
   function beamLength(data,a,b){
+    const actual=data.structural_distances?.[edge(a,b)]?.actual_length_mm;if(actual)return actual;
     const links=data.structural_points||{},x=links[a]?.footprint_point,y=links[b]?.footprint_point;
     if(x&&y&&x!==y&&data.distances[edge(x,y)]?.length_mm)return data.distances[edge(x,y)].length_mm;
     return data.structural_distances?.[edge(a,b)]?.length_mm||'';
@@ -23,23 +24,30 @@
   function heading(host,text){const title=document.createElement('h4');title.className='font-semibold';title.textContent=text;host.append(title);}
   function button(label,action){const node=document.createElement('button');node.type='button';node.textContent=label;node.addEventListener('click',()=>{if(!busy)action();});return node;}
   function table(host,headers,rows){const t=document.createElement('table'),head=document.createElement('thead'),tr=document.createElement('tr');headers.forEach(text=>{const th=document.createElement('th');th.textContent=text;tr.append(th);});head.append(tr);t.append(head);const body=document.createElement('tbody');rows.forEach(values=>{const row=document.createElement('tr');values.forEach(value=>{const cell=document.createElement('td');if(value instanceof Node)cell.append(value);else cell.textContent=value??'Measurement Required';row.append(cell);});body.append(row);});t.append(body);host.append(t);}
-  function actions(group,kind){const host=document.createElement('span');host.append(button('Edit',()=>open(kind,group)),button('Remove',()=>submit({mode:'remove_'+kind,entry_id:group.id})));return host;}
+  function actions(group,kind){const host=document.createElement('span');host.append(button('Edit',()=>open(kind==='beam'&&isFoundation()?'extra':kind,group)),button('Remove',()=>submit({mode:'remove_'+kind,entry_id:group.id})));return host;}
   function drawRegister(){
-    register.replaceChildren();$('lgf-column').disabled=!saved&&!isFoundation();$('lgf-beam').textContent=isFoundation()?'Beam Alignment':'Add Beam Run';$('lgf-beam').disabled=isFoundation()?Boolean(foundation.error)||!foundation.columns.some(group=>group.positions?.length):!saved||!saved.columns.some(group=>group.positions?.length);
+    register.replaceChildren();$('lgf-column').disabled=!saved&&!isFoundation();$('lgf-beam').textContent=isFoundation()?'Beam Alignment':'Add Beam Run';if($('lgf-additional'))$('lgf-additional').disabled=Boolean(foundation.error)||!foundation.columns.some(group=>group.positions?.length);$('lgf-beam').disabled=isFoundation()?Boolean(foundation.error)||!foundation.columns.some(group=>group.positions?.length):!saved||!saved.columns.some(group=>group.positions?.length);
     if(!saved){register.textContent='Choose a source layout or start fresh. Foundation alignments carry no costs.';return;}
     if(!isFoundation())table(register,['Floor-to-floor (mm)','Slab thickness (mm)','To slab underside (mm)','Slab area (m2)'],[[saved.floor_height_mm,saved.slab_thickness_mm,underside(saved),saved.slab_area_m2||'Measurement Required']]);
     const points=document.createElement('p');points.className='text-sm';points.textContent='Footprint points: '+Object.keys(saved.points).join(', ');register.append(points);
     heading(register,'Footprint segments');table(register,['From','To','Length (mm)'],saved.segments.map(row=>[row.a,row.b,saved.distances[edge(row.a,row.b)]?.length_mm||'Measurement Required']));
     heading(register,'Grouped Columns');table(register,['Reference','Qty','Length (mm)','Width (mm)','Height (mm)','Column references','Actions'],saved.columns.map(group=>[group.reference,group.quantity,group.length_mm||'Measurement Required',group.width_mm||'Measurement Required',isFoundation()?(group.foundation_column_height_mm||'\u2014'):underside(saved),group.positions?.join(', ')||'Unassigned (optional)',actions(group,'column')]));
+    if(saved.footprint_alignment){
+      heading(register,'Footprint and Structural Alignment');
+      const map=saved.footprint_alignment;
+      table(register,['Footprint Point','Column Reference','Segment','Inherited Length (mm)','Actual Structural Length (mm)'],map.spans.map((row,index)=>[row.point+(index===0?' (Start)':''),map.assignments[row.point]||'No column',row.point+'-'+row.next_point,row.length_mm||'Measurement Required',row.actual_length_mm||'Inherited']));
+      const controls=document.createElement('p');controls.append(button('Edit',()=>open('beam')),button('Remove',()=>submit({mode:'remove_footprint_alignment'})));register.append(controls);
+    }
     heading(register,isFoundation()?'Beam Alignments':'Structural beam runs');
-    if(isFoundation())table(register,['Connections','Type','Centre-to-centre (mm)','Actions'],saved.beams.map(beam=>[pairs(beam).map(pair=>pair.a+'-'+pair.b).join(', '),beam.alignment_type||(pairs(beam).length>1?'transverse':'longitudinal'),pairs(beam).map(pair=>beamLength(saved,pair.a,pair.b)||'Measurement Required').join(', '),actions(beam,'beam')]));
+    if(isFoundation())table(register,['Connections','Centre-to-centre (mm)','Actions'],saved.beams.map(beam=>[pairs(beam).map(pair=>pair.a+'-'+pair.b).join(', '),pairs(beam).map(pair=>beamLength(saved,pair.a,pair.b)||'Measurement Required').join(', '),actions(beam,'beam')]));
     else table(register,['Connections','Centre-to-centre (mm)','Width (mm)','Depth (mm)','Actions'],saved.beams.map(beam=>[pairs(beam).map(pair=>pair.a+'-'+pair.b).join(', '),pairs(beam).map(pair=>beamLength(saved,pair.a,pair.b)||'Measurement Required').join(', '),beam.width_mm||'\u2014',beam.depth_mm||'\u2014',actions(beam,'beam')]));
     const links=document.createElement('p');links.className='text-sm';links.textContent='Column / footprint links: '+Object.entries(saved.structural_points||{}).filter(([,row])=>row.footprint_point).map(([ref,row])=>ref+' = '+row.footprint_point).join(', ');register.append(links);
   }
   function commonFields(host){
+    const pointOrder=[...(draft.point_sequence||[]),...Object.keys(draft.points).filter(ref=>!(draft.point_sequence||[]).includes(ref))];
     const grid=document.createElement('div');grid.className='lgf-fields';
     const preview=field('Height to slab underside (mm)',underside(draft),null,{readonly:true,text:true});
-    if(networkRole!=='foundation')grid.append(field('Floor-to-floor height (mm)',draft.floor_height_mm,value=>{draft.floor_height_mm=value;preview.control.value=underside(draft);},{required:true}).wrap,field('Suspended slab thickness (mm)',draft.slab_thickness_mm??'170',value=>{draft.slab_thickness_mm=value;preview.control.value=underside(draft);},{required:true}).wrap,preview.wrap,field('Supplied slab area (m2)',draft.slab_area_m2,value=>draft.slab_area_m2=value).wrap);grid.append(field('Footprint point references (comma separated)',Object.keys(draft.points).join(', '),value=>draft.point_input=value,{text:true,long:true}).wrap);host.append(grid);draft.point_input=Object.keys(draft.points).join(', ');
+    if(networkRole!=='foundation')grid.append(field('Floor-to-floor height (mm)',draft.floor_height_mm,value=>{draft.floor_height_mm=value;preview.control.value=underside(draft);},{required:true}).wrap,field('Suspended slab thickness (mm)',draft.slab_thickness_mm??'170',value=>{draft.slab_thickness_mm=value;preview.control.value=underside(draft);},{required:true}).wrap,preview.wrap,field('Supplied slab area (m2)',draft.slab_area_m2,value=>draft.slab_area_m2=value).wrap);grid.append(field('Footprint point references (comma separated)',pointOrder.join(', '),value=>draft.point_input=value,{text:true,long:true}).wrap);host.append(grid);draft.point_input=pointOrder.join(', ');
     heading(host,'Footprint segments');const rows=document.createElement('div');host.append(rows);
     function draw(){rows.replaceChildren();draft.segments.forEach((segment,index)=>{
       const line=document.createElement('div');line.className='lgf-segment-row mt-2';
@@ -120,20 +128,61 @@
     }
     drawSelected();
   }
+  function sameLength(a,b){
+    const x=decimal(a),y=decimal(b);if(!x||!y)return false;
+    const scale=Math.max(x.scale,y.scale);return x.n*10n**BigInt(scale-x.scale)===y.n*10n**BigInt(scale-y.scale);
+  }
+  function drawFootprintAlignment(){
+    heading(fields,'Footprint and Structural Alignment');
+    const boundary=foundation.boundary||[];
+    if(foundation.boundary_error||!boundary.length){
+      const message=document.createElement('p');message.textContent=foundation.boundary_error||'Save the boundary in Footprint & Heights before linking its columns.';fields.append(message);$('lgf-save').disabled=true;return;
+    }
+    const positions=[...new Set(foundation.columns.flatMap(group=>group.positions||[]))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+    const prior=saved?.footprint_alignment||{};
+    draft.footprint_assignments={};draft.actual_lengths={};
+    for(const row of boundary){
+      const candidates=Object.entries(foundation.structural_points||{}).filter(([ref,metadata])=>positions.includes(ref)&&metadata.footprint_point===row.point).map(([ref])=>ref);
+      draft.footprint_assignments[row.point]=prior.assignments?.[row.point]??(candidates.length===1?candidates[0]:'');
+      draft.actual_lengths[row.segment_key]=prior.spans?.find(span=>span.segment_key===row.segment_key)?.actual_length_mm||'';
+    }
+    const note=document.createElement('p');note.className='text-sm';note.textContent='A footprint point may have no column. Inherited lengths remain read-only. Enter an actual structural length separately only where column centres are offset.';fields.append(note);
+    const editedLengths=new Set();
+    const rows=document.createElement('div'),actuals=document.createElement('div'),available=document.createElement('p');actuals.className='lgf-fields mt-3';available.className='text-sm';fields.append(rows,actuals,available);
+    function draw(){
+      rows.replaceChildren();actuals.replaceChildren();
+      const chosen=Object.values(draft.footprint_assignments).filter(Boolean);
+      const values=boundary.map((row,index)=>{
+        const current=draft.footprint_assignments[row.point];
+        const choice=select('Column at '+row.point,current,positions.filter(ref=>ref===current||!chosen.includes(ref)).map(ref=>[ref,ref]),value=>{
+          draft.footprint_assignments[row.point]=value;draw();
+        });choice.control.required=false;choice.control.options[0].text='No column';
+        const a=draft.footprint_assignments[row.point],b=draft.footprint_assignments[row.next_point];
+        if(a&&b&&!draft.actual_lengths[row.segment_key]&&!editedLengths.has(row.segment_key)){
+          const measured=saved?.structural_distances?.[edge(a,b)];
+          if(measured?.actual_length_mm)draft.actual_lengths[row.segment_key]=measured.actual_length_mm;
+          else if(measured?.length_mm&&!sameLength(measured.length_mm,row.length_mm))draft.actual_lengths[row.segment_key]=measured.length_mm;
+        }
+        actuals.append(field(row.point+'-'+row.next_point+' actual structural length (mm, optional)',draft.actual_lengths[row.segment_key],value=>{draft.actual_lengths[row.segment_key]=value;editedLengths.add(row.segment_key);}).wrap);
+        return [row.point+(index===0?' (Start)':''),choice.wrap,row.point+'-'+row.next_point,row.length_mm||'Measurement Required'];
+      });
+      const start=boundary[0].point;
+      values.push([start+' (Close to Start)',draft.footprint_assignments[start]||'No column','Closed','\u2014']);
+      table(rows,['Footprint Point','Column Reference','Segment','Inherited Length (mm)'],values);
+      available.textContent='Unassigned columns available for subsequent alignment: '+(positions.filter(ref=>!chosen.includes(ref)).join(', ')||'None');
+    }
+    draw();
+  }
   function drawAlignment(){
     draft.columns=clone(foundation.columns);draft.structural_points=clone(foundation.structural_points);if(!saved)draft.distances=clone(foundation.distances);
-    heading(fields,'Beam Alignment');
-    entry.alignment_type=entry.alignment_type||(entry.a&&pairs(entry).length>1?'transverse':'longitudinal');
+    heading(fields,'Additional Alignment');
     entry.alignment_pairs=entry.a?clone(pairs(entry)):[];
     const positions=[...new Set(draft.columns.flatMap(group=>group.positions||[]))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
     const occupied=new Set(draft.beams.filter(beam=>beam.id!==entry.id).flatMap(beam=>pairs(beam).map(pair=>edge(pair.a,pair.b))));
+    const currentPairs=new Set(entry.a?pairs(entry).map(pair=>edge(pair.a,pair.b)):[]);
+    for(const pair of saved?.footprint_alignment?.connections||[]){const key=edge(pair.a,pair.b);if(!currentPairs.has(key))occupied.add(key);}
     let from='',to='',editingPair=null;
-    const type=select('Alignment Type',entry.alignment_type,[['longitudinal','Continuous longitudinal'],['transverse','Grouped transverse']],value=>{
-      if(value==='longitudinal'&&entry.alignment_pairs.length>1){type.control.value=entry.alignment_type;return;}
-      entry.alignment_type=value;drawChoices();
-    });
-    fields.append(type.wrap);
-    const note=document.createElement('p');note.className='text-sm';note.textContent='Use the end columns for a continuous longitudinal alignment (for example C1-C5). Transverse pairs share one centre-to-centre length. Columns are available again in another alignment group.';fields.append(note);
+    const note=document.createElement('p');note.className='text-sm';note.textContent='Capture additional connections, including unassigned internal columns. Enter end columns only for a continuous run, or several pairs with one common length. No longitudinal/transverse classification is required.';fields.append(note);
     const selectors=document.createElement('div');selectors.className='lgf-fields';fields.append(selectors);
     const paired=document.createElement('div');fields.append(paired);
     const known=entry.alignment_pairs.map(pair=>beamLength(draft,pair.a,pair.b)).filter(Boolean);
@@ -152,15 +201,14 @@
       const toField=select('To Column',to,choices(from?possible:[]),value=>{to=value;drawChoices();});
       // Choosing a pair is optional until Add Pair; existing pairs can be saved on their own.
       fromField.control.required=false;toField.control.required=false;toField.control.disabled=!from;
-      const full=entry.alignment_type==='longitudinal'&&entry.alignment_pairs.length>0;
-      fromField.control.disabled=full;toField.control.disabled=full||!from;
+      toField.control.disabled=!from;
       const add=button(editingPair?'Update Pair':'Add Pair',()=>{
         if(!from||!to)return;
         const pair={a:from,b:to};
         entry.alignment_pairs.push(pair);editingPair=null;from='';to='';
         if(!entry.length_mm){const measured=beamLength(draft,pair.a,pair.b);if(measured){entry.length_mm=measured;length.control.value=measured;}}
         document.dispatchEvent(new Event('boq-capture-dirty'));drawChoices();
-      });add.disabled=full||!from||!to;
+      });add.disabled=!from||!to;
       selectors.append(fromField.wrap,toField.wrap,add);
       if(editingPair)selectors.append(button('Cancel Pair Edit',()=>{entry.alignment_pairs.push(editingPair);editingPair=null;from='';to='';drawChoices();}));
       table(paired,['From Column','To Column','Actions'],entry.alignment_pairs.map((pair,index)=>{
@@ -200,9 +248,9 @@
   function open(kind,group=null){
     if(busy)return;if(uncertain){window.location.reload();return;}
     parentView=register.hidden?'menu':'register';
-    mode=kind==='column'&&isFoundation()?'columns':kind;editingId=group?.id||null;draft=clone(saved||{points:{},segments:[],distances:{},columns:[],beams:[]});entry=group?clone(group):{id:crypto.randomUUID(),reference:'',quantity:1,length_mm:draft.columns.at(-1)?.length_mm??'',width_mm:draft.columns.at(-1)?.width_mm??'',positions:[]};
+    mode=kind==='column'&&isFoundation()?'columns':kind==='beam'&&isFoundation()?'footprint_alignment':kind==='extra'?'beam':kind;editingId=group?.id||null;draft=clone(saved||{points:{},segments:[],distances:{},columns:[],beams:[]});entry=group?clone(group):{id:crypto.randomUUID(),reference:'',quantity:1,length_mm:draft.columns.at(-1)?.length_mm??'',width_mm:draft.columns.at(-1)?.width_mm??'',positions:[]};
     useFoundation=saved?.use_foundation||'';networkRole=foundation.role||saved?.network_role||'floor';form.elements.layout_scope.value=networkRole;sourceLevel='';fields.replaceChildren();error.hidden=true;$('lgf-save').disabled=false;
-    if(kind==='common')drawCommon();else if(kind==='column'){if(isFoundation())drawFoundationColumns();else drawColumn();}else if(isFoundation())drawAlignment();else drawBeam();window.AITBOQWorkspaceHeader?.set(({common:'Footprint & Heights',column:'Column References',beam:isFoundation()?'Beam Alignment':'Add Beam Run'})[kind],backFromCapture);$('lgf-menu').hidden=true;register.hidden=true;form.hidden=false;fields.querySelector('input,select')?.focus();
+    if(kind==='common')drawCommon();else if(kind==='column'){if(isFoundation())drawFoundationColumns();else drawColumn();}else if(kind==='beam'&&isFoundation())drawFootprintAlignment();else if(isFoundation())drawAlignment();else drawBeam();window.AITBOQWorkspaceHeader?.set(({common:'Footprint & Heights',column:'Column References',beam:isFoundation()?'Beam Alignment':'Add Beam Run',extra:'Additional Alignment'})[kind],backFromCapture);$('lgf-menu').hidden=true;register.hidden=true;form.hidden=false;fields.querySelector('input,select')?.focus();
   }
   function close(){if(busy)return;if(uncertain){window.location.reload();return;}showMenu();document.dispatchEvent(new Event('boq-capture-clean'));}
   async function submit(payload){
@@ -218,6 +266,7 @@
   form.addEventListener('submit',event=>{
     event.preventDefault();let payload;
     if(mode==='common')payload={mode,use_foundation:useFoundation,source_level_id:sourceLevel,source_versions:seed.find(option=>option.id===sourceLevel)?.seed.source_versions,network_role:networkRole,points:list(draft.point_input),segments:draft.segments.map(segment=>({...segment,length_mm:segment.edit_length??draft.distances[edge(segment.a,segment.b)]?.length_mm??''})),floor_height_mm:draft.floor_height_mm,slab_thickness_mm:draft.slab_thickness_mm,slab_area_m2:draft.slab_area_m2};
+    else if(mode==='footprint_alignment')payload={mode,source_versions:foundation.source_versions,point_sequence:foundation.boundary.map(row=>row.point),assignments:draft.footprint_assignments,actual_lengths:draft.actual_lengths};
     else if(mode==='columns')payload={mode,source_versions:foundation.source_versions,entries:(draft.column_entries||[]).map(group=>({id:group.id,positions:group.positions}))};
     else {
       if(mode==='beam'&&isFoundation()&&!entry.alignment_pairs.length){error.textContent='Add at least one column pair to this alignment group.';error.hidden=false;return;}
@@ -228,6 +277,7 @@
     }
     submit(payload);
   });
+  $('lgf-additional')?.addEventListener('click',()=>open('extra'));
   $('lgf-common').addEventListener('click',()=>open('common'));$('lgf-column').addEventListener('click',()=>open('column'));$('lgf-beam').addEventListener('click',()=>open('beam'));$('lgf-cancel').addEventListener('click',close);$('lgf-register-toggle').addEventListener('click',()=>{if(!busy)showRegister();});
   $('lgf-workspace-close').addEventListener('click',event=>{if(busy){event.preventDefault();return;}if(window.AITBOQWorkspaceHeader){event.preventDefault();window.AITBOQWorkspaceHeader.goBack();}});
   drawRegister();showMenu();

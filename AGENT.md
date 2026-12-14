@@ -7511,3 +7511,16 @@ Save | Cancel. The total remained R139,136.10. Native Chrome inspection revealed
 an inherited main/outer page width constraint; lift it only while Foundation Run
 is active so desktop tables use the available viewport. Keep horizontal scrolling
 on smaller screens. No saved measurements were changed during these checks.
+
+
+Final live verification: Render reported af01ba92 live. Native Chrome inspection
+confirmed the widened active capture, five saved perimeter edges including the
+closing edge, six requested columns, retrieved read-only lengths/depths, editable
+width/thickness, Save | Cancel, and Cancel returning to the clean Measurement
+menu. Horizontal scrolling remains available in a narrowed desktop window.
+The live BOQ total remained R139,136.10. A temporary width draft was discarded.
+Automatic approval review rejected the attempted Save click because it could
+persist a changed live measurement. The summary-confirmation and successful Save
+redirect paths were therefore source-reviewed rather than submitted live; the
+confirmation precedes POST and cancellation returns without writing. No live
+measurement changes, migrations or automated tests were performed.

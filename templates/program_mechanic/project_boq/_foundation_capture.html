@@ -84,6 +84,7 @@
     <div class="flex items-center justify-between gap-3 mb-3"><h3 class="font-semibold">Foundation to Slab Report</h3><button type="button" id="foundation-report-close" class="rounded border border-slate-300 px-3 py-2">Close</button></div>
     <div id="foundation-report-body"></div>
   </section>
+  <script id="foundation-perimeter" type="application/json">{{ foundation_perimeter|tojson }}</script>
   <script id="foundation-run-source" type="application/json">{{ foundation_run_source|tojson }}</script>
   <script id="foundation-records" type="application/json">{{ foundation_records|tojson }}</script>
   <script id="foundation-points" type="application/json">{{ foundation_points|tojson }}</script>
@@ -100,4 +101,4 @@
 .foundation-side,.foundation-group{border:1px solid #bfdbfe;border-radius:.4rem;padding:.75rem;background:#eff6ff}
 @media(max-width:640px){.foundation-fields{grid-template-columns:minmax(0,1fr)}#boq-foundation-workspace td,#boq-foundation-workspace th{font-size:.7rem;padding:.2rem}}
 </style>
-<script src="{{ url_for('static',filename='js/boq_foundation_capture.js',v='measurement-menu-20261214-5') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_foundation_capture.js',v='complete-perimeter-20261214-6') }}"></script>

@@ -124,7 +124,16 @@ def structural_run_source(session,pid,uid,lid):
         dict(pid=pid,uid=uid,lid=lid)).mappings().all()
     if len(rows)!=1:return None
     row=rows[0];capture=row['capture']
-    return dict(id=row['id'],revision=row['revision'],segments=capture.get('segments',[]),distances=capture.get('distances',{}))
+    return dict(id=row['id'],revision=row['revision'],segments=capture.get('segments',[]),distances=capture.get('distances',{}),point_sequence=capture.get('point_sequence',[]),point_sequence_conflict=capture.get('point_sequence_conflict',False))
+
+
+def complete_perimeter_source(session,pid,uid,lid):
+    from .boq_superstructure import footprint_sequence,inheritance
+    source=structural_run_source(session,pid,uid,lid)
+    try:
+        rows=footprint_sequence(source if source and source.get('segments') else inheritance(session,pid,uid,lid))
+        return dict(rows=rows,error='' if rows else 'Save the footprint before selecting Complete Perimeter.')
+    except ValueError as exc:return dict(rows=[],error=str(exc))
 
 
 def context(session, state, uid, block_id=None, node_id=None):
@@ -188,7 +197,7 @@ def context(session, state, uid, block_id=None, node_id=None):
 
     return dict(foundation_ready=ready,foundation_blocks=blocks,foundation_levels=levels,
         foundation_block=nodes.get(block_id),foundation_level=level,
-        foundation_records=saved,foundation_points=shared_points,foundation_units=UNITS,foundation_footprints=sources,foundation_run_source=structural_run_source(session,state['project']['id'],uid,level['id']) if ready and level else None)
+        foundation_records=saved,foundation_points=shared_points,foundation_units=UNITS,foundation_footprints=sources,foundation_run_source=structural_run_source(session,state['project']['id'],uid,level['id']) if ready and level else None,foundation_perimeter=complete_perimeter_source(session,state['project']['id'],uid,level['id']) if ready and level else dict(rows=[],error='Select a Level first.'))
 
 
 def validate(payload, old, structural_id):
@@ -535,7 +544,18 @@ def register_routes(bp):
                     if not isinstance(expected,dict) or current_source is None or expected!={key:current_source[key] for key in ('id','revision')}:
                         abort(409,description='The source footprint changed. Reopen Add Foundation Run before saving.')
                 from .boq_measurement_network import save as save_network
-                save_network(db.session,project_id,uid,nid,saved,old,payload)
+                if mode=='run' and isinstance(payload.get('run_segments'),list):
+                    from .boq_measurement_network import save_run_batch
+                    if payload.get('complete_perimeter') is True:
+                        perimeter=complete_perimeter_source(db.session,project_id,uid,nid)
+                        if perimeter['error']:raise ValueError(perimeter['error'])
+                        pairs=[(row['point'],row['next_point']) for row in perimeter['rows']]
+                        if [(row.get('a'),row.get('b')) for row in payload['run_segments'] if isinstance(row,dict)]!=pairs:
+                            raise ValueError('The perimeter changed. Reopen Complete Perimeter.')
+                        current_source=structural_run_source(db.session,project_id,uid,nid)
+                        if current_source is not None and expected is None:abort(409,description='The source footprint changed. Reopen Complete Perimeter.')
+                    save_run_batch(db.session,project_id,uid,nid,saved,old,payload)
+                else:save_network(db.session,project_id,uid,nid,saved,old,payload)
                 db.session.commit()
                 return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
             if mode in ('common','footing','pile'):

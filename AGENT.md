@@ -7441,3 +7441,33 @@ The user-reported R139,136.10 is not hard-coded, recalculated or reposted by thi
 workflow change. Manual source/diff review only: no migrations, automated tests,
 compilation checks, live browser/database verification or production operations
 were run. All other HOLDs remain unchanged.
+
+
+## Complete Perimeter foundation runs (14 December 2026)
+
+Start from d162b1eb. Add Foundation Run offers Manual Run and Complete Perimeter.
+Retrieve the owned Level's saved footprint sequence, including its closing edge,
+using the established footprint sequence resolver. Keep uncertain lengths blank;
+never infer dimensions or silently choose a branching/disconnected boundary.
+Retrieve saved foundation lengths and each segment's individual width/thickness,
+with exact unit conversion. Reuse canonical shared depths and retain the existing
+explicit depth-conflict resolution. New segments require their missing dimensions.
+
+Existing segments offer Update Existing | Cancel. Match endpoints in either
+orientation, update the original record/side identity and retain its associations;
+never append a duplicate. Preserve individual sections unless explicitly edited
+and confirmed. Enforce confirmation for width/thickness changes on the server as
+well as in capture. Manual new runs retain duplicate/reversed-pair protection.
+Ambiguous duplicate saved records require review rather than automatic merging.
+Legacy opaque references retain explicit endpoint mapping through Edit.
+
+Save all selected segments atomically under the existing owned-project lock and
+original network/source revision guards. Reuse the established segment validator,
+shared depth propagation, history and source-geometry safeguards. Skip unchanged
+segments rather than rewriting their snapshots/revisions. Successful run Save and
+Cancel return to the clean Measurement menu; one active workspace remains in force.
+
+No calculation formulas, costing, saved financial records or Output code changed.
+No migrations, automated tests, compilation, live browser/database verification or
+production data operations were performed. Verification was manual source/diff
+review only. All other HOLDs remain unchanged.

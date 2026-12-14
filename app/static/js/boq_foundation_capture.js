@@ -5,6 +5,7 @@
   const form=document.getElementById('foundation-form');if(!form)return;
   const $=id=>document.getElementById(id),clone=value=>JSON.parse(JSON.stringify(value));
   const records=JSON.parse($('foundation-records').textContent),footprints=JSON.parse($('foundation-footprints').textContent),sharedPoints=JSON.parse($('foundation-points').textContent);
+  const perimeterSource=JSON.parse($('foundation-perimeter').textContent);
   const layoutSource=JSON.parse($('foundation-run-source').textContent);
   const capture=$('foundation-capture'),register=$('foundation-register'),error=$('foundation-error'),unit=$('foundation-unit'),registerToggle=$('foundation-register-toggle');
   const menu=$('foundation-menu'),pointsPanel=$('foundation-shared-points'),groupsPanel=$('foundation-column-groups'),pointsToggle=$('foundation-points-toggle'),workspaceHeading=$('foundation-workspace-heading');
@@ -161,21 +162,85 @@
     for(const segment of layoutSource?.segments||[])if(!captured.has(edgeKey(segment.a+'-'+segment.b)))return segment.a+','+segment.b;
     return '';
   }
+  function inCaptureUnit(raw,fromUnit){
+    if(!['mm','cm','m'].includes(unit.value)||!['mm','cm','m'].includes(fromUnit))return '';
+    const parsed=reportDecimal(raw);if(!parsed)return '';
+    let scale=parsed.scale+({mm:0,cm:1,m:3}[unit.value])-({mm:0,cm:1,m:3}[fromUnit]),n=parsed.n;
+    if(scale<0){n*=10n**BigInt(-scale);scale=0;}
+    const digits=String(n).padStart(scale+1,'0');
+    return scale?(digits.slice(0,-scale)+'.'+digits.slice(-scale)).replace(/\.?0+$/,''):digits;
+  }
+  function existingRun(a,b){
+    const matches=records.flatMap(record=>(record.data.foundation_capture.sides||[]).filter(row=>edgeKey(row.start_point&&row.end_point?row.start_point+'-'+row.end_point:row.reference,record.data.foundation_capture.footprint||'')===edgeKey(a+'-'+b)).map(row=>({record,row})));
+    if(editingReference&&run?.mapEndpoints&&!run.perimeter&&parseRun(run.reference).length===2&&edgeKey(parseRun(run.reference).join('-'))===edgeKey(a+'-'+b)){
+      const record=records.find(record=>String(record.id)===form.elements.geometry_id.value),row=record?.data.foundation_capture.sides.find(row=>row.reference===editingReference);
+      if(row&&!matches.some(item=>item.row.id===row.id&&item.record.id===record.id))matches.push({record,row});
+    }
+    return matches;
+  }
+  function perimeterRows(){
+    if(run.perimeter_rows)return run.perimeter_rows;
+    run.perimeter_unit=unit.value;
+    run.perimeter_rows=(perimeterSource.rows||[]).map(row=>{
+      const matching=existingRun(row.point,row.next_point),old=matching.length===1?matching[0]:null;
+      return {a:row.point,b:row.next_point,existing:Boolean(old),duplicate:matching.length>1,
+        length:old?inCaptureUnit(old.row.horizontal_length??old.row.length??old.row.original_horizontal_length,old.record.data.foundation_capture.unit):inCaptureUnit(row.length_mm,'mm'),
+        width:old?inCaptureUnit(old.row.width,old.record.data.foundation_capture.unit):'',
+        thickness:old?inCaptureUnit(old.row.thickness,old.record.data.foundation_capture.unit):'',section_confirmed:false,length_edited:false};
+    });
+    return run.perimeter_rows;
+  }
+  function runTable(host,headers,rows){
+    const table=document.createElement('table'),head=document.createElement('thead'),line=document.createElement('tr');headers.forEach(label=>{const th=document.createElement('th');th.textContent=label;line.append(th);});head.append(line);table.append(head);
+    const body=document.createElement('tbody');rows.forEach(values=>{const tr=document.createElement('tr');values.forEach(value=>{const td=document.createElement('td');if(value instanceof Node)td.append(value);else td.textContent=value??'';tr.append(td);});body.append(tr);});table.append(body);host.append(table);
+  }
   function renderRun(){
-    const host=$('foundation-sides');host.replaceChildren();const grid=document.createElement('div');grid.className='foundation-fields';
-    const reference=input(run.mapEndpoints?'Existing segment endpoints (two points)':'Run reference',run.reference,value=>run.reference=value,{text:true,required:true});reference.field.readOnly=Boolean(editingReference)&&!run.mapEndpoints;reference.field.placeholder=run.mapEndpoints?'Existing segment endpoints, e.g. A,F':'AB or ABCDEF';
-    reference.field.addEventListener('change',()=>{run.reference=run.reference.toUpperCase();renderRun();});grid.append(reference.wrap,input('Width',run.width,value=>run.width=value,{required:true}).wrap,input('Thickness',run.thickness,value=>run.thickness=value,{required:true}).wrap);
-    const points=parseRun(run.reference);
+    const host=$('foundation-sides');host.replaceChildren();
+    const choice=selection('Run Selection',run.perimeter?'perimeter':'manual',[['manual','Manual Run'],['perimeter','Complete Perimeter']],value=>{run.perimeter=value==='perimeter';renderRun();});
+    choice.field.options[1].disabled=Boolean(perimeterSource.error)||!perimeterSource.rows.length;host.append(choice.wrap);
+    const grid=document.createElement('div');grid.className='foundation-fields';host.append(grid);
+    const rows=run.perimeter?perimeterRows():[];
+    const points=run.perimeter?[...new Set(rows.flatMap(row=>[row.a,row.b]))]:parseRun(run.reference);
+    const existing=run.perimeter?rows.filter(row=>row.existing||row.duplicate):points.slice(0,-1).flatMap((a,index)=>existingRun(a,points[index+1]));
+    $('foundation-save').textContent=existing.length?'Update Existing':'Save';
+    let sectionConfirmation;
+    const hasNew=points.slice(0,-1).some((a,index)=>!existingRun(a,points[index+1]).length);
+    if(!run.perimeter){
+      const reference=input(run.mapEndpoints?'Existing segment endpoints (two points)':'Run reference',run.reference,value=>{run.reference=value;const points=parseRun(value);$('foundation-save').textContent=points.slice(0,-1).some((a,index)=>existingRun(a,points[index+1]).length)?'Update Existing':'Save';},{text:true,required:true});reference.field.readOnly=Boolean(editingReference)&&!run.mapEndpoints;reference.field.placeholder=run.mapEndpoints?'Two existing endpoints':'Enter footprint point references';
+      reference.field.addEventListener('change',()=>{run.reference=run.reference.toUpperCase();renderRun();});
+      grid.append(reference.wrap,input('Width for new segments / confirmed updates',run.width,value=>{run.width=value;run.width_edited=true;run.section_confirmed=false;if(sectionConfirmation)sectionConfirmation.field.checked=false;},{required:hasNew}).wrap,
+        input('Thickness for new segments / confirmed updates',run.thickness,value=>{run.thickness=value;run.thickness_edited=true;run.section_confirmed=false;if(sectionConfirmation)sectionConfirmation.field.checked=false;},{required:hasNew}).wrap);
+      if(existing.length){
+        const note=document.createElement('p');note.textContent='Saved segments will be updated in place. Their individual widths and thicknesses remain unchanged unless you edit and confirm the section updates.';host.append(note);
+        sectionConfirmation=input('Confirm edited width and thickness for existing segments',run.section_confirmed,value=>run.section_confirmed=value,{checkbox:true});host.append(sectionConfirmation.wrap);
+      }
+    }
     points.forEach(point=>{const known=sharedPoints.find(row=>row.reference===point);
       if(known?.conflict){const state=run.corrections[point]=run.corrections[point]||{depth:'',confirmed:false};conflictCapture(grid,point,known,state);}
-      else if(known){const info=document.createElement('p');info.textContent=point+': '+(known.depths?.[unit.value]??known.depth)+' '+unit.value+' (shared)';grid.append(info);}
+      else if(known){const info=document.createElement('p');info.textContent=point+': '+(known.depths?.[unit.value]??known.depth)+' '+unit.value+' (saved shared depth)';grid.append(info);}
       else grid.append(input(point+' depth below slab top',run.depths[point]??'',value=>run.depths[point]=value,{required:true}).wrap);
     });
-    points.slice(0,-1).forEach((point,index)=>{
-      const key=point+'-'+points[index+1];if(editingReference&&points.length===2&&!(key in run.lengths))run.lengths[key]=run.legacy_length??'';
-      if(!(key in run.lengths)||(!run.lengths[key]&&!run.length_edits.includes(key)))run.lengths[key]=knownRunLength(point,points[index+1]);
-      grid.append(input(key+' horizontal length',run.lengths[key]??'',value=>{run.lengths[key]=value;if(!run.length_edits.includes(key))run.length_edits.push(key);},{required:true}).wrap);
-    });host.append(grid);
+    if(run.perimeter){
+      runTable(host,['Segment','Length ('+unit.value+')','Width','Thickness','Start Depth','End Depth','Confirm Section Changes'],rows.map((row,index)=>{
+        let confirmation;
+        const length=input(row.a+'-'+row.b+' length',row.length,value=>{row.length=value;row.length_edited=true;},{required:true});
+        const width=input(row.a+'-'+row.b+' width',row.width,value=>{row.width=value;row.section_confirmed=false;if(confirmation)confirmation.field.checked=false;},{required:true});
+        const thickness=input(row.a+'-'+row.b+' thickness',row.thickness,value=>{row.thickness=value;row.section_confirmed=false;if(confirmation)confirmation.field.checked=false;},{required:true});
+        confirmation=input('Confirm width / thickness changes for '+row.a+'-'+row.b,row.section_confirmed,value=>row.section_confirmed=value,{checkbox:true});
+        const depth=ref=>sharedPoints.find(point=>point.reference===ref)?.depths?.[unit.value]??run.depths[ref]??'Capture above';
+        return [row.a+'-'+row.b+(index===rows.length-1?' (Closing)':'')+(row.existing?' (Existing)':''),length.wrap,width.wrap,thickness.wrap,depth(row.a),depth(row.b),row.existing?confirmation.wrap:'New segment'];
+      }));
+    }else{
+      points.slice(0,-1).forEach((point,index)=>{
+        const key=point+'-'+points[index+1],matching=existingRun(point,points[index+1]);
+        if(editingReference&&points.length===2&&!(key in run.lengths))run.lengths[key]=run.legacy_length??'';
+        if(!(key in run.lengths)||(!run.lengths[key]&&!run.length_edits.includes(key))){
+          run.lengths[key]=matching.length===1?inCaptureUnit(matching[0].row.horizontal_length??matching[0].row.length??matching[0].row.original_horizontal_length,matching[0].record.data.foundation_capture.unit):knownRunLength(point,points[index+1]);
+        }
+        grid.append(input(key+' horizontal length',run.lengths[key]??'',value=>{run.lengths[key]=value;if(!run.length_edits.includes(key))run.length_edits.push(key);},{required:true}).wrap);
+      });
+      if(existing.length)runTable(host,['Saved Segment','Width','Thickness'],points.slice(0,-1).flatMap((a,index)=>existingRun(a,points[index+1]).map(({record,row})=>[row.reference,inCaptureUnit(row.width,record.data.foundation_capture.unit),inCaptureUnit(row.thickness,record.data.foundation_capture.unit)])));
+    }
   }
   function renderEstimate(){
     const host=$('foundation-concrete-preview');host.replaceChildren();
@@ -244,7 +309,7 @@
     host.append(input('BRC mesh reference',settings.mesh_reference||'Ref. 193',value=>settings.mesh_reference=value,{text:true}).wrap,input('Mesh overlap allowance (%)',settings.mesh_overlap_percent??'10',value=>settings.mesh_overlap_percent=value).wrap);
   }
   unit.addEventListener('change',()=>{
-    if(captureKind==='run'&&run){const points=parseRun(run.reference);points.slice(0,-1).forEach((point,index)=>{const key=point+'-'+points[index+1];if(!run.length_edits.includes(key))run.lengths[key]=knownRunLength(point,points[index+1]);});renderRun();return;}
+    if(captureKind==='run'&&run){if(run.perimeter){if(run.perimeter_rows){for(const row of run.perimeter_rows)for(const key of ['length','width','thickness'])if(row[key]!=='')row[key]=inCaptureUnit(row[key],run.perimeter_unit);run.perimeter_unit=unit.value;}renderRun();return;}const points=parseRun(run.reference);points.slice(0,-1).forEach((point,index)=>{const key=point+'-'+points[index+1];if(!run.length_edits.includes(key))run.lengths[key]=knownRunLength(point,points[index+1]);});renderRun();return;}
     if(captureKind!=='side'){groupPreview();return;}
     if(source&&!overridden.has('length')){const segment=sourceSegment(source,side.reference),scale={mm:1,cm:10,m:1000}[unit.value];side.length=scale&&segment?.length_mm!=null&&segment.length_mm!==''?String(Number(segment.length_mm)/scale):'';renderSide();}else renderEstimate();
   });
@@ -254,7 +319,7 @@
     captureParent=activeWorkspace==='register'?'register':activeWorkspace==='points'?'points':activeWorkspace==='groups'?'groups':'menu';
     reportRequest++;captureKind=kind;group=null;editingGroupId=null;
     draft=clone(record?.data.foundation_capture||{unit:'',footprint:'',ffl:'',slab_top:'0',slab_thickness:'',sides:[],columns:[],piles:[]});
-    draft.allowance_edits={};
+    draft.allowance_edits={};$('foundation-save').textContent='Save';
     form.elements.geometry_id.value=record?.id||'';form.elements.revision.value=record?.revision||'';
     unit.value=draft.unit;unit.disabled=Boolean(record);source=null;
     Object.entries(fields).forEach(([key,id])=>$(id).value=draft[key]??'');
@@ -264,7 +329,7 @@
     if(kind==='side'){
       captureKind='run';const existing=!add?draft.sides.find(row=>row.reference===reference):null;editingReference=existing?.reference||null;
       const points=existing?(existing.start_point&&existing.end_point?[existing.start_point,existing.end_point]:parsedPoints(existing.reference,draft.footprint||'')):[];points.forEach((point,index)=>points[index]=point.toUpperCase());
-      run={reference:existing?points.join(','):nextFoundationRun(),mapEndpoints:Boolean(existing)&&points.length!==2,width:existing?.width??draft.sides.at(-1)?.width??'',thickness:existing?.thickness??draft.sides.at(-1)?.thickness??'',lengths:{},length_edits:[],depths:{},corrections:{},legacy_length:existing?.horizontal_length??existing?.length??existing?.original_horizontal_length};
+      run={reference:existing?points.join(','):nextFoundationRun(),mapEndpoints:Boolean(existing)&&points.length!==2,width:existing?.width??draft.sides.at(-1)?.width??'',thickness:existing?.thickness??draft.sides.at(-1)?.thickness??'',lengths:{},length_edits:[],width_edited:false,thickness_edited:false,section_confirmed:false,perimeter:false,perimeter_rows:null,depths:{},corrections:{},legacy_length:existing?.horizontal_length??existing?.length??existing?.original_horizontal_length};
       if(existing&&points.length===2)run.lengths[points.join('-')]=existing.horizontal_length??existing.length??existing.original_horizontal_length??'';
       renderRun();
     }else if(kind==='point'){
@@ -312,16 +377,30 @@
     }catch(failure){if(failure instanceof TypeError)unknown=true;message.textContent=unknown?'Removal could not be confirmed. Reload Measurement before trying again.':failure.message;message.hidden=false;}
     finally{removalUncertain=unknown;removing=confirmed||unknown;button.disabled=removing;}
   }));
-  $('foundation-cancel').addEventListener('click',()=>{if(busy)return;document.dispatchEvent(new Event('boq-capture-clean'));if(uncertain){window.location.reload();return;}restoreWorkspace(captureParent);if(captureParent==='menu')$('foundation-add').focus();});
+  $('foundation-cancel').addEventListener('click',()=>{if(busy)return;document.dispatchEvent(new Event('boq-capture-clean'));if(uncertain){window.location.reload();return;}restoreWorkspace(captureKind==='run'?'menu':captureParent);if(captureKind==='run'||captureParent==='menu')$('foundation-add').focus();});
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy||uncertain)return;
     draft.unit=unit.value;Object.entries(fields).forEach(([key,id])=>draft[key]=$(id).value);
     let body={...draft,capture_kind:captureKind};
     if(captureKind==='run'){
-      const points=parseRun(run.reference);if(!points.length){fail('Enter a run such as AB or ABCDEF.');return;}
+      const points=run.perimeter?[...new Set(perimeterRows().flatMap(row=>[row.a,row.b]))]:parseRun(run.reference);
+      if(!points.length){fail('Select Complete Perimeter or enter a genuinely new run.');return;}
+      let rows;
+      if(run.perimeter)rows=perimeterRows().map(row=>({...row}));
+      else rows=points.slice(0,-1).map((a,index)=>{
+        const b=points[index+1],matching=existingRun(a,b),old=matching.length===1?matching[0]:null;
+        return {a,b,length:run.lengths[a+'-'+b],width:old&&!run.width_edited?inCaptureUnit(old.row.width,old.record.data.foundation_capture.unit):run.width,
+          thickness:old&&!run.thickness_edited?inCaptureUnit(old.row.thickness,old.record.data.foundation_capture.unit):run.thickness,section_confirmed:run.section_confirmed};
+      });
+      if(rows.some(row=>existingRun(row.a,row.b).length>1)){fail('Duplicate saved segments require review in Register. No segments were changed.');return;}
+      const updating=rows.some(row=>existingRun(row.a,row.b).length===1);
+      if(updating&&$('foundation-save').textContent!=='Update Existing'){$('foundation-save').textContent='Update Existing';fail('These segments already exist. Choose Update Existing or Cancel.');return;}
       const corrections=Object.fromEntries(points.filter(point=>sharedPoints.some(row=>row.reference===point&&row.conflict)).map(point=>[point,run.corrections[point]]));
       if(Object.values(corrections).some(state=>!state||state.depth===''||state.confirmed!==true)){fail('Enter and confirm the correct depth for each conflicting point.');return;}
-      Object.assign(body,{structural_source:layoutSource?{id:layoutSource.id,revision:layoutSource.revision}:undefined,point_corrections:corrections,run_reference:run.reference,run_width:run.width,run_thickness:run.thickness,run_lengths:points.slice(0,-1).map((point,index)=>run.lengths[point+'-'+points[index+1]]),point_depths:run.depths,editing_side:editingReference,network_revisions:records.map(row=>({id:row.id,revision:row.revision})),network_sources:footprints.map(row=>({id:row.id,revision:row.revision}))});
+      Object.assign(body,{structural_source:layoutSource?{id:layoutSource.id,revision:layoutSource.revision}:undefined,
+        complete_perimeter:run.perimeter,update_existing:updating,editing_side:run.perimeter?null:editingReference,run_segments:rows,
+        point_corrections:corrections,run_reference:run.reference,point_depths:run.depths,
+        network_revisions:records.map(row=>({id:row.id,revision:row.revision})),network_sources:footprints.map(row=>({id:row.id,revision:row.revision}))});
     }else if(captureKind==='point'){
       if(draft.point_correction&&(!draft.point_correction.confirmed||draft.point_correction.depth==='')){fail('Enter and confirm the correct point depth.');return;}
       Object.assign(body,{point:pointEdit,depth:draft.point_correction?.depth??draft.point_depth,depth_confirmed:draft.point_correction?.confirmed===true,network_revisions:records.map(row=>({id:row.id,revision:row.revision}))});

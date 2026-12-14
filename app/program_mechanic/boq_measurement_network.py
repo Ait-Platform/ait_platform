@@ -155,3 +155,80 @@ def save(session,pid,uid,nid,records,current,payload):
     for record in records:
         if record['id'] in updates:write_capture(session,pid,uid,nid,record,updates[record['id']],record['revision'])
     if not current and payload['capture_kind']=='run':write_capture(session,pid,uid,nid,None,data,0)
+
+
+@decimal_quantities
+def save_run_batch(session,pid,uid,nid,initial,current,payload):
+    """Owned project lock is held by the route; all segment edits commit or roll back together."""
+    from .boq_foundation_capture import records,footprints,number,common_values,KEY
+    expected={str(row['id']):row['revision'] for row in payload.get('network_revisions',[])}
+    if expected!={str(row['id']):row['revision'] for row in initial}:raise ValueError('Shared measurements changed. Reload before saving.')
+    sources=footprints(session,pid,uid,nid)
+    if {str(row['id']):row['revision'] for row in payload.get('network_sources',[])}!={str(row['id']):row['revision'] for row in sources}:raise ValueError('Source geometry changed. Reload before saving.')
+    rows=payload.get('run_segments')
+    if not isinstance(rows,list) or not 1<=len(rows)<=500:raise ValueError('Select up to 500 run segments.')
+    incoming_unit=payload.get('unit');incoming_scale=factor(incoming_unit)
+    if not incoming_scale:raise ValueError('Select a measurement unit.')
+    editing=payload.get('editing_side')
+    edited=next((side for side in current['data'][KEY].get('sides',[]) if side['reference']==editing),None) if current and editing else None
+    if editing and (edited is None or len(rows)!=1):raise ValueError('Select a single saved segment through Edit.')
+    pairs=[];seen=set();known={}
+    for record in initial:
+        cap=record['data'][KEY]
+        for side in cap.get('sides',[]):
+            pair=endpoints(side,cap)
+            if pair:known.setdefault(tuple(sorted(pair)),[]).append((record,side))
+    for row in rows:
+        if not isinstance(row,dict):raise ValueError('Invalid run segment.')
+        pair=run_points(str(row.get('a',''))+','+str(row.get('b','')))
+        if len(pair)!=2:raise ValueError('Each run segment must have two endpoints.')
+        key=tuple(sorted(pair))
+        if key in seen:raise ValueError('A segment or its reverse appears more than once.')
+        seen.add(key);pairs.append(pair)
+        matches=list(known.get(key,[]))
+        if edited and not any(record['id']==current['id'] and side['id']==edited['id'] for record,side in matches):matches.append((current,edited))
+        if len(matches)>1:raise ValueError('Duplicate saved segments require review before updating '+ '-'.join(pair)+'.')
+        if matches and payload.get('update_existing') is not True:raise ValueError('Choose Update Existing or Cancel for saved segments.')
+    if payload.get('complete_perimeter') is not True:
+        selected=run_points(payload.get('run_reference'))
+        if [tuple(pair) for pair in pairs]!=list(zip(selected,selected[1:])):raise ValueError('The run endpoints changed. Reopen capture.')
+    selected_points={ref for pair in pairs for ref in pair};network=catalogue(initial)
+    corrections=payload.get('point_corrections',{});depths=payload.get('point_depths',{})
+    if not isinstance(corrections,dict) or not isinstance(depths,dict):raise ValueError('Invalid shared point measurements.')
+    for ref,entry in corrections.items():
+        if ref not in selected_points or not network['points'].get(ref,{}).get('conflict') or not isinstance(entry,dict) or entry.get('confirmed') is not True:
+            raise ValueError('Point conflicts changed or require explicit confirmation. Reload Foundation Depths.')
+        number(entry.get('depth'),'Correct depth',required=True)
+    if any(network['points'].get(ref,{}).get('conflict') and ref not in corrections for ref in selected_points):
+        raise ValueError('Enter and confirm the conflicting shared depths before saving.')
+    def converted(raw,scale,label,required=True):
+        clean=number(raw,label,required=required)
+        return format(Decimal(clean)*scale/incoming_scale,'f') if clean!='' else ''
+    for row,(a,b) in zip(rows,pairs):
+        # Refresh only after the initial caller versions passed, inside the same locked transaction.
+        fresh=records(session,pid,uid,nid);fresh_network=catalogue(fresh)
+        matches=[(record,side) for record in fresh for side in record['data'][KEY].get('sides',[]) if endpoints(side,record['data'][KEY]) and tuple(sorted(endpoints(side,record['data'][KEY])))==tuple(sorted((a,b)))]
+        if edited:
+            editing_record=next((record for record in fresh if record['id']==current['id']),None)
+            editing_row=next((side for side in editing_record['data'][KEY].get('sides',[]) if side['id']==edited['id']),None) if editing_record else None
+            if not editing_row:raise ValueError('The saved segment changed. Reload before editing.')
+            if not any(record['id']==editing_record['id'] and side['id']==editing_row['id'] for record,side in matches):matches.append((editing_record,editing_row))
+        if len(matches)>1:raise ValueError('Duplicate saved segments require review.')
+        target,old=matches[0] if matches else (next((record for record in fresh if current and record['id']==current['id']),fresh[0] if fresh else None),None)
+        cap=deepcopy(target['data'][KEY]) if target else common_values({},payload)
+        scale=factor(cap['unit']);length=converted(row.get('length'),scale,'Segment length')
+        width=converted(row.get('width'),scale,'Segment width')
+        thickness=converted(row.get('thickness'),scale,'Segment thickness')
+        if old:
+            changed_section=any(value(raw)!=value(old.get(key)) for key,raw in (('width',width),('thickness',thickness)))
+            if changed_section and row.get('section_confirmed') is not True:raise ValueError('Confirm width and thickness changes for '+a+'-'+b+'.')
+        relevant={ref:dict(entry,depth=converted(entry.get('depth'),scale,'Correct depth')) for ref,entry in corrections.items() if ref in (a,b) and fresh_network['points'].get(ref,{}).get('conflict')}
+        old_length=old.get('horizontal_length') or old.get('length') or old.get('original_horizontal_length') if old else None
+        unchanged=old and endpoints(old,cap) and tuple(sorted(endpoints(old,cap)))==tuple(sorted((a,b))) and value(length)==value(old_length) and value(width)==value(old.get('width')) and value(thickness)==value(old.get('thickness'))
+        if unchanged and not relevant:continue
+        body=dict(cap,capture_kind='run',run_reference=a+','+b,run_lengths=[length],run_width=width,run_thickness=thickness,
+            editing_side=old['reference'] if old else None,point_corrections=relevant,
+            point_depths={ref:converted(raw,scale,'Point depth',required=False) for ref,raw in depths.items()},
+            network_revisions=[dict(id=record['id'],revision=record['revision']) for record in fresh],
+            network_sources=[dict(id=record['id'],revision=record['revision']) for record in footprints(session,pid,uid,nid)])
+        save(session,pid,uid,nid,fresh,target,body)

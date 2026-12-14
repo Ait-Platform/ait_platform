@@ -134,6 +134,15 @@ def source_options(session,pid,uid,lid):
         elif foundation_records(session,pid,uid,level['id']) or footprints(session,pid,uid,level['id']):
             seed=normalise(inheritance(session,pid,uid,level['id']))
             options.append(dict(id=str(level['id']),name=level['name']+' - foundation measurements',seed=seed))
+    from .boq_level_heights import applicable
+    vertical=applicable(session,pid,uid,lid)
+    if vertical and vertical.get('layout_snapshot'):
+        seed=normalise(deepcopy(vertical['layout_snapshot']))
+        seed.update(floor_height_mm=vertical.get('floor_height_mm',''),slab_thickness_mm=vertical.get('slab_thickness_mm',''))
+        seed.setdefault('slab_area_m2','')
+        seed['source_versions']=[dict(level_height_node_id=lid,revision=vertical['revision'])]
+        source_id=str(vertical['layout_source_node_id'])
+        options=[dict(id=source_id,name='Level Heights / inherited measurement snapshot',seed=seed,shared_height_source=True)]+[option for option in options if option['id']!=source_id]
     return options
 
 
@@ -345,7 +354,9 @@ def context(session,state,uid,lid,component=None):
     if preview:
         try:boundary=footprint_sequence(preview,local)
         except ValueError as exc:boundary_error=str(exc)
-    return dict(superstructure_ready=ready,superstructure_record=record,superstructure_seed=options,superstructure_level=node,
+    from .boq_level_heights import applicable,column_clearances
+    vertical=applicable(session,state['project']['id'],uid,lid) if ready else None
+    return dict(superstructure_clearances=column_clearances(session,state['project']['id'],uid,lid,preview or {}) if ready else {},superstructure_heights=vertical,superstructure_ready=ready,superstructure_record=record,superstructure_seed=options,superstructure_level=node,
         superstructure_foundation=dict(role=role,entry_view=request.args.get('structural_view','') if request.args.get('structural_view','') in ('common','columns','beam','connections','register') else '',parent_menu='measurement' if request.values.get('parent_menu')=='measurement' else 'footprint',columns=preview.get('columns',[]) if preview else [],source_versions=local['source_versions'] if local else [],error=column_error,distances=preview.get('distances',{}) if preview else {},structural_points=preview.get('structural_points',{}) if preview else {},boundary=boundary,boundary_error=boundary_error,reference_segments=[dict(id=row['id'],reference=row['a']+'-'+row['b'],length_mm=preview.get('distances',{}).get(edge(row['a'],row['b']),{}).get('length_mm','')) for row in preview.get('segments',[])] if preview else []))
 
 
@@ -646,7 +657,15 @@ def register_routes(bp):
                 capture['network_role']=payload['network_role']
             capture['_workspace_role']=effective_role
             normalise(capture)
-            if mode=='common':validate_layout(capture,payload)
+            from .boq_level_heights import applicable
+            vertical=applicable(db.session,project_id,uid,lid)
+            if (vertical or {}).get('revision')!=payload.get('level_height_revision'):abort(409,description='Shared Level Heights changed. Reopen the workspace.')
+            if mode=='common':
+                if effective_role!='foundation' and vertical:
+                    if vertical['level_number']==1:raise ValueError('The Foundation interval uses Foundation Depths. Review this Level association before capturing floor measurements.')
+                    payload=dict(payload,floor_height_mm=vertical['floor_height_mm'],slab_thickness_mm=vertical['slab_thickness_mm'])
+                    capture['level_height_source']=dict(node_id=lid,revision=vertical['revision'])
+                validate_layout(capture,payload)
             elif mode=='columns':
                 entries=payload.get('entries')
                 if not isinstance(entries,list) or len(entries)>500:raise ValueError('Enter the saved column references.')

@@ -4,8 +4,8 @@
   {% if not geometry_ready %}<p>Measurements are not yet available. Manual costing remains available.</p>{% else %}
   <label class="block">Layout<select id="boq-geometry-select"><option value="">+ New layout</option>{% for g in geometry_records %}<option value="{{ g.id }}">{{ g.label }}</option>{% endfor %}</select></label>
   <div id="boq-geometry-results" class="space-y-2 text-sm" aria-live="polite"></div>
-  <form id="boq-geometry-form" method="POST" action="{{ url_for('mechanic_bp.project_boq_geometry_save',project_id=pid) }}" class="space-y-3" data-selected-record="{{ request.args.get('geometry_id','') }}" data-default-type="{{ geometry_default_type or ('foundations' if geometry_node and ('foundation' in geometry_node.name|lower or 'footing' in geometry_node.name|lower) else 'general') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="geometry_id"><input type="hidden" name="revision"><input type="hidden" name="geometry_data">
+  <form id="boq-geometry-form" data-shared-component="{{ geometry_node.name if geometry_node else '' }}" method="POST" action="{{ url_for('mechanic_bp.project_boq_geometry_save',project_id=pid) }}" class="space-y-3" data-selected-record="{{ request.args.get('geometry_id','') }}" data-default-type="{{ geometry_default_type or ('foundations' if geometry_node and ('foundation' in geometry_node.name|lower or 'footing' in geometry_node.name|lower) else 'general') }}">
+    <input type="hidden" name="level_height_revision" value="{{ geometry_level_heights.revision if geometry_level_heights else '' }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="geometry_id"><input type="hidden" name="revision"><input type="hidden" name="geometry_data">
     <input type="hidden" name="node_id" value="{{ geometry_node.id if geometry_node else '' }}">
     <label>Layout name<input name="label" maxlength="160" required autofocus></label>
     <div id="boq-geometry-sections" class="space-y-2"></div>
@@ -15,12 +15,15 @@
       <label>Inherit from<select name="inherits_id"><option value="">None</option>{% for g in geometry_inheritance_options|default([]) %}<option value="{{ g.id }}">{{ g.node_name|default('') }} / {{ g.label }}</option>{% endfor %}</select></label>
       <label>FAR exclusions<input data-far-exclusions placeholder="Classification names, comma separated"></label>
     </div><div class="geometry-grid">{% for key,label in [('floor_to_floor','Floor-to-floor (mm)'),('underside_slab','Underside of slab (mm)'),('underside_beam','Underside of beam (mm)'),('finished_ceiling','Finished ceiling (mm)')] %}<label>{{ label }}<input type="number" step="any" min="0" data-height="{{ key }}"></label>{% endfor %}</div></details>
+    {% if geometry_level_heights and geometry_level_heights.level_number > 1 %}<p class="text-sm">Level Heights: {{ geometry_level_heights.level_name }}. New measurement drafts retrieve this Level's height and slab thickness. Saved layouts keep their own measurements.</p>
+    {% if geometry_level_beams %}<label>Applicable downstand beam<select id="boq-shared-beam"><option value="">Select only where applicable</option>{% for beam in geometry_level_beams %}<option value="{{ beam.underside_mm }}">{{ beam.label }} / underside {{ beam.underside_mm }} mm</option>{% endfor %}</select></label>{% endif %}{% endif %}
     <label class="block"><input type="checkbox" data-overlap-reviewed> Overlaps reviewed</label>
     <button class="rounded bg-slate-800 px-4 py-2 text-white">Save Measurements</button>
   </form>
+  <script type="application/json" id="boq-geometry-heights">{{ geometry_level_heights|default(none)|tojson }}</script>
   <script type="application/json" id="boq-geometry-records">{{ geometry_records|tojson }}</script>
   <script type="application/json" id="boq-geometry-inheritance">{{ geometry_inheritance_options|default([])|tojson }}</script>
-  <script src="{{ url_for('static',filename='js/boq_geometry.js') }}"></script>
+  <script src="{{ url_for('static',filename='js/boq_geometry.js',v='shared-level-heights-20261214-9') }}"></script>
   {% endif %}
 </section>
 <style>

@@ -16,7 +16,7 @@ def schema_ready(session):
 def load_geometry(session, pid, uid):
     if not schema_ready(session):
         return {}
-    rows = session.execute(text("SELECT * FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT (data ? 'foundation_capture') AND NOT (data ? 'superstructure_capture') ORDER BY lower(label),id"), dict(pid=pid, uid=uid)).mappings().all()
+    rows = session.execute(text("SELECT * FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT (data ? 'foundation_capture') AND NOT (data ? 'superstructure_capture') AND NOT (data ? 'level_heights') ORDER BY lower(label),id"), dict(pid=pid, uid=uid)).mappings().all()
     return evaluate_geometry([dict(r, structural_id=str(r['structural_id'])) for r in rows])
 
 
@@ -63,7 +63,12 @@ def context(session, pid, uid, component_id=None, workspace_node_id=None):
     def serial(record):
         return json.loads(json.dumps(dict(record,node_name=next((n['name'] for n in nodes if n['id']==record['node_id']),'')), default=str))
     workspace=next((n for n in nodes if n['id']==workspace_node_id),None)
-    return dict(geometry_ready=ready, geometry_nodes=nodes,
+    from .boq_level_heights import applicable,beam_options
+    vertical_node=workspace
+    by_node={node['id']:node for node in nodes}
+    if vertical_node and vertical_node['node_type']=='component':vertical_node=by_node.get(vertical_node.get('parent_id'))
+    vertical=applicable(session,pid,uid,vertical_node['id']) if ready and vertical_node and vertical_node['node_type']=='level' else None
+    return dict(geometry_level_beams=beam_options(session,pid,uid,vertical_node['id']) if vertical else [],geometry_level_heights=vertical,geometry_ready=ready, geometry_nodes=nodes,
                 geometry_records=[serial(r) for r in records.values() if 'footprint' not in r['data'] and (workspace_node_id is None or r['node_id']==workspace_node_id)],
                 geometry_inheritance_options=[serial(r) for r in records.values() if workspace_node_id is None or r['node_id']!=workspace_node_id],
                 geometry_options=[serial(r) for r in records.values() if r['node_id'] in allowed],
@@ -123,7 +128,7 @@ def register_routes(bp):
             abort(409, description='Apply the measurement engine migration first.')
         try:
             data = validate_data(json.loads(request.form.get('geometry_data','{}')))
-            if 'foundation_capture' in data or 'superstructure_capture' in data:
+            if 'foundation_capture' in data or 'superstructure_capture' in data or 'level_heights' in data:
                 abort(409,description='Edit shared measurement capture from its dedicated workspace.')
             label = request.form.get('label','').strip()
             node_id = int(request.form.get('node_id','0'))
@@ -134,6 +139,12 @@ def register_routes(bp):
             nodes = context(db.session,project_id,uid)['geometry_nodes']
             if node_id not in {n['id'] for n in nodes}:
                 raise ValueError('Select a node in this project.')
+            if request.form.get('level_height_revision'):
+                by_node={node['id']:node for node in nodes};height_node=by_node[node_id]
+                if height_node['node_type']=='component':height_node=by_node.get(height_node.get('parent_id'))
+                from .boq_level_heights import applicable
+                vertical=applicable(db.session,project_id,uid,height_node['id']) if height_node and height_node['node_type']=='level' else None
+                if str((vertical or {}).get('revision',''))!=request.form['level_height_revision']:abort(409,description='Shared Level Heights changed. Reopen Measurements before saving.')
             records = load_geometry(db.session,project_id,uid)
             old = records.get(gid)
             if gid and not old:

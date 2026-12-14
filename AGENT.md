@@ -7574,3 +7574,76 @@ Verification: manual source/diff review only. No migrations, automated tests,
 compilation, database writes or live Save verification. The previously observed
 R139,136.10 is not hardcoded or reposted. Live Save verification remains outstanding;
 all other HOLDs remain unchanged.
+
+
+## Shared Level Heights register (14 December 2026)
+
+Reusable design principle:
+**Foundation Depths controls measurements below the ground-bearing slab. Level Heights controls vertical measurements above it. Capture once, retrieve everywhere, confirm only when changing.**
+
+Measurement offers Level Heights alongside Foundation Depths in the same clean
+single-workspace flow. The shared register is scoped to the authenticated owned
+project and Block, keyed by permanent saved Level node IDs. Show Level, editable
+descriptive Level Name, From, To, Floor-to-Floor Height, Slab Thickness, calculated
+Height to Slab Underside and Edit. Dimensions are mm and exact Decimal arithmetic
+calculates floor-to-floor minus slab thickness. Construction convention: Level 1
+Foundation (Foundations to GF slab top); Level 2 Ground Floor (GF to FF slab top);
+Level 3 First Floor (FF to next slab top); continue sequentially above it.
+
+Existing levels initially remain unassigned to construction numbers. Show their
+saved name and ID; require explicit association verification before mapping or
+remapping. A register description is an alias, not a rename of the saved node.
+Never infer that legacy LGF, creation order or alphabetical order identifies a
+construction interval. Preserve node IDs, components, activities and costs. Add
+Level explicitly creates one new child Level only, with no components or costing;
+reject duplicate names/numbers and preserve independent descriptions.
+
+Root cause of hidden heights (source investigation): boq_superstructure.js
+commonFields omits floor-height/slab fields in Foundation layout mode; its Register
+also suppresses their table. boq_superstructure.validate_layout returns before
+handling these fields in Foundation mode. Those presentation/workflow branches
+do not remove previously stored measurements. Level Heights retrieves current
+superstructure_capture fields, common_history when current values are missing,
+foundation slab thickness with exact saved-unit conversion, and legacy geometry
+heights dictionaries, including measurements attached to components of the Level.
+Legacy slab thickness can be recovered from its saved floor-to-floor and underside
+heights. Show provenance and conflicting observations; never overwrite conflicting
+sources or treat missing measurements as engineering defaults. Original records
+and histories remain untouched when registering recovered measurements.
+
+Store the register in the existing protrade_boq_geometry JSON under level_heights
+at the Block node. No schema change. Exclude this metadata from generic geometry
+costing/inheritance selectors and reject edits through the generic geometry API.
+All writes require authentication, owned project/shop/Block checks, CSRF, the
+existing project lock, and source/registry revision checks. Confirm only actual
+changes to recovered/saved measurements or established register associations;
+keep prior register entries in history. Save returns to the Level Heights register;
+Cancel returns there without writing; Back/Close returns to Measurement.
+
+Above-ground structural workspaces retrieve the mapped Level's shared height and
+slab thickness; do not recapture them in Footprint & Heights. Guard explicit saves
+against changed shared revisions. New generic measurement drafts retrieve shared
+height references; new wall/column sections can use slab underside and slab
+sections can retrieve slab thickness. Existing generic layouts keep their saved
+measurement snapshots until explicitly edited. Select an applicable saved beam
+to retrieve its underside where needed; never assume every wall is under a beam.
+Connected structural columns retrieve their applicable clearances per column;
+unknown beam depth remains Measurement Required and existing manual overrides
+are retained. Total beam depth is measured from slab top: use floor height minus
+max(slab thickness, total beam depth), without subtracting slab thickness twice.
+The reusable applicable resolver exposes column/wall clearance, underside and
+slab thickness; Foundation interval measurements remain with Foundation Depths.
+
+Optional layout inheritance explicitly selects another owned Level in the same
+Block and stores a measurement-only snapshot: footprint, structural references,
+connections, beams and area. Reuse the established source-copy workflow and
+revision guards. Never copy cost items, postings, rates or saved financial Output.
+Later level measurements remain independently editable. Register edits do not
+rewrite existing foundation records, generic costing links or financial snapshots.
+Detailed superstructure costing remains deferred pending workflow review.
+
+Verification: manual source/diff review only. No migrations, automated tests,
+compilation, app startup, database changes or live Save verification were run.
+Existing R139,136.10 was not recalculated or reposted. Saved values will be
+retrieved in the register on opening it; live recovery/deployment and live Save
+verification remain outstanding. All other HOLDs remain unchanged.

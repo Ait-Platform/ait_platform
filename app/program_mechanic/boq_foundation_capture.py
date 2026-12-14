@@ -197,7 +197,9 @@ def context(session, state, uid, block_id=None, node_id=None):
         precision.prec=120
         shared_points=[dict(reference=ref,depth=format(Decimal(entry['depth_mm'])*primary_scale/1000,'f') if entry['depth_mm'] is not None and primary_scale else '',depths={unit:format(Decimal(entry['depth_mm'])*scale/1000,'f') if entry['depth_mm'] is not None else '' for unit,scale in [('mm',Decimal(1000)),('cm',Decimal(100)),('m',Decimal(1))]},conflict=entry['conflict'],observations=entry['observations']) for ref,entry in network['points'].items()]
 
-    return dict(foundation_ready=ready,foundation_blocks=blocks,foundation_levels=levels,
+    from .boq_level_heights import context as height_context
+    height_register=height_context(session,state['project']['id'],uid,block_id) if ready and block_id else dict(rows=[],versions=[],conventions=[])
+    return dict(foundation_height_register=height_register,foundation_ready=ready,foundation_blocks=blocks,foundation_levels=levels,
         foundation_block=nodes.get(block_id),foundation_level=level,
         foundation_records=saved,foundation_points=shared_points,foundation_units=UNITS,foundation_footprints=sources,foundation_run_source=structural_run_source(session,state['project']['id'],uid,level['id']) if ready and level else None,foundation_perimeter=complete_perimeter_source(session,state['project']['id'],uid,level['id']) if ready and level else dict(rows=[],error='Select a Level first.'))
 

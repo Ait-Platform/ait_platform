@@ -160,6 +160,8 @@ def register_project_boq_routes(bp) -> None:
     register_footprint_routes(bp)
     register_foundation_capture_routes(bp)
     register_superstructure_routes(bp)
+    from .boq_level_heights import register_routes as register_level_height_routes
+    register_level_height_routes(bp)
     # ------------------------------------------------------------------
     # Main Project BOQ Hub (clean hub; at most ONE working area open)
     # ------------------------------------------------------------------

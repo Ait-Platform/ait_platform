@@ -18,10 +18,12 @@
     <div class="foundation-menu-group" style="--menu-bg:#dcfce7;--menu-border:#86efac"><h3>Foundations</h3><div><button type="button" id="foundation-add">Add Foundation Run</button><button type="button" id="foundation-add-footing">Add Column Footings</button><button type="button" id="foundation-add-pile">Add Pile</button></div></div>
     <div class="foundation-menu-group" style="--menu-bg:#ccfbf1;--menu-border:#5eead4"><h3>Columns</h3><div><button type="button" id="foundation-groups-toggle" aria-controls="foundation-column-groups" aria-expanded="false">Column Groups</button>{% if structural_url is defined %}<a href="{{ structural_url }}&amp;structural_view=columns">Column References</a>{% endif %}</div></div>
     <div class="foundation-menu-group" style="--menu-bg:#f3e8ff;--menu-border:#d8b4fe"><h3>Beams</h3><div>{% if structural_url is defined %}<a href="{{ structural_url }}&amp;structural_view=beam">Perimeter Alignment</a><a href="{{ structural_url }}&amp;structural_view=connections">Additional Column Connections</a>{% else %}<span>Open an activity to capture structural alignment.</span>{% endif %}</div></div>
-    <div class="foundation-menu-group" style="--menu-bg:#e0f2fe;--menu-border:#7dd3fc"><h3>Foundation Depths</h3><div><button type="button" id="foundation-points-toggle" aria-controls="foundation-shared-points" aria-expanded="false">Foundation Depths</button></div></div>
+    <div class="foundation-menu-group" style="--menu-bg:#e0f2fe;--menu-border:#7dd3fc"><h3>Foundation Depths &amp; Level Heights</h3><div><button type="button" id="foundation-points-toggle" aria-controls="foundation-shared-points" aria-expanded="false">Foundation Depths</button><button type="button" id="foundation-heights-toggle" data-save-url="{{ url_for('mechanic_bp.project_boq_level_heights_save',project_id=pid) }}" aria-controls="foundation-level-heights">Level Heights</button></div></div>
     <div class="foundation-menu-group" style="--menu-bg:#f1f5f9;--menu-border:#cbd5e1"><h3>Register</h3><div><button type="button" id="foundation-register-toggle" aria-controls="foundation-register" aria-expanded="false">Register</button></div></div>
     <div class="foundation-menu-group" style="--menu-bg:#ecfccb;--menu-border:#bef264"><h3>Generate Report</h3><div><button type="button" id="foundation-generate-report" data-url="{{ url_for('mechanic_bp.project_boq_foundation_quantity_report',project_id=pid,node_id=foundation_level.id,block_id=foundation_block.id,component_id=selected_component.id if selected_component else none) }}">Generate Report</button></div></div>
   </nav>
+  <section id="foundation-level-heights" hidden></section>
+  <script id="foundation-height-register" type="application/json">{{ foundation_height_register|tojson }}</script>
   <div id="foundation-column-groups" hidden>
     <table><thead><tr><th>Group Reference</th><th>Quantity</th><th>Unit</th><th>Column Length / Width / Height</th><th>Actions</th></tr></thead><tbody>
     {% for record in foundation_records %}{% set capture=record.data.foundation_capture %}{% for group in capture.columns %}
@@ -108,5 +110,7 @@ div:has(>#app-main .foundation-run-active){max-width:none;padding-inline:.5rem}
 #boq-foundation-workspace.foundation-run-active table{min-width:850px;table-layout:fixed}
 .foundation-run-active #foundation-sides td label>span{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #boq-foundation-workspace.foundation-run-active td{padding:.65rem;vertical-align:top}
+#app-main:has(#foundation-level-heights:not([hidden])),div:has(>#app-main #foundation-level-heights:not([hidden])),#boq-hub-shell:has(#foundation-level-heights:not([hidden])){max-width:none;width:100%;padding-inline:.5rem}
+#foundation-level-heights{overflow-x:auto}#foundation-level-heights>table{min-width:1100px}#foundation-level-heights button{border:1px solid #94a3b8;border-radius:.3rem;padding:.4rem .7rem;margin:.3rem}
 </style>
-<script src="{{ url_for('static',filename='js/boq_foundation_capture.js',v='foundation-reuse-20261214-8') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_foundation_capture.js',v='shared-level-heights-20261214-9') }}"></script>

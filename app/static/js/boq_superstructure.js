@@ -2,6 +2,8 @@
 (()=>{
   const $=id=>document.getElementById(id),form=$('lgf-form');if(!form)return;
   const record=JSON.parse($('lgf-record').textContent),seed=JSON.parse($('lgf-seed').textContent),saved=record?.data.superstructure_capture;
+  const columnClearances=JSON.parse($('lgf-clearances').textContent);
+  const sharedHeights=JSON.parse($('lgf-heights').textContent);
   const foundation=JSON.parse($('lgf-foundation').textContent),isFoundation=()=> foundation.role==='foundation';
   const clone=value=>JSON.parse(JSON.stringify(value)),fields=$('lgf-fields'),register=$('lgf-register'),error=$('lgf-error');
   let draft=null,mode='common',entry=null,editingId=null,useFoundation='',sourceLevel='',networkRole='floor',parentView='menu',busy=false,uncertain=false;
@@ -14,7 +16,8 @@
     return data.structural_distances?.[edge(a,b)]?.length_mm||'';
   }
   function decimal(raw){const match=String(raw??'').match(/^(\d+(?:\.\d*)?|\.\d+)(?:e([+-]?\d+))?$/i);if(!match)return null;const parts=match[1].split('.'),exponent=Number(match[2]||0);if(Math.abs(exponent)>100)return null;let scale=(parts[1]||'').length-exponent,n=BigInt(parts.join(''));if(scale<0){n*=10n**BigInt(-scale);scale=0;}return {n,scale};}
-  function underside(data){const a=decimal(data.floor_height_mm),b=decimal(data.slab_thickness_mm);if(!a||!b)return 'Measurement Required';const scale=Math.max(a.scale,b.scale),n=a.n*10n**BigInt(scale-a.scale)-b.n*10n**BigInt(scale-b.scale),sign=n<0n?'-':'',digits=String(n<0n?-n:n).padStart(scale+1,'0');return scale?sign+(digits.slice(0,-scale)+'.'+digits.slice(-scale)).replace(/\.?0+$/,''):sign+digits;}
+  function vertical(data){return sharedHeights&&sharedHeights.level_number>1?{...data,floor_height_mm:sharedHeights.floor_height_mm,slab_thickness_mm:sharedHeights.slab_thickness_mm}:data;}
+  function underside(data){data=vertical(data);const a=decimal(data.floor_height_mm),b=decimal(data.slab_thickness_mm);if(!a||!b)return 'Measurement Required';const scale=Math.max(a.scale,b.scale),n=a.n*10n**BigInt(scale-a.scale)-b.n*10n**BigInt(scale-b.scale),sign=n<0n?'-':'',digits=String(n<0n?-n:n).padStart(scale+1,'0');return scale?sign+(digits.slice(0,-scale)+'.'+digits.slice(-scale)).replace(/\.?0+$/,''):sign+digits;}
   function field(label,value,change,options={}){
     const wrap=document.createElement('label'),control=document.createElement('input');wrap.append(document.createTextNode(label));control.type=options.text?'text':'number';control.value=value??'';
     if(!options.text){control.step=options.integer?'1':'any';control.min='0';control.max=options.integer?'500':'1000000000000';}else control.maxLength=options.long?5000:80;
@@ -25,13 +28,17 @@
   function button(label,action){const node=document.createElement('button');node.type='button';node.textContent=label;node.addEventListener('click',()=>{if(!busy)action();});return node;}
   function table(host,headers,rows){const t=document.createElement('table'),head=document.createElement('thead'),tr=document.createElement('tr');headers.forEach(text=>{const th=document.createElement('th');th.textContent=text;tr.append(th);});head.append(tr);t.append(head);const body=document.createElement('tbody');rows.forEach(values=>{const row=document.createElement('tr');values.forEach(value=>{const cell=document.createElement('td');if(value instanceof Node)cell.append(value);else cell.textContent=value??'Measurement Required';row.append(cell);});body.append(row);});t.append(body);host.append(t);}
   function actions(group,kind){const host=document.createElement('span');host.append(button('Edit',()=>open(kind==='beam'&&isFoundation()?'extra':kind,group)),button('Remove',()=>submit({mode:'remove_'+kind,entry_id:group.id})));return host;}
+  function columnHeight(group){
+    const values=columnClearances[group.id];if(!values||!Object.keys(values).length)return group.height_override_mm||underside(saved);
+    const unique=[...new Set(Object.values(values))];return unique.length===1?unique[0]||'Measurement Required':Object.entries(values).map(([ref,height])=>ref+': '+(height||'Measurement Required')).join('; ');
+  }
   function drawRegister(){
     register.replaceChildren();$('lgf-column').disabled=!saved&&!isFoundation();$('lgf-beam').textContent=isFoundation()?'Beam Alignment':'Add Beam Run';$('lgf-beam').disabled=isFoundation()?Boolean(foundation.error)||!foundation.columns.some(group=>group.positions?.length):!saved||!saved.columns.some(group=>group.positions?.length);
     if(!saved){register.textContent='Choose a source layout or start fresh. Foundation alignments carry no costs.';return;}
-    if(!isFoundation())table(register,['Floor-to-floor (mm)','Slab thickness (mm)','To slab underside (mm)','Slab area (m2)'],[[saved.floor_height_mm,saved.slab_thickness_mm,underside(saved),saved.slab_area_m2||'Measurement Required']]);
+    if(!isFoundation())table(register,['Floor-to-floor (mm)','Slab thickness (mm)','To slab underside (mm)','Slab area (m2)'],[[vertical(saved).floor_height_mm,vertical(saved).slab_thickness_mm,underside(saved),saved.slab_area_m2||'Measurement Required']]);
     const points=document.createElement('p');points.className='text-sm';points.textContent='Footprint points: '+Object.keys(saved.points).join(', ');register.append(points);
     heading(register,'Footprint segments');table(register,['From','To','Length (mm)'],saved.segments.map(row=>[row.a,row.b,saved.distances[edge(row.a,row.b)]?.length_mm||'Measurement Required']));
-    heading(register,'Grouped Columns');table(register,['Reference','Qty','Length (mm)','Width (mm)','Height (mm)','Column references','Actions'],saved.columns.map(group=>[group.reference,group.quantity,group.length_mm||'Measurement Required',group.width_mm||'Measurement Required',isFoundation()?(group.foundation_column_height_mm||'\u2014'):underside(saved),group.positions?.join(', ')||'Unassigned (optional)',actions(group,'column')]));
+    heading(register,'Grouped Columns');table(register,['Reference','Qty','Length (mm)','Width (mm)','Height (mm)','Column references','Actions'],saved.columns.map(group=>[group.reference,group.quantity,group.length_mm||'Measurement Required',group.width_mm||'Measurement Required',isFoundation()?(group.foundation_column_height_mm||'\u2014'):columnHeight(group),group.positions?.join(', ')||'Unassigned (optional)',actions(group,'column')]));
     if(saved.footprint_alignment){
       heading(register,'Footprint and Structural Alignment');
       const map=saved.footprint_alignment;
@@ -48,7 +55,8 @@
     const pointOrder=[...(draft.point_sequence||[]),...Object.keys(draft.points).filter(ref=>!(draft.point_sequence||[]).includes(ref))];
     const grid=document.createElement('div');grid.className='lgf-fields';
     const preview=field('Height to slab underside (mm)',underside(draft),null,{readonly:true,text:true});
-    if(networkRole!=='foundation')grid.append(field('Floor-to-floor height (mm)',draft.floor_height_mm,value=>{draft.floor_height_mm=value;preview.control.value=underside(draft);},{required:true}).wrap,field('Suspended slab thickness (mm)',draft.slab_thickness_mm??'170',value=>{draft.slab_thickness_mm=value;preview.control.value=underside(draft);},{required:true}).wrap,preview.wrap,field('Supplied slab area (m2)',draft.slab_area_m2,value=>draft.slab_area_m2=value).wrap);grid.append(field('Footprint point references (comma separated)',pointOrder.join(', '),value=>draft.point_input=value,{text:true,long:true}).wrap);host.append(grid);draft.point_input=pointOrder.join(', ');
+    if(networkRole!=='foundation'&&sharedHeights){const note=document.createElement('p');note.textContent='Level Heights: '+sharedHeights.level_name+' / floor-to-floor '+sharedHeights.floor_height_mm+' mm; slab '+sharedHeights.slab_thickness_mm+' mm; underside '+sharedHeights.underside_mm+' mm. Edit through Measurement / Level Heights.';grid.append(note,field('Supplied slab area (m2)',draft.slab_area_m2,value=>draft.slab_area_m2=value).wrap);}
+    if(networkRole!=='foundation'&&!sharedHeights)grid.append(field('Floor-to-floor height (mm)',draft.floor_height_mm,value=>{draft.floor_height_mm=value;preview.control.value=underside(draft);},{required:true}).wrap,field('Suspended slab thickness (mm)',draft.slab_thickness_mm??'170',value=>{draft.slab_thickness_mm=value;preview.control.value=underside(draft);},{required:true}).wrap,preview.wrap,field('Supplied slab area (m2)',draft.slab_area_m2,value=>draft.slab_area_m2=value).wrap);grid.append(field('Footprint point references (comma separated)',pointOrder.join(', '),value=>draft.point_input=value,{text:true,long:true}).wrap);host.append(grid);draft.point_input=pointOrder.join(', ');
     heading(host,'Footprint segments');const rows=document.createElement('div');host.append(rows);
     function draw(){rows.replaceChildren();draft.segments.forEach((segment,index)=>{
       const line=document.createElement('div');line.className='lgf-segment-row mt-2';
@@ -286,7 +294,7 @@
     const initial=entry.a?pairs(entry).map(pair=>pair.a+'-'+pair.b).join(', '):'';
     entry.pairs_input=initial;
     const lengths=entry.a?[...new Set(pairs(entry).map(pair=>beamLength(draft,pair.a,pair.b)))]:[];const measured=lengths.length===1?lengths[0]:'';entry.length_mm=measured;
-    grid.append(field('Column connections',initial,value=>entry.pairs_input=value,{text:true,long:true,required:true}).wrap,field('Common centre-to-centre length (mm; blank = known)',measured,value=>entry.length_mm=value).wrap,field('Beam width (mm)',entry.width_mm,value=>entry.width_mm=value,{required:networkRole!=='foundation'}).wrap,field('Beam depth (mm)',entry.depth_mm,value=>entry.depth_mm=value,{required:networkRole!=='foundation'}).wrap);fields.append(grid);
+    grid.append(field('Column connections',initial,value=>entry.pairs_input=value,{text:true,long:true,required:true}).wrap,field('Common centre-to-centre length (mm; blank = known)',measured,value=>entry.length_mm=value).wrap,field('Beam width (mm)',entry.width_mm,value=>entry.width_mm=value,{required:networkRole!=='foundation'}).wrap,field('Total beam depth from slab top (mm)',entry.depth_mm,value=>entry.depth_mm=value,{required:networkRole!=='foundation'}).wrap);fields.append(grid);
   }
 
   const measurementParent=foundation.parent_menu==='measurement';
@@ -309,16 +317,16 @@
     if(busy)return;if(uncertain){window.location.reload();return;}
     parentView=register.hidden?(measurementParent?'measurement':'menu'):'register';
     mode=kind==='column'&&isFoundation()?'columns':kind==='beam'&&isFoundation()?'footprint_alignment':kind==='extra'?'beam':kind;editingId=group?.id||null;draft=clone(saved||{points:{},segments:[],distances:{},columns:[],beams:[]});entry=group?clone(group):{id:crypto.randomUUID(),reference:'',quantity:1,length_mm:draft.columns.at(-1)?.length_mm??'',width_mm:draft.columns.at(-1)?.width_mm??'',positions:[]};
-    useFoundation=saved?.use_foundation||'';networkRole=foundation.role||saved?.network_role||'floor';form.elements.layout_scope.value=networkRole;sourceLevel='';fields.replaceChildren();error.hidden=true;$('lgf-save').disabled=false;
+    useFoundation=saved?.use_foundation||(seed.some(option=>option.shared_height_source)?'yes':'');networkRole=foundation.role||saved?.network_role||'floor';form.elements.layout_scope.value=networkRole;sourceLevel=seed.find(option=>option.shared_height_source)?.id||'';fields.replaceChildren();error.hidden=true;$('lgf-save').disabled=false;
     if(kind==='common'&&!saved){
-      const local=seed.find(option=>option.id===String(form.elements.node_id.value));
+      const local=seed.find(option=>option.shared_height_source)||seed.find(option=>option.id===String(form.elements.node_id.value));
       if(local){useFoundation='yes';sourceLevel=local.id;draft=clone(local.seed);}
     }
     if(kind==='common')drawCommon();else if(kind==='column'){if(isFoundation())drawFoundationColumns();else drawColumn();}else if(kind==='beam'&&isFoundation())drawFootprintAlignment();else if(isFoundation())drawAlignment();else drawBeam();window.AITBOQWorkspaceHeader?.set(({common:'Footprint & Heights',column:'Column References',beam:isFoundation()?'Perimeter Alignment':'Add Beam Run',extra:'Beam Alignment'})[kind],backFromCapture);$('lgf-menu').hidden=true;register.hidden=true;form.hidden=false;fields.querySelector('input,select')?.focus();
   }
   function close(){backFromCapture();}
   async function submit(payload){
-    if(busy||uncertain)return;form.elements.capture_data.value=JSON.stringify(payload);busy=true;error.hidden=true;$('lgf-save').disabled=true;$('lgf-cancel').disabled=true;
+    if(busy||uncertain)return;payload.level_height_revision=sharedHeights?.revision;form.elements.capture_data.value=JSON.stringify(payload);busy=true;error.hidden=true;$('lgf-save').disabled=true;$('lgf-cancel').disabled=true;
     try{
       const response=await fetch(form.action,{method:'POST',credentials:'same-origin',body:new FormData(form),headers:{Accept:'application/json'}});
       if(response.ok&&!response.redirected&&response.headers.get('content-type')?.includes('application/json')){const result=await response.json();if(result.saved&&result.redirect){document.dispatchEvent(new Event('boq-capture-clean'));window.location.assign(result.redirect);return;}}

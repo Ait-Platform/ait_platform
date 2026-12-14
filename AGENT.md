@@ -7502,3 +7502,12 @@ No migrations or automated tests. Source/diff review performed. The authenticate
 live baseline was inspected before push: the old layout and R139,136.10 were
 visible; no measurements were saved during verification. Deployment verification
 results are recorded separately below. All other HOLDs remain unchanged.
+
+
+Live verification follow-up: Render automatically deployed d6ef74c0. The live
+Almond Complete Perimeter showed all five saved edges including closure, six
+columns, non-settable saved length/depth fields, editable section dimensions and
+Save | Cancel. The total remained R139,136.10. Native Chrome inspection revealed
+an inherited main/outer page width constraint; lift it only while Foundation Run
+is active so desktop tables use the available viewport. Keep horizontal scrolling
+on smaller screens. No saved measurements were changed during these checks.

@@ -1,0 +1,12 @@
+<dialog id="boq-custom-price" class="rounded-xl border border-slate-300 p-5 w-[94%] max-w-lg">
+  <form class="boq-price-editor space-y-3" data-price-url="{{ url_for('mechanic_bp.boq_working_price_save',shop_id=selected_shop_id) }}" data-price-target="boq-item-choice">
+    <h3 class="font-bold">Custom Item</h3>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="category" value="{{ component_catalogue_categories.get(selected_component.id) or '' }}">
+    <label>Item<input name="description" required maxlength="255" class="pboq-input w-full p-2"></label>
+    <label>Unit<select name="unit" required class="pboq-input w-full p-2">{% for unit in units %}<option>{{ unit }}</option>{% endfor %}</select></label>
+    <label>Material Rate<input name="material_rate" required type="number" min="0" step="0.01" class="pboq-input w-full p-2"></label>
+    <label>Labour Rate<input name="labour_rate" required type="number" min="0" step="0.01" class="pboq-input w-full p-2"></label>
+    <p data-price-error role="alert"></p><div class="flex gap-2"><button class="rounded bg-slate-800 text-white px-4 py-2">Save</button><button type="button" onclick="this.closest('dialog').close()" class="rounded border px-4 py-2">Cancel</button></div>
+  </form>
+</dialog>
+<script src="{{ url_for('static',filename='js/boq_working_prices.js',v='working-boq-20261214') }}"></script>

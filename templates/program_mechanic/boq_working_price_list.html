@@ -1,0 +1,24 @@
+{% extends 'layout.html' %}
+{% block title %}BOQ Unified Price List{% endblock %}
+{% block content %}
+<section class="mx-auto max-w-6xl bg-white border rounded-xl p-6 space-y-4" id="boq-working-prices">
+  <div class="flex justify-between gap-4"><h1 class="text-xl font-bold">{{ shop.business_name }} ? Unified Price List</h1><a class="rounded border px-4 py-2" href="{{ url_for('mechanic_bp.mechanic_dashboard',shop_id=shop.id) }}">Back</a></div>
+  <form class="boq-price-editor grid grid-cols-2 gap-3" data-price-url="{{ url_for('mechanic_bp.boq_working_price_save',shop_id=shop.id) }}" data-price-register="1">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Component<select name="category" class="w-full rounded border p-2">{% for group in groups|sort(attribute='label') %}<option value="{{ group.category }}">{{ group.label }}</option>{% endfor %}</select></label>
+    <label>Item<select name="source_key" class="w-full rounded border p-2"></select></label>
+    <label data-custom-name hidden>Custom Item<input name="description" maxlength="255" class="w-full rounded border p-2"></label>
+    <label>Unit<select name="unit" class="w-full rounded border p-2">{% for unit in units %}<option>{{ unit }}</option>{% endfor %}</select></label>
+    <label>Material Rate<input name="material_rate" type="number" min="0" step="0.01" class="w-full rounded border p-2"></label>
+    <label>Labour Rate<input name="labour_rate" type="number" min="0" step="0.01" class="w-full rounded border p-2"></label>
+    <label>Total Rate<output data-total-rate class="block p-2"></output></label>
+    <p data-price-error role="alert"></p><div><button class="rounded bg-slate-800 text-white px-4 py-2">Save</button></div>
+  </form>
+  <div class="overflow-x-auto"><table class="w-full text-left"><thead><tr><th>Component</th><th>Item</th><th>Unit</th><th>Material Rate</th><th>Labour Rate</th><th>Total Rate</th></tr></thead><tbody>
+    {% for group in groups|sort(attribute='label') %}{% for item in group['items'] if item.source_key.startswith('boq:') %}<tr class="border-t"><td class="p-2">{{ group.label }}</td><td><button type="button" class="text-blue-800 underline" data-edit-price="{{ item.source_key }}" data-category="{{ group.category }}">{{ item.code }} / {{ item.name }}</button></td><td>{{ item.unit }}</td><td>{{ item.material_rate if item.material_rate is not none else '?' }}</td><td>{{ item.labour_rate if item.labour_rate is not none else '?' }}</td><td>{{ item.combined_rate if item.combined_rate is not none else '%.2f'|format((item.material_rate|float)+(item.labour_rate|float)) }}</td></tr>{% endfor %}{% endfor %}
+  </tbody></table></div>
+  <a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.catalog_manage',shop_id=shop.id,legacy_prices=1) }}">Other saved trade rates</a>
+  <script type="application/json" id="boq-price-groups">{{ groups|tojson }}</script>
+</section>
+<script src="{{ url_for('static',filename='js/boq_working_prices.js',v='working-boq-20261214') }}"></script>
+{% endblock %}

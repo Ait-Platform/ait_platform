@@ -246,11 +246,11 @@ def load_shop_activity_catalogue(user_id: int, shop_id: Optional[int], session=N
         component_groups = {key: dict(category=key, label=label, items=[], units=list(UNITS))
                             for key, label in COMPONENT_CATEGORIES}
         rows = (session or db.session).execute(text("""
-            SELECT id,trade,code,description,unit,unit_id,combined_rate,material_rate,labour_rate
+            SELECT id,trade,code,description,unit,unit_id,combined_rate,material_rate,labour_rate,activity_code
               FROM protrade_boq_items
-             WHERE user_id=:uid AND shop_id=:sid AND activity_code IS NULL
+             WHERE user_id=:uid AND shop_id=:sid AND (:include_items OR activity_code IS NULL)
              ORDER BY id
-        """), dict(uid=int(user_id), sid=int(shop_id))).mappings().all()
+        """), dict(uid=int(user_id), sid=int(shop_id),include_items=include_items)).mappings().all()
         for item in rows:
             # Permanent component prefixes resolve rows retained under legacy broad trades.
             category = prefix_categories.get(item['code'].split('-', 1)[0]) or component_catalogue_category('', item['trade'])
@@ -258,7 +258,7 @@ def load_shop_activity_catalogue(user_id: int, shop_id: Optional[int], session=N
                 continue  # Unclassified legacy definitions require explicit mapping, not a guessed component.
             group = component_groups[category]
             group['items'].append(dict(code=item['code'], name=item['description'], unit=item['unit'],
-                source_key='boq:'+str(item['id']), category=category, parent_activity_code=None, unit_id=item['unit_id'],
+                source_key='boq:'+str(item['id']), category=category, parent_activity_code=item['activity_code'], unit_id=item['unit_id'],
                 rate_mode='combined' if item['combined_rate'] is not None else 'split',
                 combined_rate=str(item['combined_rate']) if item['combined_rate'] is not None else None,
                 material_rate=str(item['material_rate']) if item['material_rate'] is not None else None,
@@ -299,12 +299,17 @@ def load_shop_activity_catalogue(user_id: int, shop_id: Optional[int], session=N
 
 def load_shop_price_list_options(user_id: int, shop_id: Optional[int], session=None):
     """The costing rate picker uses the same shop-owned Unified Price List."""
+    groups=load_shop_activity_catalogue(user_id,shop_id,session=session,include_items=True)
+    known={item['source_key'] for group in groups for item in group['items']}
+    for group in load_shop_activity_catalogue(user_id,shop_id,session=session,include_items=True,complete_components=True):
+        extra=[item for item in group['items'] if item['source_key'].startswith('boq:') and item['unit'] and item['source_key'] not in known]
+        if extra:groups.append(dict(group,items=extra));known.update(item['source_key'] for item in extra)
     return [dict(item, description=item["name"], trade=group["category"],
                  effective_rate=(str((parse_decimal(item["material_rate"]) or ZERO) + (parse_decimal(item["labour_rate"]) or ZERO))
                     if item["rate_mode"] == "split" and (item["material_rate"] is not None or item["labour_rate"] is not None)
                     else item["combined_rate"]),
                  label=f"{item['code']} - {item['name']} ({item['unit']})")
-            for group in load_shop_activity_catalogue(user_id, shop_id, session=session, include_items=True)
+            for group in groups
             for item in group["items"]]
 
 

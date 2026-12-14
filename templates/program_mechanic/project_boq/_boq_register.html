@@ -32,7 +32,7 @@
           <td>{% if not state.activities_by_component.get(component.id) and row.level_id %}{{ node_button(row.level,'level',state.nodes_by_id[row.level_id]) }}{% endif %}</td>
           <td>{{ node_button(component.name,'component',component,row.parent_id) }}</td>
           <td><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='row_activity',component_id=component.id) }}">+ Item</a></td>
-          <td>Component total</td>
+          <td>Component total<form method="POST" data-working-remove action="{{ url_for('mechanic_bp.project_boq_node_delete',project_id=pid,node_id=component.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="text-red-800 underline">Remove Component</button></form></td>
           <td class="text-right font-mono"><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_foundation_saved_report',project_id=pid,snapshot_id=component.summary.foundation_report.snapshot_id) if component.summary.foundation_report is defined else url_for('mechanic_bp.project_boq_output_preview',project_id=pid,scope_type='component',scope_id=component.id,report_type='detailed_boq',presentation='internal_working',return_register=1) }}">{{ state.project.currency_symbol }}{{ component.summary.total_cost_display }}</a></td>
         </tr>
       {% endfor %}
@@ -72,3 +72,5 @@
 .boq-activity-line{min-height:2.3rem;display:flex;align-items:center}.boq-row-actions{display:flex;align-items:center;gap:.25rem}.boq-row-actions a{white-space:nowrap}
 @media(max-width:600px){ .boq-row-actions{gap:.15rem}.boq-row-actions a{font-size:.65rem;padding:.1rem!important}}
 </style>
+
+<script src="{{ url_for('static',filename='js/boq_working_forms.js',v='working-boq-20261214') }}"></script>

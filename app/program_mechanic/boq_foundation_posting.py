@@ -42,8 +42,8 @@ def assert_no_overlap(session,pid,uid,lid):
         if row.get('rate_mode')!='split' and combined==0:continue
         # Clearly separate formwork/plant/labour may coexist; a material/combined or unspecified item cannot be assumed distinct.
         if re.search(r'\b(formwork|shuttering|tlb|labou?r|plant hire|equipment hire)\b',text_value) and not re.search(r'\b(concrete|brickwork|reinforcement|steel|mesh)\b',text_value):continue
-        conflicts.append(str(row['id'])+' ('+(row.get('description') or row['activity_name'])+')')
-    if conflicts:raise ValueError('Saved report would duplicate or overlap direct costing items: '+', '.join(conflicts)+'. Resolve those items in Direct Costing first. Existing direct records have not been changed.')
+        conflicts.append(row.get('description') or row['activity_name'])
+    if conflicts:raise ValueError('These Items overlap the foundation report: '+', '.join(conflicts)+'. Edit or remove the overlapping working costs before saving.')
 
 
 @decimal_quantities
@@ -62,19 +62,32 @@ def prepare_posting(session,pid,uid,lid,bid,snapshot,requested_component=None,pr
     return dict(component_id=target,level_id=lid,block_id=bid,amount_exact=format(total,'f'))
 
 
-def guard_direct_changes(session,pid,uid):
+def guard_direct_changes(session,pid,uid,component_id=None):
     session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=pid,uid=uid))
+    level=None
+    if component_id is not None:
+        level=session.execute(text('SELECT parent_id FROM protrade_project_node WHERE id=:cid AND project_id=:pid AND user_id=:uid'),dict(cid=component_id,pid=pid,uid=uid)).scalar()
+        if level is None:return
     try:
-        for row in postings(session,pid,uid):assert_no_overlap(session,pid,uid,row['node_id'])
+        for row in postings(session,pid,uid):
+            if component_id is None or row['node_id']==level:assert_no_overlap(session,pid,uid,row['node_id'])
     except ValueError as exc:
-        session.rollback();abort(409,description=str(exc))
+        session.rollback();abort(400,description=str(exc))
 
 
-def guard_node_change(session,pid,uid,node_id):
+def guard_node_change(session,pid,uid,node_id,removing=False):
     session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=pid,uid=uid))
+    if not removing:return
+    # Remove the working charge only when its owning Component is explicitly removed.
+    # The level's measurements and immutable report_history remain available.
     for row in postings(session,pid,uid):
         posting=row['data']['foundation_capture']['report_posting']
-        if node_id in (posting['component_id'],row['node_id'],row['block_id']):abort(409,description='This hierarchy entry has a saved Foundation to Slab report. Preserve its component and Block/Level association.')
+        if node_id==posting['component_id']:
+            import json
+            from copy import deepcopy
+            data=deepcopy(row['data']);capture=data['foundation_capture']
+            capture.setdefault('superseded_report_postings',[]).append(capture.pop('report_posting'))
+            session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:id AND project_id=:pid AND user_id=:uid'),dict(data=json.dumps(data),id=row['id'],pid=pid,uid=uid))
 
 
 def state_lines(session,pid,uid,nodes,evaluate):

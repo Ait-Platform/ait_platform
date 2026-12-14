@@ -7841,3 +7841,73 @@ The previously observed Almond total was R139,136.10; this task has not performe
 live total/Save verification. Foundation formulas, saved costing, shop isolation,
 Unified Price List ownership and historical Output remain unchanged. All other
 HOLDs remain unchanged.
+
+
+## Editable working BOQ and BOQ-only rate register (14 December 2026)
+
+Starting from `eb8291ed`, remove the saved-cost Item-selection restriction added
+in that change. The working BOQ remains editable after Save: existing Item IDs,
+measurements, cost-line IDs, quantities, rates and DC/MM links stay available for
+explicit changes. Use the established calculation engine and existing update
+paths rather than adding replacement costs on every edit.
+
+**Save does not mean finalise. The working BOQ remains editable. Historical documents preserve previous versions.**
+
+**Capture once, retrieve everywhere, confirm only when changing.**
+
+Expose Remove Item and Remove Component in their existing working workspaces.
+Item removal deletes only its owned cost lines and Item; existing cascading
+geometry-cost links are removed, not unrelated shared measurements. Component
+removal preserves its geometry IDs by retaining measurements at its existing
+parent Level/Block, so sibling costs and inheritance retain their sources. Legacy
+root Components with measurements but no parent require explicit association
+review; do not invent a destination or delete shared measurements. Preserve
+Project Setup's exclusive Block/Level authority and populated-level protections.
+
+Foundation report snapshots are historical evidence, not locks on component
+names/categories. Removing their owning working Component archives the current
+report_posting pointer and removes that working charge, retaining level geometry
+and immutable report_history. Editing/regenerating a foundation report continues
+to use its existing revision-checked replacement pointer and dated history. Keep
+validation against duplicate/overlapping direct material charges and reports;
+show a concise inline error rather than treating an ordinary saved record as
+finalised. Preserve genuine stale-edit, ownership, unit and duplicate validation.
+Previously generated PDF bytes and historical Output retrieval are unchanged.
+
+Only BOQ shops (`trade=boq`) use the simplified Unified Price List: Component |
+Item | Unit | Material Rate | Labour Rate | Total Rate. Reuse protrade_boq_items,
+existing component catalogue keys, permanent codes, Units and shop locks. New
+codes are allocated from the existing component prefix/letter sequence under the
+owned shop lock, including reserved catalogue and saved Item codes. Expose no
+Quantity or Amount-at-Quantity field; preserve old stored quantities on edits.
+New definitions use the schema-required quantity default internally. Retain
+existing combined-only rates exactly unless split rates are explicitly supplied;
+do not fabricate a material/labour split. Other trade Price List screens and
+contracts remain unchanged. Unclassified legacy BOQ trade rates remain accessible
+through Other saved trade rates without backfill or recoding.
+
++ Custom opens a small modal in the current Item/Price List workspace. Save
+creates only the owned shop's catalogue definition and rates, returns its real
+source ID/code, selects it automatically in the Item dropdown and keeps the BOQ
+open. Selecting/saving the Item uses the existing owned Item route; it does not
+silently copy quantity or cost rows. Existing Component custom capture remains
+inline. Capture errors appear inside the active form; no unnecessary change
+confirmation is added to Item selection. Keep CSRF, authentication, source
+validation, duplicate checks, exact rate parsing and uncertain-save messages.
+
+Verification: manual source/diff and whitespace review only. No migrations,
+automated tests, compilation, application startup, production database changes or
+live Saves were run. Live Save, costing recalculation, modal and historical PDF
+verification remain outstanding. Legacy parentless shared-measurement associations
+remain an explicit removal blocker; no associations were guessed. All other
+HOLDs remain unchanged, including detailed superstructure formulas.
+
+
+Rate retrieval includes both existing Component definitions and saved child cost
+specifications in the owned shop's Price List and costing picker. Preserve their
+parent Item codes, Units, source IDs and combined-only rates; do not duplicate
+legacy rows in the picker or reset their stored quantities. Overlap checks are
+scoped to the edited Component's Level, so an unresolved overlap elsewhere does
+not lock unrelated working edits. Component removal also stops with an inline
+association error if retaining its geometry at its established parent would
+collide with an existing structural identity; never merge or replace those rows.

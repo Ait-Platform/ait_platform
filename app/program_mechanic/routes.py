@@ -2008,6 +2008,10 @@ def catalog_manage():
         flash('You must complete your shop setup first.', 'warning')
         return redirect(url_for('mechanic_bp.mechanic_dashboard'))
 
+    if active_shop.trade=='boq' and request.args.get('legacy_prices')!='1':
+        from .boq_working_prices import workspace
+        return workspace(active_shop)
+
     from app.protrade_boq_catalog import unified_shop, construction_shop
     # Preserve legacy POST contracts for already-open old forms; every GET uses the unified interface.
     if unified_shop(active_shop) and (construction_shop(active_shop) or request.method=='GET' or request.form.get('action')=='save_boq'):

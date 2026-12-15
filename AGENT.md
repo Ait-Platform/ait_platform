@@ -8405,3 +8405,56 @@ Source/diff review only. No migrations, automated tests, resets, application sta
 or production data changes were performed. Live dependent selection, layout and
 financial totals remain unverified. Existing calculation and measurement-association
 issues remain outstanding; all unrelated HOLDs remain unchanged.
+
+
+### Clickable constituent costing (15 December 2026)
+
+**Capture once, retrieve everywhere, calculate automatically and allow editing at any time.**
+
+Every verified Substructure/Superstructure constituent links to an owned Block/Level
+workspace using a stable constituent key. Hide the main register there. Display
+Description, Unit, Quantity, Rate and Total as calculated results first. Edit exposes
+temporary dimensions, quantities, deductions and rates; recalculate previews on input.
+Save and Close return to the same Block/Level. Temporary edits never silently alter
+shared Project Setup measurements. The shared-measurement Edit link explicitly
+confirms the shared impact before opening the established Project Setup capture;
+retain its existing measurement Save/confirmation workflow rather than introducing
+another source-measurement API or bypassing confirmation.
+
+Foundation constituent reports filter the existing Foundation to Slab engine's
+explicit emitted work categories, including their associated reinforcement/BRC mesh.
+Do not change formulas, rates, source IDs or ordinary whole-foundation reports.
+Upper concrete constituents retrieve their established geometry; associated steel
+and formwork remain explicitly provisional where specifications are unavailable.
+External/Internal walls retrieve only explicitly named matching measurement groups;
+never split an unclassified wall total by assumption. Existing applicable whole-level
+rate overrides are retained; whole-level material quantities are not apportioned.
+
+Persist constituent entries beneath the existing basic_cost snapshot, retaining
+independent overrides, priced rows and replacement amounts. Saving a constituent
+replaces that entry and preserves every other entry. Source/price fingerprints,
+source revisions, estimate revision and the project lock protect concurrent saves.
+Retain the existing saved-history snapshots and cost reconciliation engine. Once
+constituent entries exist, Basic Cost opens their summary rather than overwriting
+individual allocations through the former whole-level editor.
+
+Basic Cost is the sum of saved constituent amounts plus any explicitly identified
+legacy structural balance pending reconciliation. Do not guess where an existing
+aggregate belongs or erase it on the first partial constituent Save. Retain that
+balance while constituents remain unallocated/incomplete; release it when the full
+constituent breakdown has been established. The balance is displayed in the register
+and summary, not concealed within an arbitrary constituent. Original structural
+cost records remain intact and are credited through the existing Basic Cost adjustment,
+preventing duplicate charging. Additional DC costs remain separate and unchanged.
+Level/Block/Project totals continue through established rollups and Output.
+
+Outstanding: gross footing deductions/end allowances, structural intersections,
+opening deductions, unclassified wall associations, steel/formwork specifications
+and legacy aggregate allocation. These are flagged without blocking preliminary
+Save; valid temporary inputs remain available. No production reconciliation,
+measurement changes or historical document regeneration was executed.
+
+Source/diff review only. No migrations, automated tests, application startup or
+production resets/data writes were performed. Live constituent Edit/Save/replacement,
+shared-measurement confirmation, allocation reconciliation, totals and Output remain
+unverified. All unrelated HOLDs remain unchanged.

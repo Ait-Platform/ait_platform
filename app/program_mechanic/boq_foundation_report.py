@@ -26,9 +26,18 @@ def rate_options(options,unit):
 
 
 @decimal_quantities
-def build_report(records,sources,options,include_slab=True):
+def build_report(records,sources,options,include_slab=True,constituent=None):
     requirements=[];details=[];materials={};saved=[];warnings=[]
     def add(description,material,unit,quantity,estimated=False,billable=True):
+        title=description.lower()
+        matches={
+            'strip':any(t in title for t in ('horizontal foundation concrete','transition concrete','strip reinforcement')) or 'strip specified reinforcement' in title,
+            'footings':any(t in title for t in ('grouped footing concrete','footings reinforcement')) or 'footings specified reinforcement' in title,
+            'foundation_columns':any(t in title for t in ('grouped column concrete','columns reinforcement')) or 'columns specified reinforcement' in title,
+            'foundation_brickwork':'foundation brickwork to slab underside' in title,
+            'ground_slab':title=='ground slab concrete' or title.startswith('brc mesh') or 'slab reinforcement' in title or 'slab specified reinforcement' in title,
+        }
+        if constituent and not matches.get(constituent,False):return
         details.append(dict(description=description,material=material,unit=unit,quantity=display(quantity),estimated=estimated))
         if not billable:return
         entry=materials.setdefault((material,unit),dict(quantity=Decimal(0),complete=True,estimated=False))

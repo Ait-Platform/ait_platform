@@ -455,14 +455,14 @@ def register_project_boq_routes(bp) -> None:
         edit_items = [{key: str(c.get(key)) if isinstance(c.get(key),Decimal) else c.get(key) for key in edit_fields}
                       for c in (view_state.get("cost_items_by_component",{}).get(selected_component["id"],[]) if scoped_activity else [])]
 
-        from .boq_basic_costing import register_summary
+        from .boq_basic_costing import register_summary,PARTS
         basic_register_rows=register_summary(state) if state else []
         from .boq_strip_costing import context as strip_context
         strip_data=strip_context(db.session,project_id,uid,selected_component,scoped_activity,view_state.get('cost_items_by_component',{}).get(selected_component['id'],[]) if selected_component else []) if active_tab=='activity_cost' and scoped_activity else dict(strip_costing=None)
         return render_template(
             "program_mechanic/project_boq/hub.html",
             **strip_data,
-            basic_register_rows=basic_register_rows,
+            basic_register_rows=basic_register_rows,constituent_parts=PARTS,
             schema_ready=True,
             projects=project_register_rows,
             shop_projects=shop_projects,

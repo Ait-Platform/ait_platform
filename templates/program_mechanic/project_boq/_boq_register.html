@@ -18,16 +18,17 @@
   {% for row in basic_register_rows if not row.unresolved and row_context and row.level.id==row_context.level_id %}{% set scope.summary=row %}{% endfor %}
   {% if scope.summary %}
     {% set floor=scope.summary.level %}
-    {% if floor.construction_level is defined and floor.construction_level == 0 %}{% set parts=['Strip foundations','Column footings','Foundation columns','Foundation brickwork','Ground-bearing slab'] %}<h2 class="text-lg font-bold">Substructure</h2>
-    {% elif floor.construction_level is defined and floor.construction_level > 0 %}{% set parts=['Columns','Beams','External walls','Internal walls','Suspended slab'] %}<h2 class="text-lg font-bold">Superstructure</h2>
-    {% else %}{% set parts=[] %}<p role="alert">The construction-level association requires review in Project Setup.</p>{% endif %}
+    {% if floor.construction_level is defined and floor.construction_level == 0 %}{% set parts=constituent_parts[0] %}<h2 class="text-lg font-bold">Substructure</h2>
+    {% elif floor.construction_level is defined and floor.construction_level > 0 %}{% set parts=constituent_parts[1] %}<h2 class="text-lg font-bold">Superstructure</h2>
+    {% else %}{% set parts={} %}<p role="alert">The construction-level association requires review in Project Setup.</p>{% endif %}
     <table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr><th class="p-3">Constituent Part</th><th class="p-3 text-right">Cost (R)</th></tr></thead><tbody>
-      {% for part in parts %}<tr class="border-t"><td class="p-3">{{ part }}</td><td class="p-3 text-right" aria-label="Cost allocation pending">&mdash;</td></tr>{% endfor %}
+      {% for key,part in parts.items() %}<tr class="border-t"><td class="p-3"><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_basic_cost',project_id=pid,block_id=scope.summary.block.id,level_id=floor.id,part=key) }}">{{ part }}</a></td><td class="p-3 text-right">{% if key in scope.summary.constituents %}{{ scope.summary.constituents[key] }}{% else %}&mdash;{% endif %}</td></tr>{% endfor %}
+      {% if scope.summary.unallocated %}<tr class="border-t"><td class="p-3">Existing structural balance pending reconciliation</td><td class="p-3 text-right">{{ scope.summary.unallocated }}</td></tr>{% endif %}
       <tr class="border-t font-bold"><td class="p-3"><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_basic_cost',project_id=pid,block_id=scope.summary.block.id,level_id=floor.id) }}">Basic Cost</a></td><td class="p-3 text-right">{{ scope.summary.basic }}</td></tr>
       <tr class="border-t"><td class="p-3"><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='boq_register',block_id=scope.summary.block.id,parent_id=floor.id,additional='1') }}">Additional Cost</a></td><td class="p-3 text-right">{{ scope.summary.additional }}</td></tr>
       <tr class="border-t font-bold"><td class="p-3">Level Total</td><td class="p-3 text-right">{{ scope.summary.total }}</td></tr>
     </tbody></table>
-    <p class="text-sm text-slate-600">Constituent cost allocation is pending. Existing totals are retained.</p>
+    <p class="text-sm text-slate-600">Select a constituent to retrieve measurements and edit its cost. Unallocated existing charges remain identified.</p>
   {% else %}<p>Select a Block and Level established in Project Setup.</p>{% endif %}
   {% endif %}
   <button type="button" id="boq-add-register-item" class="rounded bg-blue-100 border px-4 py-2">+ Item</button>

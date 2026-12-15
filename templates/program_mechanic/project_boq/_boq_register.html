@@ -1,23 +1,11 @@
 <section id="boq-working-register" class="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
-  <form method="GET" action="{{ url_for('mechanic_bp.project_boq_hub') }}" id="boq-register-scope" data-add-url="{{ url_for('mechanic_bp.project_boq_node_add',project_id=pid) }}" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-    <input type="hidden" name="project_id" value="{{ pid }}"><input type="hidden" name="shop_id" value="{{ selected_shop_id or '' }}"><input type="hidden" name="tab" value="boq_register">
-    <label>Block<select id="boq-register-block" name="block_id" class="w-full rounded border p-2"><option value="">Select Block</option>{% for block in state.blocks %}<option value="{{ block.id }}" {% if row_context and block.id==row_context.block_id %}selected{% endif %}>{{ block.name }}</option>{% endfor %}</select></label>
-    <label>Level<select id="boq-register-level" name="parent_id" class="w-full rounded border p-2"><option value="">Select Level</option>{% if row_context and row_context.block_id %}{% for level in state.nodes_by_id[row_context.block_id].levels %}<option value="{{ level.id }}" {% if level.id==row_context.level_id %}selected{% endif %}>{{ level.name }}</option>{% endfor %}{% endif %}</select></label>
-    <label>Component<select id="boq-register-component" name="component_id" class="w-full rounded border p-2"><option value="">Select Component</option>{% for component in row_components %}<option value="{{ component.id }}" {% if selected_component and component.id==selected_component.id %}selected{% endif %}>{{ component.name }}</option>{% endfor %}{% if row_context and row_context.level_id %}<option value="__add__">+ Component</option>{% endif %}</select></label>
-    <noscript><button>Open</button></noscript>
-  </form>
-  {% if selected_component and row_context and row_context.level_id %}
-  <section id="boq-applicable-items" class="space-y-3">
-    <table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr><th class="p-3">Item</th><th class="p-3">DC</th><th class="p-3 text-right">Total</th><th class="p-3">Remove</th></tr></thead>
-      <tbody>{% for activity in state.activities_by_component.get(selected_component.id,[]) %}<tr class="border-t"><td class="p-3"><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='row_activity',component_id=selected_component.id,activity_id=activity.id) }}">{{ activity.activity_code }} / {{ activity.activity_name }}</a></td><td class="p-3"><a class="rounded border bg-green-100 px-3 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='activity_cost',component_id=selected_component.id,activity_id=activity.id) }}">DC</a></td><td class="p-3 text-right">{{ state.project.currency_symbol }}{{ activity_total_display.get(activity.id,'0.00') }}</td><td class="p-3"><form data-working-remove method="POST" action="{{ url_for('mechanic_bp.project_boq_activity_delete',project_id=pid,activity_id=activity.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="text-red-800 underline">Remove</button></form></td></tr>{% else %}<tr><td colspan="4" class="p-3">No Items selected.</td></tr>{% endfor %}</tbody>
-      <tfoot class="border-t font-semibold"><tr><td colspan="2" class="p-3">Component total</td><td class="p-3 text-right">{{ state.project.currency_symbol }}{{ selected_component.summary.total_cost_display }}</td><td></td></tr></tfoot>
-    </table>
-    <div class="flex gap-2"><a class="rounded bg-blue-100 border px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='row_activity',component_id=selected_component.id) }}">+ Item</a><a id="boq-register-close" class="rounded border px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='boq_register',block_id=row_context.block_id,parent_id=row_context.level_id) }}">Close</a></div>
-  </section>
-  {% endif %}
+  <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr>{% for label in ['Block','Level','Component','Item','DC','Total','Remove'] %}<th class="p-3">{{ label }}</th>{% endfor %}</tr></thead><tbody>
+  {% for component in cumulative_state.components %}{% set level=cumulative_state.nodes_by_id.get(component.parent_id) %}{% set block=cumulative_state.nodes_by_id.get(level.parent_id) if level else none %}
+  {% for activity in cumulative_state.activities_by_component.get(component.id,[]) %}
+  <tr class="border-t"><td class="p-3">{{ block.name if block else 'Unassociated' }}</td><td class="p-3">{{ level.name if level else 'Unassociated' }}</td><td class="p-3">{{ component.name }}</td><td class="p-3">{{ activity.activity_code }} / {{ activity.activity_name }}</td><td class="p-3"><a class="rounded border bg-green-100 px-3 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='activity_cost',component_id=component.id,activity_id=activity.id) }}">DC</a></td><td class="p-3 text-right">{{ state.project.currency_symbol }}{{ activity_total_display.get(activity.id,'0.00') }}</td><td class="p-3"><form data-working-remove method="POST" action="{{ url_for('mechanic_bp.project_boq_activity_delete',project_id=pid,activity_id=activity.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="text-red-800 underline">Remove</button></form></td></tr>
+  {% endfor %}{% endfor %}
+  </tbody></table></div>
+  <button type="button" id="boq-add-register-item" class="rounded bg-blue-100 border px-4 py-2">+ Item</button>
   <p class="font-semibold">Project total: {{ state.project.currency_symbol }}<span id="boq-grand-total">{{ state.summaries.project_total_cost_display }}</span></p>
 </section>
-{% include 'program_mechanic/project_boq/_node_modal.html' %}
-<script id="boq-register-tree" type="application/json">{{ register_scope_tree|tojson }}</script>
-<script src="{{ url_for('static',filename='js/boq_register_scope.js',v='register-scope-20261215') }}"></script>
-<script src="{{ url_for('static',filename='js/boq_working_forms.js',v='working-boq-20261214') }}"></script>
+{% include 'program_mechanic/project_boq/_row_activity.html' %}

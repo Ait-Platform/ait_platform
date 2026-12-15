@@ -8181,3 +8181,41 @@ Source/diff review only for this change. No migrations, automated tests,
 application startup, database changes or register reset were performed. Live Save,
 rate retrieval and costing verification remain outstanding. Historical documents,
 Project Setup records and all unrelated HOLDs remain unchanged.
+
+
+### One cumulative BOQ register and Add Item flow (15 December 2026)
+
+**One register. One Add Item button. One costing interface.**
+
+The working register displays all active Items across the project with Block,
+Level, Component, Item, DC, Total and Remove. Keep it visible during Item
+selection and DC. Use the unfiltered project state for its rows and totals,
+independently of the selected Item's costing state. No saved costing is cleared,
+recreated or recalculated using a different formula by this presentation change.
+In particular, preserve Almond's existing TLB hire and trench excavation labour;
+the user-reported R6,500 total is not a replacement value to write or hardcode.
+
+A single Add Item modal selects Block, Level, Component and Item in dependency
+order. Retain the previous selection within the scoped project session. Retrieve
+the full existing component catalogue, including FND-F02 / Concrete strip
+foundations under Foundation / Footings. Clear downstream selections when their
+parent changes. Show existing Components plus applicable catalogue categories;
+reuse an established Component or create its missing working selection as part
+of the Item transaction, without a separate Add Component step. Validate owned
+Block/Level ancestry and active Level, catalogue membership and Component mapping
+on the server. Serialize selection against project costing and reuse existing
+Item IDs instead of adding duplicates. Project Setup remains authoritative for
+Blocks, Levels and measurements.
+
+Continue to DC uses the existing costing interface. Strip foundation DC retains
+the saved segment selector and original run identities/measurements; quantities
+remain clearly labelled gross, with unresolved footing deductions and end
+allowances unchanged. No example segment references, dimensions or rates are
+hardcoded. Successful individual, grouped/legacy and strip-selector costing Save
+returns to the cumulative register with selected Component context.
+
+Verification for this change is source and diff review only. Live retrieval of
+Almond's AB, BC, CD, DE and EA segments, live Save and confirmation of the
+user-reported R6,500 total remain outstanding. No database writes, register resets,
+migrations, automated tests or application startup were performed. Existing
+measurements, shop rates, historical documents and all unrelated HOLDs remain.

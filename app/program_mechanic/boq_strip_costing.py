@@ -124,7 +124,7 @@ def register_routes(bp):
             db.session.execute(text("UPDATE protrade_project_activity SET unit=:unit WHERE id=:aid AND project_id=:pid AND user_id=:uid AND unit=''"),dict(unit=UNIT,aid=aid,pid=project_id,uid=uid))
             db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),dict(pid=project_id,uid=uid))
             db.session.commit()
-            return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=owner['shop_id'],tab='activity_cost',component_id=cid,activity_id=aid))
+            return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=owner['shop_id'],tab='boq_register',component_id=cid))
         except HTTPException as exc:
             db.session.rollback();return jsonify(error=exc.description),exc.code
         except (ValueError,TypeError,KeyError,InvalidOperation) as exc:

@@ -1,30 +1,20 @@
-{% set saved_activity = scoped_activity %}
-{% set register_url = url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='boq_register',component_id=selected_component.id) %}
 <dialog id="boq-activity-modal" aria-labelledby="boq-activity-modal-title" class="w-[94%] max-w-lg rounded-xl border border-slate-300 p-5 shadow-xl backdrop:bg-slate-900/50">
-  <form method="POST" action="{{ url_for('mechanic_bp.project_boq_activities_add',project_id=state.project.id,component_id=selected_component.id) }}" class="space-y-4">
-    <h2 id="boq-activity-modal-title" class="font-bold text-lg">{{ selected_component.name }} Item</h2>
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="activity_id" value="{{ saved_activity.id if saved_activity else '' }}">
-    <input type="hidden" name="component_modal" value="1">
-    <input type="hidden" name="price_category" value="{{ component_catalogue_categories.get(selected_component.id) or '' }}">
-    <label class="block">Component<select class="pboq-input mt-1 block w-full rounded p-2" id="boq-item-component">{% for component in row_components %}<option value="{{ component.id }}" {% if component.id==selected_component.id %}selected{% endif %}>{{ component.name }}</option>{% endfor %}</select></label>
-    <label class="block">Item<select id="boq-item-choice" name="activity_code[]" required autofocus class="pboq-input mt-1 block w-full rounded p-2">
-      {% if saved_activity %}<option value="__saved__" selected>{{ saved_activity.activity_name }}</option>{% else %}<option value="">Select Item</option>{% endif %}
-      {% if previous_level_items %}<optgroup label="Previous level Items">{% for item in previous_level_items %}<option value="{{ item.source_key }}">{{ item.code }} / {{ item.name }}</option>{% endfor %}</optgroup>{% endif %}
-      {% for group in price_catalogue if group.category == component_catalogue_categories.get(selected_component.id) %}{% for item in group['items']|sort(attribute='name') %}<option value="{{ item.source_key }}">{{ item.code }} / {{ item.name }}</option>{% endfor %}{% endfor %}
-    </select></label>
-    <button type="button" class="text-blue-800 underline" onclick="document.getElementById('boq-custom-price').showModal()">+ Custom</button>
-    <div class="flex justify-end gap-2"><button type="submit" class="rounded bg-slate-800 px-4 py-2 text-white">Save</button><a data-item-cancel href="{{ register_url }}" class="rounded border border-slate-300 px-4 py-2">Cancel</a></div>
-  </form>
-{% if saved_activity %}<form method="POST" data-working-remove action="{{ url_for('mechanic_bp.project_boq_activity_delete',project_id=pid,activity_id=saved_activity.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="text-red-800 underline">Remove Item</button></form>{% endif %}
-</dialog>
-
-
+<form method="POST" action="{{ url_for('mechanic_bp.project_boq_activities_add',project_id=pid) }}" class="space-y-4">
+<h2 id="boq-activity-modal-title" class="font-bold text-lg">Add Item</h2>
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="component_modal" value="1"><input type="hidden" name="selection_flow" value="1"><input type="hidden" name="price_category">
+<label class="block">Block<select id="boq-item-block" name="block_id" required class="w-full rounded border p-2"></select></label>
+<label class="block">Level<select id="boq-item-level" name="level_id" required class="w-full rounded border p-2"></select></label>
+<label class="block">Component<select id="boq-item-component" name="selected_component" required class="w-full rounded border p-2"></select></label>
+<label class="block">Item<select id="boq-item-choice" name="activity_code[]" required class="w-full rounded border p-2"></select></label>
+<button type="button" class="text-blue-800 underline" onclick="document.getElementById('boq-custom-price').showModal()">+ Custom</button>
+<div class="flex justify-end gap-2"><button class="rounded bg-slate-800 px-4 py-2 text-white">Continue to DC</button><button type="button" class="rounded border px-4 py-2" onclick="this.closest('dialog').close()">Cancel</button></div>
+</form></dialog>
 {% include 'program_mechanic/project_boq/_custom_price.html' %}
-<script src="{{ url_for('static',filename='js/boq_working_forms.js',v='working-boq-20261214') }}"></script>
-
+<script id="boq-item-tree" type="application/json">{{ register_scope_tree|tojson }}</script>
 <script id="boq-item-components" type="application/json">[
-{% for component in row_components %}{{ dict(id=component.id,name=component.name,category=component_catalogue_categories.get(component.id) or '',action=url_for('mechanic_bp.project_boq_activities_add',project_id=pid,component_id=component.id),register=url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='boq_register',component_id=component.id))|tojson }}{% if not loop.last %},{% endif %}{% endfor %}
+{% for component in cumulative_state.components %}{{ dict(id=component.id,name=component.name,category=component_catalogue_categories.get(component.id) or '')|tojson }}{% if not loop.last %},{% endif %}{% endfor %}
 ]</script>
+<script id="boq-item-defaults" type="application/json">{{ dict(block=row_context.block_id if row_context else none,level=row_context.level_id if row_context else none,component=selected_component.id if selected_component else none,open=active_tab=='row_activity')|tojson }}</script>
 <script id="boq-item-catalogue" type="application/json">{{ price_catalogue|tojson }}</script>
-<script src="{{ url_for('static',filename='js/boq_item_selection.js',v='component-items-20261215') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_working_forms.js',v='working-boq-20261214') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_item_selection.js',v='four-dropdowns-20261215') }}"></script>

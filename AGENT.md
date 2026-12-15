@@ -149,6 +149,16 @@ unrelated heads, and verify the committed schema. Production execution and succe
 remain pending until its output is reviewed. No production migration was executed
 by the agent and no full regression was run as part of this documentation update.
 
+### Independent production identity verification ? 15 December 2026
+
+For the explicitly authorised Almond project 1 / shop 8 working-cost reset,
+independent read-only checks in the authenticated deployed Render service shell
+matched the configured hostname/database/login and actual driver hostname, plus
+all runtime session/login, effective role, active role, schema and port values in
+the verified identity table above. All recorded Alembic heads resolved through the
+repository ancestry and included geometry 027. No role, credentials, connection
+settings, schema or migration revisions were changed.
+
 ### Explicit PM debtor lifecycle execution exception - 1 December 2026
 
 The user explicitly authorises production execution of pm_debtor_lifecycle_001 only
@@ -8065,3 +8075,19 @@ measurement anchor. A subsequent deliberate Cost Save is always included in
 working totals, even from a stale tab; never hide charged Items. The reset is not
 repeated when the working register is already clear. This is selection visibility,
 not another measurement or costing engine.
+
+
+### Almond reset execution ? initial rollback (15 December 2026)
+
+Read-only production preflight verified 8 owned nodes, 4 geometry records, 2 Item
+selections, 1 cost line and 2 shop catalogue records, with no unresolved Component
+anchors. The initial apply transaction verified its backup read-back but then hit
+PostgreSQL's ambiguous `unknown - unknown` operator error in the JSON transformation.
+The transaction rolled back completely: the repeated preflight had the identical
+fingerprint `15e4d99f92027584b02361813ac5948642d9e3d1b6c13083abaab308eadb341d`
+and original counts. That rolled-back backup is not a completed durable backup.
+Read-only SQL diagnosis established the missing parentheses around the JSON arrow
+operand. Correct only that expression, evaluate all planned geometry transforms
+in read-only preflight, and expose SQLSTATE/message diagnostics without dumping
+private record parameters. No register redesign, migrations or automated tests.
+Reset completion remains pending until the subsequent guarded commit is verified.

@@ -86,7 +86,7 @@ def protected(conn):
 # all node/measurement identities and report_history are retained byte-for-byte.
 TRANSFORM="""WITH original AS (SELECT CAST(:raw AS jsonb) AS row), source AS (SELECT row->'data' AS data FROM original), cleaned AS (
  SELECT CASE WHEN data->'foundation_capture' ? 'report_posting' THEN jsonb_set(data,'{foundation_capture}',
- (data->'foundation_capture'-'report_posting')||jsonb_build_object('superseded_report_postings',COALESCE(data#>'{foundation_capture,superseded_report_postings}','[]'::jsonb)||jsonb_build_array(data#>'{foundation_capture,report_posting}'))) ELSE data END AS data FROM source), quantities AS (
+ ((data->'foundation_capture')-'report_posting')||jsonb_build_object('superseded_report_postings',COALESCE(data#>'{foundation_capture,superseded_report_postings}','[]'::jsonb)||jsonb_build_array(data#>'{foundation_capture,report_posting}'))) ELSE data END AS data FROM source), quantities AS (
  SELECT CASE WHEN data ? 'cost_quantities' THEN jsonb_set(data,'{cost_quantities}',(data->'cost_quantities')-CAST(:ids AS text[])) ELSE data END AS data FROM cleaned)
  SELECT (CASE WHEN data ? 'cost_selections' THEN jsonb_set(data,'{cost_selections}',(data->'cost_selections')-CAST(:ids AS text[])) ELSE data END)::text FROM quantities"""
 
@@ -127,6 +127,9 @@ def main():
         engine=sa.create_engine(url,poolclass=NullPool,echo=False)
         with engine.connect() as conn:
             conn.exec_driver_sql('SET TRANSACTION READ ONLY');environment=identity(conn,url);before=snapshot(conn)
+            cost_ids=[str(json.loads(row)['id']) for row in before['tables']['protrade_project_cost_item']]
+            for row in before['tables']['protrade_boq_geometry']:
+                conn.execute(sa.text(TRANSFORM),dict(raw=row,ids=cost_ids)).scalar_one()
             print(json.dumps(dict(environment=environment,project_id=PID,shop_id=SID,counts={table:len(data) for table,data in before['tables'].items()},measurement_backup_fingerprint=digest(before),legacy_component_anchors=before['legacy_component_anchors'],active_item_selections=len(before['active_activity_ids']),mode='read-only preflight'),default=str),flush=True);conn.rollback()
         if not args.apply:return
         live_posting=any('report_posting' in json.loads(raw)['data'].get('foundation_capture',{}) for raw in before['tables']['protrade_boq_geometry'])
@@ -148,7 +151,10 @@ def main():
         print(json.dumps(dict(committed=True,verified=True,**result)),flush=True)
     except Exception as exc:
         print('STOP: post-commit verification requires review; do not repeat reset.' if committed else 'STOP: no reset committed; any write transaction rolls back.')
-        print(str(exc) if isinstance(exc,RuntimeError) else 'Error type: '+type(exc).__name__)
+        if isinstance(exc,RuntimeError):print(str(exc))
+        else:
+            original=getattr(exc,'orig',None);diagnostic=getattr(original,'diag',None)
+            print('Error type:',type(exc).__name__,'SQLSTATE:',getattr(original,'pgcode',None),'Message:',getattr(diagnostic,'message_primary','Unavailable'))
         raise SystemExit(1) from None
     finally:
         if engine is not None:engine.dispose()

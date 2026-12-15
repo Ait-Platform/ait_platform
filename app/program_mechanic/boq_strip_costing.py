@@ -12,6 +12,7 @@ from .project_boq_catalog import component_catalogue_category
 from .boq_geometry import context as geometry_context,selected_geometry,bind_cost,schema_ready
 from .project_boq import load_shop_price_list_options,parse_decimal
 from .boq_dynamic_prices import activity_price_options
+from .boq_foundation_report import PROVISIONAL_CONCRETE_RATE
 
 UNIT='m\u00b3'
 WARNING='Gross volume. Footing deductions and end allowances have no verified segment relationships in Project Setup.'
@@ -31,6 +32,8 @@ def context(session,pid,uid,component,item,costs):
     project=session.execute(text('SELECT shop_id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid'),dict(pid=pid,uid=uid)).mappings().one()
     prices=activity_price_options(load_shop_price_list_options(uid,project['shop_id'],session=session),item['activity_code'],item['category'],linked)
     prices=[dict(row) for row in prices if row['unit']==UNIT and row.get('effective_rate') is not None]
+    default_price=prices[0] if prices else None
+    default_rate=str(default_price['effective_rate']) if default_price else str(PROVISIONAL_CONCRETE_RATE)
     rows=[];unallocated=[]
     relevant=[row for row in costs if row['unit']==UNIT]
     for record in geometry_context(session,pid,uid,component['id'])['geometry_options']:
@@ -45,11 +48,16 @@ def context(session,pid,uid,component,item,costs):
             blocked=bool(covered and existing is None)
             rows.append(dict(key=str(record['id'])+':'+identifier,geometry_id=record['id'],revision=record['revision'],element_id=identifier,
                 segment=section['segment_reference'],quantity=None if quantity is None else str(quantity),basis='gross',warning=WARNING,
-                blocked=blocked,cost_id=existing['id'] if existing else None,rate=str(existing['effective_rate']) if existing and existing.get('effective_rate') is not None else '',
-                description=existing.get('description') if existing else '',source=existing.get('price_list_source') if existing else '',
+                blocked=blocked,cost_id=existing['id'] if existing else None,rate=str(existing['effective_rate']) if existing and existing.get('effective_rate') is not None else default_rate,
+                description=(existing.get('description') or item['activity_name']) if existing else item['activity_name'],source=existing.get('price_list_source') if existing and existing.get('effective_rate') is not None else default_price['source_key'] if default_price else '',
                 included_cost_ids=[cost['id'] for cost in covered]))
     for cost in relevant:
         if not cost.get('geometry_id') and not (len(costs)==1 and empty_slot(cost)):unallocated.append(cost['id'])
+    footprint_order={}
+    for saved in session.execute(text("SELECT data FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:lid AND data ? 'footprint' ORDER BY id"),dict(pid=pid,uid=uid,lid=component['parent_id'])).mappings():
+        for segment in saved['data']['footprint'].get('segments',[]):
+            footprint_order.setdefault(segment.get('reference'),len(footprint_order))
+    rows.sort(key=lambda row:footprint_order.get(row['segment'],len(footprint_order)))
     return dict(strip_costing=dict(rows=rows,prices=prices,unallocated=unallocated,warning=WARNING))
 
 
@@ -80,7 +88,7 @@ def register_routes(bp):
             state=compute_project_state(project_id,uid,session=db.session)
             costs=[row for row in state['cost_items_by_component'].get(cid,[]) if row['activity_id']==aid]
             current=context(db.session,project_id,uid,component,item,costs)['strip_costing'];available={row['key']:row for row in current['rows']}
-            if current['unallocated']:raise ValueError('This Item has costs without segment links. Review its existing Cost Lines before adding measured segments.')
+            if current['unallocated']:raise ValueError('This Item has costs without segment links. Resolve its missing segment associations in Project Setup before saving.')
             entries=[];seen=set()
             for entry in payload['segments']:
                 if not isinstance(entry,dict):raise ValueError('Invalid segment selection.')
@@ -92,12 +100,12 @@ def register_routes(bp):
                 if row['quantity'] is None:raise ValueError('Complete '+row['segment']+' measurements in Project Setup.')
                 rate=parse_decimal(entry.get('rate'))
                 if rate is None or rate<0 or rate>Decimal('999999999999.99') or rate!=rate.quantize(Decimal('0.0001')):raise ValueError('Enter a valid rate with up to four decimal places.')
-                description=str(entry.get('description') or item['activity_name']).strip()
+                description=str(row['description'] or item['activity_name']).strip()
                 if not description or len(description)>255:raise ValueError('Enter a description of up to 255 characters.')
                 source=str(entry.get('source') or '')
                 price=next((price for price in current['prices'] if price['source_key']==source),None)
                 existing=next((cost for cost in costs if cost['id']==row['cost_id']),None)
-                retain=existing and source==existing.get('price_list_source') and rate==existing.get('effective_rate') and description==(existing.get('description') or item['activity_name'])
+                retain=existing and source==(existing.get('price_list_source') or '') and rate==existing.get('effective_rate') and description==(existing.get('description') or item['activity_name'])
                 verified=bool(price and rate==Decimal(str(price['effective_rate'])))
                 if source and not price:raise ValueError('Select a rate belonging to this shop and Item, or use a provisional rate.')
                 rmode='combined';material=labour=None

@@ -8219,3 +8219,35 @@ Almond's AB, BC, CD, DE and EA segments, live Save and confirmation of the
 user-reported R6,500 total remain outstanding. No database writes, register resets,
 migrations, automated tests or application startup were performed. Existing
 measurements, shop rates, historical documents and all unrelated HOLDs remain.
+
+
+### Simplified foundation Item Costing (15 December 2026)
+
+**One active workspace at a time. Capture once, retrieve everywhere. Select → Calculate → Cost → Accumulate.**
+
+Leave the established Add Item modal unchanged. During DC, hide the cumulative
+register and show only the selected Item Costing workspace. Successful costing
+Save and foundation Cancel return to the cumulative register with context intact.
+Widen DC and use a fixed-layout, full-width foundation table without a horizontal
+scroll wrapper: Select, Segment, Volume (m³), Rate (R), Total (R). Retrieve the
+saved footprint sequence, including closure; keep additional saved runs after it.
+Never hardcode AB, BC, CD, DE, EA or their dimensions.
+
+All segments open unselected. Retain Select All, independent rate adjustments and
+immediate selected totals. Prefer a saved segment rate, then an applicable owned
+shop/Item price. Otherwise reuse the existing foundation report's provisional
+concrete rate of R1,800/m³ through a shared constant; do not create or overwrite
+a catalogue rate. Preserve saved descriptions and split rate provenance internally.
+Adjusting a rate does not implicitly select a segment.
+
+Remove Description, Rate Source and Existing Cost Lines from foundation DC.
+Retain the short note: Gross quantities — footing deductions pending. Essential
+missing-measurement and duplicate-coverage validation remains in the workspace.
+Do not fabricate footing deductions or end allowances. The existing gross-volume
+calculation engine, source bindings, transactional saves and duplicate protection
+remain unchanged. Existing grouped/unlinked charges are not silently replaced.
+
+Source/diff review only; live Save, rendered layout and the user-reported R6,500
+working total remain unverified. No database writes, migrations, automated tests,
+resets or application startup were performed. Preserve existing TLB and excavation
+costing, measurements, relationships, historical documents and unrelated HOLDs.

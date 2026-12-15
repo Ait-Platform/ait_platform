@@ -3,7 +3,7 @@
 {% block flashes %}{% endblock %}
 
 {% block content %}
-<div id="boq-hub-shell" class="mx-auto w-[96%] max-w-[1440px] px-2 sm:px-4 py-8">
+<div id="boq-hub-shell" class="mx-auto {{ 'w-[98%]' if active_tab == 'activity_cost' else 'w-[96%]' }} {{ 'max-w-[1680px]' if active_tab == 'activity_cost' else 'max-w-[1440px]' }} px-2 sm:px-4 py-8">
   <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow">
     <div class="h-2 w-full bg-slate-700"></div>
 
@@ -116,7 +116,7 @@
       {% endif %}
 
       {% set permanent_register = true %}
-      {% if active_tab not in ('foundation_measurements', 'activity_measure', 'geometry', 'footprint', 'project_setup', 'output') %}
+      {% if active_tab not in ('foundation_measurements', 'activity_cost', 'activity_measure', 'geometry', 'footprint', 'project_setup', 'output') %}
       {% include 'program_mechanic/project_boq/_boq_register.html' %}
       {% endif %}
       {% if active_tab == 'project_setup' %}

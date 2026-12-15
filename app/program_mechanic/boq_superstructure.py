@@ -106,7 +106,7 @@ def normalise(capture):
         for ref in group.get('positions',[]):
             capture['structural_points'].setdefault(ref,dict(footprint_point=ref if ref in capture.get('points',{}) else ''))
     for beam in capture.get('beams',[]):
-        beam.setdefault('pairs',[dict(a=beam['a'],b=beam['b'])])
+        if 'pairs' not in beam:beam['pairs']=[dict(a=beam['a'],b=beam['b'])] if beam.get('a') and beam.get('b') else []
         for pair in beam['pairs']:
             key=edge(pair['a'],pair['b'])
             if key not in capture['structural_distances']:

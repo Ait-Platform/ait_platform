@@ -12,8 +12,8 @@ from .boq_dynamic_prices import UNIT_IDS
 from app.protrade_boq_catalog import decimal_value, UNITS, component_work_items_for
 
 
-def save_price(shop):
-    uid=int(current_user.id);payload=request.form
+def save_price(shop,payload=None):
+    uid=int(current_user.id);payload=request.form if payload is None else payload
     db.session.execute(text('SELECT id FROM mech_shops WHERE id=:sid AND user_id=:uid FOR UPDATE'),dict(sid=shop.id,uid=uid))
     category=payload.get('category','');name=payload.get('description','').strip();unit=payload.get('unit','')
     if category not in COMPONENT_CATEGORY_LABELS or not name or len(name)>4000 or unit not in UNITS:raise ValueError('Select a Component and Unit, and enter an Item name.')

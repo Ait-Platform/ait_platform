@@ -32,8 +32,12 @@ def context(session,pid,uid,component,item,costs):
     project=session.execute(text('SELECT shop_id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid'),dict(pid=pid,uid=uid)).mappings().one()
     prices=activity_price_options(load_shop_price_list_options(uid,project['shop_id'],session=session),item['activity_code'],item['category'],linked)
     prices=[dict(row) for row in prices if row['unit']==UNIT and row.get('effective_rate') is not None]
-    default_price=prices[0] if prices else None
-    default_rate=str(default_price['effective_rate']) if default_price else str(PROVISIONAL_CONCRETE_RATE)
+    from .boq_common_rates import resolve
+    common=resolve(session,pid,uid,project['shop_id'])['concrete']
+    common_option=next((p for p in common['choices'] if p['source_key']==common['source']),None)
+    if common_option and not any(p['source_key']==common_option['source_key'] for p in prices):prices.append(common_option)
+    default_price=common_option
+    default_rate=common['rate'] or str(PROVISIONAL_CONCRETE_RATE)
     rows=[];unallocated=[]
     relevant=[row for row in costs if row['unit']==UNIT]
     for record in geometry_context(session,pid,uid,component['id'])['geometry_options']:

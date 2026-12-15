@@ -8458,3 +8458,58 @@ Source/diff review only. No migrations, automated tests, application startup or
 production resets/data writes were performed. Live constituent Edit/Save/replacement,
 shared-measurement confirmation, allocation reconciliation, totals and Output remain
 unverified. All unrelated HOLDs remain unchanged.
+
+
+### Common rates and inherited superstructure retrieval (15 December 2026)
+
+**Capture once, retrieve everywhere ? applicable to both measurements and rates.**
+
+Use the existing shop-owned Unified Price List as the common pricing source for
+all Basic Cost constituents, Blocks and Levels. Resolve material identity and Unit
+instead of requiring each constituent description to equal a price description.
+Concrete uses m3, steel kg, brickwork m3, BRC mesh m2 and formwork m2. Prefer the
+explicit project-to-UPL source association, then an unambiguous applicable saved
+price. Retain the established provisional fallbacks of R1,800, R22, R2,500 and R65
+respectively. Formwork has no invented fallback. Multiple differing saved choices
+are flagged and require selection in Common rates. Preserve individual Edit rate
+overrides and legacy saved DC rates. The strip selector also retrieves the same
+common concrete source for new rates without overwriting saved individual rates.
+
+Expose Common rates under Edit in the constituent workspace. Its small editor
+selects an existing applicable UPL item or captures a missing common price through
+the established UPL saver. Confirm the shop-price impact and project-wide Basic
+Cost recalculation before applying. Reuse existing source IDs and catalogue codes;
+record project source mappings, not a parallel price list. Reject stale common-price
+previews. Serialize shop/project changes and update UPL prices, source mappings and
+all saved Basic Cost rate calculations in one transaction. Retain explicitly entered
+individual rate overrides, stored net quantities, provisional flags and legacy
+reconciliation balances. Recalculation replaces current targets and retains earlier
+snapshots; it never inserts duplicate charges or changes additional DC costs. Preserve
+old source/rate details in the common-rate history. Shop price edits affect future
+retrieval by other projects, but this action recalculates only the selected project.
+
+Fix retrieval: Basic Cost previously read only local saved floor rows and missed
+explicit Level Heights layout snapshots, while exact description pricing missed
+common material rates. Retrieve the owned local floor capture or its explicitly
+associated snapshot; fill only missing fields from matching saved source identities.
+Recover column quantity/dimensions through source footing-group IDs, retain saved
+column references and overrides, and use applicable Level Heights/beam clearances.
+Retrieve exact connected beam lengths/dimensions, slab areas/thicknesses and inherited
+source fields without altering captured records or assuming intermediate spacing.
+Fix modern grouped-beam normalisation so a supplied pairs list does not evaluate
+missing legacy a/b fields. Saved floor heights remain usable where the central
+height register is incomplete, without renaming or re-associating any Level.
+
+Reuse existing section/geometry/legacy measurement evaluators for quantities. For
+explicitly classified wall groups, retrieve geometry or legacy measurement rows
+without counting both; apply the applicable known Level height only where a wall
+height is genuinely missing and no unresolved explicit height reference exists.
+Keep external/internal role ambiguity, opening/structural deductions, source count
+conflicts and missing specifications flagged. Do not invent beam dimensions, wall
+thicknesses, reinforcement schedules, formwork faces or unknown rate values. Known
+individual measurements and independent Level overrides take precedence over sources.
+
+Source/diff review only. No migrations, automated tests, application startup,
+production writes or resets were performed. Live source retrieval, common-price
+confirmation, atomic recalculation, individual override retention, totals and Output
+remain unverified. Existing historical documents and all unrelated HOLDs remain.

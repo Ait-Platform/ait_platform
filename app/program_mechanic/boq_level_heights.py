@@ -283,7 +283,10 @@ def beam_options(session,pid,uid,lid):
 @decimal_quantities
 def column_clearances(session,pid,uid,lid,capture):
     vertical=applicable(session,pid,uid,lid)
-    if not vertical or vertical['level_number']==0:return {}
+    if vertical and vertical['level_number']==0:return {}
+    if not vertical:
+        if capture.get('network_role')!='floor':return {}
+        vertical=dict(floor_height_mm=capture.get('floor_height_mm'),slab_thickness_mm=capture.get('slab_thickness_mm'))
     floor=value(vertical.get('floor_height_mm'));slab=value(vertical.get('slab_thickness_mm'))
     result={}
     for group in capture.get('columns',[]):

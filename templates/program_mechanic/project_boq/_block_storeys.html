@@ -8,7 +8,9 @@
     {% if block.error %}<tr><td colspan="5" class="text-rose-900">{{ block.error }}</td></tr>{% endif %}
     {% else %}<tr><td colspan="5">No Blocks captured.</td></tr>{% endfor %}
     </tbody></table></div>
+  <div class="space-y-2"><h3 class="font-bold">Measurements</h3>{% for block in state.blocks %}<div><strong>{{ block.name }}</strong><div class="flex flex-wrap gap-2">{% for level in block.levels %}<a class="rounded border bg-blue-100 px-3 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='project_setup',setup_view='measurements',block_id=block.id,measurement_node_id=level.id) }}">{{ level.name }}</a>{% endfor %}</div></div>{% endfor %}</div>
   </div>
+
   <div id="boq-building-editor" hidden></div>
   <script type="application/json" id="boq-building-data">{{ block_storeys|default([])|tojson }}</script>
 </section>

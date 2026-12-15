@@ -13,11 +13,94 @@ def schema_ready(session):
     return bool(session.execute(text("SELECT to_regclass('protrade_boq_geometry') IS NOT NULL AND to_regclass('protrade_boq_geometry_cost_link') IS NOT NULL")).scalar())
 
 
+def selected_geometry(record,identifiers):
+    """Evaluate an explicit subset through the existing geometry engine."""
+    from copy import deepcopy
+    wanted=set(identifiers);sections=[section for section in record['sections'] if section['id'] in wanted]
+    if not wanted or wanted!={section['id'] for section in sections}:return None
+    data=deepcopy(record['data']);data.pop('footprint',None);data.pop('foundation_capture',None)
+    data.update(sections=sections,heights=record['heights'],measurement_type='general')
+    row=dict(record,data=data,inherits_id=None)
+    return evaluate_geometry([row])[record['id']]
+
+
+def element_options(record):
+    from .boq_measurement_engine import section_quantities
+    return [dict(id=section['id'],reference=section.get('reference') or section['id'],operation=section.get('operation','add'),
+        quantities=section_quantities(section,record['heights'])) for section in record['sections']]
+
+
+def foundation_views(session,pid,uid):
+    """Read existing capture through its hydrator; reuse rectangular geometry formulas."""
+    from .boq_foundation_capture import context as capture_context
+    from .boq_foundation_quantities import factor,value
+    originals=[dict(row) for row in session.execute(text("SELECT * FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND data ? 'foundation_capture'"),dict(pid=pid,uid=uid)).mappings()]
+    if not originals:return {}
+    nodes={row['id']:dict(row) for row in session.execute(text('SELECT * FROM protrade_project_node WHERE project_id=:pid AND user_id=:uid'),dict(pid=pid,uid=uid)).mappings()};result={}
+    for lid in {row['node_id'] for row in originals}:
+        level=nodes.get(lid);block=nodes.get(level.get('parent_id')) if level else None
+        if not level or not block or level['node_type']!='level' or block['node_type']!='block':continue
+        hydrated=capture_context(session,dict(project=dict(id=pid),nodes_by_id=nodes),uid,block['id'],lid)['foundation_records']
+        positions={}
+        for layout in session.execute(text("SELECT data FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:lid AND data ? 'superstructure_capture'"),dict(pid=pid,uid=uid,lid=lid)).mappings():
+            for group in layout['data']['superstructure_capture'].get('columns',[]):
+                key=(group.get('source_geometry_id'),group.get('source_group_id'))
+                positions.setdefault(key,[]).append(group.get('positions',[]))
+        for source in hydrated:
+            original=next(row for row in originals if row['id']==source['id']);capture=source['data']['foundation_capture'];scale=factor(capture.get('unit'));sections=[]
+            if not scale:continue
+            def mm(raw):
+                amount=value(raw)
+                return format(amount*1000/scale,'f') if amount is not None else ''
+            for run in capture.get('sides',[]):
+                sections.append(dict(id='run:'+str(run['id']),reference=run['reference']+' / Strip horizontal concrete (gross)',shape='rectangle',count='1',length_mm=mm(run.get('horizontal_length',run.get('length'))),width_mm=mm(run.get('width')),height_mm=mm(run.get('thickness'))))
+            for group in capture.get('columns',[]):
+                matches=positions.get((source['id'],group['id']),[])
+                assigned=matches[0] if len(matches)==1 and len(matches[0])==value(group.get('count')) and len(set(matches[0]))==len(matches[0]) else []
+                footing_count=group.get('footing_count',group.get('count'))
+                footing_refs=assigned if value(footing_count)==value(group.get('count')) else []
+                if value(footing_count) is not None and value(footing_count)>0:
+                    for ref in footing_refs or ['']:
+                        sections.append(dict(id='footing:'+str(group['id'])+(':'+ref if ref else ''),reference=group['reference']+(' / '+ref if ref else '')+' / Footing',shape='rectangle',count='1' if ref else footing_count,length_mm=mm(group.get('length')),width_mm=mm(group.get('width')),height_mm=mm(group.get('thickness'))))
+                for ref in ((assigned or ['']) if value(group.get('count')) is not None and value(group.get('count'))>0 else []):
+                    sections.append(dict(id='column:'+str(group['id'])+(':'+ref if ref else ''),reference=(ref or group['reference'])+' / Column',shape='rectangle',count='1' if ref else group.get('count'),length_mm=mm(group.get('column_length')),width_mm=mm(group.get('column_width')),height_mm=mm(group.get('derived_column_height'))))
+            adapted=dict(original,structural_id=str(original['structural_id']),inherits_id=None,data=dict(sections=sections,overlap_reviewed=False))
+            view=evaluate_geometry([adapted])[original['id']];view.update(data=original['data'],capture_source=True,label='Foundation elements / '+level['name'])
+            result[original['id']]=view
+    return result
+
+
+def structural_views(session,pid,uid):
+    from .boq_level_heights import column_clearances,applicable
+    from .boq_superstructure import edge
+    result={}
+    for row in session.execute(text("SELECT * FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND data ? 'superstructure_capture'"),dict(pid=pid,uid=uid)).mappings():
+        capture=row['data']['superstructure_capture']
+        if capture.get('network_role')!='floor':continue  # Foundation alignment carries no beam cost quantities.
+        vertical=applicable(session,pid,uid,row['node_id'])
+        if not vertical or vertical['level_number']==0:continue
+        clearances=column_clearances(session,pid,uid,row['node_id'],capture);sections=[]
+        for group in capture.get('columns',[]):
+            for ref in group.get('positions',[]):
+                sections.append(dict(id='column:'+str(group['id'])+':'+ref,reference=ref+' / Column',shape='rectangle',count='1',length_mm=group.get('length_mm'),width_mm=group.get('width_mm'),height_mm=clearances.get(group['id'],{}).get(ref,'')))
+        for beam in capture.get('beams',[]):
+            for pair in beam.get('pairs',[]):
+                connection=edge(pair['a'],pair['b']);distance=capture.get('structural_distances',{}).get(connection,{})
+                sections.append(dict(id='beam:'+str(beam['id'])+':'+connection,reference=pair['a']+'-'+pair['b']+' / Beam gross',shape='rectangle',count='1',length_mm=distance.get('length_mm') or beam.get('length_mm'),width_mm=beam.get('width_mm'),height_mm=beam.get('depth_mm')))
+        adapted=dict(row,structural_id=str(row['structural_id']),inherits_id=None,data=dict(sections=sections,overlap_reviewed=False))
+        view=evaluate_geometry([adapted])[row['id']];view.update(data=row['data'],capture_source=True,label='Structural elements')
+        result[row['id']]=view
+    return result
+
+
 def load_geometry(session, pid, uid):
     if not schema_ready(session):
         return {}
     rows = session.execute(text("SELECT * FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT (data ? 'foundation_capture') AND NOT (data ? 'superstructure_capture') AND NOT (data ? 'level_heights') ORDER BY lower(label),id"), dict(pid=pid, uid=uid)).mappings().all()
-    return evaluate_geometry([dict(r, structural_id=str(r['structural_id'])) for r in rows])
+    result=evaluate_geometry([dict(r, structural_id=str(r['structural_id'])) for r in rows])
+    result.update(foundation_views(session,pid,uid))
+    result.update(structural_views(session,pid,uid))
+    return result
 
 
 def apply_links(session, pid, uid, costs):
@@ -29,6 +112,8 @@ def apply_links(session, pid, uid, costs):
         link = links.get(cost['id'])
         if link:
             record = geometry.get(link['geometry_id'])
+            identifiers=record['data'].get('cost_selections',{}).get(str(cost['id'])) if record else None
+            if identifiers is not None:record=selected_geometry(record,identifiers)
             metric = UNIT_METRIC.get(cost['unit'])
             key=record['data'].get('cost_quantities',{}).get(str(cost['id'])) if record else None
             takeoff=(record.get('segment_activities',{}).get('quantities',{}).get(key) or record.get('foundation',{}).get('quantities',{}).get(key)) if record and key else None
@@ -41,8 +126,9 @@ def apply_links(session, pid, uid, costs):
                 return raw*factor if raw is not None else None
             value=quantity(link['basis'])
             overlap=quantity('overlap')
+            if record and record.get('capture_source') and not record['data'].get('overlap_reviewed'):overlap=None
             cost.update(geometry_id=link['geometry_id'], geometry_basis=link['basis'], geometry_quantity=value,
-                        geometry_quantity_key=key or '',
+                        geometry_quantity_key=key or '',geometry_elements=identifiers or [],
                         geometry_label=record['label']+(' / '+takeoff['label'] if takeoff else '') if record else 'Missing measurements',
                         geometry_gross=quantity('gross'),geometry_net=quantity('net'),geometry_deductions=quantity('deductions'),
                         geometry_overlap=overlap,geometry_overlap_display=format(overlap,'.2f') if overlap is not None else 'incomplete',
@@ -68,16 +154,17 @@ def context(session, pid, uid, component_id=None, workspace_node_id=None):
         if level and level['node_type']=='level':
             allowed.update(n['id'] for n in nodes if n['node_type']=='component' and n['parent_id']==level['id'])
     def serial(record):
-        return json.loads(json.dumps(dict(record,node_name=next((n['name'] for n in nodes if n['id']==record['node_id']),'')), default=str))
+        return json.loads(json.dumps(dict(record,elements=element_options(record),node_name=next((n['name'] for n in nodes if n['id']==record['node_id']),'')), default=str))
     workspace=next((n for n in nodes if n['id']==workspace_node_id),None)
     from .boq_level_heights import applicable,beam_options
     vertical_node=workspace
     by_node={node['id']:node for node in nodes}
     if vertical_node and vertical_node['node_type']=='component':vertical_node=by_node.get(vertical_node.get('parent_id'))
     vertical=applicable(session,pid,uid,vertical_node['id']) if ready and vertical_node and vertical_node['node_type']=='level' else None
+    workspace_ids={workspace_node_id}|{node['id'] for node in nodes if workspace and workspace['node_type']=='level' and node['node_type']=='component' and node['parent_id']==workspace_node_id}
     return dict(geometry_level_beams=beam_options(session,pid,uid,vertical_node['id']) if vertical else [],geometry_level_heights=vertical,geometry_ready=ready, geometry_nodes=nodes,
-                geometry_records=[serial(r) for r in records.values() if 'footprint' not in r['data'] and (workspace_node_id is None or r['node_id']==workspace_node_id)],
-                geometry_inheritance_options=[serial(r) for r in records.values() if workspace_node_id is None or r['node_id']!=workspace_node_id],
+                geometry_records=[serial(r) for r in records.values() if not r.get('capture_source') and 'footprint' not in r['data'] and (workspace_node_id is None or r['node_id'] in workspace_ids)],
+                geometry_inheritance_options=[serial(r) for r in records.values() if not r.get('capture_source') and (workspace_node_id is None or r['node_id']!=workspace_node_id)],
                 geometry_options=[serial(r) for r in records.values() if r['node_id'] in allowed],
                 geometry_component_scope=COMPONENT_SCOPE,geometry_node=workspace)
 
@@ -104,6 +191,26 @@ def bind_cost(session, pid, uid, cid, item_id, form):
     record = next((r for r in options if r['id'] == int(raw)), None)
     if record is None:
         abort(400, description='Select shared geometry from this level or its block.')
+    identifiers=form.getlist('geometry_elements[]')
+    if record.get('capture_source') and not identifiers:abort(400,description='Select the measured elements for this Item.')
+    if identifiers:
+        if key:abort(400,description='Select measured elements or an Item quantity, not both.')
+        selected=selected_geometry(record,identifiers)
+        if selected is None:abort(400,description='Selected elements changed. Reopen Cost to review them.')
+        if selected[form.get('geometry_basis','gross')].get(UNIT_METRIC.get(owned)) is None:abort(400,description='Complete the selected measurements and overlap relationships in Project Setup.')
+    activity=session.execute(text('SELECT activity_id FROM protrade_project_cost_item WHERE id=:iid AND project_id=:pid AND user_id=:uid'),dict(iid=item_id,pid=pid,uid=uid)).scalar()
+    selected_ids=set(identifiers) if identifiers else {section['id'] for section in record['sections']}
+    available_records=load_geometry(session,pid,uid)
+    for other in session.execute(text('SELECT c.id,l.geometry_id FROM protrade_project_cost_item c JOIN protrade_boq_geometry_cost_link l ON l.cost_item_id=c.id AND l.project_id=c.project_id AND l.user_id=c.user_id WHERE c.project_id=:pid AND c.user_id=:uid AND c.activity_id=:aid AND c.unit=:unit AND c.id<>:iid'),dict(pid=pid,uid=uid,aid=activity,unit=owned,iid=item_id)).mappings():
+        prior=available_records.get(other['geometry_id'])
+        if not prior or prior['structural_id']!=record['structural_id']:continue
+        prior_ids=set(prior['data'].get('cost_selections',{}).get(str(other['id'])) or [section['id'] for section in prior['sections']])
+        prior_key=prior['data'].get('cost_quantities',{}).get(str(other['id']),'')
+        shared=any(a==b or (a.startswith(('footing:','column:')) and b.startswith(('footing:','column:')) and (a.startswith(b+':') or b.startswith(a+':'))) for a in selected_ids for b in prior_ids)
+        if shared and (not key or key==prior_key):abort(400,description='These elements are already costed for this Item. Edit the existing cost or select different elements.')
+    stored=record['data'].get('cost_selections',{}).get(str(item_id))
+    if identifiers or stored is not None:
+        session.execute(text("UPDATE protrade_boq_geometry SET data=jsonb_set(data,'{cost_selections}',COALESCE(data->'cost_selections','{}'::jsonb)||jsonb_build_object(CAST(:iid AS text),CAST(:selection AS jsonb)),true),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:gid AND project_id=:pid AND user_id=:uid"),dict(iid=item_id,selection=json.dumps(identifiers if identifiers else None),gid=int(raw),pid=pid,uid=uid))
     if key:
         takeoff=record.get('segment_activities',{}).get('quantities',{}).get(key) or record.get('foundation',{}).get('quantities',{}).get(key)
         if takeoff and takeoff.get('activity_id') is not None:
@@ -158,14 +265,17 @@ def register_routes(bp):
                 if str((vertical or {}).get('revision',''))!=request.form['level_height_revision']:abort(409,description='Shared Level Heights changed. Reopen Measurements before saving.')
             records = load_geometry(db.session,project_id,uid)
             old = records.get(gid)
+            if old and old.get('capture_source'):abort(400,description='Edit these measurements in their Project Setup capture.')
             if gid and not old:
                 abort(404)
             if 'footprint' in data or old and 'footprint' in old['data']:
                 abort(409,description='Edit this footprint from its Level.')
-            data.pop('cost_quantities',None)
-            if old and 'cost_quantities' in old['data']:
-                data['cost_quantities']=old['data']['cost_quantities']
+            data.pop('cost_quantities',None);data.pop('cost_selections',None)
+            if old:
+                for metadata in ('cost_quantities','cost_selections'):
+                    if metadata in old['data']:data[metadata]=old['data'][metadata]
             parent = records.get(parent_id) if parent_id else None
+            if parent and parent.get('capture_source'):raise ValueError('Select these existing elements directly in Cost; do not duplicate their measurement capture.')
             if parent_id and (not parent or parent_id == gid or parent['node_id'] == node_id):
                 raise ValueError('Select inherited geometry on another level or node.')
             structural_id = str(old['structural_id']) if old else str(parent['structural_id']) if parent else str(uuid.uuid4())
@@ -191,6 +301,10 @@ def register_routes(bp):
             db.session.rollback()
             abort(400, description=str(exc))
         flash('Measurements saved. Linked quantities and totals updated.', 'success')
+        if request.form.get('setup_measurements')=='1':
+            node=next(row for row in nodes if row['id']==node_id);level_id=node_id if node['node_type']=='level' else node.get('parent_id')
+            if not any(row['id']==level_id and row['node_type']=='level' for row in nodes):return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,tab='project_setup'))
+            return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,tab='project_setup',setup_view='measurements',measurement_node_id=level_id))
         if return_component and return_activity:
             return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,tab='activity_cost',cost_workspace='measurement',component_id=return_component,activity_id=return_activity))
         return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,tab='geometry',measurement_node_id=node_id,geometry_id=gid))

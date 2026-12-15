@@ -13,7 +13,8 @@
   };
   const formatNumber = el => {
     const raw = precise(el), n = number(raw);
-    const display = n === null || !Number.isFinite(n) ? '' : n.toLocaleString('en-US', {useGrouping:false,minimumFractionDigits:2,maximumFractionDigits:2});
+    const digits=el.name==='quantity'&&form.elements.unit.value==='m\u00b3'?3:2;
+    const display = n === null || !Number.isFinite(n) ? '' : n.toLocaleString('en-US', {useGrouping:false,minimumFractionDigits:digits,maximumFractionDigits:digits});
     el.value = display;
     rawNumbers.set(el, {raw, display});
     el.dataset.boqRaw = raw; el.dataset.boqDisplay = display;
@@ -151,7 +152,7 @@
     }
     const geometryOptions=JSON.parse(document.getElementById('boq-geometry-options')?.textContent || '[]');
     const metricForUnit=()=>({'m':'linear','m\u00b2':'area','m\u00b3':'volume'})[unit.value];
-    let manualMeasurementChoice=false,autoMeasurement=false,measureSignature='';
+    let manualMeasurementChoice=false,autoMeasurement=false,measureSignature='',elementSource='';
     const quantitiesFor=g=>({...g?.foundation?.quantities,...Object.fromEntries(Object.entries(g?.segment_activities?.quantities || {}).filter(([,q])=>String(q.activity_id)===String(context.id)))});
     const compatible=(key,q)=>q.unit===unit.value || q.unit==='kg' && unit.value==='t';
     function suggestedQuantity(){
@@ -193,19 +194,39 @@
       Object.entries(quantitiesFor(g)).filter(([key,q])=>compatible(key,q)).forEach(([key,q])=>selector.add(new Option(q.label,key)));
       if([...selector.options].some(o=>o.value===oldKey))selector.value=oldKey;
       delete selector.dataset.autoQuantity;
+      if(g?.capture_source)selector.value='';
+      const elements=field('geometry_elements[]');
+      if(elements){
+        const identity=source.value+'|'+(editing?.id||'new');
+        if(identity!==elementSource){const selected=new Set(editing?.geometry_elements||[]);elements.replaceChildren();for(const item of g?.elements||[]){const option=new Option(item.reference+(item.operation==='add'?'':' / '+item.operation),item.id);option.selected=selected.has(item.id);elements.add(option);}elementSource=identity;}
+        if(selector.value)for(const option of elements.options)option.selected=false;
+        elements.closest('label').hidden=Boolean(selector.value)||!g?.elements?.length;
+      }
       selector.closest('label').hidden=!Object.keys(quantitiesFor(g)).length;
       control.hidden=!available.length || (!metricForUnit() && !suggested && !editing?.geometry_id) || /\b(hire|tlb|bobcat)\b/.test(description.value.toLowerCase());
       if(source.value)control.open=true;
+      if(g?.capture_source)selector.value='';
     }
     function selectedMeasurement(){
       const g=geometryOptions.find(g=>String(g.id)===field('geometry_id')?.value);if(!g)return null;
       const key=field('geometry_quantity')?.value,q=key ? quantitiesFor(g)[key] : null;
+      const identifiers=[...(field('geometry_elements[]')?.selectedOptions||[])].map(option=>option.value);
+      if(g.capture_source&&!identifiers.length)return {quantity:null,overlap:null,warnings:['Select the measured elements for this Item.']};
+      if(identifiers.length){
+        const metric=metricForUnit(),chosen=g.elements.filter(item=>identifiers.includes(item.id));let gross=0,deductions=0,overlap=0;
+        for(const item of chosen){const amount=item.quantities[metric];if(amount==null)return {quantity:null,overlap:null,warnings:[item.reference+': missing '+unit.value+' measurements.']};const number=Number(amount);if(item.operation==='deduct')deductions+=number;else if(item.operation==='overlap')overlap+=number;else gross+=number;}
+        const net=field('geometry_basis').value==='net';
+        if(net&&g.data.overlap_reviewed!==true)return {quantity:null,overlap:null,warnings:['Net quantity needs confirmed overlap measurements in Project Setup.']};
+        const quantity=net?gross-deductions-overlap:gross;
+        return {quantity:quantity>=0?quantity:null,overlap:g.data.overlap_reviewed===true?overlap:null,warnings:quantity<0?['Deductions exceed the selected gross quantity.']:g.capture_source?['Gross quantity; overlap relationships are not established.']:[]};
+      }
       const metric=metricForUnit(),factor=q?.unit==='kg' && unit.value==='t' ? .001:1;
       const get=basis=>{const value=q ? (compatible(key,q) ? q[basis]:null):metric ? g[basis][metric]:null;return value==null ? null:Number(value)*factor;};
       return {quantity:get(field('geometry_basis').value),overlap:get('overlap'),warnings:q ? q.warnings:g.warnings};
     }
     function updateCapture() {
       measurementControls();
+      const rateStatus=capture.querySelector('[data-rate-status]');if(rateStatus)rateStatus.textContent=priceSelect.value?'Unified Price List rate':'Provisional rate';
       const linked=Boolean(field('geometry_id')?.value);
       const manual=!linked && (!editing || field('quantity_mode').value==='manual');
       const sum=unit.value.toLowerCase()==='sum' && manual;
@@ -248,8 +269,10 @@
     });
     advanced.addEventListener('change',updateCapture);
     field('geometry_id')?.addEventListener('change',()=>{manualMeasurementChoice=true;autoMeasurement=false;field('geometry_quantity').dataset.autoQuantity=suggestedQuantity();updateCapture();});
-    field('geometry_quantity')?.addEventListener('change',()=>{manualMeasurementChoice=true;autoMeasurement=false;updateCapture();});
+    field('geometry_quantity')?.addEventListener('change',()=>{for(const option of field('geometry_elements[]')?.options||[])option.selected=false;manualMeasurementChoice=true;autoMeasurement=false;updateCapture();});
     field('geometry_basis')?.addEventListener('change',updateCapture);
+    field('geometry_elements[]')?.addEventListener('change',()=>{if(field('geometry_quantity'))field('geometry_quantity').value='';manualMeasurementChoice=true;updateCapture();});
+    capture.querySelector('[data-select-all-elements]')?.addEventListener('click',()=>{for(const option of field('geometry_elements[]').options)option.selected=true;field('geometry_quantity').value='';manualMeasurementChoice=true;updateCapture();});
     capture.querySelector('#boq-use-add-dimensions').addEventListener('click', () => {
       const count = ['m','m\u00b2','m\u00b3'].indexOf(unit.value)+1;
       const values = dimensionInputs.slice(0,count).map(el => number(precise(el)));
@@ -266,7 +289,7 @@
     document.querySelectorAll('[data-edit-item]').forEach(button=>button.addEventListener('click',()=>{
       const item=items.find(item=>String(item.id)===button.dataset.editItem);
       if (!item) return;
-      resetCapture();editing=item;capture.action=capture.dataset.saveUrl;
+      resetCapture();editing=item;elementSource='';capture.action=capture.dataset.saveUrl;
       if (field('geometry_id')) {field('geometry_id').value=item.geometry_id || '';field('geometry_basis').value=item.geometry_basis || 'gross';field('geometry_quantity').dataset.autoQuantity=item.geometry_quantity_key || '';}
       field('editing_item_id').value=String(item.id);itemCode.value=item.item_code || '';
       description.value=item.description || item.activity_name || '';priceSelect.value=item.price_list_source || '';

@@ -625,6 +625,8 @@ def register_routes(bp):
             owned=db.session.execute(text("""SELECT l.name AS level_name,c.name,c.component_category FROM protrade_project_node l JOIN protrade_project_node b ON b.id=l.parent_id AND b.project_id=l.project_id AND b.user_id=l.user_id
                 JOIN protrade_project_node c ON c.parent_id=l.id AND c.project_id=l.project_id AND c.user_id=l.user_id JOIN protrade_project_activity a ON a.component_id=c.id AND a.project_id=c.project_id AND a.user_id=c.user_id
                 WHERE l.id=:lid AND b.id=:bid AND c.id=:cid AND a.id=:aid AND l.project_id=:pid AND l.user_id=:uid AND l.node_type='level' AND b.node_type='block' AND c.node_type='component'"""),dict(lid=lid,bid=bid,cid=cid,aid=aid,pid=project_id,uid=uid)).mappings().first()
+            if request.form.get('setup_measurements')=='1' and not cid and not aid:
+                owned=db.session.execute(text("SELECT l.name AS level_name,NULL AS name,NULL AS component_category FROM protrade_project_node l JOIN protrade_project_node b ON b.id=l.parent_id AND b.project_id=l.project_id AND b.user_id=l.user_id WHERE l.id=:lid AND b.id=:bid AND l.project_id=:pid AND l.user_id=:uid AND l.node_type='level' AND b.node_type='block'"),dict(lid=lid,bid=bid,pid=project_id,uid=uid)).mappings().first()
             if not owned:abort(404)
             from .boq_level_heights import guard_active_level
             guard_active_level(db.session,project_id,uid,lid)
@@ -712,4 +714,5 @@ def register_routes(bp):
             db.session.commit()
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
             db.session.rollback();abort(400,description=str(exc))
+        if request.form.get('setup_measurements')=='1':return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='project_setup',setup_view='measurements',block_id=bid,measurement_node_id=lid))
         return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='activity_cost',component_id=cid,activity_id=aid,cost_workspace='measurement' if request.form.get('parent_menu')=='measurement' else 'superstructure',block_id=bid,measurement_node_id=lid,layout_scope=effective_role))

@@ -19,15 +19,17 @@
     <label data-add-quantity>Quantity<input name="quantity" type="number" min="0" step="any" value="1.00" required></label>
     <label data-add-rate>Rate<input name="rate" type="number" min="0" step="any" required></label>
   </div>
+  <p data-rate-status class="text-sm"></p>
   {% if geometry_ready %}
-  <details class="mt-3" id="boq-capture-measurements" hidden><summary>Measurements</summary>
+  <details class="mt-3" id="boq-capture-measurements" open><summary>Measured Elements</summary>
     <div class="boq-item-inputs">
       <label>Measured layout<select name="geometry_id"><option value="">Manual quantity</option>{% for g in geometry_options %}<option value="{{ g.id }}">{{ g.label }}</option>{% endfor %}</select></label>
       <label>Quantity<select name="geometry_quantity"><option value="">Measured geometry</option></select></label>
       <label>Basis<select name="geometry_basis"><option value="gross">Gross</option><option value="net">Net</option></select></label>
+      <label>Elements<select name="geometry_elements[]" multiple size="5" aria-label="Select individual or grouped elements"></select><button type="button" data-select-all-elements class="rounded border px-2 py-1">Select All</button></label>
     </div><p data-geometry-warning class="text-sm text-amber-900"></p>
     {% set parent_node=state.nodes_by_id.get(selected_component.parent_id) %}
-    <a class="underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',cost_workspace='measurement',component_id=selected_component.id,activity_id=scoped_activity.id,block_id=row_context.block_id,measurement_node_id=row_context.level_id) }}">Capture measurements</a>
+    <a class="underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='project_setup',setup_view='measurements',block_id=row_context.block_id,measurement_node_id=row_context.level_id) }}">Project Setup Measurements</a>
   </details>
   <script id="boq-geometry-options" type="application/json">{{ geometry_options|tojson }}</script>
   {% endif %}
@@ -49,5 +51,5 @@
       <label data-edit-material>Material Group<input name="material_spec" maxlength="160"></label>
     </div>
   </details>
-  <div class="flex items-center justify-between gap-3 mt-3"><div><button type="submit" data-capture-submit class="rounded-lg bg-slate-800 px-4 py-2 text-white">Save</button> <button type="button" data-cancel-edit class="rounded-lg border px-4 py-2">Cancel</button></div><span>Total: <output id="boq-add-total" aria-live="polite">?</output></span></div>
+  <div class="flex items-center justify-between gap-3 mt-3"><div><button type="submit" data-capture-submit class="rounded-lg bg-slate-800 px-4 py-2 text-white">Save</button> <button type="button" data-cancel-edit class="rounded-lg border px-4 py-2">Cancel</button></div><span>Total: <output id="boq-add-total" aria-live="polite">&mdash;</output></span></div>
 </form>

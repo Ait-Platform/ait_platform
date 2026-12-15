@@ -9,14 +9,14 @@
 <section id="boq-item-register">
 <div class="flex items-center justify-between gap-3 mb-3"><h3 class="font-semibold">Cost Register</h3><button type="button" id="boq-add-item" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Add Cost Line</button></div>
 <table id="boq-captured-items" class="w-full text-sm">
-  <thead><tr><th>Description</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Total</th><th>Edit</th><th>Remove</th></tr></thead>
+  <thead><tr><th>Description</th><th>Unit</th><th>Quantity</th><th>Rate</th><th>Total</th></tr></thead>
   <tbody>{% for c in comp_costs %}<tr data-captured-id="{{ c.id }}">
-    <td data-label="Description">{% if c.item_code %}<small class="block">{{ c.item_code }}</small>{% endif %}<span data-item-description>{{ c.description or c.activity_name }}</span>{% if c.geometry_id %}<small class="block">{{ c.geometry_label }} · {{ c.geometry_basis }} · Declared overlap {{ c.geometry_overlap_display }} {{ c.unit }}</small>{% endif %}</td>
-    <td data-label="Unit" data-item-unit>{{ c.unit }}</td><td data-label="Qty" data-item-qty>{{ c.computed_qty_display }}</td>
+    <td data-label="Description">{% if c.item_code %}<small class="block">{{ c.item_code }}</small>{% endif %}<span data-item-description>{{ c.description or c.activity_name }}</span> <button type="button" data-edit-item="{{ c.id }}" class="text-blue-800 underline">Edit</button> <button type="submit" form="del-cost-{{ c.id }}" class="text-rose-700 underline">Remove</button>{% if not c.price_list_source %}<small class="block">Provisional rate</small>{% endif %}{% if c.geometry_id %}<small class="block">{{ c.geometry_label }} · {{ c.geometry_basis }} · Declared overlap {{ c.geometry_overlap_display }} {{ c.unit }}</small>{% endif %}</td>
+    <td data-label="Unit" data-item-unit>{{ c.unit }}</td><td data-label="Quantity" data-item-qty>{{ '%.3f'|format(c.computed_qty) if c.unit=='m\u00b3' and c.computed_qty is not none else c.computed_qty_display }}</td>
     <td data-label="Rate" data-item-rate>{{ c.effective_rate_display }}</td><td data-label="Total" data-item-total>{{ c.amount_display }}</td>
-    <td data-label="Edit"><button type="button" data-edit-item="{{ c.id }}" class="text-blue-800 underline">Edit</button></td><td data-label="Remove"><button type="submit" form="del-cost-{{ c.id }}" class="text-rose-700 underline">Remove</button></td>
-  </tr>{% else %}<tr><td colspan="7">No costing items captured yet.</td></tr>{% endfor %}</tbody>
-  <tfoot><tr><td colspan="4">Item Total</td><td id="boq-captured-total">{{ activity_total_display.get(scoped_activity.id, '0.00') }}</td><td colspan="2"></td></tr></tfoot>
+
+  </tr>{% else %}<tr><td colspan="5">No costing items captured yet.</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><td colspan="4">Item Total</td><td id="boq-captured-total">{{ activity_total_display.get(scoped_activity.id, '0.00') }}</td></tr></tfoot>
 </table>
 </section>
 <script type="application/json" id="boq-specifications">{{ saved_specifications|default([])|tojson }}</script>
@@ -26,5 +26,5 @@
 {% for m in comp_meas %}{"id":{{ m.id }},"quantity":{{ m.quantity_dec|string|tojson }},"linear":{{ m.linear_m|string|tojson }},"area":{{ m.area_m2|string|tojson }},"volume":{{ m.volume_m3|string|tojson }},"width":{{ m.width_dec|string|tojson }},"height":{{ m.height_dec|string|tojson }}}{% if not loop.last %},{% endif %}{% endfor %}
 ]</script>
 <script type="application/json" id="boq-edit-items">{{ edit_items|default([])|tojson }}</script>
-<script src="{{ url_for('static', filename='js/boq_unit_costing.js') }}"></script>
+<script src="{{ url_for('static', filename='js/boq_unit_costing.js',v='select-cost-20261215') }}"></script>
 {% for c in comp_costs %}<form id="del-cost-{{ c.id }}" method="POST" action="{{ url_for('mechanic_bp.project_boq_costing_delete', project_id=state.project.id, item_id=c.id, activity_id=scoped_activity.id) }}" hidden><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"></form>{% endfor %}

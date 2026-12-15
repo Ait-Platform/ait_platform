@@ -1,5 +1,5 @@
 {% extends 'layout.html' %}
-{% block title %}{% if state %}BOQ — {{ selected_shop.business_name if selected_shop else state.project.name }} {{ 'Footprint' if active_tab == 'activity_cost' and costing_workspace == 'superstructure' else 'Measurement' if (active_tab == 'activity_cost' and costing_workspace == 'measurement') or active_tab in ('foundation_measurements','geometry') else 'Direct Costing' if active_tab == 'activity_cost' and costing_workspace == 'direct' else 'Item Costing' if active_tab == 'activity_cost' else 'Project Setup' if active_tab == 'project_setup' else 'Item' if active_tab == 'row_activity' else 'Register' }}{% else %}Bill of Quantities (BOQ){% endif %}{% endblock %}
+{% block title %}{% if state %}BOQ — {{ selected_shop.business_name if selected_shop else state.project.name }} {{ 'Footprint' if active_tab == 'activity_cost' and costing_workspace == 'superstructure' else 'Measurement' if (active_tab == 'activity_cost' and costing_workspace == 'measurement') or active_tab in ('foundation_measurements','geometry') else 'Item Costing' if active_tab == 'activity_cost' and costing_workspace == 'direct' else 'Item Costing' if active_tab == 'activity_cost' else 'Project Setup' if active_tab == 'project_setup' else 'Item' if active_tab == 'row_activity' else 'Register' }}{% else %}Bill of Quantities (BOQ){% endif %}{% endblock %}
 {% block flashes %}{% endblock %}
 
 {% block content %}
@@ -54,7 +54,9 @@
       <!-- =============================================================== -->
       {% if active_tab == 'activity_cost' and costing_workspace == 'superstructure' %}
         {% set boq_back_url = url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',component_id=selected_component.id,activity_id=scoped_activity.id,cost_workspace='measurement',block_id=row_context.block_id,measurement_node_id=row_context.level_id) %}
-      {% elif active_tab == 'activity_cost' and costing_workspace in ('measurement', 'direct') %}
+      {% elif active_tab == 'project_setup' and setup_view %}
+        {% set boq_back_url=url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='project_setup',setup_view='measurements' if setup_view in ('structure','geometry') else none,measurement_node_id=measurement_node_id if setup_view in ('structure','geometry') else none) %}
+      {% elif active_tab == 'activity_cost' and costing_workspace == 'measurement' %}
         {% set boq_back_url = url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',component_id=selected_component.id if selected_component else none,activity_id=scoped_activity.id if scoped_activity else none) %}
       {% elif active_tab == 'geometry' and scoped_activity and selected_component %}
         {% set boq_back_url = url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',cost_workspace='measurement',component_id=selected_component.id,activity_id=scoped_activity.id) %}
@@ -65,7 +67,7 @@
       {% endif %}
       <div class="flex items-start justify-between gap-4 border-b border-slate-200 pb-4" style="display:flex;flex-wrap:nowrap;align-items:flex-start">
         <div style="min-width:0;flex:1">
-          <h1 id="boq-workspace-title" data-prefix="BOQ &mdash; {{ selected_shop.business_name if selected_shop else state.project.name }}" class="text-2xl font-bold text-slate-900">BOQ — {{ selected_shop.business_name if selected_shop else state.project.name }} {{ 'Footprint' if active_tab == 'activity_cost' and costing_workspace == 'superstructure' else 'Measurement' if (active_tab == 'activity_cost' and costing_workspace == 'measurement') or active_tab in ('foundation_measurements','geometry') else 'Direct Costing' if active_tab == 'activity_cost' and costing_workspace == 'direct' else 'Item Costing' if active_tab == 'activity_cost' else 'Project Setup' if active_tab == 'project_setup' else 'Item' if active_tab == 'row_activity' else 'Register' }}</h1>
+          <h1 id="boq-workspace-title" data-prefix="BOQ &mdash; {{ selected_shop.business_name if selected_shop else state.project.name }}" class="text-2xl font-bold text-slate-900">BOQ — {{ selected_shop.business_name if selected_shop else state.project.name }} {{ 'Footprint' if active_tab == 'activity_cost' and costing_workspace == 'superstructure' else 'Measurement' if (active_tab == 'activity_cost' and costing_workspace == 'measurement') or active_tab in ('foundation_measurements','geometry') else 'Item Costing' if active_tab == 'activity_cost' and costing_workspace == 'direct' else 'Item Costing' if active_tab == 'activity_cost' else 'Project Setup' if active_tab == 'project_setup' else 'Item' if active_tab == 'row_activity' else 'Register' }}</h1>
           <p class="mt-0.5 text-sm text-slate-700">
             {% if selected_shop %}
               Active Shop: <strong class="text-slate-900">{{ selected_shop.business_name }}</strong> &middot;
@@ -117,8 +119,11 @@
       {% endif %}
       {% if active_tab == 'project_setup' %}
         <section id="workspace-project-setup" class="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
-          <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold text-slate-900">Project Setup</h2><a href="{{ url_for('mechanic_bp.project_boq_hub', project_id=pid, shop_id=selected_shop_id) }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">Close</a></div>
-          {% include 'program_mechanic/project_boq/_tab_project_info.html' %}
+          <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold text-slate-900">Project Setup</h2><a href="{{ boq_back_url if setup_view else url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='boq_register') }}" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">Close</a></div>
+          {% if setup_view=='measurements' %}{% include 'program_mechanic/project_boq/_foundation_capture.html' %}
+          {% elif setup_view=='structure' %}{% set costing_measurement_url=url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='project_setup',setup_view='measurements',measurement_node_id=measurement_node_id,block_id=row_context.block_id) %}{% include 'program_mechanic/project_boq/_superstructure_capture.html' %}
+          {% elif setup_view=='geometry' %}{% include 'program_mechanic/project_boq/_geometry.html' %}
+          {% else %}{% include 'program_mechanic/project_boq/_tab_project_info.html' %}{% endif %}
         </section>
       {% elif active_tab == 'foundation_measurements' %}
         {% include 'program_mechanic/project_boq/_foundation_capture.html' %}

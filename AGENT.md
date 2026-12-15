@@ -7911,3 +7911,86 @@ scoped to the edited Component's Level, so an unresolved overlap elsewhere does
 not lock unrelated working edits. Component removal also stops with an inline
 association error if retaining its geometry at its established parent would
 collide with an existing structural identity; never merge or replace those rows.
+
+
+## BOQ Select / Calculate / Cost / Accumulate (15 December 2026)
+
+Starting from `d71437b2`, Project Setup opens the existing per-Block/Level
+measurement workspaces for footprint, foundation runs, footings, piles, columns,
+beam relationships, Foundation Depths, Level Heights and shared measured elements.
+Reuse their existing tables, permanent IDs, capture forms, validators and history.
+Do not require an Item or a completed preceding Level/Component to capture shared
+measurements. Structural capture without an Item verifies the owned Block/Level
+and active-level association directly. Preserve the older owned Item route for
+compatibility. One menu / one active workspace still applies; closing measurement
+capture returns to Project Setup. Existing Level and sibling Component generic
+layouts are editable there without moving their saved node associations.
+
+**Project Setup owns the measurements. The calculation engine supplies the quantities. Costing applies the rates.**
+
+**Select ? Calculate ? Cost ? Accumulate.**
+
+**Capture once, retrieve everywhere, confirm only when changing. Save does not mean finalise.**
+
+Cost in the Register opens the existing costing interface directly. Remove the
+DC/MM choice, retain Description | Unit | Quantity | Rate | Total and inline
+Edit/Remove. Keep direct quantity/rate capture, including plant hire. Retrieve
+owned Unified Price List rates; identify unsourced rates as provisional. Working
+volume quantities display three decimals while preserving calculation precision.
+Older measurement costing links lead into Project Setup rather than establishing
+another measurement workspace or engine.
+
+Use the existing geometry engine and geometry-cost links for explicit individual,
+grouped and All element selections. Store selected permanent source element IDs
+in the existing geometry JSON cost_selections map, keyed by owned cost-line ID;
+no migration or new costing store. Re-evaluate selected sections through the same
+geometry engine on read, so source changes update linked calculated quantities
+and the existing Item/Component/Level/Block/Project accumulators. If a selected
+identity disappears or measurements are missing, show an incomplete quantity,
+never substitute another element or silently switch to all elements. Validate
+selections, units, owned scope and Item-specific takeoffs on Save. Reject element
+coverage already charged in another linked cost for the same Item/unit, including
+individual/group overlap. Editing excludes the existing cost line from that check.
+Manual quantities and unclassified legacy duplicate coverage require explicit
+review; do not infer their physical scope.
+
+Foundation capture is exposed as a read-only element view through its existing
+hydrator and the existing rectangular geometry formulas. Runs retrieve saved
+length/width/thickness; footing and column groups retrieve dimensions/counts and
+existing derived below-slab column heights. Where one saved structural source
+association supplies exactly one reference per column and individual footing,
+expose those actual column references for individual/group selection. Otherwise
+retain the known footing group rather than inventing physical references or
+shared-footing associations. Unknown counts are not defaulted to one. Floor-role
+structural layouts expose actual column references with the existing Level Height
+and beam-clearance calculation, and beam connection references with their saved
+lengths/dimensions. Foundation beam alignments supply no beam costing quantities.
+These are derived read views, not additional measurement records. Their editing
+and generic inheritance are rejected by the generic saver; use their dedicated
+Project Setup capture. Preserve cost selection metadata during source edits.
+
+Blockers: actual strip-to-footing intersections, applicable end allowances,
+slab-area/outline associations and wall-to-opening associations are not proven by
+matching names or lengths. Existing generic addition/deduction/overlap capture
+remains available for explicitly established geometry, but do not fabricate these
+links or represent a gross capture as verified net geometry. Foundation/structural
+source views offer gross quantities only; net quantities stay unavailable without
+verified overlap capture. Existing aggregate Foundation-to-Slab postings still
+require explicit reconciliation before individual material charges can coexist;
+never silently discard their other charges or double count them. Detailed
+superstructure formulas and all unrelated HOLDs remain unchanged.
+
+The supplied CD example is a conditional arithmetic reference, not application
+constants or verification of saved site relationships: (28.240 - 4 x 1.200 +
+2 x 0.250) x 0.600 x 0.250 = 3.591 m3; at R1,800/m3 this is R6,463.80.
+One footing is 1.200 x 1.200 x 0.250 = 0.360 m3. This requires each stated
+footing overlap to cover the strip's full width and applicable concrete depth,
+and those end allowances to be established. The current source-driven gross
+calculator cannot establish those intersections from the example alone.
+
+Verification: manual source/diff and whitespace review only. No migrations,
+automated tests, compilation, application startup, production database changes or
+live Saves were run. Live selection, Save, source-change recalculation, financial
+totals and historical-document verification remain outstanding. Original saved
+records/costs, shop isolation, historical report snapshots/PDFs and Output are not
+rewritten by navigation or these derived views.

@@ -8,6 +8,7 @@
   const all=[...records,...inherited],register=document.getElementById('boq-geometry-select');
   const sections=document.getElementById('boq-geometry-sections'),results=document.getElementById('boq-geometry-results');
   const field=name=>form.elements.namedItem(name),kind=form.querySelector('[data-measurement-type]');
+  const defaultNode=field('node_id').value;
   const rawNumbers=new WeakMap();let current=null;
   const display=value=>value==null ? 'Incomplete' : Number(value).toFixed(2);
   const ref=(section,index)=>section.reference || String.fromCharCode(65+index%26)+String.fromCharCode(65+(index+1)%26);
@@ -70,7 +71,7 @@
     if(record.inherits_id || field('inherits_id').value){const source=parentRecord() || record;text('p','Inherited sections: '+source.sections.map(ref).join(', '),results);}
   }
   function load(record){
-    current=record || null;form.reset();sections.replaceChildren();
+    current=record || null;form.reset();field('node_id').value=record?.node_id || defaultNode;sections.replaceChildren();
     field('geometry_id').value=record?.id || '';field('revision').value=record?.revision || '';field('label').value=record?.label || '';
     field('inherits_id').value=record?.inherits_id || '';field('inherits_id').disabled=Boolean(record);
     kind.value=record?.measurement_type || record?.data.measurement_type || form.dataset.defaultType;kind.disabled=false;

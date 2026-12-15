@@ -319,7 +319,24 @@ def register_project_boq_routes(bp) -> None:
                 return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=selected_shop_id,tab='boq_register'))
             parent = state['nodes_by_id'].get(selected_component.get('parent_id'))
             if parent and parent['node_type']=='level':activity_measure_level=parent['id']
+        setup_view=request.args.get('setup_view','') if active_tab=='project_setup' else ''
+        if setup_view and setup_view not in ('measurements','structure','geometry'):abort(404)
+        if active_tab=='foundation_measurements':
+            return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=selected_shop_id,tab='project_setup',setup_view='measurements' if measurement_node_id or _int_arg('block_id') else None,measurement_node_id=measurement_node_id,block_id=_int_arg('block_id')))
+        if setup_view:
+            if measurement_node_id is None and _int_arg('block_id'):
+                block=state['nodes_by_id'].get(_int_arg('block_id'))
+                if not block or block['node_type']!='block':abort(404)
+                if not block['levels']:return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=selected_shop_id,tab='project_setup'))
+                measurement_node_id=block['levels'][0]['id']
+            level=state['nodes_by_id'].get(measurement_node_id)
+            if not level or level['node_type']!='level' or level.get('inactive_structure'):abort(404)
+            selected_component=None;scoped_activity=None
+            row_context=next((row for row in register_rows if row['level_id']==level['id']),None)
+            if not row_context or not row_context.get('block_id'):abort(404)
         costing_workspace = request.args.get('cost_workspace','') if active_tab=='activity_cost' else ''
+        if costing_workspace in ('measurement','superstructure') and row_context and row_context.get('level_id'):
+            return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=selected_shop_id,tab='project_setup',setup_view='structure' if costing_workspace=='superstructure' else 'measurements',measurement_node_id=row_context['level_id'],block_id=row_context['block_id'],structural_view=request.args.get('structural_view'),layout_scope=request.args.get('layout_scope')))
         costing_measure_level = None
         if costing_workspace in ('measurement','superstructure'):
             if not selected_component or not scoped_activity or not row_context or not row_context.get('level_id') or not row_context.get('block_id'):abort(404)
@@ -416,7 +433,7 @@ def register_project_boq_routes(bp) -> None:
                            incomplete_count=sum(bool(c.get("is_incomplete")) for c in costs))
             view_component = dict(selected_component, summary=summary)
             view_state = dict(state, cost_items_by_component={cid: costs})
-        edit_fields = ("geometry_quantity_key","geometry_id","geometry_basis","id","description","activity_name","unit","item_code","quantity_mode","measurement_id","manual_quantity","computed_qty","effective_rate","rate_mode","combined_rate","material_rate","labour_rate","allowance_factor","sides_count","extra_length_m","extra_width_m","extra_height_m","price_list_source","material_spec")
+        edit_fields = ("geometry_elements","geometry_quantity_key","geometry_id","geometry_basis","id","description","activity_name","unit","item_code","quantity_mode","measurement_id","manual_quantity","computed_qty","effective_rate","rate_mode","combined_rate","material_rate","labour_rate","allowance_factor","sides_count","extra_length_m","extra_width_m","extra_height_m","price_list_source","material_spec")
         edit_items = [{key: str(c.get(key)) if isinstance(c.get(key),Decimal) else c.get(key) for key in edit_fields}
                       for c in (view_state.get("cost_items_by_component",{}).get(selected_component["id"],[]) if scoped_activity else [])]
 
@@ -432,12 +449,13 @@ def register_project_boq_routes(bp) -> None:
             state=view_state, scoped_activity=scoped_activity,
             price_catalogue=price_catalogue, activity_total_display=activity_total_display,
             component_catalogue_categories={c['id']: component_catalogue_category(c['name'],c.get('component_category')) for c in state['components']},
-            active_tab=active_tab, costing_workspace=costing_workspace,
+            active_tab=active_tab, costing_workspace=costing_workspace, setup_view=setup_view, measurement_node_id=measurement_node_id,
             **(foundation_capture_context(db.session,state,uid,row_context['block_id'],costing_measure_level) if costing_measure_level and costing_workspace=='measurement' else {}),
             **(superstructure_context(db.session,state,uid,costing_measure_level,selected_component) if costing_measure_level and costing_workspace=='superstructure' else {}),
             activity_register=activity_register,activity_measure_level=activity_measure_level,
             **(footprint_context(db.session,state['project']['id'],uid,state,activity_measure_level,request.args.get('geometry_id'),activity_id=activity_id) if activity_register and activity_measure_level else {}),
-            **(foundation_capture_context(db.session,state,uid,_int_arg('block_id'),measurement_node_id) if active_tab=='foundation_measurements' else {}),
+            **(foundation_capture_context(db.session,state,uid,_int_arg('block_id'),measurement_node_id) if active_tab=='foundation_measurements' or setup_view=='measurements' else {}),
+            **(superstructure_context(db.session,state,uid,measurement_node_id) if setup_view=='structure' else {}),
             **(level_setup_context(db.session,state['project']['id'],uid,state['blocks']) if state and active_tab=='project_setup' else {}),
             active_sub=active_sub,
             selected_component=view_component,

@@ -309,6 +309,13 @@ def register_project_boq_routes(bp) -> None:
             if not block or block['node_type']!='block':abort(404)
             if row_context and row_context.get('level_id') and row_context['block_id']!=block['id']:abort(404)
             if not row_context or not row_context.get('level_id'):row_context=dict(block_id=block['id'],level_id=None,parent_id=0,components=[])
+        # Register scope is navigation only; structure and totals remain Project Setup-owned.
+        if active_tab in ('','boq_register','row_activity') and state and selected_component is None and (not row_context or not row_context.get('level_id')):
+            scope_block=state['nodes_by_id'].get(row_context.get('block_id')) if row_context and row_context.get('block_id') else next(iter(state['blocks']),None)
+            if scope_block and scope_block.get('levels'):
+                scope_level=scope_block['levels'][0]
+                row_context=next(row for row in register_rows if row['level_id']==scope_level['id'])
+                parent_id=scope_level['id']
         row_components = row_context["components"] if row_context else []
         if active_tab in ('','boq_register') and (not row_context or not row_context.get('level_id')):row_components=[]
         if selected_component is None and row_components and active_tab not in ('','boq_register'):

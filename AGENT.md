@@ -8369,3 +8369,39 @@ startup, production data writes or resets were performed. Live preliminary Save,
 replacement/reconciliation, inheritance, price retrieval, PDF/Output and financial
 totals remain unverified. Historical documents remain untouched. All unrelated
 HOLDs remain unchanged.
+
+
+### Substructure and superstructure register structure (15 December 2026)
+
+Establish the register structure first; address constituent calculations separately.
+Retain Project Setup and Output, and show two dependent Block/Level dropdowns using
+the existing Project Setup structure. Reuse the same display for every Block.
+Restore the previous valid scope per project/shop browser session; otherwise open
+the first established Block/Level. Scope navigation is GET-only and must not create
+or update Blocks, Levels, measurements or costing. Keep the Add Item modal and
+existing DC records accessible; Close additional costs returns to the selected scope.
+
+For verified Level 0, display Strip foundations, Column footings, Foundation columns,
+Foundation brickwork and Ground-bearing slab under Substructure. For verified Levels
+1 onwards, display Columns, Beams, External walls, Internal walls and Suspended slab
+under Superstructure. An unresolved construction-level association is reported rather
+than inferred from a descriptive name or silently remapped.
+
+Use Constituent Part and Cost (R), followed by Basic Cost, Additional Cost and Level
+Total. Retrieve existing Basic/Additional/Level totals from the existing register
+summary, the Block total from its existing summary, and the project grand total
+from the existing project summary. Do not add quantity, rate, overlap or apportionment
+calculations. Retain access to the existing Basic Cost breakdown through its total.
+
+Individual constituent costs currently show a dash for pending allocation. Existing
+aggregate material reports and preliminary reconciliation targets do not establish
+verified separate costs for all constituent parts, particularly external/internal
+walls. Do not fabricate allocations or display false zero costs. This presentation
+change leaves existing total amounts, original costing records, provisional inputs,
+additional DC charges, measurement associations, rates and report history untouched.
+Legacy costing associations remain flagged and included in existing project totals.
+
+Source/diff review only. No migrations, automated tests, resets, application startup
+or production data changes were performed. Live dependent selection, layout and
+financial totals remain unverified. Existing calculation and measurement-association
+issues remain outstanding; all unrelated HOLDs remain unchanged.

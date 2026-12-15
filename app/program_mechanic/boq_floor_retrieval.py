@@ -44,7 +44,7 @@ def retrieve(session,pid,uid,lid):
     refresh_linked_lengths(capture)
     # Saved floor measurements remain usable when central height capture is incomplete.
     clearances=column_clearances(session,pid,uid,lid,capture)
-    formwork=[];column_sections=[]
+    formwork=[];column_sections=[];beam_runs={};beam_pending=False
     quantities={};area=parse_decimal(capture.get('slab_area_m2'))
     thickness=parse_decimal((vertical or {}).get('slab_thickness_mm')) or parse_decimal(capture.get('slab_thickness_mm'))
     for kind in ('columns','beams'):
@@ -73,13 +73,46 @@ def retrieve(session,pid,uid,lid):
                 for pair in pairs:
                     distance=capture.get('structural_distances',{}).get(edge(pair['a'],pair['b']),{})
                     section=dict(shape='rectangle',count='1',length_mm=distance.get('length_mm') or group.get('length_mm'),width_mm=group.get('width_mm'),height_mm=group.get('depth_mm'))
-                    quantity=section_quantities(section,{})['volume'];values.append(quantity);details.append(dict(description=pair['a']+'-'+pair['b'],quantity=str(quantity) if quantity is not None else 'Missing length/dimensions',unit='m3',estimated=False))
-                if not pairs:values.append(None)
+                    quantity=section_quantities(section,{})['volume'];values.append(quantity)
+                    total_depth=parse_decimal(group.get('depth_mm'));width=parse_decimal(group.get('width_mm'));length=parse_decimal(section['length_mm'])
+                    below=max(total_depth-thickness,Decimal(0)) if total_depth is not None and thickness is not None else None
+                    key=edge(pair['a'],pair['b']);signature=(length,width,total_depth)
+                    if key in beam_runs:
+                        if beam_runs[key]['signature']!=signature:beam_pending=True;issues.append('Conflicting duplicate beam connection '+key+' requires review.')
+                        else:issues.append('Duplicate beam connection '+key+' is counted once.')
+                        continue
+                    concrete=length*width*below/Decimal('1000000000') if all(v is not None for v in (length,width,below)) else None
+                    faces=length*(width+2*below)/Decimal('1000000') if all(v is not None for v in (length,width,below)) else None
+                    beam_runs[key]=dict(signature=signature,length_mm=length,width_mm=width,height_mm=below,concrete=concrete,formwork=faces)
+                    if thickness is None:issues.append('Slab thickness is missing; beam depth below slab cannot be established for '+key+'.')
+                    if below==0:issues.append(key+': no downstand concrete; beam soffit/slab formwork overlap needs review.')
+                    missing=[name for name,value in (('length',length),('width',width),('overall depth',total_depth),('slab thickness',thickness)) if value is None]
+                    note='Missing '+', '.join(missing) if missing else 'Length '+str(length)+' mm / width '+str(width)+' mm / overall depth '+str(total_depth)+' mm / below slab '+str(below)+' mm'
+                    details.append(dict(description='Beam '+key+' / '+note,quantity=str(concrete) if concrete is not None else 'Pending',unit='m3',estimated=bool(missing)))
+                if not pairs:values.append(None);beam_pending=True;issues.append('A beam group has no established column connections.')
         quantities[kind]=sum(values,Decimal(0)) if values and all(v is not None for v in values) else None
+    # Unmeasured explicit alignment connections retain their known lengths, never assumed dimensions.
+    alignment=capture.get('footprint_alignment') or source.get('footprint_alignment') or {}
+    connections=list(alignment.get('connections',[]))+list(alignment.get('additional_connections',[]))
+    for pair in connections:
+        if not pair.get('a') or not pair.get('b'):continue
+        key=edge(pair['a'],pair['b'])
+        if key in beam_runs:continue
+        length=parse_decimal(capture.get('structural_distances',{}).get(key,{}).get('length_mm') or pair.get('length_mm'))
+        beam_runs[key]=dict(signature=None,length_mm=length,width_mm=None,height_mm=None,concrete=None,formwork=None)
+        issues.append('Alignment '+key+' has no saved beam section dimensions.')
+        details.append(dict(description='Alignment '+key+' / length '+(str(length)+' mm' if length is not None else 'required')+'; beam width/depth required',quantity='Pending',unit='m3',estimated=True))
+    beam_volume=sum((r['concrete'] for r in beam_runs.values()),Decimal(0)) if beam_runs and not beam_pending and all(r['concrete'] is not None for r in beam_runs.values()) else None
+    beam_faces=sum((r['formwork'] for r in beam_runs.values()),Decimal(0)) if beam_runs and not beam_pending and all(r['formwork'] is not None for r in beam_runs.values()) else None
+    beam_measurements={}
+    if beam_runs and not beam_pending and all(r['length_mm'] is not None for r in beam_runs.values()):
+        shapes={(r['width_mm'],r['height_mm']) for r in beam_runs.values()}
+        if len(shapes)==1:
+            width,depth=next(iter(shapes));beam_measurements=dict(count='1',length_mm=str(sum((r['length_mm'] for r in beam_runs.values()),Decimal(0))),width_mm=str(width) if width is not None else '',height_mm=str(depth) if depth is not None else '')
     measurements={}
     if column_sections and all(all(s.get(k) not in ('',None) for k in ('length_mm','width_mm','height_mm','count')) for s in column_sections):
         shapes={(Decimal(s['length_mm']),Decimal(s['width_mm']),Decimal(s['height_mm'])) for s in column_sections}
         if len(shapes)==1:
             length,width,height=next(iter(shapes));measurements=dict(count=str(sum((Decimal(s['count']) for s in column_sections),Decimal(0))),length_mm=str(length),width_mm=str(width),height_mm=str(height))
     faces=sum(formwork,Decimal(0)) if formwork and all(v is not None for v in formwork) else None
-    return dict(column_formwork=faces,column_measurements=measurements,quantities=quantities,area=area,thickness=thickness,details=details,issues=issues,capture=capture)
+    return dict(beam_concrete=beam_volume,beam_formwork=beam_faces,beam_measurements=beam_measurements,column_formwork=faces,column_measurements=measurements,quantities=quantities,area=area,thickness=thickness,details=details,issues=issues,capture=capture)

@@ -8557,3 +8557,49 @@ engineer-quantity priority, cumulative totals and Output remain unverified.
 No migrations, automated tests, application startup, production writes or resets
 were performed. Existing measurement associations/deductions and unrelated HOLDs
 remain outstanding.
+
+
+### Automatic beam downstand costing (15 December 2026)
+
+Beam constituent costing reuses the column Edit/Save/Close workflow and existing
+common rates: concrete R1,800/m3, steel R22/kg and formwork R450/m2 as provisional
+fallbacks, with saved applicable prices/individual overrides retaining precedence.
+Retrieve owned beam groups and exact column-pair lengths, including perimeter
+alignments and additional connections. Do not assume intermediate spacing, section
+dimensions or unmeasured junction allowances. Display available lengths/dimensions
+in the measured breakdown and flag only unavailable values/associations.
+
+Saved beam depth is overall depth from slab top. Calculate depth below slab as
+max(overall depth minus applicable slab thickness, 0). Concrete is Length x Width x
+Depth below slab. Steel is effective net beam concrete x editable provisional
+200 kg/m3. Formwork is Length x (Width + 2 x Depth below slab), including soffit
+and sides. Convert mm correctly and aggregate actual runs without forcing common
+cross-sections. Uniform sections can reuse aggregate known length as an Edit
+placeholder; different sections retain their individual source measurements.
+
+Temporary beam height/depth fields explicitly mean depth below slab, so never
+subtract slab thickness again from those inputs. Changing temporary beam dimensions
+recalculates dependent steel/formwork; quantity-only changes do not imply different
+contact dimensions. Engineer-specified steel quantities and explicit quantity/rate
+overrides retain precedence. Allow explicit junction-volume and formwork-area
+deductions and reject deductions exceeding their measured quantity.
+
+Count repeated/reversed identical column pairs once. Conflicting duplicate beam
+sections remain flagged for review rather than selecting arbitrary dimensions.
+An alignment without a measured beam section retains its known length and pending
+width/depth; it does not acquire invented costs. Flush beams have zero downstand
+concrete, with soffit/slab formwork overlap flagged for an explicit deduction.
+Existing temporary beam depths without a stored slab basis are flagged for review;
+new beam entries record their below-slab basis.
+
+Save replaces only the selected Block/Level beam constituent entry, using existing
+revision checks, historical snapshots and reconciliation rollups. Preserve completed
+column entries, additional DC costs and captured measurements. Existing column
+clearance calculations continue to use overall beam depth; this change does not
+rewrite column measurements or previously saved column costs.
+
+Source/diff review only. No migrations, automated tests, application startup,
+production data writes or resets were performed. Live perimeter/additional-run
+retrieval, slab exclusion, Edit/Save/replacement, deductions, cumulative totals and
+Output remain unverified. Junction overlaps, missing section dimensions and other
+unresolved associations remain flagged; all unrelated HOLDs remain unchanged.

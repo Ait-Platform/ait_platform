@@ -114,7 +114,7 @@ def calculate(session,state,uid,block,level,constituent=None):
         from .boq_floor_retrieval import retrieve
         floor_data=retrieve(session,pid,uid,lid);issues.extend(floor_data['issues']);details.extend(floor_data['details'])
         for key,name,kind in (('column','Column concrete','columns'),('beam','Beam concrete','beams')):
-            add(key,name,'m3',floor_data['quantities'][kind],PROVISIONAL_CONCRETE_RATE,'Retrieved structural measurements / gross volume',True)
+            add(key,name,'m3',floor_data['beam_concrete'] if kind=='beams' else floor_data['quantities'][kind],PROVISIONAL_CONCRETE_RATE,'Beam depth below slab / junction deductions pending' if kind=='beams' else 'Retrieved structural measurements / gross volume',True)
         from .boq_foundation_quantities import explicit_area
         local=[r for r in geometry if r['node_id']==lid]
         area=explicit_area({},local)
@@ -161,6 +161,13 @@ def calculate(session,state,uid,block,level,constituent=None):
             formwork=next(r for r in rows if r['key']=='formwork')
             formwork.update(quantity_raw=str(floor_data['column_formwork']) if floor_data['column_formwork'] is not None else None,formwork_from='column',formwork_formula=True,measurements=floor_data['column_measurements'],basis='Column count x 2 x (width + depth) x height; deductions pending',provisional=True)
             issues.append('Column steel allowance is provisional; an engineer-specified quantity takes precedence. Formwork uses column dimensions, not concrete volume alone.')
+        if constituent=='beams':
+            concrete=next(r for r in rows if r['key']=='beam');concrete.update(measurements=floor_data['beam_measurements'],beam_below_slab=True)
+            steel=next(r for r in rows if r['key']=='steel');volume=parse_decimal(concrete['quantity_raw'])
+            steel.update(quantity_raw=str(volume*200) if volume is not None else None,depends_on='beam',steel_allowance='200',allowance_label='beam',basis='Provisional beam reinforcement allowance: 200 kg/m3',provisional=True)
+            formwork=next(r for r in rows if r['key']=='formwork')
+            formwork.update(quantity_raw=str(floor_data['beam_formwork']) if floor_data['beam_formwork'] is not None else None,formwork_from='beam',formwork_formula=True,beam_formwork=True,beam_below_slab=True,measurements=floor_data['beam_measurements'],basis='Length x (width + 2 x depth below slab); contact/junction deductions pending',provisional=True)
+            issues.append('Saved overall beam depth has slab thickness deducted once. Temporary beam height inputs mean depth below slab; no further slab deduction is applied to those inputs.')
         issues.append('Beam/slab, column/slab and wall/opening overlaps require verified deductions; enter only applicable net deductions. Column allowances and perimeter formwork are provisional; other reinforcement schedules and contact faces remain unspecified.')
     if constituent and number!=0:
         keys={'columns':('column','steel','formwork'),'beams':('beam','steel','formwork'),'external_walls':('wall',),'internal_walls':('wall',),'suspended_slab':('slab','steel','formwork')}[constituent]
@@ -223,6 +230,7 @@ def register_routes(bp):
             return render_template('program_mechanic/project_boq/constituent_summary.html',state=state,block=block,level=level,parts=part_names,saved=prior_basic,back_url=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='boq_register',block_id=bid,parent_id=lid))
         settings=prior_basic.get('constituents',{}).get(part,{}) if part else prior_basic
         overrides=settings.get('overrides',{})
+        if part=='beams' and settings and settings.get('beam_depth_basis')!='below_slab' and settings.get('overrides',{}).get('beam',{}).get('height_mm') not in ('',None):issues.append('The saved temporary beam depth has no verified slab basis. Review it in Edit as depth below slab before saving.')
         if part and not settings:
             # Retain applicable old rate overrides; never apportion whole-level quantities.
             overrides={key:dict(rate=value['rate']) for key,value in prior_basic.get('overrides',{}).items() if value.get('rate') not in ('',None) and key in {r['key'] for r in rows}}
@@ -270,12 +278,15 @@ def register_routes(bp):
                 if dependency and 'quantity' not in override:
                     volume=evaluated_quantities.get(dependency);allowance=parse_decimal(override.get('steel_allowance',row.get('steel_allowance')))
                     quantity=volume*allowance if volume is not None and allowance is not None else None
-                    row['basis']='Provisional column reinforcement allowance: '+str(allowance)+' kg/m3'
+                    row['basis']='Provisional '+row.get('allowance_label','column')+' reinforcement allowance: '+str(allowance)+' kg/m3'
                 if row.get('formwork_from') and not dims and 'quantity' not in override:dims=evaluated_dimensions.get(row['formwork_from'],{})
                 if dims and 'quantity' not in override and not dependency:
                     metric='linear' if row.get('formwork_formula') else 'volume' if row['unit']=='m3' else 'area' if row['unit']=='m2' else 'linear' if row['unit']=='m' else ''
                     quantity=Decimal(0) if parse_decimal(dims.get('count'))==0 else section_quantities(dict(shape='rectangle',**dims),{}).get(metric)
-                    if row.get('formwork_formula'):
+                    if row.get('beam_formwork'):
+                        length=parse_decimal(dims.get('length_mm'));width=parse_decimal(dims.get('width_mm'));depth=parse_decimal(dims.get('height_mm'));count=parse_decimal(dims.get('count',1))
+                        quantity=length*(width+2*depth)*count/Decimal('1000000') if all(v is not None for v in (length,width,depth,count)) else None
+                    elif row.get('formwork_formula'):
                         height=parse_decimal(dims.get('height_mm'));quantity=quantity*height/1000 if quantity is not None and height is not None else None
                 if row.get('specified_source'):quantity=parse_decimal(row['source_quantity']);row['basis']='Specified source bar schedule'
                 if dependency and 'quantity' in override:row['basis']='Revised reinforcement quantity (overrides allowance)'
@@ -308,6 +319,7 @@ def register_routes(bp):
             data=deepcopy(old['data']) if old else {};prior=data.get('basic_cost')
             if prior:data.setdefault('basic_cost_history',[]).append(prior)
             entry=dict(component_id=cid,block_id=bid,amount_exact=str(total),rows=rows,overrides=clean,saved_at=datetime.now(timezone.utc).isoformat(),issues=issues,source_revisions=source_versions)
+            if part=='beams':entry['beam_depth_basis']='below_slab'
             if part:
                 allocations=deepcopy(prior_basic.get('constituents',{}));allocations[part]=entry
                 known=sum((c.get('amount_exact') or Decimal(0) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id'])),Decimal(0))

@@ -271,6 +271,7 @@ def register_project_boq_routes(bp) -> None:
                                            shop_id=selected_shop_id, session=db.session)
 
         register_rows = _boq_register_rows(state) if state else []
+        register_scope_tree=[dict(id=block['id'],name=block['name'],levels=[dict(id=level['id'],name=level['name'],components=[component['id'] for component in state['components'] if component.get('parent_id')==level['id']]) for level in block['levels']]) for block in state['blocks']] if state else []
         measurement_node_id = _int_arg("measurement_node_id")
         if request.args.get("measurement_node_id") and (measurement_node_id is None or not state or measurement_node_id not in state["nodes_by_id"]):
             abort(404)
@@ -299,8 +300,14 @@ def register_project_boq_routes(bp) -> None:
             abort(404)
         if selected_component and row_context and selected_component not in row_context["components"]:
             abort(404)
+        if active_tab in ('','boq_register') and request.args.get('block_id'):
+            block=state['nodes_by_id'].get(_int_arg('block_id'))
+            if not block or block['node_type']!='block':abort(404)
+            if row_context and row_context.get('level_id') and row_context['block_id']!=block['id']:abort(404)
+            if not row_context or not row_context.get('level_id'):row_context=dict(block_id=block['id'],level_id=None,parent_id=0,components=[])
         row_components = row_context["components"] if row_context else []
-        if selected_component is None and row_components:
+        if active_tab in ('','boq_register') and (not row_context or not row_context.get('level_id')):row_components=[]
+        if selected_component is None and row_components and active_tab not in ('','boq_register'):
             selected_component = row_components[0]
 
         activity_id = _int_arg("activity_id")
@@ -442,7 +449,7 @@ def register_project_boq_routes(bp) -> None:
             schema_ready=True,
             projects=project_register_rows,
             shop_projects=shop_projects,
-            register_rows=register_rows, row_context=row_context, previous_level_items=previous_level_items,
+            register_rows=register_rows, register_scope_tree=register_scope_tree, row_context=row_context, previous_level_items=previous_level_items,
             row_components=row_components, row_parent_id=parent_id,
             historical_boq_quotes=historical_boq_quotes,
             include_archived=include_archived,
@@ -707,7 +714,7 @@ def register_project_boq_routes(bp) -> None:
         )
         db.session.commit()
         flash(f"{node_type.title()} '{name}' added.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register"))
+        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register",component_id=nid))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/nodes/<int:node_id>/update", methods=["POST"], endpoint="project_boq_node_update")
     @login_required
@@ -991,7 +998,7 @@ def register_project_boq_routes(bp) -> None:
             if saved_id:
                 _activity_scope(project_id,component_id,int(saved_id))
                 if code=='__saved__':
-                    return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register'))
+                    return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register',component_id=component_id))
         choices = [item for group in groups if group["category"] == category for item in group["items"] if item.get("source_key") == code or item["code"] == code]
         if len(choices) != 1:
             abort(400, description="Select an Item from this shop's Unified Price List. Add custom definitions through Price List.")
@@ -1023,10 +1030,10 @@ def register_project_boq_routes(bp) -> None:
             guard_direct_changes(db.session,project_id,uid,component_id)
             db.session.commit()
             flash('Item updated. Existing measurements and costing retained.','success')
-            return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register'))
+            return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register',component_id=component_id))
         if any(r[0] == code for r in existing):
             flash("This Item code is already registered for the component.", "info")
-            return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=shop_id,tab="boq_register"))
+            return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=shop_id,tab="boq_register",component_id=component_id))
         order = int(db.session.execute(text("SELECT COALESCE(MAX(sort_order),0) FROM protrade_project_activity WHERE project_id=:pid AND component_id=:cid"),dict(pid=project_id,cid=component_id)).scalar() or 0) + 10
         aid = int(db.session.execute(text("""
             INSERT INTO protrade_project_activity (project_id,component_id,user_id,activity_code,activity_name,category,unit,is_custom,sort_order)
@@ -1043,7 +1050,7 @@ def register_project_boq_routes(bp) -> None:
         guard_direct_changes(db.session,project_id,uid,component_id)
         db.session.commit()
         flash("Item added to BOQ Register.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=shop_id,tab="boq_register"))
+        return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=shop_id,tab="boq_register",component_id=component_id))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/activities/<int:activity_id>/delete", methods=["POST"], endpoint="project_boq_activity_delete")
     @login_required

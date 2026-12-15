@@ -60,6 +60,8 @@
         {% set boq_back_url = url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',component_id=selected_component.id if selected_component else none,activity_id=scoped_activity.id if scoped_activity else none) %}
       {% elif active_tab == 'geometry' and scoped_activity and selected_component %}
         {% set boq_back_url = url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',cost_workspace='measurement',component_id=selected_component.id,activity_id=scoped_activity.id) %}
+      {% elif active_tab in ('activity_cost','row_activity') and selected_component %}
+        {% set boq_back_url=url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='boq_register',component_id=selected_component.id) %}
       {% elif active_tab not in ('', 'boq_register') %}
         {% set boq_back_url = url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='boq_register') %}
       {% else %}

@@ -96,7 +96,7 @@ def structural_views(session,pid,uid):
 def load_geometry(session, pid, uid):
     if not schema_ready(session):
         return {}
-    rows = session.execute(text("SELECT * FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT (data ? 'foundation_capture') AND NOT (data ? 'superstructure_capture') AND NOT (data ? 'level_heights') ORDER BY lower(label),id"), dict(pid=pid, uid=uid)).mappings().all()
+    rows = session.execute(text("SELECT * FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT (data ? 'foundation_capture') AND NOT (data ? 'superstructure_capture') AND NOT (data ? 'level_heights') AND NOT (data ? 'working_boq_backup') ORDER BY lower(label),id"), dict(pid=pid, uid=uid)).mappings().all()
     result=evaluate_geometry([dict(r, structural_id=str(r['structural_id'])) for r in rows])
     result.update(foundation_views(session,pid,uid))
     result.update(structural_views(session,pid,uid))

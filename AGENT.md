@@ -7994,3 +7994,63 @@ live Saves were run. Live selection, Save, source-change recalculation, financia
 totals and historical-document verification remain outstanding. Original saved
 records/costs, shop isolation, historical report snapshots/PDFs and Output are not
 rewritten by navigation or these derived views.
+
+
+## Almond working reset and scoped BOQ Register (15 December 2026)
+
+Starting from `e7d43a19`, the user explicitly authorises a working-cost reset only
+for Almond, project_id=1 / shop_id=8. This does not authorise migrations or any
+other programme/project/shop changes. Verify the deployed service's assigned
+connection against the production identity protocol above; never use the local
+SQLite-configured environment, substitute credentials or change roles to pass.
+
+**Reset costing, not building data. Project Setup ? Select Block, Level and Component ? Select Item ? DC.**
+
+Replace the long Register with dependent Block | Level | Component dropdowns and
+only the selected Component's Item | DC | Total | Remove register, with + Item
+and Close. No automatic first Component selection. Add Component remains an
+option within its dropdown and uses the existing owned capture. Register links,
+Item Save/Cancel/Remove, costing Back/Close and explicit URLs retain the selected
+Component and therefore its established Level/Block. Session storage supplements
+explicit context but does not define ownership. Output continues to use the full
+consolidated project state, independently of the visible register selection.
+Retain Project Setup | Output as the main menu and the single five-column costing
+interface. Item edits/removal remain working operations, not finalisation.
+
+`scripts/boq_reset.py --plan` is a read-only production identity/ancestry and
+association preflight. `--apply` is the separately explicit data operation already
+authorised in this task; it repeats preflight under owned shop/project locks in a
+single serializable transaction. Before clearing, it writes a durable private
+backup in existing geometry JSON under working_boq_backup, verifies its read-back
+SHA-256, and stores exact PostgreSQL JSON row text for affected/project records,
+measurements, geometry, catalogue rates and immutable issue snapshots. No new
+table, migration, app startup or secondary calculation engine is used. Backup
+geometry is excluded from measured-element loading and generic editing. Keep its
+ID/checksum in the execution record; do not publish its private financial payload.
+
+Reset removes only owned project 1 cost links, cost lines and selected Items.
+Archive current aggregate foundation report_posting pointers into their existing
+superseded history while retaining immutable report_history and source records.
+Remove only deleted cost IDs from geometry cost metadata. Keep every Block, Level,
+Component node, legacy measurement and geometry identity/parent/source: Component
+nodes can be shared measurement anchors and must not be cascaded away merely to
+clear register selections. The new register leaves these available but unselected;
+without Items/cost lines/current aggregate charges the working total is zero.
+Record legacy Components without an established Level as unresolved anchors,
+retain them, and never invent a replacement measurement association.
+
+Before commit, verify exact preservation of nodes, legacy measurements, historical
+issues, original geometry identities/measurements/relationships/report_history,
+all catalogue rows and other projects/shops. Geometry data may differ only by the
+explicitly planned removal of cost metadata and archival of current charge
+pointers; compare it with the exact precomputed expected JSON. Roll back on any
+scope, ownership, association, source-change, identity or preservation failure.
+Verify zero cost/Item rows and no current aggregate charges before commit and
+repeat read-only verification after commit. Do not repeatedly run an uncertain
+reset or delete measurement records to force success.
+
+Preparation source/diff review only; no automated tests or migrations. Live UI
+inspection confirmed deployed e7d43a19 and Almond's then-current R140,831.15. The
+local DATABASE_URL identifies a SQLite file and was not used for database work.
+Production reset/backup completion must be recorded only after verified execution.
+All unrelated HOLDs remain unchanged.

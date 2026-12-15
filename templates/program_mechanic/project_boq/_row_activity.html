@@ -1,5 +1,5 @@
 {% set saved_activity = scoped_activity %}
-{% set register_url = url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='boq_register') %}
+{% set register_url = url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='boq_register',component_id=selected_component.id) %}
 <dialog id="boq-activity-modal" aria-labelledby="boq-activity-modal-title" class="w-[94%] max-w-lg rounded-xl border border-slate-300 p-5 shadow-xl backdrop:bg-slate-900/50">
   <form method="POST" action="{{ url_for('mechanic_bp.project_boq_activities_add',project_id=state.project.id,component_id=selected_component.id) }}" class="space-y-4">
     <h2 id="boq-activity-modal-title" class="font-bold text-lg">{{ selected_component.name }} Item</h2>

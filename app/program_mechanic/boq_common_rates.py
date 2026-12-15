@@ -7,7 +7,7 @@ MATERIALS={
  'steel':dict(name='Reinforcement steel',unit='kg',category='foundation',fallback='22'),
  'brickwork':dict(name='Brickwork',unit='m3',category='masonry',fallback='2500'),
  'mesh':dict(name='BRC mesh',unit='m2',category='foundation',fallback='65'),
- 'formwork':dict(name='Formwork',unit='m2',category='foundation',fallback=None),
+ 'formwork':dict(name='Formwork',unit='m2',category='foundation',fallback='450'),
 }
 
 

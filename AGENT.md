@@ -8513,3 +8513,47 @@ Source/diff review only. No migrations, automated tests, application startup,
 production writes or resets were performed. Live source retrieval, common-price
 confirmation, atomic recalculation, individual override retention, totals and Output
 remain unverified. Existing historical documents and all unrelated HOLDs remain.
+
+
+### Provisional column steel and formwork (15 December 2026)
+
+Column reinforcement defaults to an editable provisional allowance of 200 kg per
+m3 of column concrete. Use the effective revised/net column concrete quantity so
+steel recalculates with concrete edits. Engineer-specified steel input takes priority
+over allowances and generic revised quantities. Retain existing specified bar schedules
+and explicit source allowances; do not replace mixed specified/estimated schedules
+with an assumed aggregate allowance. Foundation column reports use the 200 default
+only where no column allowance or specified bars exist; other foundation steel
+scope defaults remain unchanged.
+
+Calculate column formwork from each retrieved column/group using Number x
+2 x (Width + Depth) x Height, with proper mm-to-m conversions and the applicable
+column clear height. Preserve differing group dimensions and heights. Retrieve
+known uniform dimensions as editable placeholders; a temporary dimension change
+uses the other retrieved dimensions rather than requiring recapture. Concrete
+dimension overrides also update dependent column formwork. A concrete quantity-only
+override does not imply a new perimeter/height; retain measured formwork or use its
+own quantity/dimension override. Deduct only explicitly entered applicable formwork
+area and reject deductions greater than gross area.
+
+Add R450/m2 as the established provisional common formwork fallback, reusable
+project-wide through the existing common-rate resolver/editor. Concrete R1,800/m3
+and steel R22/kg remain their established fallbacks; applicable saved common prices
+and individual rate overrides retain precedence. No Price List records are inserted
+merely by opening a workspace.
+
+Results remain read-only until Edit. Expose provisional steel allowance, revised
+quantity, engineer-specified steel, temporary dimensions, deductions and rate fields
+there. Server and immediate previews follow the same precedence/dependencies.
+Save uses the existing constituent replacement, reconciliation and historical
+snapshot flow, preserving register layout and additional DC costs. Do not change
+shared source dimensions or height records when saving estimate overrides.
+
+The user's Ground Floor example (1.3068 m3 concrete; 261.36 kg steel; 23.76 m2
+formwork; R18,794.16 total at the stated rates) is a reference calculation, never a
+hardcoded quantity or saved charge. Source/formula review is consistent with the
+requested arithmetic. Live source retrieval, Edit/Save, replacement, deductions,
+engineer-quantity priority, cumulative totals and Output remain unverified.
+No migrations, automated tests, application startup, production writes or resets
+were performed. Existing measurement associations/deductions and unrelated HOLDs
+remain outstanding.

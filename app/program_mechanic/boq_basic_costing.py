@@ -80,6 +80,33 @@ def calculate(session,state,uid,block,level,constituent=None):
         if not rows:
             names=[PARTS[0][constituent]] if constituent else FOUNDATION_TEMPLATE
             for i,name in enumerate(names):add('missing:'+str(i),name,'kg' if name=='Reinforcement steel' else 'm2' if name=='BRC mesh' else 'm3')
+        if constituent=='foundation_columns':
+            from .boq_foundation_quantities import factor,footing_quantities
+            faces=[];sections=[];modes=[];allowances=set()
+            for record in saved['foundation_records']:
+                capture=record['data']['foundation_capture'];scale=factor(capture.get('unit'));spec=capture.get('reinforcement',{}).get('columns',{})
+                if capture.get('columns'):modes.append(spec.get('mode'));allowances.add(str(spec['kg_per_m3']) if spec.get('kg_per_m3') not in (None,'') else '200')
+                for group in capture.get('columns',[]):
+                    height=footing_quantities(group,capture)['column_height']
+                    def mm(value):
+                        number=parse_decimal(value);return str(number*1000/scale) if number is not None and scale else ''
+                    section=dict(shape='rectangle',count=group.get('count'),length_mm=mm(group.get('column_length')),width_mm=mm(group.get('column_width')),height_mm=mm(height))
+                    perimeter=section_quantities(section,{})['linear'];h=parse_decimal(section['height_mm']);count=parse_decimal(section['count'])
+                    faces.append(Decimal(0) if count==0 else perimeter*h/1000 if count is not None and perimeter is not None and h is not None else None);sections.append(section)
+            measurements={}
+            if sections and all(all(s.get(k) not in (None,'') for k in ('count','length_mm','width_mm','height_mm')) for s in sections):
+                shapes={(Decimal(s['length_mm']),Decimal(s['width_mm']),Decimal(s['height_mm'])) for s in sections}
+                if len(shapes)==1:
+                    length,width,height=next(iter(shapes));measurements=dict(count=str(sum((Decimal(s['count']) for s in sections),Decimal(0))),length_mm=str(length),width_mm=str(width),height_mm=str(height))
+            concrete=next((r for r in rows if 'concrete' in r['description'].lower() or r['description']=='Foundation columns'),None);steel=next((r for r in rows if 'reinforcement' in r['description'].lower()),None)
+            if steel is None:add('column_steel','Reinforcement steel','kg',rate=PROVISIONAL_STEEL_RATE,provisional=True);steel=rows[-1]
+            if concrete:concrete['measurements']=measurements
+            if concrete and steel and 'bars' not in modes and len(allowances)<=1:steel.update(depends_on=concrete['key'],steel_allowance=next(iter(allowances),'200'),basis='Provisional column reinforcement allowance',provisional=True)
+            elif steel:
+                if modes and all(mode=='bars' for mode in modes):steel.update(specified_source=True,basis='Specified source bar schedule')
+                issues.append('Specified/mixed column bar schedules are retained. Enter an engineer-specified quantity to override the combined steel total.')
+            add('column_formwork','Formwork','m2',sum(faces,Decimal(0)) if faces and all(v is not None for v in faces) else None,basis='Column count x 2 x (width + depth) x height',provisional=True)
+            rows[-1].update(formwork_formula=True,formwork_from=concrete['key'] if concrete else '',measurements=measurements)
         issues.append('Gross foundation quantities: footing deductions and end allowances remain unresolved. Existing engine reinforcement/mesh allowances are provisional.')
     else:
         if number is None:issues.append('Legacy construction-level association is unresolved; this is a temporary upper-level template, not a Level identity change.')
@@ -127,7 +154,14 @@ def calculate(session,state,uid,block,level,constituent=None):
                 wall_values.append(volume)
         wall=sum(wall_values,Decimal(0)) if wall_values and all(v is not None for v in wall_values) else None
         add('wall','Brickwork','m3',wall,PROVISIONAL_BRICKWORK_RATE,'Established provisional brickwork rate',True);add('steel','Reinforcement steel','kg',rate=PROVISIONAL_STEEL_RATE,basis='Established provisional steel rate',provisional=True);add('formwork','Formwork','m2')
-        issues.append('Beam/slab, column/slab and wall/opening overlaps require verified deductions; enter only applicable net deductions. No reinforcement specification or formwork contact faces are assumed.')
+        if constituent in (None,'columns'):
+            concrete=next(r for r in rows if r['key']=='column');concrete['measurements']=floor_data['column_measurements']
+            steel=next(r for r in rows if r['key']=='steel');volume=parse_decimal(concrete['quantity_raw'])
+            steel.update(quantity_raw=str(volume*200) if volume is not None else None,depends_on='column',steel_allowance='200',basis='Provisional column reinforcement allowance: 200 kg/m3',provisional=True)
+            formwork=next(r for r in rows if r['key']=='formwork')
+            formwork.update(quantity_raw=str(floor_data['column_formwork']) if floor_data['column_formwork'] is not None else None,formwork_from='column',formwork_formula=True,measurements=floor_data['column_measurements'],basis='Column count x 2 x (width + depth) x height; deductions pending',provisional=True)
+            issues.append('Column steel allowance is provisional; an engineer-specified quantity takes precedence. Formwork uses column dimensions, not concrete volume alone.')
+        issues.append('Beam/slab, column/slab and wall/opening overlaps require verified deductions; enter only applicable net deductions. Column allowances and perimeter formwork are provisional; other reinforcement schedules and contact faces remain unspecified.')
     if constituent and number!=0:
         keys={'columns':('column','steel','formwork'),'beams':('beam','steel','formwork'),'external_walls':('wall',),'internal_walls':('wall',),'suspended_slab':('slab','steel','formwork')}[constituent]
         rows=[r for r in rows if r['key'] in keys]
@@ -217,12 +251,12 @@ def register_routes(bp):
                     if parent.get('rate_raw') not in ('',None) and not row['rate_raw']:row['rate_raw']=parent['rate_raw']
                     row['basis']='Inherited preliminary net quantity from '+ordered[position-1]['name'];row['provisional']=True
         from .boq_measurement_engine import section_quantities
-        clean={};total=Decimal(0)
+        clean={};total=Decimal(0);evaluated_quantities={};evaluated_dimensions={}
         try:
             for row in rows:
                 entry=overrides.get(row['key'],{});override={}
                 if not isinstance(entry,dict):raise ValueError('Invalid temporary inputs.')
-                for field in ('quantity','rate','deduction','count','length_mm','width_mm','height_mm'):
+                for field in ('quantity','rate','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity'):
                     raw=entry.get(field,'')
                     if raw in ('',None):continue
                     value=parse_decimal(raw)
@@ -231,14 +265,30 @@ def register_routes(bp):
                 row.update(source_quantity=row['quantity_raw'],source_rate=row['rate_raw'])
                 quantity=parse_decimal(override.get('quantity',row['quantity_raw']));rate=parse_decimal(override.get('rate',row['rate_raw']))
                 dims={k:override[k] for k in ('count','length_mm','width_mm','height_mm') if k in override}
-                if dims and 'quantity' not in override:
-                    quantity=Decimal(0) if dims.get('count')=='0' else section_quantities(dict(shape='rectangle',**dims),{}).get('volume' if row['unit']=='m3' else 'area' if row['unit']=='m2' else 'linear' if row['unit']=='m' else '')
+                if dims:dims=dict(row.get('measurements',{}),**dims)
+                dependency=row.get('depends_on')
+                if dependency and 'quantity' not in override:
+                    volume=evaluated_quantities.get(dependency);allowance=parse_decimal(override.get('steel_allowance',row.get('steel_allowance')))
+                    quantity=volume*allowance if volume is not None and allowance is not None else None
+                    row['basis']='Provisional column reinforcement allowance: '+str(allowance)+' kg/m3'
+                if row.get('formwork_from') and not dims and 'quantity' not in override:dims=evaluated_dimensions.get(row['formwork_from'],{})
+                if dims and 'quantity' not in override and not dependency:
+                    metric='linear' if row.get('formwork_formula') else 'volume' if row['unit']=='m3' else 'area' if row['unit']=='m2' else 'linear' if row['unit']=='m' else ''
+                    quantity=Decimal(0) if parse_decimal(dims.get('count'))==0 else section_quantities(dict(shape='rectangle',**dims),{}).get(metric)
+                    if row.get('formwork_formula'):
+                        height=parse_decimal(dims.get('height_mm'));quantity=quantity*height/1000 if quantity is not None and height is not None else None
+                if row.get('specified_source'):quantity=parse_decimal(row['source_quantity']);row['basis']='Specified source bar schedule'
+                if dependency and 'quantity' in override:row['basis']='Revised reinforcement quantity (overrides allowance)'
+                if 'specified_quantity' in override:
+                    quantity=parse_decimal(override['specified_quantity']);row['basis']='Engineer-specified reinforcement quantity'
+                evaluated_dimensions[row['key']]=dims
                 deduction=parse_decimal(override.get('deduction')) or Decimal(0)
                 if quantity is not None and deduction>quantity:raise ValueError('A deduction cannot exceed its gross quantity.')
                 net=quantity-deduction if quantity is not None else None;amount=net*rate if net is not None and rate is not None else Decimal(0)
                 if abs(amount)>Decimal('1e18'):raise ValueError('Calculated amount exceeds the estimate limit.')
                 row.update(quantity_raw=str(net) if net is not None else None,rate_raw=str(rate) if rate is not None else '',amount=str(amount),overrides=override,provisional=row['provisional'] or bool(override) or net is None or rate is None)
                 if net is None or rate is None:issues.append(row['description']+': incomplete; excluded from preliminary subtotal.')
+                evaluated_quantities[row['key']]=net
                 total+=amount;clean[row['key']]=override
         except (ValueError,TypeError) as exc:
             if request.method=='POST':db.session.rollback();return jsonify(error=str(exc)),400

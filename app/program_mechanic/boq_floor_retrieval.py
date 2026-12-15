@@ -44,6 +44,7 @@ def retrieve(session,pid,uid,lid):
     refresh_linked_lengths(capture)
     # Saved floor measurements remain usable when central height capture is incomplete.
     clearances=column_clearances(session,pid,uid,lid,capture)
+    formwork=[];column_sections=[]
     quantities={};area=parse_decimal(capture.get('slab_area_m2'))
     thickness=parse_decimal((vertical or {}).get('slab_thickness_mm')) or parse_decimal(capture.get('slab_thickness_mm'))
     for kind in ('columns','beams'):
@@ -51,8 +52,8 @@ def retrieve(session,pid,uid,lid):
         for group in capture.get(kind,[]):
             if kind=='columns':
                 refs=group.get('positions',[]);count=parse_decimal(group.get('quantity'))
-                if refs and count is not None and len(refs)!=count:issues.append('Column count/reference mismatch: '+str(group.get('reference','')));values.append(None);continue
-                if not refs and count==0:values.append(Decimal(0));continue
+                if refs and count is not None and len(refs)!=count:issues.append('Column count/reference mismatch: '+str(group.get('reference','')));values.append(None);formwork.append(None);continue
+                if not refs and count==0:values.append(Decimal(0));formwork.append(Decimal(0));continue
                 members=refs or [None]
                 for ref in members:
                     height=clearances.get(group['id'],{}).get(ref) if ref else None
@@ -63,6 +64,9 @@ def retrieve(session,pid,uid,lid):
                             height=str(floor-thickness) if floor is not None and thickness is not None and floor>=thickness else ''
                     section=dict(shape='rectangle',count='1' if ref else str(count) if count is not None else '',length_mm=group.get('length_mm'),width_mm=group.get('width_mm'),height_mm=height)
                     quantity=section_quantities(section,{})['volume'] if ref or count is not None and count>0 else None
+                    perimeter=section_quantities(section,{})['linear'];height_m=parse_decimal(height)
+                    face_area=perimeter*height_m/1000 if quantity is not None and perimeter is not None and height_m is not None else None
+                    formwork.append(face_area);column_sections.append(section)
                     values.append(quantity);details.append(dict(description=str(ref or group.get('reference','Column group')),quantity=str(quantity) if quantity is not None else 'Missing dimensions/height',unit='m3',estimated=False))
             else:
                 pairs=group.get('pairs') or ([dict(a=group['a'],b=group['b'])] if group.get('a') and group.get('b') else [])
@@ -72,4 +76,10 @@ def retrieve(session,pid,uid,lid):
                     quantity=section_quantities(section,{})['volume'];values.append(quantity);details.append(dict(description=pair['a']+'-'+pair['b'],quantity=str(quantity) if quantity is not None else 'Missing length/dimensions',unit='m3',estimated=False))
                 if not pairs:values.append(None)
         quantities[kind]=sum(values,Decimal(0)) if values and all(v is not None for v in values) else None
-    return dict(quantities=quantities,area=area,thickness=thickness,details=details,issues=issues,capture=capture)
+    measurements={}
+    if column_sections and all(all(s.get(k) not in ('',None) for k in ('length_mm','width_mm','height_mm','count')) for s in column_sections):
+        shapes={(Decimal(s['length_mm']),Decimal(s['width_mm']),Decimal(s['height_mm'])) for s in column_sections}
+        if len(shapes)==1:
+            length,width,height=next(iter(shapes));measurements=dict(count=str(sum((Decimal(s['count']) for s in column_sections),Decimal(0))),length_mm=str(length),width_mm=str(width),height_mm=str(height))
+    faces=sum(formwork,Decimal(0)) if formwork and all(v is not None for v in formwork) else None
+    return dict(column_formwork=faces,column_measurements=measurements,quantities=quantities,area=area,thickness=thickness,details=details,issues=issues,capture=capture)

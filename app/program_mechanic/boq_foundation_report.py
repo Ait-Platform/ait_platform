@@ -114,7 +114,7 @@ def build_report(records,sources,options,include_slab=True,constituent=None):
             spec=capture.get('reinforcement',{}).get(key,{})
             if key=='slab' and not spec.get('mode') and spec.get('kg_per_m3') in (None,''):continue  # Default slab reinforcement is BRC mesh only.
             allowance=value(spec.get('kg_per_m3'))
-            if key!='slab' and spec.get('mode')!='bars' and spec.get('kg_per_m3') in (None,''):allowance=Decimal(120 if key=='strip' else 80)
+            if key!='slab' and spec.get('mode')!='bars' and spec.get('kg_per_m3') in (None,''):allowance=Decimal(120 if key=='strip' else 200 if key=='columns' else 80)
             if spec.get('mode')=='bars':
                 weights=[]
                 for bar in spec.get('groups',[]):

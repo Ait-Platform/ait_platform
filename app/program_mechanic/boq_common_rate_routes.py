@@ -53,6 +53,10 @@ def register_routes(bp):
                 if source and option is None:raise ValueError('Select an owned applicable Price List item.')
                 if option and Decimal(str(option['effective_rate']))==rate:
                     mapping[key]=source;continue
+                if option:
+                    # Preserve source identity/trade/Unit even for prices absent from catalogue presentation.
+                    db.session.execute(text('UPDATE protrade_boq_items SET combined_rate=:rate,material_rate=NULL,labour_rate=NULL WHERE id=:iid AND user_id=:uid AND shop_id=:sid'),dict(rate=rate,iid=int(source.split(':',1)[1]),uid=uid,sid=shop.id))
+                    mapping[key]=source;continue
                 category=next((g['category'] for g in groups if any(i['source_key']==source for i in g['items'])),None) if source else MATERIALS[key]['category']
                 if not category:raise ValueError('This legacy rate needs a catalogue association before editing.')
                 name=option['description'] if option else MATERIALS[key]['name']

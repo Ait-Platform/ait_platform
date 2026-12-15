@@ -8603,3 +8603,44 @@ production data writes or resets were performed. Live perimeter/additional-run
 retrieval, slab exclusion, Edit/Save/replacement, deductions, cumulative totals and
 Output remain unverified. Junction overlaps, missing section dimensions and other
 unresolved associations remain flagged; all unrelated HOLDs remain unchanged.
+
+
+### Common rate retrieval correction (15 December 2026)
+
+Fix retrieval rather than creating another pricing system or repeatedly capturing
+rates. Source review found two causes: the Edit input value contained only a saved
+individual override, leaving the retrieved common rate as a placeholder; and common
+lookup reused catalogue-filtered options with restrictive aliases, excluding some
+owned UPL rows and annotated material/Unit descriptions.
+
+Read common prices directly from the authoritative protrade_boq_items rows, joined
+to the authenticated shop and project owner. Catalogue/trade presentation must not
+hide a saved rate. Preserve source IDs as the first lookup authority when a project
+association already exists; validate ownership, Unit and finite non-negative rate.
+Resolve combined or material-plus-labour totals from that same UPL record. Normalise
+Unit whitespace, Unicode superscripts and equivalent notation, plus material names.
+Recognise steel/rebar and mesh names correctly, without misclassifying steel mesh
+as kg steel. Reuse a sole/equivalent applicable saved rate despite description
+annotations. Multiple differing applicable prices still require a source selection;
+never silently choose one or overwrite a valid individual override. Established
+provisional defaults remain clearly marked only where no applicable UPL price is
+resolved. No automatic source-row insertion occurs on opening a workspace.
+
+Populate the Edit rate input with its effective rate on opening. An unchanged common
+value must not become an individual override merely because the form is saved.
+Retain explicit existing overrides; differing entered rates are overrides. Use common
+rate clears that override and retrieves the current source rate. Draft restoration
+and empty-field blur also restore the source value without requiring recapture.
+
+Retain the existing confirmed common-rate/project-wide recalculation transaction.
+When changing a selected existing UPL source, update its rate in place with scoped
+ownership checks, retaining its ID, code, description, trade, Unit and associations;
+a catalogue classification is not required merely to edit that saved source's rate.
+Preserve earlier rate/history snapshots, constituent overrides, saved costs until
+explicit Save/recalculation, additional DC charges and historical documents. Missing
+price capture still uses the existing UPL saver. No new pricing table or price store.
+
+Verification is source/diff review only. No migrations, automated tests, application
+startup, database changes or resets were performed. Production data-specific source
+ambiguities, live opening/Edit/Save, common-rate recalculation, totals and Output
+remain unverified. All other HOLDs remain unchanged.

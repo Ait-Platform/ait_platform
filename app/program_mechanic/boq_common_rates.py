@@ -1,6 +1,7 @@
 """Common material identities resolving owned Unified Price List entries."""
 from decimal import Decimal
 from sqlalchemy import text
+import re,unicodedata
 
 MATERIALS={
  'concrete':dict(name='Concrete',unit='m3',category='foundation',fallback='1800'),
@@ -12,16 +13,16 @@ MATERIALS={
 
 
 def material(description):
-    name=' '.join(str(description or '').casefold().split())
-    if 'concrete' in name or name in ('strip foundations','column footings','foundation columns','ground-bearing slab','suspended slab'):return 'concrete'
-    if 'reinforcement' in name or name=='steel':return 'steel'
+    name=' '.join(re.sub(r'[^a-z0-9]+',' ',unicodedata.normalize('NFKC',str(description or '')).casefold()).split())
+    if 'concrete' in name or name in ('strip foundations','column footings','foundation columns','ground bearing slab','suspended slab'):return 'concrete'
+    if 'brc' in name or re.search(r'\bmesh\b',name):return 'mesh'
+    if 'reinforcement' in name or re.search(r'\b(steel|rebar)\b',name):return 'steel'
     if 'brickwork' in name:return 'brickwork'
-    if 'brc' in name or name=='mesh':return 'mesh'
     if 'formwork' in name or 'shuttering' in name:return 'formwork'
     return None
 
 
-def unit(raw):return str(raw or '').replace('\u00b3','3').replace('\u00b2','2').casefold()
+def unit(raw):return re.sub(r'\s+','',unicodedata.normalize('NFKC',str(raw or '').replace(chr(194),'')).casefold()).replace('^','')
 
 
 def records(session,pid,uid):
@@ -29,13 +30,23 @@ def records(session,pid,uid):
 
 
 def resolve(session,pid,uid,sid):
-    from .project_boq import load_shop_price_list_options
-    options=load_shop_price_list_options(uid,sid,session=session);saved=records(session,pid,uid)
+    # The UPL table is authoritative; catalogue/trade presentation must not hide a saved price.
+    raw=session.execute(text('''SELECT i.* FROM protrade_boq_items i
+        JOIN mech_shops s ON s.id=i.shop_id AND s.user_id=i.user_id
+        JOIN protrade_project_boq p ON p.shop_id=s.id AND p.user_id=s.user_id
+        WHERE p.id=:pid AND p.user_id=:uid AND s.id=:sid ORDER BY i.id'''),dict(pid=pid,uid=uid,sid=sid)).mappings()
+    options=[]
+    for row in raw:
+        combined=row['combined_rate'];mr=row['material_rate'];lr=row['labour_rate']
+        rate=Decimal(str(combined)) if combined is not None else (Decimal(str(mr or 0))+Decimal(str(lr or 0))) if mr is not None or lr is not None else None
+        if rate is None or not rate.is_finite() or rate<0:continue
+        options.append(dict(source_key='boq:'+str(row['id']),code=row['code'],description=row['description'],unit=row['unit'],trade=row['trade'],parent_activity_code=row.get('activity_code'),effective_rate=str(rate),rate_mode='combined' if combined is not None else 'split',combined_rate=str(combined) if combined is not None else None,material_rate=str(mr) if mr is not None else None,labour_rate=str(lr) if lr is not None else None))
+    saved=records(session,pid,uid)
     if len(saved)>1:raise ValueError('Multiple common-rate associations require review.')
     mapping=saved[0]['data']['basic_rates'].get('sources',{}) if saved else {};result={}
     for key,spec in MATERIALS.items():
-        choices=[dict(p) for p in options if material(p.get('description'))==key and unit(p.get('unit'))==spec['unit'] and p.get('effective_rate') is not None and str(p.get('source_key','')).startswith('boq:')]
-        exact=[p for p in choices if p['description'].strip().casefold()==spec['name'].casefold()]
+        choices=[dict(p) for p in options if (material(p.get('description'))==key or p['source_key']==mapping.get(key)) and unit(p.get('unit'))==spec['unit'] and p.get('effective_rate') is not None and str(p.get('source_key','')).startswith('boq:')]
+        exact=[p for p in choices if str(p.get('description') or '').strip().casefold()==spec['name'].casefold()]
         selected=next((p for p in choices if p['source_key']==mapping.get(key)),None)
         aliases={
             'concrete':('concrete','foundation concrete','concrete strip foundations','column concrete','beam concrete','suspended slab concrete','ground slab concrete'),
@@ -44,7 +55,8 @@ def resolve(session,pid,uid,sid):
             'mesh':('brc mesh','mesh'),
             'formwork':('formwork','shuttering'),
         }
-        candidates=exact or [p for p in choices if p['description'].strip().casefold() in aliases[key]]
+        candidates=exact or [p for p in choices if str(p.get('description') or '').strip().casefold() in aliases[key]]
+        if not candidates and len({Decimal(str(p['effective_rate'])) for p in choices})==1:candidates=choices
         if selected is None and len({Decimal(str(p['effective_rate'])) for p in candidates})==1 and candidates:selected=candidates[0]
         result[key]=dict(spec,key=key,choices=choices,source=selected['source_key'] if selected else '',rate=str(selected['effective_rate']) if selected else spec['fallback'],provisional=selected is None,ambiguous=selected is None and bool(choices))
     return result

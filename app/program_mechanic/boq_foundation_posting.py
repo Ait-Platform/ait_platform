@@ -72,7 +72,9 @@ def guard_direct_changes(session,pid,uid,component_id=None):
         if level is None:return
     try:
         for row in postings(session,pid,uid):
-            if component_id is None or row['node_id']==level:assert_no_overlap(session,pid,uid,row['node_id'])
+            if component_id is None or row['node_id']==level:
+                basic=session.execute(text("SELECT id FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:lid AND data ? 'basic_cost'"),dict(pid=pid,uid=uid,lid=row['node_id'])).scalar()
+                if not basic:assert_no_overlap(session,pid,uid,row['node_id'])
     except ValueError as exc:
         session.rollback();abort(400,description=str(exc))
 
@@ -80,6 +82,8 @@ def guard_direct_changes(session,pid,uid,component_id=None):
 def guard_node_change(session,pid,uid,node_id,removing=False):
     session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=pid,uid=uid))
     if not removing:return
+    for basic in session.execute(text("SELECT data FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND data ? 'basic_cost'"),dict(pid=pid,uid=uid)).mappings():
+        if basic['data']['basic_cost'].get('component_id')==node_id:abort(409,description='This Component owns the saved Basic Cost. Preserve its association while editing the estimate.')
     # Remove the working charge only when its owning Component is explicitly removed.
     # The level's measurements and immutable report_history remain available.
     for row in postings(session,pid,uid):

@@ -6,6 +6,8 @@ from .boq_foundation_quantities import value, display, factor, product, footing_
 
 
 PROVISIONAL_CONCRETE_RATE = Decimal(1800)
+PROVISIONAL_BRICKWORK_RATE = Decimal(2500)
+PROVISIONAL_STEEL_RATE = Decimal(22)
 
 def normalized_unit(unit):
     return str(unit or '').replace('\u00b3','3').replace('\u00b2','2').lower().strip()
@@ -135,7 +137,7 @@ def build_report(records,sources,options,include_slab=True):
         rate_status='Contractor override' if choice.get('override') not in (None,'') and rate is not None else 'Unified Price List'
         provisional=False
         if rate is None or rate<0:
-            provisional_rates={('Concrete','m3'):PROVISIONAL_CONCRETE_RATE,('Foundation brickwork','m3'):Decimal(2500),('Reinforcement steel','kg'):Decimal(22)}
+            provisional_rates={('Concrete','m3'):PROVISIONAL_CONCRETE_RATE,('Foundation brickwork','m3'):PROVISIONAL_BRICKWORK_RATE,('Reinforcement steel','kg'):PROVISIONAL_STEEL_RATE}
             mesh_numbers=re.findall(r'\d+',str(primary.get('report_inputs',{}).get('mesh_reference') or 'Ref. 193'))
             if mesh_numbers==['193']:provisional_rates[('BRC mesh','m2')]=Decimal(65)
             rate=provisional_rates.get((material,unit));provisional=rate is not None

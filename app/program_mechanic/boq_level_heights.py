@@ -34,7 +34,7 @@ def registry(raw,bid):
 
 def convention(n,basements=0):
     names={1:'Ground Floor',2:'First Floor',3:'Second Floor',4:'Third Floor',5:'Fourth Floor',6:'Fifth Floor',7:'Sixth Floor',8:'Seventh Floor',9:'Eighth Floor',10:'Ninth Floor'}
-    if n==0:name='Foundation & Plinth';kind='foundation';index=0
+    if n==0:name='Plinth Level (Level 0)';kind='foundation';index=0
     elif n<=basements:name='Basement '+str(basements-n+1);kind='basement';index=basements-n+1
     else:index=n-basements;name=names.get(index,'Floor '+str(index-1));kind='storey'
     return dict(level_number=n,default_name=name,level_kind=kind,storey_index=index if kind=='storey' else 0,
@@ -160,6 +160,7 @@ def context(session,pid,uid,bid,basements_override=None,storeys_override=None):
         row.update(level_name=prior.get('level_name') if capture.get('convention_version')==2 and prior.get('level_name') else row['default_name'],measurement_source_node_id=source,
             floor_height_mm='' if n==0 else prior.get('floor_height_mm') or height['value'],slab_thickness_mm=slab['value'] if n==0 and slab['value'] else prior.get('slab_thickness_mm') or slab['value'],
             recovered_height=height,recovered_slab=slab)
+        if n==0 and row['level_name'] in ('Foundation & Plinth','Level 0 - Foundation & Plinth'):row['level_name']='Plinth Level (Level 0)'
         row.pop('layout_snapshot',None);row.pop('history',None)
         row['recovery_conflict']=(height['conflict'] if n else False) or slab['conflict']
         a=value(row.get('floor_height_mm'));b=value(row.get('slab_thickness_mm'))
@@ -305,7 +306,7 @@ def structure_names(session,pid,uid):
         capture=row['data'][KEY]
         if capture.get('number_of_storeys') is None:continue
         for key,entry in capture.get('levels',{}).items():
-            names[int(key)]=dict(name=entry.get('level_name') or convention(entry['level_number'],capture.get('number_of_basements',0))['default_name'],
+            names[int(key)]=dict(name=('Plinth Level (Level 0)' if entry['level_number']==0 and entry.get('level_name') in ('Foundation & Plinth','Level 0 - Foundation & Plinth') else entry.get('level_name')) or convention(entry['level_number'],capture.get('number_of_basements',0))['default_name'],
                 construction_level=entry['level_number'],inactive_structure=entry.get('inactive_structure',False) or entry['level_number']>capture['number_of_storeys'],block_id=row['node_id'])
     return names
 

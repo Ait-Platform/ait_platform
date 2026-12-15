@@ -957,6 +957,9 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
     from .boq_foundation_posting import state_lines
     foundation_report_lines=state_lines(sess,project_id,user_id,nodes_by_id,evaluate_cost_item)
     for report_lines in foundation_report_lines.values():all_cost_items.extend(report_lines)
+    from .boq_basic_costing import state_lines as basic_state_lines
+    basic_lines=basic_state_lines(sess,project_id,user_id,nodes_by_id,all_cost_items,evaluate_cost_item)
+    for lines in basic_lines.values():all_cost_items.extend(lines)
     from .boq_output_support import covered_placeholder,load_support
     covered_placeholder_ids={c['id'] for c in all_cost_items if covered_placeholder(c,nodes_by_id,foundation_report_lines)}
     # Keep placeholders in the direct editor, but do not require a second costing basis.
@@ -1047,7 +1050,7 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
         cid = int(comp["id"])
         c_meas = measurements_by_component.get(cid, [])
         c_acts = activities_by_component.get(cid, [])
-        c_costs = [c for c in cost_items_by_component.get(cid, []) if c["id"] not in covered_placeholder_ids] + foundation_report_lines.get(cid, [])
+        c_costs = [c for c in cost_items_by_component.get(cid, []) if c["id"] not in covered_placeholder_ids] + foundation_report_lines.get(cid, []) + basic_lines.get(cid, [])
 
         tot_lin = sum((m["linear_m"] for m in c_meas if m["linear_m"] is not None), ZERO)
         tot_area = sum((m["area_m2"] for m in c_meas if m["area_m2"] is not None), ZERO)

@@ -8303,3 +8303,69 @@ Source/diff review only. No automated tests, migrations, resets, database writes
 application startup were performed. Live Basic Cost Save/replacement, price retrieval,
 Output and the existing working total remain unverified. Existing records, measurements,
 historical reports, shop isolation and all unrelated HOLDs remain unchanged.
+
+
+### Automatic preliminary Basic Cost per Level (15 December 2026)
+
+**Capture measurements once in Project Setup, retrieve automatically, calculate immediately and refine later.**
+
+This instruction supersedes the earlier incomplete-estimate Save block. Retain
+the five-column BOQ Register and existing Add Item/DC workflows. Present the
+standard Foundation & Plinth name as Plinth Level (Level 0) in the convention,
+Level Heights projection and shared structure. Preserve every ID, association,
+stored historical label and custom descriptive name; no bulk rename or migration.
+
+Basic Cost opens immediately for an owned, active Block/Level. Level 0 reuses the
+existing Foundation to Slab report quantities/rates and its visibly estimated
+reinforcement/mesh allowances. Upper Levels retrieve existing column/beam geometry,
+explicit slab area and Level Heights thickness, plus applicable saved brickwork
+geometry. Reuse the geometry section calculator for user-entered temporary
+rectangular dimensions. Do not infer steel schedules or formwork contact faces.
+Retrieve unambiguous applicable shop rates; reuse established foundation concrete,
+brickwork and steel provisional rates through shared constants. Other missing
+rates remain pending and may be entered temporarily.
+
+Allow temporary quantity, dimensions, deduction and rate overrides. Blank overrides
+retrieve source values; missing rows are explicitly pending and excluded from the
+preliminary calculated subtotal, rather than blocking Save. Input validation still
+rejects invalid values and deductions greater than gross quantities. Temporary
+inputs are saved as estimate overrides and never overwrite Project Setup or the
+Unified Price List. Recalculate reloads source data while retaining unsaved overrides
+in the scoped browser session. Missing upper-level quantities can inherit the
+preceding level's saved preliminary net quantity/rate, with local source measurements
+and individual overrides taking precedence. Identify inherited values as provisional.
+
+Store each current estimate and its retained prior snapshots in the existing owned
+geometry JSON store under basic_cost/basic_cost_history, excluded from measurement
+geometry evaluation. This is costing metadata, not another measurement engine.
+Save serialises on the existing project lock and checks source/estimate revisions
+and the calculated source/rate fingerprint. Keep a stable component owner and
+protect its association. No costing is saved by merely opening or recalculating.
+
+Reconciliation preserves original structural cost records and old Foundation to
+Slab postings. Classify identified structural charges into Basic Cost and retain
+additional plant, excavation/labour, windows, doors, services and finishes separately.
+Represent the new saved Basic Cost as a transparent reconciliation adjustment:
+saved structural target minus existing structural charges. Include this adjustment
+through the established cost evaluator and rollups/Output, so recalculation replaces
+the target instead of adding another full structural charge. Additional DC values
+are neither credited nor removed. When estimate rows remain incomplete, retain
+known structural charges as the minimum target rather than losing their value.
+The adjustment may be a credit when a complete recalculation is lower. Preserve
+source-linked costs, price records and report history; no automatic deletions or
+register resets. Existing foundation aggregate overlap checks remain for workflows
+without a preliminary Basic Cost reconciliation.
+
+Unresolved: foundation footing deductions/end allowances, beam/slab and column/slab
+intersections, wall openings, reinforcement specifications and formwork contact
+faces require verified relationships or explicit temporary inputs. Deduct only
+verified applicable quantities; identify gross/preliminary results. An unresolved
+legacy construction-level association is reported and uses an explicitly temporary
+upper-level estimate template without renaming its saved Level. Conflicting slab
+areas remain pending. Automated material/specification assumptions are not added.
+
+Verification was source/diff review only. No automated tests, migrations, application
+startup, production data writes or resets were performed. Live preliminary Save,
+replacement/reconciliation, inheritance, price retrieval, PDF/Output and financial
+totals remain unverified. Historical documents remain untouched. All unrelated
+HOLDs remain unchanged.

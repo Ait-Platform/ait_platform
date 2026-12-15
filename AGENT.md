@@ -8644,3 +8644,42 @@ Verification is source/diff review only. No migrations, automated tests, applica
 startup, database changes or resets were performed. Production data-specific source
 ambiguities, live opening/Edit/Save, common-rate recalculation, totals and Output
 remain unverified. All other HOLDs remain unchanged.
+
+
+### Almond measurement retrieval investigation ? access blocker (15 December 2026)
+
+The user requires actual saved Almond / Block A / Ground Floor measurements before
+another retrieval fix. Do not describe a source-code hypothesis as a verified live
+root cause or apply speculative association changes. Preserve all measurements,
+existing costs, rates, register layout and historical documents.
+
+Read-only environment checks found the desktop process DATABASE_URL points to
+SQLite and repository dotenv points to localhost/ait_local_db. Neither is the
+verified deployed production service connection. No alternate database, role or
+credentials were substituted. No Render API credential or CLI was available in
+the inspected configured environment. Both computer-use entry points failed to
+initialise with "Node runtime not found; install Node or set NODE_REPL_NODE_PATH";
+the CUA entry point first reported an inactivity kernel reset, then the same Node
+runtime failure on retry. Production browser/service-shell access was not established.
+The actual retrieval failure therefore remains UNVERIFIED.
+
+Prepared scripts/boq_measurement_trace.py for the authenticated deployed service
+shell: python scripts/boq_measurement_trace.py. It accepts only the service-assigned
+DATABASE_URL matching the production identity protocol and verifies actual driver
+hostname, login/effective role, database, schema and port. Establish a repeatable-read
+READ ONLY transaction before inspecting records. Verify Almond project 1 / shop 8
+and owner, then output owned Block/Level/Component IDs, catalogue Item associations,
+source geometry IDs/revisions, foundation/layout/footprint/heights, explicit inherited
+snapshots, legacy dimensions and costing measurement links. Include saved preliminary
+measurement overrides to distinguish true retrieval from prior temporary values.
+Exclude reset backup payloads, rates, monetary values and historical reports. End
+with rollback; there is no write, reset, migration or role-changing path. Emit the
+deployed commit to establish the inspected version. This script was not executed
+against production and no trace result or diagnosis is claimed.
+
+Next required evidence is the trace JSON from the assigned Render service shell.
+Compare Ground Floor's actual associations and source paths against Columns,
+Beams and External Walls. Only then fix proven links/retrieval and explicitly name
+truly missing dimensions. No runtime retrieval or calculation logic was changed
+for this blocked investigation. No migrations, automated tests, application startup,
+production writes or resets were performed. All other HOLDs remain unchanged.

@@ -8091,3 +8091,49 @@ operand. Correct only that expression, evaluate all planned geometry transforms
 in read-only preflight, and expose SQLSTATE/message diagnostics without dumping
 private record parameters. No register redesign, migrations or automated tests.
 Reset completion remains pending until the subsequent guarded commit is verified.
+
+
+### Almond reset completed and database-verified ? 15 December 2026
+
+The user explicitly renewed execution authority starting from `05c24dcb`. After
+the documented initial rollback, deployed correction `47d346ca` was confirmed in
+the authenticated Render shell. Its read-only preflight successfully evaluated
+all planned geometry transforms and reproduced the original pre-reset fingerprint.
+The guarded `python scripts/boq_reset.py --apply` then COMMITTED and its subsequent
+read-only verification passed. Do not repeat the reset for this completed request.
+
+Durable private backup: `protrade_boq_geometry.id=6`, backup ID
+`e92cfb45-40ee-4053-b080-a5c4d429fe9b`, verified SHA-256
+`67f3b0501205aee03c6bba68b0c65c24286925a8080091258f68dbb1bba848d9`.
+The backup payload and exact PostgreSQL row text were read back and checked before
+cost clearing. The earlier backup ID emitted during the failed transaction was
+rolled back and is NOT the completed backup.
+
+Committed results for Almond only (project 1 / shop 8): working total `0.00`,
+zero cost lines, zero geometry-cost links, zero active Item selections and no
+current aggregate foundation charges. Preserve all 8 building/Component nodes,
+all 4 original geometry records, both Item identities as inactive measurement
+anchors, both shop catalogue rate records and all source relationships. Geometry
+count is now 5 solely because of the private backup record. Existing legacy
+measurement-table row count remains zero; captured building data lives in the
+retained geometry records. Foundation report_history remains unchanged, with the
+removed current charge pointer appended to the existing superseded history.
+No unresolved Component-to-Level anchors were reported.
+
+Before commit, exact expected-JSON comparison verified preservation of every
+original geometry identity, parent, structural ID, dimensions, relationships and
+historical report data, allowing only the planned working charge/cost metadata
+changes. Exact node, Item, legacy measurement, project-header, historical-issue,
+catalogue and other-project preservation checks passed. Post-commit read-only
+preflight repeated identity/ancestry checks and confirmed 8 nodes, 2 retained Item
+identities, 0 cost lines, 0 active selections, 5 geometry rows (including backup)
+and 2 shop catalogue rows. Post-reset snapshot fingerprint:
+`21f651a610757aadbd68d920803642509d30b733b397aa5c731063229dcf2a7f`.
+
+Live browser navigation reached the BOQ Register window after commit, but final
+visual confirmation could not be captured: Computer Use repeatedly reported
+`could not capture accessibility state for browser window 66506`, including the
+fresh window-binding recovery and screenshot fallback. Therefore database reset
+and preservation are verified; final browser presentation is NOT claimed verified.
+No further UI input was issued after recovery failed. No redesign, migrations,
+automated tests or application startup were performed; all unrelated HOLDs remain.

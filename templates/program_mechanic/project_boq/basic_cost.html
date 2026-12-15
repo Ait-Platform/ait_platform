@@ -1,0 +1,22 @@
+{% extends 'layout.html' %}
+{% block title %}BOQ Basic Cost{% endblock %}
+{% block content %}
+<div class="mx-auto w-[98%] max-w-[1680px] py-8"><section class="rounded-xl border bg-white shadow overflow-hidden"><div class="h-2 bg-slate-700"></div><div class="p-6 space-y-4">
+<div class="flex justify-between gap-4"><h1 class="text-2xl font-bold">BOQ &mdash; {{ block.name }} / {{ level.name }} Basic Cost</h1><a class="rounded border px-4 py-2" href="{{ back_url }}">Back</a></div>
+<p>{{ template|join(' | ') }}</p>
+<p class="text-sm">Provisional estimates are identified below. {% if save_url %}Gross quantities &mdash; footing deductions and end allowances pending.{% else %}Available structural quantities are gross; incomplete take-offs cannot be saved.{% endif %}</p>
+{% if issues %}<ul class="list-disc pl-5 text-rose-800">{% for issue in issues %}<li>{{ issue }}</li>{% endfor %}</ul>{% endif %}
+<a class="text-blue-800 underline" href="{{ setup_url }}">Project Setup</a>
+<form id="boq-basic-form" class="space-y-4" data-save-url="{{ save_url or '' }}" data-back="{{ back_url }}" data-blocked="{{ '1' if issues or not save_url else '0' }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr><th class="p-2">Description</th><th>Unit</th><th>Quantity</th><th>Rate (R)</th><th class="text-right">Total (R)</th></tr></thead><tbody>
+{% for row in rows %}<tr data-basic-row data-quantity="{{ row.quantity_raw if row.quantity_raw is not none else '' }}" data-rate-key="{{ row.rate_key|default('') }}" class="border-t"><td class="p-2">{{ row.description }}<small class="block">{{ row.rate_basis }}{% if row.provisional %} / Provisional{% endif %}</small></td><td>{{ row.unit }}</td><td>{{ row.quantity_raw if row.quantity_raw is not none else 'Required' }}</td><td><input data-basic-rate type="number" min="0" step="any" value="{{ row.rate_raw or '' }}" aria-label="Rate for {{ row.description }}" class="w-full rounded border p-2"></td><td data-basic-total class="text-right"></td></tr>{% endfor %}
+</tbody><tfoot><tr class="font-bold border-t"><td colspan="4" class="p-2">Calculated subtotal</td><td id="boq-basic-total" class="text-right"></td></tr></tfoot></table>
+<p id="boq-basic-error" role="alert" hidden></p>
+<div class="flex gap-2"><button id="boq-basic-save" class="rounded bg-slate-800 text-white px-4 py-2" {% if issues or not save_url %}disabled{% endif %}>Save Basic Cost</button><a class="rounded border px-4 py-2" href="{{ back_url }}">Cancel</a></div>
+</form>
+{% if details %}<details><summary>Measured breakdown</summary><table class="w-full text-left text-sm">{% for detail in details %}<tr class="border-t"><td class="p-2">{{ detail.description }}{% if detail.estimated %} / Estimated{% endif %}</td><td>{{ detail.quantity }} {{ detail.unit }}</td></tr>{% endfor %}</table></details>{% endif %}
+<script id="boq-basic-records" type="application/json">{{ dict(records=result.get('records',[]),sources=result.get('sources',[]))|tojson }}</script>
+</div></section></div>
+<script src="{{ url_for('static',filename='js/boq_basic_costing.js',v='level-basic-20261215') }}"></script>
+{% endblock %}

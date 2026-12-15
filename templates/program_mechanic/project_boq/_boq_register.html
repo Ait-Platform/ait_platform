@@ -1,10 +1,17 @@
 <section id="boq-working-register" class="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+  {% if request.args.get('additional') == '1' %}
+  <a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='boq_register') }}">Close additional costs</a>
   <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr>{% for label in ['Block','Level','Component','Item','DC','Total','Remove'] %}<th class="p-3">{{ label }}</th>{% endfor %}</tr></thead><tbody>
   {% for component in cumulative_state.components %}{% set level=cumulative_state.nodes_by_id.get(component.parent_id) %}{% set block=cumulative_state.nodes_by_id.get(level.parent_id) if level else none %}
-  {% for activity in cumulative_state.activities_by_component.get(component.id,[]) %}
+  {% for activity in cumulative_state.activities_by_component.get(component.id,[]) if not row_context or component.parent_id==row_context.level_id %}
   <tr class="border-t"><td class="p-3">{{ block.name if block else 'Unassociated' }}</td><td class="p-3">{{ level.name if level else 'Unassociated' }}</td><td class="p-3">{{ component.name }}</td><td class="p-3">{{ activity.activity_code }} / {{ activity.activity_name }}</td><td class="p-3"><a class="rounded border bg-green-100 px-3 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='activity_cost',component_id=component.id,activity_id=activity.id) }}">DC</a></td><td class="p-3 text-right">{{ state.project.currency_symbol }}{{ activity_total_display.get(activity.id,'0.00') }}</td><td class="p-3"><form data-working-remove method="POST" action="{{ url_for('mechanic_bp.project_boq_activity_delete',project_id=pid,activity_id=activity.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="text-red-800 underline">Remove</button></form></td></tr>
   {% endfor %}{% endfor %}
   </tbody></table></div>
+  {% else %}
+  <table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr>{% for label in ['Block','Level','Basic Cost','Additional Cost','Total'] %}<th class="p-3">{{ label }}</th>{% endfor %}</tr></thead><tbody>
+  {% for row in basic_register_rows %}<tr class="border-t"><td class="p-3">{{ row.block.name }}</td><td class="p-3">{{ row.level.name }}</td><td class="p-3">{% if row.unresolved %}Reconciliation required{% else %}<a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_basic_cost',project_id=pid,block_id=row.block.id,level_id=row.level.id) }}">{{ row.basic }} <span class="block">Calculate Basic Cost</span></a>{% endif %}</td><td class="p-3">{% if row.unresolved %}{{ row.additional }}{% else %}<a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='boq_register',block_id=row.block.id,parent_id=row.level.id,additional='1') }}">{{ row.additional }}</a>{% endif %}</td><td class="p-3">{{ row.total }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% endif %}
   <button type="button" id="boq-add-register-item" class="rounded bg-blue-100 border px-4 py-2">+ Item</button>
   <p class="font-semibold">Project total: {{ state.project.currency_symbol }}<span id="boq-grand-total">{{ state.summaries.project_total_cost_display }}</span></p>
 </section>

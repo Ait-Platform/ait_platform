@@ -23,7 +23,7 @@ def postings(session,pid,uid):
 
 def assert_no_overlap(session,pid,uid,lid):
     """Ambiguous existing material work must be resolved explicitly; never erase direct costs."""
-    rows=session.execute(text("""SELECT c.id,c.description,c.material_spec,c.manual_quantity,c.combined_rate,c.material_rate,c.labour_rate,c.rate_mode,c.quantity_mode,
+    rows=session.execute(text("""SELECT c.id,(SELECT g.geometry_id FROM protrade_boq_geometry_cost_link g WHERE g.cost_item_id=c.id AND g.project_id=c.project_id AND g.user_id=c.user_id) AS geometry_id,c.description,c.material_spec,c.manual_quantity,c.combined_rate,c.material_rate,c.labour_rate,c.rate_mode,c.quantity_mode,
         n.name,n.component_category,a.activity_name FROM protrade_project_cost_item c
         JOIN protrade_project_node n ON n.id=c.component_id AND n.project_id=c.project_id AND n.user_id=c.user_id
         JOIN protrade_project_activity a ON a.id=c.activity_id AND a.project_id=c.project_id AND a.user_id=c.user_id
@@ -33,10 +33,10 @@ def assert_no_overlap(session,pid,uid,lid):
         kind=category(row)
         if kind=='earthworks':continue  # Includes the existing TLB hire / R6,000 direct charge.
         text_value=' '.join(str(row.get(key) or '') for key in ('description','material_spec','activity_name')).lower()
-        covered=kind in ('foundation','column','slab') or ('pil' in text_value and kind in ('general','')) or (kind=='masonry' and 'foundation' in text_value)
+        covered=kind in ('foundation','column','slab') or ('pil' in text_value and kind in ('general','')) or (kind=='masonry' and 'foundation' in text_value) or bool(re.search(r'\b(reinforcement|steel|brc|mesh)\b',text_value))
         if not covered:continue
         quantity=value(row.get('manual_quantity'));combined=value(row.get('combined_rate'));material=value(row.get('material_rate'));labour=value(row.get('labour_rate'))
-        if row.get('quantity_mode')=='manual' and quantity in (None,Decimal(0)):continue
+        if row.get('quantity_mode')=='manual' and quantity in (None,Decimal(0)) and not row.get('geometry_id'):continue
         if combined is None and material is None and labour is None:continue
         if row.get('rate_mode')=='split' and material in (None,Decimal(0)) and labour is not None:continue
         if row.get('rate_mode')!='split' and combined==0:continue
@@ -57,8 +57,10 @@ def prepare_posting(session,pid,uid,lid,bid,snapshot,requested_component=None,pr
     candidates=[dict(row) for row in session.execute(text("SELECT id,name,component_category FROM protrade_project_node WHERE project_id=:pid AND user_id=:uid AND parent_id=:lid AND node_type='component' ORDER BY id"),dict(pid=pid,uid=uid,lid=lid)).mappings() if category(row)=='foundation']
     ids={row['id'] for row in candidates};target=(previous or {}).get('component_id')
     if target not in ids:target=int(requested_component) if str(requested_component or '').isdigit() and int(requested_component) in ids else candidates[0]['id'] if len(candidates)==1 else None
-    if target is None:raise ValueError('Open the report from the appropriate Foundation / Footings component in this Level; add that component first if it is missing.')
     assert_no_overlap(session,pid,uid,lid)
+    if target is None and not candidates:
+        target=session.execute(text("INSERT INTO protrade_project_node(project_id,user_id,parent_id,node_type,name,component_category,sort_order) VALUES(:pid,:uid,:lid,'component','Foundation / Footings','foundation',10) RETURNING id"),dict(pid=pid,uid=uid,lid=lid)).scalar_one()
+    if target is None:raise ValueError('Multiple Foundation components require reconciliation. Open the report from its owning Component.')
     return dict(component_id=target,level_id=lid,block_id=bid,amount_exact=format(total,'f'))
 
 

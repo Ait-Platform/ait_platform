@@ -8251,3 +8251,55 @@ Source/diff review only; live Save, rendered layout and the user-reported R6,500
 working total remain unverified. No database writes, migrations, automated tests,
 resets or application startup were performed. Preserve existing TLB and excavation
 costing, measurements, relationships, historical documents and unrelated HOLDs.
+
+
+### Standard structural Basic Cost per Level (15 December 2026)
+
+**Capture the building measurements once. Calculate the basic structural cost of each level automatically. Add additional items as required.**
+
+**Standard costing templates, not fixed measurements or prices.**
+
+The BOQ Register presents Block, Level, Basic Cost, Additional Cost and Total.
+Calculate Basic Cost opens a scoped review for each independent active Level;
+Additional Cost opens its existing Item/DC register. Retain the unchanged Add Item
+modal. Derive both totals from existing costing state, not a second ledger. Surface
+unmapped legacy costing as unresolved rather than silently discarding its total.
+Existing individual structural costs remain in Additional Cost pending explicit
+reconciliation; no existing costs or IDs are moved or deleted automatically.
+
+Level 0 uses the existing Foundation to Slab engine, saved source revisions,
+shop prices, established provisional rates and rate overrides. Display measured
+details and provisional/estimated bases before Save. Save reuses the existing
+report posting transaction: it replaces the current Level charge while preserving
+historical snapshots and additional direct costs. A missing Foundation component
+may be established during successful posting, after validation; ambiguous multiple
+Foundation components require reconciliation. No cost is posted merely by opening
+the calculation. Missing measurements are directed to Project Setup.
+
+Retain templates for Level 0 strip concrete, footings/columns, foundation brickwork,
+ground-bearing slab, reinforcement and BRC mesh; upper Levels list columns, beams,
+walls, suspended slab, reinforcement and formwork. Templates are category definitions,
+not assumed dimensions/specifications. Existing Foundation to Slab budget allowances
+remain unchanged and visibly provisional. Gross footing overlap deductions and
+end allowances remain unresolved and are identified; do not substitute unrelated
+transition-concrete calculations for verified overlaps.
+
+Implementation blocker: the existing Foundation to Slab engine does not provide a
+verified complete upper-floor wall/opening, suspended slab, reinforcement or formwork
+take-off. Upper-Level review retrieves available gross column/beam quantities through
+the existing geometry engine and exposes the missing template rows. Upper-Level
+aggregate Save remains disabled rather than fabricating quantities or introducing
+unverified detailed superstructure formulas. A legacy Level without a verified
+construction-level association is also blocked. No Level renaming or migration.
+
+Reconciliation: existing costed structural Items must be reviewed before saving a
+foundation aggregate. Strengthen the existing overlap guard to include geometry-linked
+costs even when their manual placeholder quantity is zero, and recognise separately
+named reinforcement/steel/mesh. Preserve unrelated earthworks TLB and excavation
+labour. Multiple Foundation components require an explicit established owner. No
+production reconciliation or removal was performed during implementation.
+
+Source/diff review only. No automated tests, migrations, resets, database writes or
+application startup were performed. Live Basic Cost Save/replacement, price retrieval,
+Output and the existing working total remain unverified. Existing records, measurements,
+historical reports, shop isolation and all unrelated HOLDs remain unchanged.

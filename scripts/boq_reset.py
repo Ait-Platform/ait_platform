@@ -49,8 +49,9 @@ def snapshot(conn):
     project=conn.execute(sa.text("SELECT p.id,p.user_id,p.shop_id,p.name,s.user_id AS shop_owner,s.trade FROM protrade_project_boq p JOIN mech_shops s ON s.id=p.shop_id WHERE p.id=:pid AND p.shop_id=:sid"),dict(pid=PID,sid=SID)).mappings().first()
     need(project is not None and project['name'].strip().casefold()=='almond' and project['user_id']==project['shop_owner'] and project['trade']=='boq','Almond project/shop/owner identity does not match the authorised reset.')
     uid=project['user_id'];params=dict(pid=PID,uid=uid)
-    for table,privilege in (('protrade_boq_geometry','SELECT,INSERT,UPDATE'),('protrade_project_activity','SELECT,DELETE'),('protrade_project_cost_item','SELECT,DELETE'),('protrade_boq_geometry_cost_link','SELECT,DELETE')):
-        need(conn.execute(sa.text('SELECT has_table_privilege(current_user,:table,:privilege)'),dict(table='public.'+table,privilege=privilege)).scalar(),'Required privileges are unavailable for '+table+'. No grants will be changed.')
+    for table,privilege in (('protrade_boq_geometry','SELECT,INSERT,UPDATE'),('protrade_project_activity','SELECT'),('protrade_project_cost_item','SELECT,DELETE'),('protrade_boq_geometry_cost_link','SELECT,DELETE')):
+        for action in privilege.split(','):
+            need(conn.execute(sa.text('SELECT has_table_privilege(current_user,:table,:privilege)'),dict(table='public.'+table,privilege=action)).scalar(),'Required privileges are unavailable for '+table+'. No grants will be changed.')
     for table in TABLES:
         need(not conn.execute(sa.text('SELECT EXISTS(SELECT 1 FROM public.'+table+' WHERE project_id=:pid AND user_id<>:uid)'),params).scalar(),'Mixed ownership in '+table+'; review before resetting.')
     data={table:rows(conn,table,'project_id=:pid',params) for table in TABLES}
@@ -73,7 +74,8 @@ def snapshot(conn):
         row=json.loads(raw);need(row['cost_item_id'] in costs and row['geometry_id'] in geometry,'Cross-project or missing geometry-cost association; reset stopped.')
     blocks=[node for node in nodes.values() if node['node_type']=='block'];need(blocks,'No established owned Block is available for a durable reset backup.')
     unresolved=[node['id'] for node in nodes.values() if node['node_type']=='component' and (not nodes.get(node.get('parent_id')) or nodes[node['parent_id']]['node_type']!='level')]
-    return dict(project_id=PID,shop_id=SID,user_id=uid,tables=data,backup_node_id=min(node['id'] for node in blocks),legacy_component_anchors=unresolved)
+    inactive={int(key) for row in geometry.values() for key in row['data'].get('working_boq_state',{}).get('inactive_activity_ids',[])}-{row['activity_id'] for row in costs.values()}
+    return dict(project_id=PID,shop_id=SID,user_id=uid,tables=data,active_activity_ids=sorted(set(activities)-inactive),backup_node_id=min(node['id'] for node in blocks),legacy_component_anchors=unresolved)
 
 
 def protected(conn):
@@ -93,7 +95,7 @@ def reset(conn,before,environment):
     uid=before['user_id'];tables=before['tables'];cost_ids=[str(json.loads(raw)['id']) for raw in tables['protrade_project_cost_item']]
     backup_id=str(uuid.uuid4());payload=dict(created_at=datetime.now(timezone.utc).isoformat(),scope='Almond working costing only; explicitly authorised 15 December 2026',environment=environment,source_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),snapshot=before,protected=protected(conn))
     checksum=digest(payload)
-    record=dict(working_boq_backup=dict(id=backup_id,sha256=checksum,payload=payload))
+    record=dict(working_boq_backup=dict(id=backup_id,sha256=checksum,payload=payload),working_boq_state=dict(inactive_activity_ids=[json.loads(raw)['id'] for raw in tables['protrade_project_activity']]))
     backup_gid=conn.execute(sa.text("INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data) VALUES(:pid,:uid,:nid,CAST(:key AS uuid),'Almond working BOQ reset backup',CAST(:data AS jsonb)) RETURNING id"),dict(pid=PID,uid=uid,nid=before['backup_node_id'],key=backup_id,data=json.dumps(record,separators=(',',':')))).scalar_one()
     recovered=conn.execute(sa.text("SELECT data->'working_boq_backup' FROM protrade_boq_geometry WHERE id=:id AND project_id=:pid AND user_id=:uid"),dict(id=backup_gid,pid=PID,uid=uid)).scalar_one()
     need(recovered['sha256']==checksum and digest(recovered['payload'])==checksum,'Backup read-back checksum failed. Nothing will be cleared.')
@@ -105,11 +107,10 @@ def reset(conn,before,environment):
         conn.execute(sa.text("UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:id AND project_id=:pid AND user_id=:uid AND data IS DISTINCT FROM CAST(:data AS jsonb)"),dict(data=transformed,id=row['id'],pid=PID,uid=uid))
     conn.execute(sa.text('DELETE FROM protrade_boq_geometry_cost_link WHERE project_id=:pid AND user_id=:uid'),dict(pid=PID,uid=uid))
     conn.execute(sa.text('DELETE FROM protrade_project_cost_item WHERE project_id=:pid AND user_id=:uid'),dict(pid=PID,uid=uid))
-    conn.execute(sa.text('DELETE FROM protrade_project_activity WHERE project_id=:pid AND user_id=:uid'),dict(pid=PID,uid=uid))
     after=snapshot(conn)
-    for table in ('protrade_project_node','protrade_project_measurement','protrade_project_boq_issue','protrade_boq_items','protrade_project_boq'):
+    for table in ('protrade_project_node','protrade_project_measurement','protrade_project_activity','protrade_project_boq_issue','protrade_boq_items','protrade_project_boq'):
         need(after['tables'][table]==tables[table],table+' preservation failed; rolling back reset.')
-    need(not after['tables']['protrade_project_cost_item'] and not after['tables']['protrade_project_activity'] and not after['tables']['protrade_boq_geometry_cost_link'],'Working cost records remain; rolling back.')
+    need(not after['tables']['protrade_project_cost_item'] and not after['active_activity_ids'] and not after['tables']['protrade_boq_geometry_cost_link'],'Working cost records remain; rolling back.')
     actual={row['id']:row['data'] for row in conn.execute(sa.text("SELECT id,(to_jsonb(g)-'revision'-'updated_at')::text AS data FROM protrade_boq_geometry g WHERE project_id=:pid AND user_id=:uid AND id<>:backup"),dict(pid=PID,uid=uid,backup=backup_gid)).mappings()}
     need(actual==expected,'Geometry identities, measurements, relationships or histories differ from the reviewed preservation plan.')
     need(not conn.execute(sa.text("SELECT EXISTS(SELECT 1 FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND data->'foundation_capture' ? 'report_posting')"),dict(pid=PID,uid=uid)).scalar(),'An aggregate foundation charge remains.')
@@ -126,8 +127,11 @@ def main():
         engine=sa.create_engine(url,poolclass=NullPool,echo=False)
         with engine.connect() as conn:
             conn.exec_driver_sql('SET TRANSACTION READ ONLY');environment=identity(conn,url);before=snapshot(conn)
-            print(json.dumps(dict(environment=environment,project_id=PID,shop_id=SID,counts={table:len(data) for table,data in before['tables'].items()},measurement_backup_fingerprint=digest(before),legacy_component_anchors=before['legacy_component_anchors'],mode='read-only preflight'),default=str),flush=True);conn.rollback()
+            print(json.dumps(dict(environment=environment,project_id=PID,shop_id=SID,counts={table:len(data) for table,data in before['tables'].items()},measurement_backup_fingerprint=digest(before),legacy_component_anchors=before['legacy_component_anchors'],active_item_selections=len(before['active_activity_ids']),mode='read-only preflight'),default=str),flush=True);conn.rollback()
         if not args.apply:return
+        live_posting=any('report_posting' in json.loads(raw)['data'].get('foundation_capture',{}) for raw in before['tables']['protrade_boq_geometry'])
+        if not before['tables']['protrade_project_cost_item'] and not before['active_activity_ids'] and not live_posting:
+            print('Working BOQ already clear; reset not repeated.');return
         with engine.connect().execution_options(isolation_level='SERIALIZABLE') as conn:
             with conn.begin():
                 conn.exec_driver_sql("SET LOCAL lock_timeout='5s'");conn.exec_driver_sql("SET LOCAL statement_timeout='60s'")
@@ -139,7 +143,7 @@ def main():
             committed=True
         with engine.connect() as conn:
             conn.exec_driver_sql('SET TRANSACTION READ ONLY');identity(conn,url);verified=snapshot(conn)
-            need(not verified['tables']['protrade_project_cost_item'] and not verified['tables']['protrade_project_activity'],'Post-commit working-cost verification needs review. Do not repeat reset.')
+            need(not verified['tables']['protrade_project_cost_item'] and not verified['active_activity_ids'],'Post-commit working-cost verification needs review. Do not repeat reset.')
             conn.rollback()
         print(json.dumps(dict(committed=True,verified=True,**result)),flush=True)
     except Exception as exc:

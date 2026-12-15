@@ -8028,14 +8028,14 @@ table, migration, app startup or secondary calculation engine is used. Backup
 geometry is excluded from measured-element loading and generic editing. Keep its
 ID/checksum in the execution record; do not publish its private financial payload.
 
-Reset removes only owned project 1 cost links, cost lines and selected Items.
+Reset removes only owned project 1 cost links and cost lines, and archives selected Items.
 Archive current aggregate foundation report_posting pointers into their existing
 superseded history while retaining immutable report_history and source records.
 Remove only deleted cost IDs from geometry cost metadata. Keep every Block, Level,
-Component node, legacy measurement and geometry identity/parent/source: Component
+Component and Item node, legacy measurement and geometry identity/parent/source: Component
 nodes can be shared measurement anchors and must not be cascaded away merely to
 clear register selections. The new register leaves these available but unselected;
-without Items/cost lines/current aggregate charges the working total is zero.
+without active Item selections/cost lines/current aggregate charges the working total is zero.
 Record legacy Components without an established Level as unresolved anchors,
 retain them, and never invent a replacement measurement association.
 
@@ -8045,7 +8045,7 @@ all catalogue rows and other projects/shops. Geometry data may differ only by th
 explicitly planned removal of cost metadata and archival of current charge
 pointers; compare it with the exact precomputed expected JSON. Roll back on any
 scope, ownership, association, source-change, identity or preservation failure.
-Verify zero cost/Item rows and no current aggregate charges before commit and
+Verify zero cost rows/active Item selections and no current aggregate charges before commit and
 repeat read-only verification after commit. Do not repeatedly run an uncertain
 reset or delete measurement records to force success.
 
@@ -8054,3 +8054,14 @@ inspection confirmed deployed e7d43a19 and Almond's then-current R140,831.15. Th
 local DATABASE_URL identifies a SQLite file and was not used for database work.
 Production reset/backup completion must be recorded only after verified execution.
 All unrelated HOLDs remain unchanged.
+
+
+Item IDs may own saved takeoff dimensions. Archive their working selection in a
+separate working_boq_state field beside the immutable backup payload; do not
+delete these IDs. Explicitly choosing the same catalogue Item reactivates that
+identity and its measurements without restoring old cost rows. New Items remain
+independent. Item removal after reset retires the selection while preserving its
+measurement anchor. A subsequent deliberate Cost Save is always included in
+working totals, even from a stale tab; never hide charged Items. The reset is not
+repeated when the working register is already clear. This is selection visibility,
+not another measurement or costing engine.

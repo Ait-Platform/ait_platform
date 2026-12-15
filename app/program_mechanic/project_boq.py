@@ -893,6 +893,9 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
             {"pid": int(project_id), "uid": int(user_id)},
         ).mappings().all()
     ]
+    from .boq_working_state import inactive_items
+    inactive=inactive_items(sess,project_id,user_id)
+    act_rows=[row for row in act_rows if int(row['id']) not in inactive]
     activities_by_component: Dict[int, List[Dict[str, Any]]] = {}
     activities_by_id: Dict[int, Dict[str, Any]] = {}
     for a in act_rows:

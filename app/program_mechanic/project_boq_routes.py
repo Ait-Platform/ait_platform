@@ -998,6 +998,9 @@ def register_project_boq_routes(bp) -> None:
             if saved_id:
                 _activity_scope(project_id,component_id,int(saved_id))
                 if code=='__saved__':
+                    from .boq_working_state import select_item
+                    db.session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=project_id,uid=uid))
+                    select_item(db.session,project_id,uid,int(saved_id));db.session.commit()
                     return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register',component_id=component_id))
         choices = [item for group in groups if group["category"] == category for item in group["items"] if item.get("source_key") == code or item["code"] == code]
         if len(choices) != 1:
@@ -1018,8 +1021,10 @@ def register_project_boq_routes(bp) -> None:
             item = materialise_component_activity(db.session,uid,shop_id,project_id,component_id,item)
         except ValueError as exc:abort(400,description=str(exc))
         code=item['code']
-        existing = db.session.execute(text("SELECT activity_code, category FROM protrade_project_activity WHERE project_id=:pid AND component_id=:cid AND user_id=:uid"),dict(pid=project_id,cid=component_id,uid=uid)).all()
-        if any(r[0] == DIRECT_COMPONENT_LUMPSUM_CODE for r in existing):
+        existing = db.session.execute(text("SELECT activity_code, category,id FROM protrade_project_activity WHERE project_id=:pid AND component_id=:cid AND user_id=:uid"),dict(pid=project_id,cid=component_id,uid=uid)).all()
+        from .boq_working_state import inactive_items,select_item
+        inactive=inactive_items(db.session,project_id,uid)
+        if any(r[0] == DIRECT_COMPONENT_LUMPSUM_CODE and r[2] not in inactive for r in existing):
             abort(409, description="Remove the component lump sum before adding activities to prevent double-counting.")
         if saved_id:
             if not db.session.execute(text('SELECT id FROM protrade_project_activity WHERE id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid FOR UPDATE'),dict(aid=int(saved_id),pid=project_id,cid=component_id,uid=uid)).scalar():abort(404)
@@ -1027,11 +1032,16 @@ def register_project_boq_routes(bp) -> None:
             if duplicate:abort(409,description='This Item is already registered for the component.')
             # Keep the activity ID, saved unit, measurements and every costing/source association.
             db.session.execute(text('UPDATE protrade_project_activity SET activity_code=:code,activity_name=:name,category=:cat WHERE id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid'),dict(code=code,name=item['name'],cat=category,aid=int(saved_id),pid=project_id,cid=component_id,uid=uid))
+            select_item(db.session,project_id,uid,int(saved_id))
             guard_direct_changes(db.session,project_id,uid,component_id)
             db.session.commit()
             flash('Item updated. Existing measurements and costing retained.','success')
             return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register',component_id=component_id))
         if any(r[0] == code for r in existing):
+            match=next(r for r in existing if r[0]==code)
+            if match[2] in inactive:
+                select_item(db.session,project_id,uid,match[2]);db.session.commit()
+                return redirect(url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=shop_id,tab='boq_register',component_id=component_id))
             flash("This Item code is already registered for the component.", "info")
             return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=shop_id,tab="boq_register",component_id=component_id))
         order = int(db.session.execute(text("SELECT COALESCE(MAX(sort_order),0) FROM protrade_project_activity WHERE project_id=:pid AND component_id=:cid"),dict(pid=project_id,cid=component_id)).scalar() or 0) + 10
@@ -1067,10 +1077,9 @@ def register_project_boq_routes(bp) -> None:
         cid = int(row["component_id"])
         db.session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=project_id,uid=uid))
         db.session.execute(text('DELETE FROM protrade_project_cost_item WHERE activity_id=:aid AND project_id=:pid AND component_id=:cid AND user_id=:uid'),dict(aid=activity_id,pid=project_id,cid=cid,uid=uid))
-        db.session.execute(
-            text("DELETE FROM protrade_project_activity WHERE id = :aid AND project_id = :pid AND user_id = :uid "),
-            {"aid": activity_id, "pid": project_id, "uid": uid},
-        )
+        from .boq_working_state import retire_item
+        if not retire_item(db.session,project_id,uid,activity_id):
+            db.session.execute(text('DELETE FROM protrade_project_activity WHERE id=:aid AND project_id=:pid AND user_id=:uid'),dict(aid=activity_id,pid=project_id,uid=uid))
         db.session.commit()
         flash("Item removed from costing schedule.", "success")
         return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register", component_id=cid))

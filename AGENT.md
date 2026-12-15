@@ -8683,3 +8683,75 @@ Beams and External Walls. Only then fix proven links/retrieval and explicitly na
 truly missing dimensions. No runtime retrieval or calculation logic was changed
 for this blocked investigation. No migrations, automated tests, application startup,
 production writes or resets were performed. All other HOLDs remain unchanged.
+
+
+### Production-diagnostic constituent retrieval correction (15 December 2026)
+
+**Capture once, retrieve everywhere, calculate automatically.**
+
+The user supplied the read-only production trace (deployed commit 44ac4b5d) and
+explicitly confirmed its findings. Ground Floor node 6 / Block 1 has saved column
+source quantities/dimensions with empty overrides: 10 x 220 x 220 x 2700 mm,
+1.30680 m3 concrete, 261.36000 kg steel and 23.760 m2 formwork. Its beam source
+already retrieves eight alignments totalling 86,160 mm, with blank section width
+and depth. Therefore beam failure is missing section capture, not missing lengths.
+External-wall failure was the calculator's dependency on named masonry groups;
+it did not join the existing perimeter/Level height. Internal wall records and
+slab steel/formwork quantities were absent in the diagnostic. These are user-supplied
+production findings; direct browser access remained blocked by the Node runtime.
+
+Beam Edit shows Reference, retrieved Length, Width and Overall Depth. Retrieve
+local or explicitly inherited layout connections, including perimeter and additional
+pairs, through the established layout adapter. Capture missing common width/depth
+once, with individual section overrides. Retrieved lengths are not recaptured;
+changing them uses Project Setup. Shared captures are explicitly confirmed and
+saved into existing superstructure_capture records using the existing beam validator
+and source identities. Permit incomplete sections for preliminary capture. Preserve
+group IDs; per-pair dimensions on an existing grouped run remain specific overrides,
+read by beam quantity and column-clearance adapters. Never write foundation alignment
+sources merely to measure a subsequent floor. Existing column costs remain snapshots
+until explicitly recalculated/saved.
+
+External walls now join the declared perimeter sequence and applicable Level height.
+Use local footprint or the explicitly linked same-Block layout source; never guess
+another Level. Request missing thickness, retain retrieved lengths/heights, and
+expose simple Wall Reference / Length / Height / Thickness controls. Internal walls
+retrieve established wall records and allow Add Wall capture. Persist these as
+standard owned wall sections in existing geometry records, with established component
+roles and stable section IDs. Preserve other sections, source histories and declared
+deduction operations; inherited wall sources use the existing resolver and are edited
+through Project Setup to preserve their inheritance. New perimeter-length and Level-
+height modes reuse their sources; actual height overrides remain independent.
+
+Known opening/structural deduction sections are applied through existing section
+quantities. Incomplete deduction dimensions, unmeasured openings and unresolved
+structural intersections remain flagged, not invented. Standard geometry and layout
+records remain the measurement sources; costing snapshots contain priced results,
+not another parallel measurement register. Source updates and constituent replacement
+occur under the same project transaction/revision checks. Roll back both if costing
+validation fails. Shared measurement writes require explicit confirmation even when
+the capture only fills previously missing dimensions.
+
+Suspended slab concrete retains its existing area/thickness calculation. Provisional
+steel uses the established structural allowance of 200 kg/m3, editable in Edit and
+superseded by engineer-specified quantities. Formwork starts from retrieved slab
+soffit area. Explicit deductions remain available; no unverified beam-soffit union,
+opening dimensions, slab-edge faces or engineered reinforcement schedule is assumed.
+Common rates and the Unified Price List retrieval are unchanged.
+
+Simplify the main workspace to Description / Unit / Quantity / Rate / Total and
+Edit / Save / Close. Put relevant measurement registers and common-rate controls
+inside Edit. Remove repeated visible temporary-dimension fields and per-row rate
+links. Retain prior estimate dimension overrides internally, identify them in the
+single collapsible Calculation breakdown, and permit an explicit clear action.
+Consolidate provisional flags, formulas, unresolved deductions, source details and
+legacy reconciliation there. Retrieve/recalculate retains unsaved measurement and
+rate controls in the scoped browser draft. Existing constituent replacement, legacy
+balance protection, additional DC charges, rollups and historical documents remain.
+
+No migrations, automated tests, application startup, production data writes or resets
+were executed. Verification is source/diff review against the user's production
+trace. Live new capture/retrieval, confirmation, Edit/Save atomicity, deductions,
+column-cost preservation, totals and Output remain unverified. Missing beam widths/
+depths, missing wall thicknesses/internal lengths and unresolved engineering/overlap
+associations are requested explicitly. All unrelated HOLDs remain unchanged.

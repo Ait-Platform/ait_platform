@@ -86,7 +86,7 @@ def structural_views(session,pid,uid):
         for beam in capture.get('beams',[]):
             for pair in beam.get('pairs',[]):
                 connection=edge(pair['a'],pair['b']);distance=capture.get('structural_distances',{}).get(connection,{})
-                sections.append(dict(id='beam:'+str(beam['id'])+':'+connection,reference=pair['a']+'-'+pair['b']+' / Beam gross',shape='rectangle',count='1',length_mm=distance.get('length_mm') or beam.get('length_mm'),width_mm=beam.get('width_mm'),height_mm=beam.get('depth_mm')))
+                sections.append(dict(id='beam:'+str(beam['id'])+':'+connection,reference=pair['a']+'-'+pair['b']+' / Beam gross',shape='rectangle',count='1',length_mm=distance.get('length_mm') or beam.get('length_mm'),width_mm=beam.get('pair_dimensions',{}).get(connection,{}).get('width_mm',beam.get('width_mm')),height_mm=beam.get('pair_dimensions',{}).get(connection,{}).get('depth_mm',beam.get('depth_mm'))))
         adapted=dict(row,structural_id=str(row['structural_id']),inherits_id=None,data=dict(sections=sections,overlap_reviewed=False))
         view=evaluate_geometry([adapted])[row['id']];view.update(data=row['data'],capture_source=True,label='Structural elements')
         result[row['id']]=view

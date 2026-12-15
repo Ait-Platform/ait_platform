@@ -15,6 +15,7 @@ def retrieve(session,pid,uid,lid):
     if raw.get('network_role')=='foundation':raw={}
     capture=normalise(deepcopy(raw or snapshot or {}))
     source=capture.get('source_snapshot') or snapshot
+    if not capture.get('footprint_alignment') and source.get('footprint_alignment'):capture['footprint_alignment']=deepcopy(source['footprint_alignment'])
     for kind in ('columns','beams'):
         if not capture.get(kind) and source.get(kind) and not capture.get('retired_'+kind):capture[kind]=deepcopy(source[kind])
     for field in ('slab_area_m2','slab_thickness_mm','floor_height_mm'):
@@ -76,14 +77,17 @@ def retrieve(session,pid,uid,lid):
                     quantity=section_quantities(section,{})['volume'];values.append(quantity)
                     total_depth=parse_decimal(group.get('depth_mm'));width=parse_decimal(group.get('width_mm'));length=parse_decimal(section['length_mm'])
                     below=max(total_depth-thickness,Decimal(0)) if total_depth is not None and thickness is not None else None
-                    key=edge(pair['a'],pair['b']);signature=(length,width,total_depth)
+                    key=edge(pair['a'],pair['b']);specific=group.get('pair_dimensions',{}).get(key,{})
+                    width=parse_decimal(specific.get('width_mm',group.get('width_mm')));total_depth=parse_decimal(specific.get('depth_mm',group.get('depth_mm')))
+                    below=max(total_depth-thickness,Decimal(0)) if total_depth is not None and thickness is not None else None
+                    signature=(length,width,total_depth)
                     if key in beam_runs:
                         if beam_runs[key]['signature']!=signature:beam_pending=True;issues.append('Conflicting duplicate beam connection '+key+' requires review.')
                         else:issues.append('Duplicate beam connection '+key+' is counted once.')
                         continue
                     concrete=length*width*below/Decimal('1000000000') if all(v is not None for v in (length,width,below)) else None
                     faces=length*(width+2*below)/Decimal('1000000') if all(v is not None for v in (length,width,below)) else None
-                    beam_runs[key]=dict(signature=signature,length_mm=length,width_mm=width,height_mm=below,concrete=concrete,formwork=faces)
+                    beam_runs[key]=dict(group_id=group['id'],signature=signature,length_mm=length,width_mm=width,height_mm=below,concrete=concrete,formwork=faces)
                     if thickness is None:issues.append('Slab thickness is missing; beam depth below slab cannot be established for '+key+'.')
                     if below==0:issues.append(key+': no downstand concrete; beam soffit/slab formwork overlap needs review.')
                     missing=[name for name,value in (('length',length),('width',width),('overall depth',total_depth),('slab thickness',thickness)) if value is None]
@@ -115,4 +119,5 @@ def retrieve(session,pid,uid,lid):
         if len(shapes)==1:
             length,width,height=next(iter(shapes));measurements=dict(count=str(sum((Decimal(s['count']) for s in column_sections),Decimal(0))),length_mm=str(length),width_mm=str(width),height_mm=str(height))
     faces=sum(formwork,Decimal(0)) if formwork and all(v is not None for v in formwork) else None
-    return dict(beam_concrete=beam_volume,beam_formwork=beam_faces,beam_measurements=beam_measurements,column_formwork=faces,column_measurements=measurements,quantities=quantities,area=area,thickness=thickness,details=details,issues=issues,capture=capture)
+    beam_register=[dict(key=key,reference=key.replace('|','-'),group_id=r.get('group_id'),length_mm=str(r['length_mm']) if r['length_mm'] is not None else '',width_mm=str(r['width_mm']) if r['width_mm'] is not None else '',depth_mm=str(r['signature'][2]) if r['signature'] and r['signature'][2] is not None else '') for key,r in beam_runs.items()]
+    return dict(beam_register=beam_register,beam_concrete=beam_volume,beam_formwork=beam_faces,beam_measurements=beam_measurements,column_formwork=faces,column_measurements=measurements,quantities=quantities,area=area,thickness=thickness,details=details,issues=issues,capture=capture)

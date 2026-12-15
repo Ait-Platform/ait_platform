@@ -491,7 +491,7 @@ def save_column(capture,payload):
     for ref in positions:capture.setdefault('structural_points',{}).setdefault(ref,{})
 
 
-def save_beam(capture,payload):
+def save_beam(capture,payload,allow_incomplete=False):
     row=payload.get('entry',{})
     if not isinstance(row,dict):raise ValueError('Invalid measurement entry.')
     key=str(uuid.UUID(str(row.get('id'))));editing=payload.get('editing_id')
@@ -526,8 +526,8 @@ def save_beam(capture,payload):
         offset=prior.get('actual_length_mm')
         referenced=prior.get('additional_connection_id')
         measured=length or offset or (prior.get('length_mm') if referenced else None) or known or prior.get('length_mm')
-        measured=positive(measured,'Beam centre-to-centre length')
-        common_lengths.add(Decimal(measured))
+        measured=positive(measured,'Beam centre-to-centre length',required=not allow_incomplete)
+        if measured:common_lengths.add(Decimal(measured))
         if length and known and not offset and not referenced and Decimal(length)!=Decimal(known):
             raise ValueError('Amend the linked footprint length first, or unlink the column point.')
         if prior.get('length_mm')!=measured:prior.setdefault('history',[]).append(dict(length_mm=prior.get('length_mm','')))
@@ -550,7 +550,7 @@ def save_beam(capture,payload):
     if existing:entry.setdefault('history',[]).append(deepcopy({k:v for k,v in existing.items() if k!='history'}))
     required=workspace_role(capture)!='foundation'
     entry.update(id=key,a=clean[0]['a'],b=clean[0]['b'],pairs=clean)
-    if required:entry.update(width_mm=positive(row.get('width_mm'),'Beam width'),depth_mm=positive(row.get('depth_mm'),'Beam depth'))
+    if required:entry.update(width_mm=positive(row.get('width_mm'),'Beam width',required=not allow_incomplete),depth_mm=positive(row.get('depth_mm'),'Beam depth',required=not allow_incomplete))
     capture['beams']=[beam for beam in capture.get('beams',[]) if beam['id']!=key]+[entry]
 
 

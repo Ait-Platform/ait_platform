@@ -293,7 +293,8 @@ def column_clearances(session,pid,uid,lid,capture):
         heights={}
         for ref in group.get('positions',[]):
             connected=[beam for beam in capture.get('beams',[]) if any(ref in (pair['a'],pair['b']) for pair in beam.get('pairs',[dict(a=beam.get('a'),b=beam.get('b'))]))]
-            depths=[value(beam.get('depth_mm'),True) for beam in connected]
+            from .boq_superstructure import edge
+            depths=[value(beam.get('pair_dimensions',{}).get(edge(pair['a'],pair['b']),{}).get('depth_mm',beam.get('depth_mm')),True) for beam in connected for pair in beam.get('pairs',[dict(a=beam.get('a'),b=beam.get('b'))]) if ref in (pair['a'],pair['b'])]
             obstruction=max([slab]+depths) if slab is not None and all(depth is not None for depth in depths) else None
             height=floor-obstruction if floor is not None and obstruction is not None else None
             override=value(group.get('height_override_mm'))

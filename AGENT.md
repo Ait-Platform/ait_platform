@@ -8137,3 +8137,47 @@ fresh window-binding recovery and screenshot fallback. Therefore database reset
 and preservation are verified; final browser presentation is NOT claimed verified.
 No further UI input was issued after recovery failed. No redesign, migrations,
 automated tests or application startup were performed; all unrelated HOLDs remain.
+
+
+### Component-dependent Items and foundation segment DC (15 December 2026)
+
+**The Item determines what we are costing. The segment determines which measured element we are costing.**
+
+**Select → Calculate → Cost → Accumulate.**
+
+Component changes in the Item modal refresh its heading, catalogue choices, save
+target, custom Item category and Cancel context together, clearing the previous
+Item identity. Reuse the existing exact Component-to-catalogue resolver; Foundation
+/ Footings must use foundation Items, independently of an older saved category.
+Do not retain stale Item choices while changing Component scope.
+
+Concrete strip foundation DC retrieves saved foundation run references from the
+selected Level. Show Select, Segment, Quantity (m³), Rate and Total, with Select
+All and immediate previews. Evaluate selected runs through the existing geometry
+engine and persist through its existing cost bindings; no second calculation
+engine, new measurement store or measurement capture inside costing. Existing
+TLB and other Item costing interfaces remain in place. Retain reusable descriptions,
+shop-owned applicable prices, split material/labour rates and selection context.
+Manual rate overrides are identified as provisional; segment saving does not
+rewrite catalogue rates.
+
+Save selected segments in one owned transaction, serialised against existing
+costing writes. Recheck source revisions and duplicate element coverage. Update
+an existing individual segment cost rather than inserting another charge. Reuse
+an untouched initial Item cost slot; preserve grouped and unlinked legacy costs
+for review through Existing Cost Lines. Block overlapping aggregate foundation
+charges and Component lump sums. Source-linked quantities continue to retrieve
+changed measurements through the established calculation engine.
+
+Unresolved calculation relationship: existing foundation capture does not establish
+per-run footing overlap deductions or end allowances. The selector explicitly
+labels the available quantities as gross and flags those missing relationships.
+Do not infer them from group quantities, footprint proximity, the user's CD
+example or unrelated depth-transition allowances. Verified net strip costing
+remains blocked by those missing Project Setup relationships; no hardcoded
+lengths, footing counts, allowances or rates were introduced.
+
+Source/diff review only for this change. No migrations, automated tests,
+application startup, database changes or register reset were performed. Live Save,
+rate retrieval and costing verification remain outstanding. Historical documents,
+Project Setup records and all unrelated HOLDs remain unchanged.

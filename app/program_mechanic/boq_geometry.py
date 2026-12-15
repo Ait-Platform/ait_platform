@@ -53,7 +53,7 @@ def foundation_views(session,pid,uid):
                 amount=value(raw)
                 return format(amount*1000/scale,'f') if amount is not None else ''
             for run in capture.get('sides',[]):
-                sections.append(dict(id='run:'+str(run['id']),reference=run['reference']+' / Strip horizontal concrete (gross)',shape='rectangle',count='1',length_mm=mm(run.get('horizontal_length',run.get('length'))),width_mm=mm(run.get('width')),height_mm=mm(run.get('thickness'))))
+                sections.append(dict(id='run:'+str(run['id']),reference=run['reference']+' / Strip horizontal concrete (gross)',segment_reference=run['reference'],capture_kind='foundation_run',shape='rectangle',count='1',length_mm=mm(run.get('horizontal_length',run.get('length'))),width_mm=mm(run.get('width')),height_mm=mm(run.get('thickness'))))
             for group in capture.get('columns',[]):
                 matches=positions.get((source['id'],group['id']),[])
                 assigned=matches[0] if len(matches)==1 and len(matches[0])==value(group.get('count')) and len(set(matches[0]))==len(matches[0]) else []

@@ -9070,3 +9070,32 @@ Verification is Python/Jinja syntax, static lint and diff review; Node/browser r
 is unavailable. Live wall Add/Edit/Remove, net/calculated switching, Save, deduction
 reconciliation, cumulative totals and Output remain outstanding. All unrelated HOLDs
 remain unchanged.
+
+
+### Supplied net wall area only (16 December 2026)
+
+This supersedes the optional Calculated Area interface above. Both wall schedules
+expose only Reference | Net Area (m2) | Thickness (mm) | Construction | Edit | Remove,
+with Add and the existing Edit | Save | Close costing actions. Happiness captures
+the contractor/architect's supplied net brickwork area. Remove area-basis, calculated
+area, length, height, deduction and repeated measurement controls from wall capture.
+Retain the existing wide workspace and two-decimal display with full internal precision.
+
+Only explicitly supplied net areas drive the new area x thickness / 1000 calculation.
+Retrieve the common brickwork rate, retain rate overrides and recalculate immediately.
+Never deduct columns, beams or openings from supplied net areas. Existing retained
+walls remain excluded from new construction costing. Preserve permanent references,
+source geometry, relationships, legacy calculation metadata, saved costs and issued
+reports. Legacy derived/gross areas must not appear as confirmed net areas: display
+the supplied area as missing until entered. Preserve legacy calculations internally
+until an explicit supplied net measurement replaces their working cost. A blank
+legacy net-area field must not clear previously stored geometry or calculation metadata.
+Entering a net area explicitly switches the existing section to direct net costing;
+no separate measurement store, schema change or duplicate cost allocation.
+
+Keep legacy inheritance settings internally without adding another wall capture field.
+The shared costing script tolerates the intentionally absent optional controls.
+No migrations, automated tests, application startup, production writes or resets.
+Verification is static Python/Jinja syntax, lint and diff review; live browser Save,
+source preservation, totals and Output remain unverified. All unrelated HOLDs remain
+unchanged.

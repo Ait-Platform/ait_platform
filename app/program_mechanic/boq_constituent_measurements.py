@@ -154,10 +154,11 @@ def merge_values(editor,capture):
     for row in result:
         entry=entries.get(row['key'],{});original=deepcopy(row)
         if editor['kind'] in ('external_walls','internal_walls'):
-            mode=entry.get('wall_area_mode',row.get('wall_area_mode','direct' if row['key'].startswith('new:') else 'calculated'))
+            supplied=entry.get('net_area_m2') not in ('',None)
+            mode=entry.get('wall_area_mode','direct' if supplied else row.get('wall_area_mode','direct' if row['key'].startswith('new:') else 'calculated'))
             if mode not in ('direct','calculated'):raise ValueError('Select Direct Net Area or Calculated Area.')
             row['wall_area_mode']=mode
-            if 'net_area_m2' in entry:
+            if 'net_area_m2' in entry and (supplied or mode=='direct'):
                 from .boq_measurement_engine import number as finite_number
                 value=finite_number(entry['net_area_m2']);row['net_area_m2']=str(value) if value is not None else ''
         for field in fields:

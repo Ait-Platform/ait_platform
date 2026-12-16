@@ -8,6 +8,8 @@ KINDS=('external_walls','internal_walls')
 
 def model(session,state,uid,block,level,kind):
     editor=measured(session,state,uid,block,level,kind)
+    for row in editor['rows']:
+        if row.get('wall_area_mode')!='direct':row['net_area_m2']=''  # Never present derived/gross area as supplied net.
     editor.update(schedule=True,wall_schedule=True,fields=['net_area_m2','thickness_mm'],labels={},prefix='EW' if kind=='external_walls' else 'IW',defaults=dict(wall_area_mode='direct',net_area_m2='',height_mode='level',height_mm=editor.get('height_mm','')),inherit_sources=[],inherits_id=None)
     return editor
 
@@ -27,12 +29,12 @@ def calculate(session,state,uid,block,level,kind,editor=None):
             face=section_quantities(dict(wall_section(row),width_mm='1000'),{})['volume']
             opening_area,notes=deductions(session,state,uid,block,level,[dict(row,thickness_mm='1000')]);issues.extend(notes)
             area=face-opening_area if face is not None else None
-            basis='Calculated from saved dimensions; linked openings deducted; verify other structural deductions'
+            basis='Legacy geometry; supplied net area unconfirmed'
         row['thickness_display']=fmt_money(thickness) if thickness is not None else 'Required'
-        row['area_display']=fmt_money(area) if area is not None else 'Required'
+        row['area_display']=fmt_money(area) if row.get('wall_area_mode')=='direct' and area is not None else 'Required'
         row['basis']=basis
         details.append(dict(description=row['reference']+' / '+basis,quantity=str(area) if area is not None else 'Missing measurements',unit='m2',estimated=row.get('wall_area_mode')!='direct'))
-        missing=['net area'] if row.get('wall_area_mode')=='direct' and area is None else [f.replace('_mm','') for f in ('length_mm','height_mm') if row.get('wall_area_mode')!='direct' and row.get(f) in ('',None)]
+        missing=['net area'] if row.get('wall_area_mode')!='direct' or area is None else []
         if thickness is None:missing.append('thickness')
         if missing and row.get('work_status') not in ('removed','existing','retained'):issues.append(row['reference']+': supply '+', '.join(missing)+'.')
     price=resolve(session,state['project']['id'],uid,state['project']['shop_id'])['brickwork']

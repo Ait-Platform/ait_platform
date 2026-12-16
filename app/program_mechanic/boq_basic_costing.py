@@ -263,6 +263,9 @@ def evaluate_rows(rows,overrides,issues):
     for row in rows:
         entry=overrides.get(row['key'],{});override={};inactive={}
         if not isinstance(entry,dict):raise ValueError('Invalid temporary inputs.')
+        if row.get('measurement_editor',{}).get('wall_schedule'):
+            from .boq_constituent_measurements import wall_decimal
+            entry={key:wall_decimal(value) for key,value in entry.items()}
         if row.get('schedule_total'):entry={}  # Individual opening schedule rates own this sum.
         if row.get('classification_bound'):
             for key,raw in entry.items():
@@ -270,7 +273,7 @@ def evaluate_rows(rows,overrides,issues):
                 value=parse_decimal(raw)
                 if value is None or value>Decimal('1e12'):raise ValueError('Use finite non-negative inputs within 1e12.')
                 inactive[key]=str(value)
-            if any(value not in ('',None) for key,value in entry.items() if key!='rate'):issues.append('Construction classification uses the specified element work scope; previous full-construction quantity overrides are inactive. Rates are retained.')
+            if not row.get('measurement_editor',{}).get('wall_schedule') and any(value not in ('',None) for key,value in entry.items() if key!='rate'):issues.append('Construction classification uses the specified element work scope; previous full-construction quantity overrides are inactive. Rates are retained.')
             entry={key:value for key,value in entry.items() if key=='rate'}
         for field in ('quantity','rate','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity'):
             raw=entry.get(field,'')
@@ -446,9 +449,7 @@ def register_routes(bp):
                     apply_quantity_inheritance(preview_rows,records,block,level,part,overrides,payload.get('inherit_previous',settings.get('inherit_previous',False)) is True)
                     clean,preview_total=evaluate_rows(preview_rows,overrides,preview_issues)
                     rollups=preview_rollups(state,block,level,part,preview_total,preview_rows,prior_basic)
-                    if part in ('external_walls','internal_walls'):
-                        from .boq_wall_schedules import preview
-                    elif part in ('windows','doors'):
+                    if part in ('windows','doors'):
                         from .boq_opening_schedules import preview_wall_delta
                         delta=preview_wall_delta(db.session,state,uid,block,level,part,preview_rows[0]['measurement_editor'],prior_basic)
                         for scope in ('level','block','project'):rollups[scope]=fmt_money(Decimal(rollups[scope].replace(',',''))+delta)
@@ -456,7 +457,9 @@ def register_routes(bp):
                     return jsonify(preview=True,walls=[dict(key=r['key'],area_display=r.get('area_display','Required')) for r in preview_rows[0].get('measurement_editor',{}).get('rows',[])] if part in ('external_walls','internal_walls') else [],openings=[dict(key=r['key'],rate=r.get('rate',''),total_display=display_decimal(r.get('total','0'))) for r in preview_rows[0].get('measurement_editor',{}).get('rows',[])] if part in ('windows','doors') else [],rows=[dict({k:r.get(k) for k in ('key','quantity_raw','rate_raw','amount','excluded_work','classification_bound','specified_source','schedule_total')},quantity_display=display_decimal(r.get('quantity_raw')),rate_display=display_decimal(r.get('rate_raw')),amount_display=display_decimal(r.get('amount')),zero_quantity=parse_decimal(r.get('quantity_raw'))==0) for r in preview_rows],total=str(preview_total),total_display=fmt_money(preview_total),adjustment_display=fmt_money(preview_total-sum((Decimal(str(c.get('amount_exact') or 0)) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))),issues=list(dict.fromkeys(preview_issues)),rollups=rollups)
                 if capture is not None:
                     if part not in part_names:raise ValueError('No measurement register applies to this constituent.')
-                    if part in ('windows','doors'):
+                    if part in ('external_walls','internal_walls'):
+                        from .boq_wall_schedules import save as save_measurements
+                    elif part in ('windows','doors'):
                         from .boq_opening_schedules import save as save_measurements
                     elif part in STRUCTURAL_PROFILES:
                         from .boq_structural_schedules import save as save_measurements
@@ -490,7 +493,7 @@ def register_routes(bp):
         if incomplete and not any(r.get('scoped_construction') for r in rows):
             total=max(total,existing)
             issues.append('Incomplete estimate: existing structural charges are retained as the minimum Basic Cost. Coverage remains provisional until quantities and relationships are reconciled.')
-        issues.append('Existing structural charges are credited against the Basic Cost total; additional DC costs are not credited or removed.')
+        if part not in ('external_walls','internal_walls'):issues.append('Existing structural charges are credited against the Basic Cost total; additional DC costs are not credited or removed.')
         back=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='boq_register',block_id=bid,parent_id=lid)
         if request.args.get('parent_menu')=='measurements':back=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='project_setup',setup_view='measurements',block_id=bid,measurement_node_id=lid)
         if request.method=='POST':

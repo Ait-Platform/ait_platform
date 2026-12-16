@@ -9099,3 +9099,38 @@ No migrations, automated tests, application startup, production writes or resets
 Verification is static Python/Jinja syntax, lint and diff review; live browser Save,
 source preservation, totals and Output remain unverified. All unrelated HOLDs remain
 unchanged.
+
+
+### Wall area edit and Save (16 December 2026)
+
+Ask only for information AIT does not already have.
+
+Existing wall Edit focuses and exposes Net brickwork area only. Retain saved reference,
+thickness and construction classification; clicking/keyboard activating their existing
+values allows an explicit correction without additional capture fields. New walls keep
+the existing individual schedule. Never require Done before Save: read the live inputs,
+including the active field, with full precision.
+
+Wall area, thickness and rate fields accept decimal comma or point using decimal text
+inputs. Browser number-input sanitisation must not erase a comma value before capture.
+Normalise the decimal separator on both client and server, preserve raw precision behind
+two-decimal display, reject ambiguous mixed/grouped separators, negative/nonfinite values
+and changed new-work rows missing net area or thickness. Keep unchanged legacy geometry.
+Save validates the latest snapshot independently of preview completion. Pending wall
+previews must not disable Save; cancel/invalidate them before posting so a stale preview
+cannot overwrite Save feedback. Other structural schedule preview safeguards remain.
+
+Known wall quantities contribute to the preliminary subtotal when another wall lacks
+measurements; an unknown quantity must not null every measured wall. Continue using
+the existing per-section quantity engine, common brickwork rate, confirmed shared-source
+Save and replacement/dependent rollups. Do not invent missing values or deduct again
+from supplied net area. The acceptance identity is 8.00 m2 x 110 mm / 1000 = 0.88 m3;
+at R2500.00/m3 the charge is R2200.00. This is a verification example, not hardcoded data.
+Keep missing-input/invalid-value errors meaningful; remove generic wall preview status,
+reconciliation explanations and redundant measurement warnings from normal capture.
+
+No schema change, migrations, automated tests, application startup, production writes
+or resets. Static Python/Jinja syntax, lint and diff review only. Browser/Node runtime
+remains unavailable; live decimal-comma entry, active-field Save, source preservation,
+recalculation, cumulative totals and Output remain unverified. All unrelated HOLDs
+remain unchanged.

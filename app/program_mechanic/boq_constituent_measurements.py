@@ -114,7 +114,7 @@ def wall_section(row):
     return dict(shape=row.get('shape','rectangle'),count=row.get('count','1'),length_mm=row.get('length_mm'),width_mm=row.get('thickness_mm'),height_mm=row.get('height_mm'),wall_area_mode=row.get('wall_area_mode','calculated'),net_area_m2=row.get('net_area_m2'))
 
 
-def recalculate_walls(session,state,uid,block,level,rows,include_openings=True):
+def recalculate_walls(session,state,uid,block,level,rows,include_openings=True,partial=False):
     issues=[];adds=[r for r in rows if chargeable(r) and r.get('operation','add')=='add']
     direct=any(r.get('wall_area_mode')=='direct' for r in adds)
     included=list(adds)
@@ -127,7 +127,8 @@ def recalculate_walls(session,state,uid,block,level,rows,include_openings=True):
                 issues.append(row['reference']+': legacy deduction retained but not reapplied to supplied net areas; verify its calculated-wall association.');continue
         included.append(row)
     values=[section_quantities(wall_section(r),{})['volume'] for r in included]
-    quantity=sum((v*(-1 if r.get('operation','add')!='add' else 1) for r,v in zip(included,values)),Decimal(0)) if rows and all(v is not None for v in values) else None
+    known=[(r,v) for r,v in zip(included,values) if v is not None]
+    quantity=sum((v*(-1 if r.get('operation','add')!='add' else 1) for r,v in known),Decimal(0)) if rows and (all(v is not None for v in values) or partial and known) else None
     if include_openings:
         from .boq_opening_schedules import deductions
         opening_volume,notes=deductions(session,state,uid,block,level,rows)
@@ -136,6 +137,16 @@ def recalculate_walls(session,state,uid,block,level,rows,include_openings=True):
     if quantity is not None and quantity<0:quantity=None;issues.append('Deductions exceed measured wall volume.')
     return quantity,issues
 
+
+
+def wall_decimal(raw):
+    """Wall capture accepts one decimal point or comma, never ambiguous grouping."""
+    if isinstance(raw,str):
+        raw=raw.strip()
+        if ',' in raw:
+            if '.' in raw or raw.count(',')!=1:raise ValueError('Use a decimal comma or decimal point, without thousands separators.')
+            raw=raw.replace(',','.')
+    return raw
 
 
 def merge_values(editor,capture):
@@ -154,6 +165,9 @@ def merge_values(editor,capture):
     for row in result:
         entry=entries.get(row['key'],{});original=deepcopy(row)
         if editor['kind'] in ('external_walls','internal_walls'):
+            entry=dict(entry)
+            for field in ('net_area_m2','thickness_mm'):
+                if field in entry:entry[field]=wall_decimal(entry[field])
             supplied=entry.get('net_area_m2') not in ('',None)
             mode=entry.get('wall_area_mode','direct' if supplied else row.get('wall_area_mode','direct' if row['key'].startswith('new:') else 'calculated'))
             if mode not in ('direct','calculated'):raise ValueError('Select Direct Net Area or Calculated Area.')

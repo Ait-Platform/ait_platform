@@ -9134,3 +9134,37 @@ or resets. Static Python/Jinja syntax, lint and diff review only. Browser/Node r
 remains unavailable; live decimal-comma entry, active-field Save, source preservation,
 recalculation, cumulative totals and Output remain unverified. All unrelated HOLDs
 remain unchanged.
+
+
+### Shared schedule layout and routine Save (16 December 2026)
+
+Save means Save. Users may revise working measurements and costs at any time without
+unnecessary confirmation.
+
+All constituent capture schedules use the available workspace width, with minimum
+usable input/select widths, room for specifications and a horizontal overflow fallback
+only when the viewport genuinely cannot fit the schedule. Keep row Edit and Remove
+adjacent without wrapping. Preserve the existing measurement fields and six-column
+wall capture; no unrelated redesign. Remove the opening/capture Total column, retaining
+individual calculations internally. Keep the costing table and its constituent total.
+Do not repeat Constituent/Level/Block/Project totals beneath it; cumulative totals remain
+in the BOQ Register, with existing calculation/rollup APIs unchanged.
+
+A routine Save is the user's instruction to retain measurements and recalculate/replace
+affected working costs. Do not show the blanket shared-measurement confirmation or a
+confirmation merely for opening Project Setup. The existing measurement Save intent
+flag is sent directly; ownership, concurrency tokens, validation, atomic replacement,
+dependent recalculation, source/history preservation and issued reports remain intact.
+
+Retain selective confirmation when removing saved elements, changing inheritance or
+independence relationships, or revising a source explicitly inherited by another saved
+geometry schedule. Discover those dependencies using authenticated project geometry
+links, not assumptions about matching names/dimensions. Only changed dependent rows
+(or applicable common controls) prompt; numeric formatting and equivalent construction
+status aliases do not. New unsaved rows can be discarded without a routine Save prompt.
+Existing confirmed common-rate/project-wide recalculation safeguards remain applicable.
+
+No schema changes, migrations, automated tests, application startup, production writes
+or resets. Verification is Python/Jinja syntax, static lint and diff review. Browser/Node
+runtime remains unavailable: live responsive layout, routine/destructive/dependent Save,
+cumulative totals and Output remain unverified. All unrelated HOLDs remain unchanged.

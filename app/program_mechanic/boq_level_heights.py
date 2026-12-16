@@ -6,6 +6,7 @@ import re
 import uuid
 from flask import abort, jsonify, request
 from flask_login import current_user, login_required
+from .boq_working_revisions import refresh as refresh_working_costs
 from sqlalchemy import text
 from app.extensions import db
 from .boq_geometry import schema_ready
@@ -287,14 +288,14 @@ def column_clearances(session,pid,uid,lid,capture):
     if not vertical:
         if capture.get('network_role')!='floor':return {}
         vertical=dict(floor_height_mm=capture.get('floor_height_mm'),slab_thickness_mm=capture.get('slab_thickness_mm'))
-    floor=value(vertical.get('floor_height_mm'));slab=value(vertical.get('slab_thickness_mm'))
+    floor=value(vertical.get('floor_height_mm'));slab=value(capture.get('slab_thickness_mm')) if capture.get('slab_thickness_override') else value(vertical.get('slab_thickness_mm'))
     result={}
     for group in capture.get('columns',[]):
         heights={}
         for ref in group.get('positions',[]):
             connected=[beam for beam in capture.get('beams',[]) if any(ref in (pair['a'],pair['b']) for pair in beam.get('pairs',[dict(a=beam.get('a'),b=beam.get('b'))]))]
             from .boq_superstructure import edge
-            depths=[value(beam.get('pair_dimensions',{}).get(edge(pair['a'],pair['b']),{}).get('depth_mm',beam.get('depth_mm')),True) for beam in connected for pair in beam.get('pairs',[dict(a=beam.get('a'),b=beam.get('b'))]) if ref in (pair['a'],pair['b'])]
+            depths=[value(beam.get('pair_dimensions',{}).get(edge(pair['a'],pair['b']),{}).get('depth_mm',beam.get('depth_mm')),True) for beam in connected for pair in beam.get('pairs',[dict(a=beam.get('a'),b=beam.get('b'))]) if ref in (pair['a'],pair['b']) and beam.get('pair_dimensions',{}).get(edge(pair['a'],pair['b']),{}).get('work_status',beam.get('work_status','new'))!='removed']
             obstruction=max([slab]+depths) if slab is not None and all(depth is not None for depth in depths) else None
             height=floor-obstruction if floor is not None and obstruction is not None else None
             override=value(group.get('height_override_mm'))
@@ -402,7 +403,7 @@ def register_routes(bp):
                 bid=db.session.execute(text("INSERT INTO protrade_project_node(project_id,user_id,parent_id,node_type,name,notes,sort_order) VALUES(:pid,:uid,NULL,'block',:name,:notes,(SELECT COALESCE(MAX(sort_order),0)+10 FROM protrade_project_node WHERE project_id=:pid)) RETURNING id"),dict(pid=project_id,uid=uid,name=name,notes=description or None)).scalar_one()
             configure_storeys(db.session,project_id,uid,bid,count,basements,names)
             db.session.execute(text("UPDATE protrade_project_node SET name=:name,notes=:notes,updated_at=CURRENT_TIMESTAMP WHERE id=:bid AND project_id=:pid AND user_id=:uid AND (name IS DISTINCT FROM :name OR notes IS DISTINCT FROM :notes)"),dict(pid=project_id,uid=uid,bid=bid,name=name,notes=description or None))
-            db.session.commit();return jsonify(saved=True)
+            refresh_working_costs(db.session,project_id,uid);db.session.commit();return jsonify(saved=True)
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
             db.session.rollback();return jsonify(error=str(exc)),400
 
@@ -445,6 +446,6 @@ def register_routes(bp):
             if changed_saved and payload.get('confirmed') is not True:raise ValueError('Confirm changes to existing measurements.')
             for before,entry in changes:entry.setdefault('history',[]).append({key:val for key,val in before.items() if key!='history'})
             if data==old['data']:db.session.rollback();return jsonify(saved=True)
-            write_registry(db.session,project_id,uid,bid,old,data);db.session.commit();return jsonify(saved=True)
+            write_registry(db.session,project_id,uid,bid,old,data);refresh_working_costs(db.session,project_id,uid);db.session.commit();return jsonify(saved=True)
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
             db.session.rollback();return jsonify(error=str(exc)),400

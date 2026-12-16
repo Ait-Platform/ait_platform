@@ -6,6 +6,7 @@ import re
 import uuid
 from flask import abort,jsonify,request,url_for
 from flask_login import login_required,current_user
+from .boq_working_revisions import refresh as refresh_working_costs
 from sqlalchemy import text
 from app.extensions import db
 from .boq_geometry import schema_ready
@@ -462,7 +463,7 @@ def rename_column_references(capture,old,new):
         beam['a']=beam['pairs'][0]['a'];beam['b']=beam['pairs'][0]['b']
 
 
-def save_column(capture,payload):
+def save_column(capture,payload,allow_incomplete=False):
     row=payload.get('entry',{})
     if not isinstance(row,dict):raise ValueError('Invalid measurement entry.')
     key=str(uuid.UUID(str(row.get('id'))));editing=payload.get('editing_id')
@@ -483,7 +484,7 @@ def save_column(capture,payload):
     if not label or len(label)>80:raise ValueError('Enter a group reference of up to 80 characters.')
     if any(group['id']!=key and group['reference'].casefold()==label.casefold() for group in capture.get('columns',[])):raise ValueError('This column group reference already exists.')
     rename_column_references(capture,(existing or {}).get('positions',[]),positions)
-    required=not (existing and existing.get('source_group_id') and workspace_role(capture)=='foundation')
+    required=not allow_incomplete and not (existing and existing.get('source_group_id') and workspace_role(capture)=='foundation')
     entry=deepcopy(existing or {});entry.update(id=key,reference=label,quantity=quantity,positions=positions,length_mm=positive(row.get('length_mm'),'Column length',required=required),width_mm=positive(row.get('width_mm'),'Column width',required=required))
     if existing:entry.setdefault('history',[]).append({key:deepcopy(existing.get(key)) for key in ('reference','quantity','positions','length_mm','width_mm','height_override_mm')})
     capture['columns']=[group for group in capture.get('columns',[]) if group['id']!=key]+[entry]
@@ -608,7 +609,7 @@ def refresh_linked_lengths(capture):
                     prior['length_mm']=measured
             measured=prior.get('length_mm')
             if measured:lengths.add(Decimal(measured))
-        if len(lengths)>1:
+        if len(lengths)>1 and workspace_role(capture)=='foundation':
             raise ValueError('Linked lengths differ within a transverse beam group. Amend or separate that group before changing its linked measurements.')
 
 
@@ -711,7 +712,7 @@ def register_routes(bp):
                 changed=db.session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:gid AND project_id=:pid AND user_id=:uid AND node_id=:lid AND revision=:revision'),dict(params,gid=gid,revision=revision))
                 if changed.rowcount!=1:abort(409,description='Layout capture changed. Reload before saving.')
             else:db.session.execute(text("INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data) VALUES(:pid,:uid,:lid,CAST(:sid AS uuid),'Footprint and structural layout measurements',CAST(:data AS jsonb))"),params)
-            db.session.commit()
+            refresh_working_costs(db.session,project_id,uid);db.session.commit()
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
             db.session.rollback();abort(400,description=str(exc))
         if request.form.get('setup_measurements')=='1':return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='project_setup',setup_view='measurements',block_id=bid,measurement_node_id=lid))

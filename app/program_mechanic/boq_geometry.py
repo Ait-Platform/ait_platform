@@ -4,6 +4,7 @@ import uuid
 from decimal import Decimal
 from flask import abort, request, redirect, url_for, flash
 from flask_login import login_required, current_user
+from .boq_working_revisions import refresh as refresh_working_costs
 from sqlalchemy import text
 from app.extensions import db
 from .boq_measurement_engine import evaluate_geometry, validate_data, UNIT_METRIC, COMPONENT_SCOPE
@@ -296,7 +297,7 @@ def register_routes(bp):
                 gid=db.session.execute(text('''INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,inherits_id,label,data)
                     VALUES(:pid,:uid,:nid,CAST(:sid AS uuid),:parent,:label,CAST(:data AS jsonb)) RETURNING id'''), params).scalar_one()
             db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),params)
-            db.session.commit()
+            refresh_working_costs(db.session,project_id,uid);db.session.commit()
         except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
             db.session.rollback()
             abort(400, description=str(exc))

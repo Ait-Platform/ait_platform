@@ -5,8 +5,8 @@ import json,uuid
 from sqlalchemy import text
 from .project_boq import parse_decimal
 from .boq_floor_retrieval import retrieve
-from .boq_superstructure import edge,load,save_beam
-from .boq_level_heights import applicable
+from .boq_superstructure import edge,load,save_beam,save_column,generated_references
+from .boq_level_heights import applicable,column_clearances
 from .boq_measurement_engine import section_quantities,validate_data
 
 
@@ -28,25 +28,58 @@ def perimeter(capture):
     return result
 
 
+STATUSES=('new','retained','altered','removed')
+
+
+def chargeable(row):
+    return row.get('work_status','new') not in ('retained','removed')
+
+
+def fields_for(kind):
+    from .boq_foundation_constituent_editor import FIELDS
+    if kind in FIELDS:return FIELDS[kind]
+    return {'beams':['length_mm','width_mm','depth_mm'], 'columns':['quantity','length_mm','width_mm','height_mm'], 'suspended_slab':['area_m2','thickness_mm']}.get(kind,['length_mm','height_mm','thickness_mm'])
+
+
 def model(session,state,uid,block,level,part):
+    if part in ('strip','footings','foundation_columns','foundation_brickwork','ground_slab'):
+        from .boq_foundation_constituent_editor import model as foundation_model
+        return foundation_model(session,state,uid,block,level,part)
     pid=state['project']['id'];lid=level['id'];floor=retrieve(session,pid,uid,lid)
-    if part=='beams':return dict(kind='beams',rows=floor['beam_register'],slab_thickness_mm=str(floor['thickness']) if floor['thickness'] is not None else '',common_fields=['width_mm','depth_mm'])
+    if part=='beams':return dict(kind='beams',rows=floor['beam_register'],slab_thickness_mm=str(floor['thickness']) if floor['thickness'] is not None else '',common_fields=['width_mm','depth_mm'],columns=[ref for g in floor['capture'].get('columns',[]) for ref in g.get('positions',[])])
+    if part=='columns':
+        clearances=column_clearances(session,pid,uid,lid,floor['capture'])
+        vertical=applicable(session,pid,uid,lid) or {};default=vertical.get('wall_height_mm','')
+        rows=[]
+        for group in floor['capture'].get('columns',[]):
+            heights=set(clearances.get(group['id'],{}).values());height=group.get('height_override_mm') or (next(iter(heights)) if len(heights)==1 else default if not heights else '')
+            rows.append(dict(key=group['id'],reference=group['reference'],quantity=str(group['quantity']),length_mm=group.get('length_mm',''),width_mm=group.get('width_mm',''),height_mm=height,work_status=group.get('work_status','new'),positions=group.get('positions',[])))
+        return dict(kind=part,rows=rows,common_fields=['length_mm','width_mm','height_mm'])
+    if part=='suspended_slab':
+        capture=floor['capture']
+        from .boq_geometry import context
+        from .boq_floor_retrieval import slab_area
+        area,issue=slab_area(floor,[r for r in context(session,pid,uid,workspace_node_id=lid)['geometry_options'] if r['node_id']==lid])
+        return dict(kind=part,rows=[dict(key='slab',reference='Slab',area_m2=str(area) if area is not None else '',thickness_mm=str(floor['thickness']) if floor['thickness'] is not None else '',work_status=capture.get('slab_work_status','new'))],common_fields=[])
+
     vertical=applicable(session,pid,uid,lid) or {};height=vertical.get('wall_height_mm','');role='External walls' if part=='external_walls' else 'Internal walls'
     boundaries=perimeter(floor['capture'])
-    if not boundaries:
-        candidates=[lid]
-        source=vertical.get('layout_source_node_id')
-        if source is not None and session.execute(text("SELECT id FROM protrade_project_node WHERE id=:source AND project_id=:pid AND user_id=:uid AND parent_id=:bid AND node_type='level'"),dict(source=source,pid=pid,uid=uid,bid=block['id'])).scalar():candidates.append(source)
-        from .boq_measurement_engine import footprint_references
-        for owner in candidates:
-            saved=list(session.execute(text("SELECT id,data FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:nid AND data ? 'footprint' ORDER BY id"),dict(pid=pid,uid=uid,nid=owner)).mappings())
-            if len(saved)>1:raise ValueError('Multiple perimeter sources require review.')
-            if saved:
-                footprint=saved[0]['data']['footprint'];points,refs=footprint_references(footprint['labels'])
-                for i,ref in enumerate(refs):
-                    segment=next((r for r in footprint['segments'] if r['reference']==ref),None)
-                    if segment:boundaries.append(dict(key='perimeter:'+edge(points[i],points[(i+1)%len(points)]),reference=ref,length_mm=str(segment.get('length_mm') or ''),perimeter_reference=edge(points[i],points[(i+1)%len(points)]),source_segment_id=segment['id'],length_mode='perimeter',height_mode='level'))
-                break
+    # Prefer the current owned footprint over a cached layout perimeter.
+    candidates=[lid]
+    source=vertical.get('layout_source_node_id')
+    if not floor['capture'].get('inheritance_disabled') and source is not None and session.execute(text("SELECT id FROM protrade_project_node WHERE id=:source AND project_id=:pid AND user_id=:uid AND parent_id=:bid AND node_type='level'"),dict(source=source,pid=pid,uid=uid,bid=block['id'])).scalar():candidates.append(source)
+    from .boq_measurement_engine import footprint_references
+    for owner in candidates:
+        saved=list(session.execute(text("SELECT id,data FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:nid AND data ? 'footprint' ORDER BY id"),dict(pid=pid,uid=uid,nid=owner)).mappings())
+        if len(saved)>1:raise ValueError('Multiple perimeter sources require review.')
+        if saved:
+            boundaries=[]
+            footprint=saved[0]['data']['footprint'];points,refs=footprint_references(footprint['labels'])
+            for i,ref in enumerate(refs):
+                segment=next((r for r in footprint['segments'] if r['reference']==ref),None)
+                if segment:boundaries.append(dict(key='perimeter:'+edge(points[i],points[(i+1)%len(points)]),reference=ref,length_mm=str(segment.get('length_mm') or ''),perimeter_reference=edge(points[i],points[(i+1)%len(points)]),source_segment_id=segment['id'],length_mode='perimeter',height_mode='level'))
+            break
+    for boundary in boundaries:boundary['source_length_mm']=boundary['length_mm']
     boundary_by_ref={r['perimeter_reference']:r for r in boundaries}
     rows=[];sources=[];declared_deductions=False;missing_deductions=[];resolved=None
     for record in session.execute(text("SELECT g.*,n.name FROM protrade_boq_geometry g JOIN protrade_project_node n ON n.id=g.node_id AND n.project_id=g.project_id AND n.user_id=g.user_id WHERE g.project_id=:pid AND g.user_id=:uid AND n.parent_id=:lid AND n.node_type='component' AND lower(trim(n.name))=:role AND g.data ? 'sections' ORDER BY g.id"),dict(pid=pid,uid=uid,lid=lid,role=role.lower())).mappings():
@@ -61,25 +94,24 @@ def model(session,state,uid,block,level,part):
         sources.append(record);sections=[]
         for section in record['data'].get('sections',[]):
             s=deepcopy(section)
-            if s.get('operation','add')!='add':
-                if section_quantities(s,record['data'].get('heights',{}))['volume'] is not None:sections.append(s);declared_deductions=True
-                else:missing_deductions.append('Declared deduction '+str(s.get('reference') or s['id'])+' has incomplete dimensions; it remains unresolved.')
-                continue
+            if s.get('operation','add')!='add':declared_deductions=True
             if s.get('length_mode')=='perimeter' and s.get('perimeter_reference') in boundary_by_ref:s['length_mm']=boundary_by_ref[s['perimeter_reference']]['length_mm']
             if s.get('height_mode')=='level':s['height_mm']=height
             if s.get('height_reference'):s['height_mm']=record['data'].get('heights',{}).get(s['height_reference'],s.get('height_mm',''))
             elif not s.get('height_mm'):s['height_mm']=height
-            rows.append(dict(key=str(record['id'])+':'+s['id'],reference=s.get('reference') or s['id'],length_mm=str(s.get('length_mm') or ''),height_mm=str(s.get('height_mm') or ''),thickness_mm=str(s.get('width_mm') or ''),geometry_id=record['id'],section_id=s['id'],perimeter_reference=s.get('perimeter_reference'),count=str(s.get('count',1)),shape=s.get('shape','rectangle'),length_mode=s.get('length_mode','actual'),height_mode=s.get('height_mode','level' if not section.get('height_mm') and not section.get('height_reference') else 'actual'),inherited=bool(record.get('inherits_id'))))
+            rows.append(dict(key=str(record['id'])+':'+s['id'],reference=s.get('reference') or s['id'],length_mm=str(s.get('length_mm') or ''),height_mm=str(s.get('height_mm') or ''),thickness_mm=str(s.get('width_mm') or ''),source_length_mm=boundary_by_ref.get(s.get('perimeter_reference'),{}).get('length_mm',''),geometry_id=record['id'],section_id=s['id'],perimeter_reference=s.get('perimeter_reference'),count=str(s.get('count',1)),operation=s.get('operation','add'),work_status=s.get('work_status','new'),shape=s.get('shape','rectangle'),length_mode=s.get('length_mode','actual'),height_mode=s.get('height_mode','level' if not section.get('height_mm') and not section.get('height_reference') else 'actual'),inherited=bool(record.get('inherits_id'))))
             sections.append(s)
     if part=='external_walls':
-        existing={r.get('perimeter_reference') or r['reference'] for r in rows}
+        existing={r.get('perimeter_reference') or r['reference'] for r in rows if r.get('operation','add')=='add'}
         for row in boundaries:
             if row['perimeter_reference'] not in existing and row['reference'] not in existing:rows.append(dict(row,height_mm=height,thickness_mm='',count='1'))
-    complete=bool(rows) and all(all(r.get(k) not in (None,'') for k in ('length_mm','height_mm','thickness_mm')) for r in rows)
-    quantity=sum((section_quantities(dict(shape=r.get('shape','rectangle'),count=r.get('count','1'),length_mm=r['length_mm'],width_mm=r['thickness_mm'],height_mm=r['height_mm']),{})['volume'] for r in rows),Decimal(0)) if complete else None
+    has_work=any(chargeable(r) and r.get('operation','add')=='add' for r in rows)
+    included=[r for r in rows if chargeable(r) and r.get('operation','add')=='add']+[r for r in rows if has_work and r.get('operation','add')!='add' and r.get('work_status')!='removed']
+    complete=bool(rows) and all(all(r.get(k) not in (None,'') for k in ('length_mm','height_mm','thickness_mm')) for r in included)
+    quantity=sum(((Decimal(-1) if r.get('operation','add')!='add' else Decimal(1))*section_quantities(dict(shape=r.get('shape','rectangle'),count=r.get('count','1'),length_mm=r['length_mm'],width_mm=r['thickness_mm'],height_mm=r['height_mm']),{})['volume'] for r in included),Decimal(0)) if complete else None
     # Keep known deductions available even while thickness/other dimensions await capture.
-    gross=sum((section_quantities(s,rec['data'].get('heights',{}))['volume'] or Decimal(0) for rec in sources for s in rec['data'].get('sections',[]) if s.get('operation','add')!='add'),Decimal(0))
-    if quantity is not None:quantity=quantity-gross if quantity>=gross else None
+    gross=Decimal(0)
+    if quantity is not None and quantity<0:quantity=None;missing_deductions.append('Deductions exceed measured wall volume.')
     return dict(kind=part,rows=rows,height_mm=height,common_fields=['thickness_mm'],quantity_raw=str(quantity) if quantity is not None else None,deduction_volume=str(gross),declared_deductions=declared_deductions,issues=missing_deductions)
 
 
@@ -89,11 +121,11 @@ def merge_values(editor,capture):
     if not isinstance(common,dict) or not isinstance(entries,dict):raise ValueError('Invalid measurement rows.')
     if len(entries)>500:raise ValueError('Use up to 500 measurement rows.')
     known={r['key']:r for r in editor['rows']};result=deepcopy(editor['rows']);by_key={r['key']:r for r in result};changed=False
-    fields=('length_mm','width_mm','depth_mm') if editor['kind']=='beams' else ('length_mm','height_mm','thickness_mm')
+    fields=fields_for(editor['kind'])
     for key,entry in entries.items():
         if not isinstance(entry,dict):raise ValueError('Invalid measurement entry.')
         if key not in known:
-            if editor['kind']!='internal_walls' or not key.startswith('new:'):raise ValueError('Measurement references changed. Reopen the constituent.')
+            if editor['kind'] not in ('internal_walls','external_walls','columns','beams','strip','footings','foundation_columns') or not key.startswith('new:'):raise ValueError('Measurement references changed. Reopen the constituent.')
             uuid.UUID(key[4:]);row=dict(key=key,reference=str(entry.get('reference','')).strip(),length_mm='',height_mm=editor.get('height_mm',''),thickness_mm='',count='1',height_mode='level');result.append(row);by_key[key]=row;changed=True
         if not isinstance(entry,dict):raise ValueError('Invalid measurement entry.')
     for row in result:
@@ -101,43 +133,95 @@ def merge_values(editor,capture):
         for field in fields:
             raw=entry.get(field)
             if raw in (None,'') and not row.get(field):raw=common.get(field)
+            if raw=='' and field in entry and original.get(field) not in (None,''):row[field]='';continue
             if raw not in (None,''):
-                if field=='length_mm' and original.get(field) not in (None,'') and (editor['kind']=='beams' or original.get('length_mode')=='perimeter') and parse_decimal(raw)!=parse_decimal(original[field]):raise ValueError('Use Project Setup to change a retrieved beam/perimeter length.')
+                # A local actual length overrides the inherited length; its source remains intact.
                 if original.get(field) not in ('',None) and parse_decimal(raw)==parse_decimal(original[field]):row[field]=str(original[field]);continue
-                row[field]=number(raw)
+                row[field]='0' if parse_decimal(raw)==0 and (field.startswith('depth_') or field=='quantity' and editor['kind']=='footings') else number(raw)
                 if row[field]!=str(original.get(field) or '') and field=='length_mm':row['length_mode']='actual'
                 if row[field]!=str(original.get(field) or '') and field=='height_mm':row['height_mode']='actual'
-        if editor['kind']=='internal_walls' and entry.get('reference') is not None:row['reference']=str(entry['reference']).strip()
-        if not row.get('reference') or len(row['reference'])>40:raise ValueError('Enter a reference of up to 40 characters.')
-        changed|=any(str(row.get(f) or '')!=str(original.get(f) or '') for f in (*fields,'reference'))
+        for mode,allowed in (('length_mode',('actual','perimeter')),('height_mode',('actual','level'))):
+            if mode in entry:
+                if entry[mode] not in allowed:raise ValueError('Select a valid measurement source.')
+                row[mode]=entry[mode]
+                if mode=='length_mode' and entry[mode]=='perimeter':row['length_mm']=row.get('source_length_mm','')
+                if mode=='height_mode' and entry[mode]=='level':row['height_mm']=editor.get('height_mm','')
+        if entry.get('reference') is not None:row['reference']=str(entry['reference']).strip()
+        if not row.get('reference') or len(row['reference'])>(80 if editor['kind'] in ('columns','strip','footings','foundation_columns','foundation_brickwork') else 40):raise ValueError('Enter a reference of up to 40 characters.')
+        status=entry.get('work_status',original.get('work_status','new'))
+        if status not in STATUSES:raise ValueError('Select a valid construction status.')
+        row['work_status']=status
+        row['operation']=entry.get('operation',row.get('operation','add'))
+        if row['operation'] not in ('add','deduct','overlap'):raise ValueError('Invalid measurement operation.')
+        if editor['kind']=='beams' and row['key'].startswith('new:'):
+            row['a']=str(entry.get('a','')).strip().upper();row['b']=str(entry.get('b','')).strip().upper()
+            if row['a'] not in editor['columns'] or row['b'] not in editor['columns'] or row['a']==row['b']:raise ValueError('Select two different registered columns for the new beam.')
+            row['reference']=row['a']+'-'+row['b']
+        changed|=any(str(row.get(f) or '')!=str(original.get(f) or '') for f in (*fields,'reference','work_status','operation','length_mode','height_mode'))
     refs=[r['reference'].casefold() for r in result]
-    if len(set(refs))!=len(refs):raise ValueError('Use unique wall/beam references.')
+    for row in result:
+        original=known.get(row['key'])
+        if (not original or row['reference'].casefold()!=original['reference'].casefold()) and refs.count(row['reference'].casefold())>1:raise ValueError('Use unique new or revised references.')
     return result,changed
 
 
 def save(session,state,uid,block,level,part,capture,confirmed):
     pid=state['project']['id'];lid=level['id'];editor=model(session,state,uid,block,level,part);rows,changed=merge_values(editor,capture)
+    if part in ('beams','columns','suspended_slab'):
+        local=load(session,pid,uid,lid)
+        independent=bool((local or {}).get('data',{}).get('superstructure_capture',{}).get('inheritance_disabled'))
+        changed|=(capture.get('independent') is True)!=independent
     if not changed:return False
     if confirmed is not True:raise ValueError('Confirm shared measurement changes before saving.')
-    if part=='beams':
+    if part in ('strip','footings','foundation_columns','foundation_brickwork','ground_slab'):
+        from .boq_foundation_constituent_editor import save as save_foundation
+        save_foundation(session,state,uid,block,level,part,rows)
+        return True
+    if part in ('beams','columns','suspended_slab'):
         old=load(session,pid,uid,lid);data=deepcopy(old['data']) if old else {};layout=retrieve(session,pid,uid,lid)['capture'];layout['network_role']='floor';layout['_workspace_role']='floor'
         vertical=applicable(session,pid,uid,lid) or {}
         if not old and vertical.get('layout_source_node_id') is not None:
             layout['source_level_id']=str(vertical['layout_source_node_id']);layout['source_snapshot']=deepcopy(vertical.get('layout_snapshot') or {})
         for field in ('floor_height_mm','slab_thickness_mm'):
-            if vertical.get(field) not in (None,''):layout[field]=vertical[field]
-        for row in rows:
-            pair=row['key'];a,b=pair.split('|');group=next((g for g in layout.get('beams',[]) if any(edge(p['a'],p['b'])==pair for p in g.get('pairs',[]))),None)
-            if group:
-                before=deepcopy({k:v for k,v in group.items() if k!='history'})
-                target=group.setdefault('pair_dimensions',{}).setdefault(pair,{}) if len(group['pairs'])>1 else group
-                target.update(width_mm=row['width_mm'],depth_mm=row['depth_mm'])
-                if before!={k:v for k,v in group.items() if k!='history'}:group.setdefault('history',[]).append(before)
-                layout.setdefault('structural_distances',{}).setdefault(pair,{})['length_mm']=row['length_mm']
-            else:
-                key=str(uuid.uuid5(uuid.NAMESPACE_URL,str(pid)+':'+str(lid)+':beam:'+pair))
-                save_beam(layout,dict(entry=dict(id=key,pairs=[dict(a=a,b=b)],length_mm=row['length_mm'],width_mm=row['width_mm'],depth_mm=row['depth_mm'])),allow_incomplete=True)
-        layout.pop('_workspace_role',None);data['superstructure_capture']=layout
+            if vertical.get(field) not in (None,'') and not (field=='slab_thickness_mm' and layout.get('slab_thickness_override')):layout[field]=vertical[field]
+        if part=='columns':
+            for row in rows:
+                gid=row['key'][4:] if row['key'].startswith('new:') else row['key']
+                group=next((g for g in layout.get('columns',[]) if g['id']==gid),None)
+                positions=row.get('positions',[])
+                count=parse_decimal(row.get('quantity'))
+                if count is not None and count==count.to_integral_value() and 1<=count<=500 and len(positions)!=count:positions=generated_references(layout,int(count),positions,gid)
+                entry=dict(id=gid,reference=row['reference'],quantity=row['quantity'],positions=positions,length_mm=row.get('length_mm',''),width_mm=row.get('width_mm',''))
+                save_column(layout,dict(entry=entry,editing_id=gid if group else None),allow_incomplete=True)
+                saved=next(g for g in layout['columns'] if g['id']==gid)
+                original=next((r for r in editor['rows'] if r['key']==row['key']),{})
+                saved['work_status']=row['work_status']
+                if row.get('height_mm','')!=original.get('height_mm',''):saved['height_override_mm']=row.get('height_mm','')
+                saved['cleared_fields']=[field for field in ('length_mm','width_mm') if row.get(field) in ('',None)]
+        elif part=='suspended_slab':
+            row=rows[0];layout.update(slab_area_m2=row.get('area_m2',''),slab_thickness_mm=row.get('thickness_mm',''),slab_work_status=row['work_status'],slab_thickness_override=True,slab_area_override=True)
+        else:
+            for row in rows:
+                pair=edge(row['a'],row['b']) if row['key'].startswith('new:') else row['key'];a,b=pair.split('|')
+                group=next((g for g in layout.get('beams',[]) if any(edge(p['a'],p['b'])==pair for p in g.get('pairs',[]))),None)
+                if row['key'].startswith('new:') and (group or any(r['key']==pair for r in editor['rows'])):raise ValueError('This beam connection or its reverse already exists.')
+                if group:
+                    before=deepcopy({k:v for k,v in group.items() if k!='history'})
+                    target=group.setdefault('pair_dimensions',{}).setdefault(pair,{})
+                    target.update(width_mm=row.get('width_mm',''),depth_mm=row.get('depth_mm',''),work_status=row['work_status'])
+                    if before!={k:v for k,v in group.items() if k!='history'}:group.setdefault('history',[]).append(before)
+                else:
+                    key=str(uuid.uuid5(uuid.NAMESPACE_URL,str(pid)+':'+str(lid)+':beam:'+pair))
+                    save_beam(layout,dict(entry=dict(id=key,pairs=[dict(a=a,b=b)],width_mm=row.get('width_mm',''),depth_mm=row.get('depth_mm',''))),allow_incomplete=True)
+                    group=next(g for g in layout['beams'] if g['id']==key);group['work_status']=row['work_status']
+                distance=layout.setdefault('structural_distances',{}).setdefault(pair,{})
+                if row.get('length_mm')!=distance.get('length_mm'):distance.update(length_mm=row.get('length_mm',''),actual_length_mm=row.get('length_mm',''))
+                alignment=layout.get('footprint_alignment',{})
+                for span in alignment.get('spans',[]):
+                    if span.get('column_a') and span.get('column_b') and edge(span['column_a'],span['column_b'])==pair:span['actual_length_mm']=row.get('length_mm','')
+                for connection in alignment.get('additional_connections',[]):
+                    if edge(connection['a'],connection['b'])==pair:connection['actual_length_mm']=row.get('length_mm','')
+        layout['inheritance_disabled']=capture.get('independent') is True;layout.pop('_workspace_role',None);data['superstructure_capture']=layout
         params=dict(pid=pid,uid=uid,lid=lid,data=json.dumps(data),sid=str(uuid.uuid4()))
         if old:session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:gid AND project_id=:pid AND user_id=:uid'),dict(params,gid=old['id']))
         else:session.execute(text("INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data) VALUES(:pid,:uid,:lid,CAST(:sid AS uuid),'Footprint and structural layout measurements',CAST(:data AS jsonb))"),params)
@@ -149,20 +233,25 @@ def save(session,state,uid,block,level,part,capture,confirmed):
         records={r['id']:dict(r) for r in session.execute(text("SELECT * FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:cid AND data ? 'sections' ORDER BY id"),dict(pid=pid,uid=uid,cid=cid)).mappings()};updates={};default=next(iter(records),None)
         for row in rows:
             gid=row.get('geometry_id') or default
-            if gid and records[gid].get('inherits_id'):raise ValueError('Edit inherited wall source measurements in Project Setup to preserve their links.')
+            if gid and records[gid].get('inherits_id'):
+                # Materialise this owned child's resolved view, never mutate its parent.
+                if gid not in updates:
+                    from .boq_geometry import load_geometry
+                    resolved=load_geometry(session,pid,uid)[gid]
+                    updates[gid]=dict(deepcopy(records[gid]['data']),sections=deepcopy(resolved['sections']),heights=deepcopy(resolved['heights']))
             data=updates.setdefault(gid,deepcopy(records[gid]['data']) if gid else dict(sections=[],heights={},overlap_reviewed=False))
             sid=row.get('section_id') or str(uuid.uuid5(uuid.NAMESPACE_URL,str(pid)+':'+str(lid)+':'+part+':'+row['key']))
             section=next((s for s in data['sections'] if s['id']==sid),None)
             if section is None:section=dict(id=sid,shape='rectangle',operation='add');data['sections'].append(section)
             before=deepcopy({k:v for k,v in section.items() if k!='history'})
-            section.update(reference=row['reference'],count=row.get('count','1'),length_mm=row['length_mm'],width_mm=row['thickness_mm'],height_mm=row['height_mm'])
+            section.update(operation=row.get('operation','add'),work_status=row['work_status'],reference=row['reference'],count=row.get('count','1'),length_mm=row['length_mm'],width_mm=row['thickness_mm'],height_mm=row['height_mm'])
             if row.get('perimeter_reference'):section['perimeter_reference']=row['perimeter_reference']
             section['length_mode']=row.get('length_mode','actual');section['height_mode']=row.get('height_mode','actual')
-            if section['height_mode']=='actual' and row['height_mm']!=str(before.get('height_mm') or ''):section.pop('height_reference',None)
+            section.pop('height_reference',None)  # The explicit actual/level mode now owns this association.
             if before!={k:v for k,v in section.items() if k!='history'}:section.setdefault('history',[]).append(before)
         for gid,data in updates.items():
             validate_data(data)
             params=dict(pid=pid,uid=uid,cid=cid,gid=gid,data=json.dumps(data),sid=str(uuid.uuid4()))
-            if gid:session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:gid AND project_id=:pid AND user_id=:uid'),params)
+            if gid:session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),inherits_id=NULL,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:gid AND project_id=:pid AND user_id=:uid'),params)
             else:session.execute(text("INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data) VALUES(:pid,:uid,:cid,CAST(:sid AS uuid),'Wall measurements',CAST(:data AS jsonb))"),params)
     return True

@@ -92,7 +92,7 @@ def register_routes(bp):
                     assigned=sum((Decimal(e['amount_exact']) for e in allocations.values()),Decimal(0))
                     part_names=PARTS[0 if node.get('construction_level')==0 else 1]
                     pending=set(allocations)!=set(part_names) or any(r.get('quantity_raw') is None or r.get('rate_raw') in ('',None) for e in allocations.values() for r in e['rows'])
-                    balance=max(Decimal(old.get('legacy_base_amount','0'))-assigned,Decimal(0)) if pending else Decimal(0)
+                    balance=Decimal(old.get('unallocated_amount','0')) if pending else Decimal(0)
                     old.update(amount_exact=str(assigned+balance),unallocated_amount=str(balance),rows=[r for e in allocations.values() for r in e['rows']])
                 old['saved_at']=datetime.now(timezone.utc).isoformat();saved['basic_cost']=old
                 db.session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:gid AND project_id=:pid AND user_id=:uid'),dict(pid=project_id,uid=uid,gid=record['id'],data=json.dumps(saved)))

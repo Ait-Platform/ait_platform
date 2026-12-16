@@ -8755,3 +8755,68 @@ trace. Live new capture/retrieval, confirmation, Edit/Save atomicity, deductions
 column-cost preservation, totals and Output remain unverified. Missing beam widths/
 depths, missing wall thicknesses/internal lengths and unresolved engineering/overlap
 associations are requested explicitly. All unrelated HOLDs remain unchanged.
+
+
+### Flexible BOQ measurements and integrated working costing (16 December 2026)
+
+**Capture once, retrieve everywhere, calculate automatically and allow editing at
+any time. Save means retain, not lock. Every level may have a different structural
+arrangement.**
+
+The simple constituent register and Description / Unit / Quantity / Rate / Total,
+Edit / Save / Close workflow remain authoritative. Measurement editing belongs
+inside the selected constituent. Reuse the existing foundation captures, structural
+layout records, generic geometry sections, Level Heights, quantity evaluators and
+Unified Price List. The adapters below extend existing JSON records; no new tables,
+migration, parallel measurement store or second costing engine is required.
+
+Each owned Block/Level can keep its own layout, actual beam/wall lengths, column
+sections/heights, wall sections/openings and slab area/thickness. Independent level
+arrangement retains the current layout locally and disables source backfill. Explicit
+wall perimeter/height links can be restored independently; editing a linked length
+or height creates a local actual override. An inherited wall edit materialises its
+resolved sections on the existing child identity and detaches the child only; the
+parent and original associations are not edited. Footprint geometry remains available
+through its existing Project Setup editor. Extensions need no preceding-level costing
+or original-footprint containment. New beams still require real registered endpoint
+columns; do not invent a support or measurement relationship.
+
+Constituent Edit retrieves existing groups/segments and permits new column groups,
+beam connections, external/internal walls, opening/deduction sections, foundation
+runs and footing/column groups. Source units and stable IDs remain intact. Foundation
+Depth changes use the established shared-point resolver, including all connected
+foundation/footing observations. Independent footing depths detach only their changed
+shared-depth link. Column count revisions preserve independent footing counts, append
+sequential references, and retain/revalidate beam associations; a reduction with live
+references requires reassignment rather than orphaning them. Missing dimensions remain
+missing and are requested explicitly; Save does not require engineering completeness.
+
+Existing elements have New / Existing retained / Altered / Removed status. Absent
+legacy status retains prior behaviour. Retained/removed elements stay in source records
+and histories but are excluded from new-work constituent quantities. Remove is reversible
+through the status control; it does not erase referenced building records. Retained
+openings remain applicable deductions from chargeable walls. Altered scope, contact
+faces, junctions and structural overlaps require reviewed deductions. Do not invent
+net scope or apportion a combined engineer bar schedule across retained/new elements;
+flag mixed schedules for an engineer-specified net quantity. Allowances remain provisional.
+
+Saving shared measurements requires explicit confirmation and replaces the selected
+working allocation atomically. Project Setup measurement/height saves refresh existing
+saved constituent allocations through the same evaluator in the source transaction.
+Preserve explicit quantity/rate/engineering overrides, additional DC records and issued
+reports. Keep snapshots in existing basic_cost_history. Retain a previously saved amount
+when an unresolved source makes recalculation incomplete; flag the reconciliation.
+Do not redistribute legacy unallocated balances when a priced constituent is revised
+or removed. Unallocated whole-level legacy charges remain preserved for association
+review rather than guessed into constituents. Preceding-level preliminary quantity
+reuse is explicit/optional and never requires preceding costing to be completed.
+
+Verification for this change is source/diff, Python/Jinja syntax and Pyflakes inspection only.
+Pyflakes reports the pre-existing superstructure loop-variable shadow warning; no
+undefined names were reported after review.
+Node is unavailable for JavaScript syntax/browser verification. No application startup,
+automated tests, migrations, production writes or resets were performed. Live integrated
+capture, inheritance/detachment, status changes, shared confirmation, source-save
+recalculation, cumulative totals and Output remain unverified. Reassigning live beam
+supports and allocating mixed engineer schedules remain explicit relationship checks.
+All unrelated HOLDs remain unchanged.

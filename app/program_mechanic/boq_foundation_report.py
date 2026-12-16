@@ -74,6 +74,7 @@ def build_report(records,sources,options,include_slab=True,constituent=None):
             horizontal=product([length,width,thickness]);horizontal=horizontal/scale**3 if horizontal is not None and scale else None
             allowance=abs(a-b)+2*thickness if a is not None and b is not None and thickness is not None and a!=b else Decimal(0) if a is not None and b is not None and thickness is not None else None
             transition=product([allowance,width,thickness]);transition=transition/scale**3 if transition is not None and scale else None
+            if side.get('work_statuses',{}).get('strip') in ('retained','removed'):horizontal=transition=Decimal(0)
             total=horizontal+transition if horizontal is not None and transition is not None else None
             add(ref+' horizontal foundation concrete','Concrete','m3',horizontal);add(ref+' Estimated transition concrete','Concrete','m3',transition,True);scope['strip'].append((ref,total))
             slab=value(capture.get('slab_thickness'),True)
@@ -88,11 +89,14 @@ def build_report(records,sources,options,include_slab=True,constituent=None):
                 if min(heights)>=0:masonry=length*sum(heights)*wall/(2*scale**3)
                 else:
                     need(prefix+'depth_start',ref+' invalid brickwork height: correct start depth');need(prefix+'depth_end',ref+' invalid brickwork height: correct end depth')
+            if side.get('work_statuses',{}).get('foundation_brickwork') in ('retained','removed'):masonry=Decimal(0)
             add(ref+' foundation brickwork to slab underside','Foundation brickwork','m3',masonry)
         for i,group in enumerate(capture.get('columns',[])):
             prefix='columns.'+str(i)+'.';ref=group['reference']
             for key in ('count','length','width','thickness','column_length','column_width'):number(prefix+key,ref+' '+key.replace('_',' '))
             q=footing_quantities(group,capture)
+            if group.get('work_statuses',{}).get('footings') in ('retained','removed'):q['footing_volume']=Decimal(0)
+            if group.get('work_statuses',{}).get('foundation_columns') in ('retained','removed'):q['column_volume']=Decimal(0)
             if q['column_height'] is None:need(prefix+'column_height',ref+' column height to slab underside (override)')
             add(ref+' grouped footing concrete','Concrete','m3',q['footing_volume']);add(ref+' grouped column concrete','Concrete','m3',q['column_volume'])
             scope['footings'].append((ref,q['footing_volume']));scope['columns'].append((ref,q['column_volume']))
@@ -103,11 +107,13 @@ def build_report(records,sources,options,include_slab=True,constituent=None):
         if include_slab and record['id']==records[0]['id']:
             area=explicit_area(capture,sources)
             slab=number('slab_thickness','Slab thickness');slab_volume=area*slab/scale if area is not None and slab is not None and scale else None
+            if capture.get('work_statuses',{}).get('ground_slab') in ('retained','removed'):slab_volume=Decimal(0)
             add('Ground slab concrete','Concrete','m3',slab_volume);scope['slab'].append(('Ground slab',slab_volume))
             mesh=str(settings.get('mesh_reference') or 'Ref. 193').strip()
             overlap=value(settings.get('mesh_overlap_percent')) if settings.get('mesh_overlap_percent') not in (None,'') else Decimal(10)
             if overlap is not None and overlap<0:overlap=None
             mesh_area=area*(1+overlap/100) if area is not None and overlap is not None else None
+            if capture.get('work_statuses',{}).get('ground_slab') in ('retained','removed'):mesh_area=Decimal(0)
             add('BRC mesh '+mesh,'BRC mesh','m2',mesh_area,True)
         for key,entries in scope.items():
             if not entries:continue
@@ -121,6 +127,9 @@ def build_report(records,sources,options,include_slab=True,constituent=None):
                     count=value(bar.get('count'))
                     weights.append(product([count,value(bar.get('length_m'),True),value(bar.get('kg_per_m'),True)]) if count is not None and count>=0 and count==count.to_integral_value() else None)
                 steel=sum(weights) if weights and all(w is not None for w in weights) else None
+                if all(volume==0 for ref,volume in entries):steel=Decimal(0)
+                elif any(volume==0 for ref,volume in entries):
+                    steel=None;warnings.append('Specified '+key+' steel schedule has mixed retained/removed and chargeable elements; supply the engineer-specified net quantity for the revised scope.')
                 if steel is None:need('reinforcement.'+key+'.kg_per_m3',key+' Estimated reinforcement allowance (kg/m3)'+(' excluding BRC mesh' if key=='slab' else ''))
                 add(key+' specified reinforcement','Reinforcement steel','kg',steel)
             else:

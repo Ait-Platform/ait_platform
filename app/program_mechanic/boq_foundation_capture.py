@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timezone
 from flask import abort, jsonify, request, url_for
 from flask_login import current_user, login_required
+from .boq_working_revisions import refresh as refresh_working_costs
 from sqlalchemy import text
 from app.extensions import db
 from .boq_geometry import schema_ready
@@ -555,7 +556,7 @@ def register_routes(bp):
                     protect_removal(db.session,project_id,uid,gid,capture,removed)
                     capture[name]=[row for row in capture[name] if row is not removed]
                     capture['retired_'+name]=[row for row in capture.get('retired_'+name,[]) if row.get(field)!=target]+[removed]
-                write_capture(db.session,project_id,uid,nid,old,data,int(request.form.get('revision') or 0));db.session.commit()
+                write_capture(db.session,project_id,uid,nid,old,data,int(request.form.get('revision') or 0));refresh_working_costs(db.session,project_id,uid);db.session.commit()
                 return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],
                     tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,
                     component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
@@ -583,7 +584,7 @@ def register_routes(bp):
                         if current_source is not None and expected is None:abort(409,description='The source footprint changed. Reopen Complete Perimeter.')
                     save_run_batch(db.session,project_id,uid,nid,saved,old,payload)
                 else:save_network(db.session,project_id,uid,nid,saved,old,payload)
-                db.session.commit()
+                refresh_working_costs(db.session,project_id,uid);db.session.commit()
                 return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
             if mode in ('common','footing','pile'):
                 data[KEY]=common_values(data.get(KEY,{}),payload,report_settings=mode=='common')
@@ -591,7 +592,7 @@ def register_routes(bp):
                     from .boq_measurement_network import catalogue
                     if mode=='footing' and {str(row['id']):row['revision'] for row in payload.get('network_revisions',[])}!={str(row['id']):row['revision'] for row in saved}:raise ValueError('Shared measurements changed. Reopen Column Footings.')
                     save_group(data[KEY],payload,'columns' if mode=='footing' else 'piles',[row['data'][KEY] for row in saved],catalogue(saved))
-                write_capture(db.session,project_id,uid,nid,old,data,int(request.form.get('revision') or 0));db.session.commit()
+                write_capture(db.session,project_id,uid,nid,old,data,int(request.form.get('revision') or 0));refresh_working_costs(db.session,project_id,uid);db.session.commit()
                 return jsonify(saved=True,redirect=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=project['shop_id'],
                     tab='activity_cost' if return_activity else 'foundation_measurements',block_id=bid,measurement_node_id=nid,
                     component_id=return_component,activity_id=return_activity,cost_workspace='measurement' if return_activity else None))
@@ -680,7 +681,7 @@ def register_routes(bp):
             else:
                 db.session.execute(text("""INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data)
                     VALUES(:pid,:uid,:nid,CAST(:sid AS uuid),:label,CAST(:data AS jsonb))"""),params)
-            db.session.commit()
+            refresh_working_costs(db.session,project_id,uid);db.session.commit()
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
             db.session.rollback()
             abort(400,description=str(exc))
@@ -785,7 +786,7 @@ def register_routes(bp):
                     row=next(r for r in saved['foundation_records'] if r['id']==rid)
                     write_capture(db.session,project_id,uid,nid,row,data,row['revision'])
                 if payload.get('mode')=='rates':db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),dict(pid=project_id,uid=uid))
-                db.session.commit()
+                refresh_working_costs(db.session,project_id,uid);db.session.commit()
             except (ValueError,TypeError,KeyError,IndexError) as exc:
                 db.session.rollback();abort(400,description=str(exc))
             saved=context(db.session,state,uid,bid,nid)

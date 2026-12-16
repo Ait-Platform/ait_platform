@@ -8935,3 +8935,47 @@ or direct production database writes were performed. Verification is source/diff
 Python/Jinja syntax and static lint inspection. Live dropdown/Save persistence, preview
 rollups, restored scope drafts and Output remain unverified because the browser/Node
 runtime is unavailable. All unrelated HOLDs remain unchanged.
+
+
+### Automatic structural formwork (16 December 2026)
+
+Use the existing structural profile calculator, one element at a time, then aggregate
+one formwork quantity/cost per constituent. Retrieve the common Unified Price List
+formwork rate; preserve individual rate/quantity overrides. Keep full Decimal precision
+internally and the established two-decimal display. Shared measurement changes reuse
+the existing dependent recalculation/replacement path; do not append duplicate charges.
+
+Automatic rectangular column formwork is 2 x (L + W) x H; retain the existing shape
+perimeter calculation for circular/right-triangle sections. Beam formwork is
+L x (W + 2 x depth below slab). Resolve the saved beam depth basis once and reuse
+that exposed depth in formwork: never subtract slab thickness again. Cantilever beam
+formwork adds exposed end area W x exposed depth, with an editable exposed-end count
+(default one, explicitly provisional). A cantilever schedule's existing thickness is
+its exposed section depth; a cantilever method selected on the Beam schedule uses
+that schedule's already resolved depth basis.
+
+Suspended slabs default to soffit area plus edge length x slab thickness. Retrieve
+edge length from the saved local footprint (including its closing segment), the explicit
+owned same-Block layout source or the element's actual shape dimensions. Do not infer
+a perimeter from area. Gross perimeter exposure is provisional until junction/contact
+deductions are verified. An explicit exposed-edge length, including zero, takes priority.
+For an independent area with no verified outline, include the known soffit only and
+flag the unresolved edge quantity. Preserve an existing outline association on a
+formwork-only Save; changing the slab area clears that association. Derived perimeter
+values are read from their source, not stored as a second measurement register.
+
+Footings default to perimeter x thickness provisionally where shuttering is required.
+Strip foundations default to L x thickness x shuttered-side count (provisional default
+two); use zero sides or No formwork when cast against ground. Preserve explicit saved
+methods and manual quantities. No formwork suppresses element-level area overrides and
+junction deductions while retaining their saved values. Area overrides apply before
+formwork deductions, once only. Keep original dimensions, quantities and permanent IDs.
+Existing retained structures remain excluded; Alteration/Demolition retain their explicit
+work-scope rules rather than receiving full new-work formwork. Display per-element
+formwork in the calculation breakdown, with unresolved faces/junctions marked provisional.
+
+No schema change, migrations, automated tests, application startup, production resets
+or database writes were executed by the agent. Verification is source/diff, Python/Jinja
+syntax and static lint review. Browser/Node access remains unavailable; live formwork
+Save, linked-perimeter reuse, source-change recalculation, totals and Output remain
+unverified. All unrelated HOLDs remain unchanged.

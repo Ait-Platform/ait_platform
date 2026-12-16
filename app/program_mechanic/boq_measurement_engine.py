@@ -426,21 +426,21 @@ register_component_calculator('Foundations',calculate_foundations)
 
 # Structural schedules use these same shape primitives, not another quantity engine.
 STRUCTURAL_PROFILES={
- 'strip':dict(name='Strip foundations',prefix='SF',fields=['length_mm','width_mm','thickness_mm'],form=''),
+ 'strip':dict(name='Strip foundations',prefix='SF',fields=['length_mm','width_mm','thickness_mm'],form='auto'),
  'piles':dict(name='Piles',prefix='PL',fields=['diameter_mm','depth_mm'],form='none'),
  'auger_piles':dict(name='Augered piles',prefix='AP',fields=['diameter_mm','depth_mm'],form='none'),
- 'footings':dict(name='Column footings',prefix='FT',fields=['length_mm','width_mm','thickness_mm'],form=''),
+ 'footings':dict(name='Column footings',prefix='FT',fields=['length_mm','width_mm','thickness_mm'],form='auto'),
  'raft':dict(name='Raft foundations',prefix='RF',fields=['length_mm','width_mm','thickness_mm'],form=''),
  'columns':dict(name='Columns',prefix='C',fields=['length_mm','width_mm','height_mm'],form='column'),
  'foundation_columns':dict(name='Foundation columns',prefix='C',fields=['length_mm','width_mm','height_mm'],form='column'),
  'beams':dict(name='Beams',prefix='BM',fields=['length_mm','width_mm','depth_mm','slab_thickness_mm'],form='beam'),
  'ground_slab':dict(name='Ground-bearing slab',prefix='GS',fields=['area_m2','thickness_mm'],form='none'),
- 'suspended_slab':dict(name='Suspended slab',prefix='SL',fields=['area_m2','thickness_mm'],form='soffit'),
- 'cantilevers':dict(name='Cantilevers',prefix='CT',fields=['length_mm','width_mm','thickness_mm'],form='soffit'),
+ 'suspended_slab':dict(name='Suspended slab',prefix='SL',fields=['area_m2','thickness_mm'],form='auto'),
+ 'cantilevers':dict(name='Cantilevers',prefix='CT',fields=['length_mm','width_mm','thickness_mm'],form='auto'),
  'retaining_walls':dict(name='Retaining walls',prefix='RW',fields=['length_mm','width_mm','height_mm'],form='wall'),
  'stairs':dict(name='Concrete stair flights / landings',prefix='ST',fields=['length_mm','width_mm','thickness_mm','step_rise_mm','step_going_mm','steps'],form='stairs'),
 }
-STRUCTURAL_EXTRA_FIELDS=('reinforcement_kg_m3','specified_steel_kg','formed_faces','formwork_m2','mesh_area_m2','mesh_overlap_percent','excavation_length_mm','excavation_width_mm','excavation_depth_mm','concrete_deduction_m3','formwork_deduction_m2','mesh_deduction_m2','excavation_deduction_m3','alteration_concrete_m3','alteration_steel_kg','alteration_formwork_m2','alteration_mesh_m2','alteration_excavation_m3','demolition_quantity_m3','removal_quantity_m3','depth_start_mm','depth_end_mm','slab_thickness_mm')
+STRUCTURAL_EXTRA_FIELDS=('reinforcement_kg_m3','specified_steel_kg','formed_faces','shuttered_sides','exposed_ends','exposed_edge_length_mm','formwork_m2','mesh_area_m2','mesh_overlap_percent','excavation_length_mm','excavation_width_mm','excavation_depth_mm','concrete_deduction_m3','formwork_deduction_m2','mesh_deduction_m2','excavation_deduction_m3','alteration_concrete_m3','alteration_steel_kg','alteration_formwork_m2','alteration_mesh_m2','alteration_excavation_m3','demolition_quantity_m3','removal_quantity_m3','depth_start_mm','depth_end_mm','slab_thickness_mm')
 
 
 CONSTRUCTION_CLASSES=('new','existing','alteration','demolition')
@@ -492,12 +492,37 @@ def structural_quantities(element,kind):
         a=values['depth_start_mm'];b=values['depth_end_mm']
         transition=volume(abs(a-b)+2*t,w,t) if a is not None and b is not None and t is not None and a!=b else Decimal(0) if a is not None and b is not None and t is not None else None
         result['concrete']=result['concrete']+transition if result['concrete'] is not None and transition is not None else None
-    form=element.get('formwork_mode',STRUCTURAL_PROFILES[kind]['form'])
+    form=element.get('formwork_mode') or STRUCTURAL_PROFILES[kind]['form']
+    if form=='auto':form={'columns':'column','foundation_columns':'column','beams':'beam','suspended_slab':'soffit_edges','cantilevers':'cantilever_beam','footings':'edges','strip':'strip'}.get(kind,STRUCTURAL_PROFILES[kind]['form'])
     if form=='none':result['formwork']=Decimal(0)
     elif form=='column':
         perimeter=section_quantities(dict(shape=element.get('shape','rectangle'),length_mm=l,width_mm=w,count='1'),{})['linear']
         result['formwork']=perimeter*h/1000 if perimeter is not None and h is not None else None
     elif form=='beam':result['formwork']=l*(w+2*h)/1000000 if all(v is not None for v in (l,w,h)) else None
+    elif form=='cantilever_beam':
+        # Cantilever schedule thickness is its exposed depth; Beam schedule uses its resolved depth basis.
+        exposed=h if kind=='beams' else number(element.get('depth_mm')) if element.get('depth_mm') not in ('',None) else t
+        ends=values['exposed_ends'] if values['exposed_ends'] is not None else Decimal(1)
+        if ends!=ends.to_integral_value() or ends>2:raise ValueError('Use zero, one or two exposed beam ends.')
+        result['formwork']=l*(2*exposed+w)/1000000+ends*w*exposed/1000000 if all(v is not None for v in (l,w,exposed)) else None
+        if values['exposed_ends'] is None:issues.append('Cantilever formwork includes one provisional exposed end; deduct verified support/junction contact areas.')
+    elif form=='strip':
+        sides=values['shuttered_sides'] if values['shuttered_sides'] is not None else values['formed_faces'] if values['formed_faces'] is not None else Decimal(2)
+        if sides!=sides.to_integral_value() or sides>2:raise ValueError('Use zero, one or two shuttered strip sides.')
+        result['formwork']=Decimal(0) if sides==0 else l*t*sides/1000000 if l is not None and t is not None else None
+        if values['shuttered_sides'] is None and values['formed_faces'] is None:issues.append('Strip formwork assumes two shuttered sides provisionally; choose zero/no formwork where cast against ground.')
+    elif form=='soffit_edges':
+        soffit=area if area is not None else section_quantities(dict(shape=element.get('shape','rectangle'),length_mm=number(element.get('length_mm')),width_mm=number(element.get('width_mm')),count='1'),{})['area']
+        edge=values['exposed_edge_length_mm']
+        if edge is None:
+            edge=number(element.get('source_perimeter_mm'))
+            if edge is None:
+                perimeter=section_quantities(dict(shape=element.get('shape','rectangle'),length_mm=number(element.get('length_mm')),width_mm=number(element.get('width_mm')),count='1'),{})['linear']
+                edge=perimeter*1000 if perimeter is not None else None
+            issues.append('Slab edge formwork uses the measured gross perimeter provisionally; verify exposed edges and junction deductions.')
+        if soffit is not None:
+            result['formwork']=soffit+(edge*t/1000000 if edge is not None and t is not None else Decimal(0))
+            if edge is None or t is None:issues.append('Slab exposed edge length/thickness is unresolved; only measured soffit area is included provisionally.')
     elif form=='soffit':result['formwork']=area if area is not None else l*w/1000000 if l is not None and w is not None else None
     elif form=='edges':
         perimeter=section_quantities(dict(shape=element.get('shape','rectangle'),length_mm=l,width_mm=w,count='1'),{})['linear']
@@ -508,7 +533,8 @@ def structural_quantities(element,kind):
         result['formwork']=l*w/1000000+(steps*rise*w/1000000 if steps else Decimal(0)) if l is not None and w is not None and steps is not None and (steps==0 or rise is not None) else None
         issues.append('Stair formwork covers soffit and risers; side/landing contact faces require explicit net formwork or deductions.')
     elif form not in ('','manual'):raise ValueError('Select a valid formwork method.')
-    if values['formwork_m2'] is not None:result['formwork']=values['formwork_m2']
+    if kind=='footings' and form=='edges':issues.append('Footing edge shuttering is provisional where required; select no formwork for unshuttered faces or apply verified contact deductions.')
+    if values['formwork_m2'] is not None and form!='none':result['formwork']=values['formwork_m2']
     if element.get('mesh_enabled'):
         mesh=values['mesh_area_m2'] if values['mesh_area_m2'] is not None else area if area is not None else l*w/1000000 if l is not None and w is not None else None
         overlap=values['mesh_overlap_percent']
@@ -519,7 +545,7 @@ def structural_quantities(element,kind):
         else:result['excavation']=volume(values['excavation_length_mm'] if values['excavation_length_mm'] is not None else l if kind=='strip' else None,values['excavation_width_mm'],values['excavation_depth_mm'])
     else:result['excavation']=Decimal(0)
     for metric,field in (('concrete','concrete_deduction_m3'),('formwork','formwork_deduction_m2'),('mesh','mesh_deduction_m2'),('excavation','excavation_deduction_m3')):
-        deduction=values[field] or Decimal(0)
+        deduction=Decimal(0) if metric=='formwork' and form=='none' else values[field] or Decimal(0)
         if result[metric] is not None:
             if deduction>result[metric]:raise ValueError('The '+metric+' deduction exceeds its gross quantity.')
             result[metric]-=deduction

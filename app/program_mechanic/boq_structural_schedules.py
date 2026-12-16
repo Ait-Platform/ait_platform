@@ -87,7 +87,7 @@ def legacy_rows(session,state,uid,block,level,kind,height_context=None):
             rows.append(row)
     else:
         base=legacy(session,state,uid,block,level,kind)['rows'][0]
-        if old or base.get('area_m2') or base.get('thickness_mm'):rows.append(dict(dict(base,key='layout:slab',source='layout_slab',reinforcement_kg_m3='200',formwork_mode='soffit',operation='add'),**deepcopy(capture.get('slab_schedule',{}))))
+        if old or base.get('area_m2') or base.get('thickness_mm'):rows.append(dict(dict(base,key='layout:slab',source='layout_slab',reinforcement_kg_m3='200',formwork_mode='auto',operation='add'),**deepcopy(capture.get('slab_schedule',{}))))
     return rows,specified,issues
 
 
@@ -130,10 +130,17 @@ def model(session,state,uid,block,level,kind):
     for row in rows:
         row.setdefault('shape','circle' if kind in ('piles','auger_piles') else 'rectangle')
         row['work_status']=construction_classification(row)
+        if not row.get('formwork_mode'):row['formwork_mode']=STRUCTURAL_PROFILES[kind]['form']
     floor=None
     if kind=='beams':
         from .boq_floor_retrieval import retrieve
         floor=retrieve(session,pid,uid,lid,include_foundation=True)
+    if kind=='suspended_slab':
+        for row in rows:
+            if row.get('source')=='layout_slab':
+                perimeter,edge_issue=slab_perimeter(session,state,uid,block,level)
+                if perimeter is not None:row['source_perimeter_mm']=str(perimeter)
+                if edge_issue:issues.append(edge_issue)
     column_refs=set()
     if kind=='beams':
         column_kind='foundation_columns' if level.get('construction_level')==0 else 'columns'
@@ -171,6 +178,7 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         sign=-1 if element.get('operation') in ('deduct','overlap') else 1
         for key,value in values.items():totals[key]=None if value is None or totals[key] is None else totals[key]+sign*value
         details.append(dict(description=element['reference'],quantity=str(values['concrete']) if values['concrete'] is not None else 'Missing dimensions',unit='m3',estimated=True))
+        details.append(dict(description=element['reference']+' / Formwork',quantity=str(sign*values['formwork']) if values['formwork'] is not None else 'Unresolved formed faces',unit='m2',estimated=True))
     if not editor['rows']:totals=dict.fromkeys(totals)
     scope_bound=any(construction_classification(r)!='new' for r in editor['rows'])
     if editor['specified_steel'] and not scope_bound:
@@ -289,6 +297,9 @@ def save(session,state,uid,block,level,kind,capture,confirmed):
                 group=next(g for g in layout['columns'] if g['id']==row['group_id']);target=group.setdefault('member_dimensions',{}).setdefault(row['member'],{});target.update({k:v for k,v in patch.items() if v!=known[row['key']].get(k)})
                 if row.get('height_mode')=='level':target.pop('height_mm',None)
             elif row['source']=='layout_slab':
+                original=known[row['key']]
+                if number(row.get('area_m2'))==number(original.get('area_m2')) and original.get('source_perimeter_mm') not in ('',None):layout['slab_outline_area_m2']=row.get('area_m2','')
+                elif number(row.get('area_m2'))!=number(original.get('area_m2')):layout.pop('slab_outline_area_m2',None)
                 layout.update(slab_area_m2=row.get('area_m2',''),slab_thickness_mm=row.get('thickness_mm',''),slab_work_status=row['work_status'],slab_area_override=True,slab_thickness_override=True,slab_schedule=patch)
             else:
                 from .boq_superstructure import save_beam
@@ -436,3 +447,22 @@ def column_height(session,pid,uid,lid,reference,cache=None):
             depths.append(depth+slab if basis=='net' else depth)
     value=floor-max(depths)
     return (str(value),None) if value>=0 else ('',reference+': beam depth exceeds the applicable level height.')
+
+
+def slab_perimeter(session,state,uid,block,level):
+    """Read the declared local footprint, or its explicit owned layout source, never infer from area."""
+    from .boq_floor_retrieval import retrieve
+    from .boq_level_heights import applicable
+    from .boq_constituent_measurements import perimeter
+    pid=state['project']['id'];lid=level['id'];floor=retrieve(session,pid,uid,lid,include_foundation=True);capture=floor['capture']
+    if capture.get('slab_area_override') and number(capture.get('slab_outline_area_m2'))!=floor['area']:return None,'Independent slab area has no verified edge outline; existing area/thickness are retained.'
+    owners=[lid];vertical=applicable(session,pid,uid,lid) or {};source=vertical.get('layout_source_node_id')
+    if source and not capture.get('inheritance_disabled') and session.execute(text("SELECT id FROM protrade_project_node WHERE id=:source AND project_id=:pid AND user_id=:uid AND parent_id=:bid AND node_type='level'"),dict(source=source,pid=pid,uid=uid,bid=block['id'])).scalar():owners.append(source)
+    for owner in owners:
+        footprints=list(session.execute(text("SELECT data FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:nid AND data ? 'footprint'"),dict(pid=pid,uid=uid,nid=owner)).mappings())
+        if len(footprints)>1:return None,'Multiple saved slab footprint outlines require association review.'
+        if footprints:
+            values=[number(s.get('length_mm')) for s in footprints[0]['data']['footprint']['segments']]
+            return (sum(values,Decimal(0)),None) if values and all(v is not None for v in values) else (None,'Saved slab footprint has missing edge lengths.')
+    edges=perimeter(capture);values=[number(row.get('length_mm')) for row in edges]
+    return (sum(values,Decimal(0)),None) if values and all(v is not None for v in values) else (None,'Slab edge outline is not associated; no perimeter is inferred from area.')

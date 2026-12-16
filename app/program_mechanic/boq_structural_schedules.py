@@ -3,7 +3,7 @@ from copy import deepcopy
 from decimal import Decimal
 import json,uuid
 from sqlalchemy import text
-from .boq_measurement_engine import STRUCTURAL_PROFILES,STRUCTURAL_EXTRA_FIELDS,structural_quantities,validate_data,number
+from .boq_measurement_engine import STRUCTURAL_PROFILES,STRUCTURAL_EXTRA_FIELDS,structural_quantities,validate_data,number,construction_classification,CONSTRUCTION_CLASSES
 from .boq_superstructure import load,edge
 
 
@@ -127,7 +127,9 @@ def model(session,state,uid,block,level,kind):
                     row.update(deepcopy(section.get('structural_members',{}).get(str(index),{})))
                     if kind in ('columns','foundation_columns') and row.get('height_mode')=='level':row['height_mm'],height_issue=column_height(session,pid,uid,lid,row['reference'],height_context);issues.extend([height_issue] if height_issue else [])
                     rows.append(row)
-    for row in rows:row.setdefault('shape','circle' if kind in ('piles','auger_piles') else 'rectangle')
+    for row in rows:
+        row.setdefault('shape','circle' if kind in ('piles','auger_piles') else 'rectangle')
+        row['work_status']=construction_classification(row)
     floor=None
     if kind=='beams':
         from .boq_floor_retrieval import retrieve
@@ -163,21 +165,24 @@ def model(session,state,uid,block,level,kind):
 
 def calculate(session,state,uid,block,level,kind,editor=None):
     from .boq_common_rates import resolve
-    editor=editor if editor is not None else model(session,state,uid,block,level,kind);totals=dict.fromkeys(('concrete','steel','formwork','mesh','excavation'),Decimal(0));issues=list(editor['issues']);details=[]
+    editor=editor if editor is not None else model(session,state,uid,block,level,kind);totals=dict.fromkeys(('concrete','steel','formwork','mesh','excavation','demolition','removal'),Decimal(0));issues=list(editor['issues']);details=[]
     for element in editor['rows']:
         values,notes=structural_quantities(element,kind);issues.extend(notes)
         sign=-1 if element.get('operation') in ('deduct','overlap') else 1
         for key,value in values.items():totals[key]=None if value is None or totals[key] is None else totals[key]+sign*value
         details.append(dict(description=element['reference'],quantity=str(values['concrete']) if values['concrete'] is not None else 'Missing dimensions',unit='m3',estimated=True))
     if not editor['rows']:totals=dict.fromkeys(totals)
-    if editor['specified_steel']:
+    scope_bound=any(construction_classification(r)!='new' for r in editor['rows'])
+    if editor['specified_steel'] and not scope_bound:
         active=[r for r in editor['rows'] if r.get('work_status') not in ('retained','removed')]
         if not active:totals['steel']=Decimal(0)
         elif len(active)!=len(editor['rows']) or any(r['source']!='foundation' for r in active):totals['steel']=None;issues.append('Engineer schedule requires allocation to the revised/new elements; enter the verified net steel quantity.')
         else:totals['steel']=sum((Decimal(v) for v in editor['specified_steel']),Decimal(0)) if all(v is not None for v in editor['specified_steel']) else None
+    if editor['specified_steel'] and scope_bound and any(construction_classification(r)=='new' and number(r.get('specified_steel_kg')) is None for r in editor['rows']):
+        totals['steel']=None;issues.append('Allocate the engineer-specified steel schedule to the remaining New elements; no full-schedule or proportional quantity is assumed.')
     common=resolve(session,state['project']['id'],uid,state['project']['shop_id']);rows=[]
     concrete_key={'columns':'column','beams':'beam','suspended_slab':'slab'}.get(kind,'foundation:Concrete|m3' if kind in ('strip','footings','foundation_columns','ground_slab') else 'concrete')
-    for material,name,unit in (('concrete','Concrete','m3'),('steel','Reinforcement steel','kg'),('formwork','Formwork','m2'),('mesh','BRC mesh','m2'),('excavation','Excavation','m3')):
+    for material,name,unit in (('concrete','Concrete','m3'),('steel','Reinforcement steel','kg'),('formwork','Formwork','m2'),('mesh','BRC mesh','m2'),('excavation','Excavation','m3'),('demolition','Demolition','m3'),('removal','Removal','m3')):
         quantity=totals[material]
         if quantity is not None and quantity<0:raise ValueError('Schedule deductions exceed the '+material+' quantity.')
         key=concrete_key if material=='concrete' else 'foundation:Reinforcement steel|kg' if material=='steel' and kind in ('strip','footings','foundation_columns','ground_slab') else 'column_formwork' if material=='formwork' and kind=='foundation_columns' else 'foundation:BRC mesh|m2' if material=='mesh' and kind=='ground_slab' else material
@@ -185,9 +190,11 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         if price['ambiguous']:issues.append(name+': select the applicable common Unified Price List source; multiple rates are available.')
         if price['rate'] is None and quantity not in (None,Decimal(0)):issues.append(name+': rate is missing from the common price source; capture it once in Common rates or enter an individual override.')
         row=dict(key=key,description=name,unit=unit,quantity_raw=str(quantity) if quantity is not None else None,rate_raw=price['rate'] or '',common_material=material,basis='Measured structural schedule; provisional engineering allowances and unresolved spatial overlaps',provisional=True)
-        if material=='steel' and editor['specified_steel']:row['specified_source']=True
+        if material=='steel' and editor['specified_steel'] and not scope_bound:row['specified_source']=True
+        if scope_bound or material in ('demolition','removal'):row['classification_bound']=True
+        if scope_bound:row['scoped_construction']=True
         if material=='concrete':row['measurement_editor']=editor
-        if editor['rows'] and all(r.get('work_status') in ('retained','removed') for r in editor['rows']):row['excluded_work']=True
+        if editor['rows'] and all(construction_classification(r) in ('existing','removed') for r in editor['rows']):row['excluded_work']=True
         rows.append(row)
     if kind=='strip':issues.append('Gross strip measurements: footing overlap deductions and end allowances require verified relationships; existing transition estimates are retained.')
     issues.append('Verify spatial junction/overlap deductions and excavation coverage against existing earthworks costs. No spatial union, support specification or missing rate is inferred.')
@@ -216,7 +223,8 @@ def merge(editor,capture,kind):
             if len(base['deduction_reference'])>80:raise ValueError('Use a junction reference of up to 80 characters.')
         if base.get('height_mode','level') not in ('level','actual'):raise ValueError('Select a valid height source.')
         if base.get('shape','rectangle') not in ('rectangle','circle','triangle'):raise ValueError('Select a supported measured section shape.')
-        if base.get('work_status') not in ('new','retained','altered','removed'):raise ValueError('Select a valid construction status.')
+        base['work_status']=construction_classification(base)
+        if base.get('work_status') not in (*CONSTRUCTION_CLASSES,'removed'):raise ValueError('Select a valid construction status.')
         if base.get('operation') not in ('add','deduct','overlap'):raise ValueError('Select a valid deduction operation.')
         for field in ('mesh_enabled','excavation_enabled'):
             if field in patch:base[field]=patch[field] is True
@@ -225,7 +233,7 @@ def merge(editor,capture,kind):
         if not ref or len(ref)>(80 if key in known else 40) or ref.casefold() in references:raise ValueError('Use distinct references of up to 40 characters.')
         references.add(ref.casefold())
         if kind=='beams':
-            if base['source']=='new' or not base.get('pair') and not (base.get('a') and base.get('b')):
+            if (base['source']=='new' or not base.get('pair') and not (base.get('a') and base.get('b'))) and (construction_classification(base)=='new' or patch.get('a') or patch.get('b')):
                 a=str(patch.get('a','')).strip();b=str(patch.get('b','')).strip()
                 if a not in editor['columns'] or b not in editor['columns'] or a==b:raise ValueError('Select registered From and To columns.')
                 base.update(a=a,b=b,pair=edge(a,b))

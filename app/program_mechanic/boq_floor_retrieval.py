@@ -52,7 +52,7 @@ def retrieve(session,pid,uid,lid,include_foundation=False):
         values=[]
         for group in capture.get(kind,[]):
             if kind=='columns':
-                if group.get('work_status') in ('retained','removed') and not group.get('member_dimensions'):values.append(Decimal(0));formwork.append(Decimal(0));continue
+                if group.get('work_status') in ('retained','existing','removed') and not group.get('member_dimensions'):values.append(Decimal(0));formwork.append(Decimal(0));continue
                 refs=group.get('positions',[]);count=parse_decimal(group.get('quantity'))
                 if refs and count is not None and len(refs)!=count:issues.append('Column count/reference mismatch: '+str(group.get('reference','')));values.append(None);formwork.append(None);continue
                 if not refs and count==0:values.append(Decimal(0));formwork.append(Decimal(0));continue
@@ -65,7 +65,7 @@ def retrieve(session,pid,uid,lid,include_foundation=False):
                             floor=parse_decimal((vertical or {}).get('floor_height_mm')) or parse_decimal(capture.get('floor_height_mm'))
                             height=str(floor-thickness) if floor is not None and thickness is not None and floor>=thickness else ''
                     member=group.get('member_dimensions',{}).get(ref,{}) if ref else {}
-                    if member.get('work_status',group.get('work_status','new')) in ('retained','removed'):values.append(Decimal(0));formwork.append(Decimal(0));continue
+                    if member.get('work_status',group.get('work_status','new')) in ('retained','existing','removed'):values.append(Decimal(0));formwork.append(Decimal(0));continue
                     section=dict(shape='rectangle',count='1' if ref else str(count) if count is not None else '',length_mm=group.get('length_mm'),width_mm=group.get('width_mm'),height_mm=height)
                     section.update({k:v for k,v in member.items() if k in ('length_mm','width_mm','height_mm') and not (k=='height_mm' and member.get('height_mode')=='level')})
                     quantity=section_quantities(section,{})['volume'] if ref or count is not None and count>0 else None
@@ -111,7 +111,7 @@ def retrieve(session,pid,uid,lid,include_foundation=False):
         beam_runs[key]=dict(signature=None,length_mm=length,width_mm=None,height_mm=None,concrete=None,formwork=None)
         issues.append('Alignment '+key+' has no saved beam section dimensions.')
         details.append(dict(description='Alignment '+key+' / length '+(str(length)+' mm' if length is not None else 'required')+'; beam width/depth required',quantity='Pending',unit='m3',estimated=True))
-    priced=[r for r in beam_runs.values() if r.get('work_status','new') not in ('retained','removed')]
+    priced=[r for r in beam_runs.values() if r.get('work_status','new') not in ('retained','existing','removed')]
     beam_volume=sum((r['concrete'] for r in priced),Decimal(0)) if beam_runs and not beam_pending and all(r['concrete'] is not None for r in priced) else None
     beam_faces=sum((r['formwork'] for r in priced),Decimal(0)) if beam_runs and not beam_pending and all(r['formwork'] is not None for r in priced) else None
     beam_measurements={}

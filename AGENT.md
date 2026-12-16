@@ -8891,3 +8891,47 @@ tests, application startup, migrations, production data changes or resets were e
 Node/browser runtime remains unavailable; live individual overrides, inheritance, preview,
 shared Save, dependent totals, legacy association reconciliation and Output remain
 unverified. All unrelated HOLDs remain unchanged.
+
+
+### Structural schedule precision and construction classification (16 December 2026)
+
+Display calculated quantities, rates and amounts to two decimal places. Preserve
+full Decimal precision for calculation, accumulation, request payloads and saved
+snapshots. Initial rendering and structural previews format decimal values on the
+server; browser edit controls retain the original decimal string, show two places
+when idle and restore full precision on focus. Never save rounded display text in
+place of the original unedited quantity/rate. Historical issued reports are unchanged.
+
+Structural classifications are New, Existing, Alteration and Demolition. Keep the
+classification dropdown available without first opening Edit. Read legacy retained
+as Existing and altered as Alteration without a migration; internal removed records
+remain soft removals, not demolition instructions. Preserve original dimensions,
+source IDs, structural references and all classifications' captured work scope.
+
+New uses the full measured construction quantities. Existing retains measurements
+and excludes them from new-work quantities/costs. Alteration uses only explicitly
+specified concrete, steel, formwork, mesh and excavation work quantities. Demolition
+uses only specified demolition/removal quantities, with their own applicable Unified
+Price List rates; never substitute concrete/steel rates or infer removal volume from
+demolition volume. Missing scope/rates remain visibly pending. Blank unrelated scope
+is excluded once some work is specified; an entirely unspecified scope is not a
+full-element estimate. Do not apply full source engineering schedules, preceding-level
+quantity fallbacks or old lump construction quantity overrides to changed classifications.
+Keep individual rate overrides and archive previous costing in the existing history.
+Retain original full-construction override values as inactive metadata while a scoped
+classification applies; they are not charged or replaced with rounded display values.
+
+Scoped construction must not regain old full-construction charges through incomplete-
+estimate minimums or common-rate recalculation. Credit identifiable legacy charges
+using established constituent associations; preserve unallocated legacy balances for
+review instead of guessing their ownership. Shared classification/work-scope Save and
+constituent replacement remain atomic. Preview uses the same allocation/legacy-balance
+math as Save and displays constituent, Level, Block and Project totals immediately;
+Save updates the existing working allocations and dependent totals without duplicating
+additional DC costs or rewriting issued reports.
+
+No schema change, migrations, automated tests, application startup, production resets
+or direct production database writes were performed. Verification is source/diff,
+Python/Jinja syntax and static lint inspection. Live dropdown/Save persistence, preview
+rollups, restored scope drafts and Output remain unverified because the browser/Node
+runtime is unavailable. All unrelated HOLDs remain unchanged.

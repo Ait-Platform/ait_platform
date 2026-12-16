@@ -440,15 +440,37 @@ STRUCTURAL_PROFILES={
  'retaining_walls':dict(name='Retaining walls',prefix='RW',fields=['length_mm','width_mm','height_mm'],form='wall'),
  'stairs':dict(name='Concrete stair flights / landings',prefix='ST',fields=['length_mm','width_mm','thickness_mm','step_rise_mm','step_going_mm','steps'],form='stairs'),
 }
-STRUCTURAL_EXTRA_FIELDS=('reinforcement_kg_m3','specified_steel_kg','formed_faces','formwork_m2','mesh_area_m2','mesh_overlap_percent','excavation_length_mm','excavation_width_mm','excavation_depth_mm','concrete_deduction_m3','formwork_deduction_m2','mesh_deduction_m2','excavation_deduction_m3','depth_start_mm','depth_end_mm','slab_thickness_mm')
+STRUCTURAL_EXTRA_FIELDS=('reinforcement_kg_m3','specified_steel_kg','formed_faces','formwork_m2','mesh_area_m2','mesh_overlap_percent','excavation_length_mm','excavation_width_mm','excavation_depth_mm','concrete_deduction_m3','formwork_deduction_m2','mesh_deduction_m2','excavation_deduction_m3','alteration_concrete_m3','alteration_steel_kg','alteration_formwork_m2','alteration_mesh_m2','alteration_excavation_m3','demolition_quantity_m3','removal_quantity_m3','depth_start_mm','depth_end_mm','slab_thickness_mm')
+
+
+CONSTRUCTION_CLASSES=('new','existing','alteration','demolition')
+ALTERATION_QUANTITIES={'concrete':'alteration_concrete_m3','steel':'alteration_steel_kg','formwork':'alteration_formwork_m2','mesh':'alteration_mesh_m2','excavation':'alteration_excavation_m3'}
+DEMOLITION_QUANTITIES={'demolition':'demolition_quantity_m3','removal':'removal_quantity_m3'}
+
+
+def construction_classification(element):
+    """Read older classifications without migrating or changing their saved measurements."""
+    value=element.get('work_status','new')
+    return {'retained':'existing','altered':'alteration'}.get(value,value)
 
 
 def structural_quantities(element,kind):
     """Measured straight sections; no spatial intersection or engineering specification inferred."""
     if kind not in STRUCTURAL_PROFILES:raise ValueError('Unknown structural schedule.')
     values={key:number(element.get(key)) for key in set(STRUCTURAL_PROFILES[kind]['fields'])|set(STRUCTURAL_EXTRA_FIELDS)}
-    result=dict(concrete=None,steel=None,formwork=None,mesh=None,excavation=None);issues=[]
-    if element.get('work_status','new') in ('retained','removed'):return dict.fromkeys(result,Decimal(0)),[]
+    result=dict(concrete=None,steel=None,formwork=None,mesh=None,excavation=None,demolition=Decimal(0),removal=Decimal(0));issues=[]
+    classification=construction_classification(element)
+    if classification in ('existing','removed'):return dict.fromkeys(result,Decimal(0)),[]
+    if classification in ('alteration','demolition'):
+        fields=ALTERATION_QUANTITIES if classification=='alteration' else DEMOLITION_QUANTITIES
+        specified={metric:number(element.get(field)) for metric,field in fields.items()}
+        # Blank unrelated work is excluded; an entirely unspecified scope remains visibly pending.
+        has_scope=any(value is not None for value in specified.values())
+        scoped=dict.fromkeys(result,Decimal(0))
+        for metric,value in specified.items():scoped[metric]=value if value is not None else Decimal(0) if has_scope else None
+        if not has_scope:issues.append(str(element.get('reference','Element'))+': specify the '+classification+' work quantities; full element measurements are not charged.')
+        return scoped,issues
+    if classification!='new':raise ValueError('Select New, Existing, Alteration or Demolition.')
     def volume(l,w,h,shape='rectangle',count=1):return section_quantities(dict(shape=shape,length_mm=l,width_mm=w,height_mm=h,count=count),{})['volume']
     l=values.get('length_mm');w=values.get('width_mm');h=values.get('height_mm');t=values.get('thickness_mm');area=values.get('area_m2')
     if kind in ('piles','auger_piles'):result['concrete']=volume(values['diameter_mm'],None,values['depth_mm'],'circle')

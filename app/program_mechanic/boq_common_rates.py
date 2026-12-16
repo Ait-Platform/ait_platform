@@ -8,6 +8,8 @@ MATERIALS={
  'steel':dict(name='Reinforcement steel',unit='kg',category='foundation',fallback='22'),
  'brickwork':dict(name='Brickwork',unit='m3',category='masonry',fallback='2500'),
  'mesh':dict(name='BRC mesh',unit='m2',category='foundation',fallback='65'),
+ 'demolition':dict(name='Demolition',unit='m3',category='earthworks',fallback=None),
+ 'removal':dict(name='Removal',unit='m3',category='earthworks',fallback=None),
  'excavation':dict(name='Excavation',unit='m3',category='earthworks',fallback=None),
  'formwork':dict(name='Formwork',unit='m2',category='foundation',fallback='450'),
 }
@@ -15,6 +17,10 @@ MATERIALS={
 
 def material(description):
     name=' '.join(re.sub(r'[^a-z0-9]+',' ',unicodedata.normalize('NFKC',str(description or '')).casefold()).split())
+    # Combined demolition/removal services need an explicit scope; never apply one rate twice.
+    if re.search(r'\bdemoli',name) and re.search(r'\bremov',name):return None
+    if re.search(r'\bdemoli',name):return 'demolition'
+    if re.search(r'\bremov',name):return 'removal'
     if 'excavation' in name or 'excavate' in name:return 'excavation'
     if 'concrete' in name or name in ('strip foundations','column footings','foundation columns','ground bearing slab','suspended slab'):return 'concrete'
     if 'brc' in name or re.search(r'\bmesh\b',name):return 'mesh'
@@ -56,6 +62,8 @@ def resolve(session,pid,uid,sid):
             'brickwork':('brickwork','foundation brickwork'),
             'mesh':('brc mesh','mesh'),
             'formwork':('formwork','shuttering'),
+            'demolition':('demolition','concrete demolition','demolition of concrete'),
+            'removal':('removal','rubble removal','concrete rubble removal'),
             'excavation':('excavation','trench excavation','foundation excavation'),
         }
         candidates=exact or [p for p in choices if str(p.get('description') or '').strip().casefold() in aliases[key]]

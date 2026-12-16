@@ -1,5 +1,5 @@
 """Editable preliminary structural estimates over the existing quantity/cost engines."""
-from decimal import Decimal
+from decimal import Decimal,InvalidOperation
 from copy import deepcopy
 from datetime import datetime,timezone
 import json,re,uuid,hashlib
@@ -232,10 +232,17 @@ def apply_quantity_inheritance(rows,records,block,level,part,overrides,enabled):
             parent=inherited.get(row['key'])
             local=overrides.get(row['key'],{})
             row['inherited_quantity']=parent.get('quantity_raw') if parent else None
-            if enabled and parent and not row.get('excluded_work') and row['quantity_raw'] is None and parent.get('quantity_raw') is not None and not any(local.get(k) not in ('',None) for k in ('quantity','count','length_mm','width_mm','height_mm')):
+            if enabled and parent and not row.get('classification_bound') and not row.get('excluded_work') and row['quantity_raw'] is None and parent.get('quantity_raw') is not None and not any(local.get(k) not in ('',None) for k in ('quantity','count','length_mm','width_mm','height_mm')):
                 row['quantity_raw']=parent['quantity_raw']
                 if parent.get('rate_raw') not in ('',None) and not row['rate_raw']:row['rate_raw']=parent['rate_raw']
                 row['basis']='Inherited preliminary net quantity from '+ordered[position-1]['name'];row['provisional']=True
+
+
+def display_decimal(raw):
+    try:
+        value=Decimal(str(raw))
+        return fmt_money(value) if value.is_finite() else raw
+    except (InvalidOperation,ValueError,TypeError):return raw
 
 
 def incomplete_row(row):
@@ -247,8 +254,16 @@ def evaluate_rows(rows,overrides,issues):
     from .boq_measurement_engine import section_quantities
     clean={};total=Decimal(0);evaluated_quantities={};evaluated_dimensions={}
     for row in rows:
-        entry=overrides.get(row['key'],{});override={}
+        entry=overrides.get(row['key'],{});override={};inactive={}
         if not isinstance(entry,dict):raise ValueError('Invalid temporary inputs.')
+        if row.get('classification_bound'):
+            for key,raw in entry.items():
+                if key=='rate' or key not in ('quantity','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity') or raw in ('',None):continue
+                value=parse_decimal(raw)
+                if value is None or value>Decimal('1e12'):raise ValueError('Use finite non-negative inputs within 1e12.')
+                inactive[key]=str(value)
+            if any(value not in ('',None) for key,value in entry.items() if key!='rate'):issues.append('Construction classification uses the specified element work scope; previous full-construction quantity overrides are inactive. Rates are retained.')
+            entry={key:value for key,value in entry.items() if key=='rate'}
         for field in ('quantity','rate','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity'):
             raw=entry.get(field,'')
             if raw in ('',None):continue
@@ -287,7 +302,7 @@ def evaluate_rows(rows,overrides,issues):
         row.update(quantity_raw=str(net) if net is not None else None,rate_raw=str(rate) if rate is not None else '',amount=str(amount),overrides=override,provisional=row['provisional'] or bool(override) or net is None or rate is None)
         if incomplete_row(row):issues.append(row['description']+': incomplete; excluded from preliminary subtotal.')
         evaluated_quantities[row['key']]=net
-        total+=amount;clean[row['key']]=override
+        total+=amount;clean[row['key']]=dict(inactive,**override)
     return clean,total
 
 
@@ -322,12 +337,12 @@ def recalculate_dependents(session,state,uid,exclude):
             if entry.get('inherit_previous'):
                 prior_rows={r['key']:r for r in entry['rows']}
                 for row in rows:
-                    if row['quantity_raw'] is None and row['key'] in prior_rows:row['quantity_raw']=prior_rows[row['key']].get('source_quantity')
+                    if not row.get('classification_bound') and row['quantity_raw'] is None and row['key'] in prior_rows:row['quantity_raw']=prior_rows[row['key']].get('source_quantity')
             clean,total=evaluate_rows(rows,entry.get('overrides',{}),issues)
             # A missing association cannot silently erase already retained costing.
-            if any(incomplete_row(r) for r in rows):total=max(total,Decimal(entry['amount_exact']))
+            if any(incomplete_row(r) for r in rows) and not any(r.get('scoped_construction') for r in rows):total=max(total,Decimal(entry['amount_exact']))
             rows=[{k:v for k,v in r.items() if k!='measurement_editor'} for r in rows]
-            signature=lambda values:[(r['key'],r.get('quantity_raw'),r.get('rate_raw'),r.get('amount')) for r in values]
+            signature=lambda values:[(r['key'],r.get('quantity_raw'),r.get('rate_raw'),r.get('amount'),r.get('classification_bound'),r.get('scoped_construction')) for r in values]
             if signature(rows)==signature(entry['rows']) and total==Decimal(entry['amount_exact']):continue
             entry.update(rows=rows,overrides=clean,amount_exact=str(total),issues=issues,saved_at=datetime.now(timezone.utc).isoformat());changed=True
         if not changed:continue
@@ -336,6 +351,30 @@ def recalculate_dependents(session,state,uid,exclude):
             basic.update(rows=[r for e in allocations.values() for r in e['rows']],amount_exact=str(total+Decimal(basic.get('unallocated_amount','0'))))
         data.setdefault('basic_cost_history',[]).append(prior)
         session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:gid AND project_id=:pid AND user_id=:uid'),dict(data=json.dumps(data),gid=record['id'],pid=pid,uid=uid))
+
+
+def allocate_entry(prior,part,entry,known,part_names,covered=Decimal(0)):
+    allocations=deepcopy(prior.get('constituents',{}));allocations[part]=entry
+    legacy=Decimal(prior.get('legacy_base_amount',prior.get('amount_exact',str(known))))
+    if not prior.get('constituents') and any(r.get('scoped_construction') for r in entry['rows']):legacy=max(legacy-covered,Decimal(0))
+    assigned=sum((Decimal(e['amount_exact']) for e in allocations.values()),Decimal(0))
+    pending=set(allocations)!=set(part_names) or any(incomplete_row(r) for e in allocations.values() for r in e['rows'])
+    balance=(Decimal(prior.get('unallocated_amount','0')) if prior.get('constituents') else max(legacy-assigned,Decimal(0))) if pending else Decimal(0)
+    entry=dict(entry,amount_exact=str(assigned+balance),rows=[r for e in allocations.values() for r in e['rows']],overrides={},constituents=allocations,legacy_base_amount=str(legacy),unallocated_amount=str(balance))
+    return entry
+
+
+def preview_rollups(state,block,level,part,total,rows,prior):
+    costs=state['cost_items'];lid=level['id'];bid=block['id']
+    known=sum((c.get('amount_exact') or Decimal(0) for c in costs if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id'])),Decimal(0))
+    covered=sum((c.get('amount_exact') or Decimal(0) for c in costs if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))
+    entry=allocate_entry(prior,part,dict(amount_exact=str(total),rows=rows),known,PARTS[0 if level.get('construction_level')==0 else 1],covered=covered)
+    additional=sum((c.get('amount_exact') or Decimal(0) for c in costs if c.get('level_id')==lid and not structural(c,state['nodes_by_id'])),Decimal(0))
+    before=sum((c.get('amount_exact') or Decimal(0) for c in costs if c.get('level_id')==lid),Decimal(0))
+    after=Decimal(entry['amount_exact'])+additional;delta=after-before
+    block_total=sum((c.get('amount_exact') or Decimal(0) for c in costs if c.get('block_id')==bid),Decimal(0))+delta
+    project_total=sum((c.get('amount_exact') or Decimal(0) for c in costs),Decimal(0))+delta
+    return dict(constituent=fmt_money(total),level=fmt_money(after),block=fmt_money(block_total),project=fmt_money(project_total))
 
 
 def register_routes(bp):
@@ -392,7 +431,7 @@ def register_routes(bp):
                     apply_quantity_inheritance(preview_rows,records,block,level,part,overrides,payload.get('inherit_previous',settings.get('inherit_previous',False)) is True)
                     clean,preview_total=evaluate_rows(preview_rows,overrides,preview_issues)
                     db.session.rollback()
-                    return jsonify(preview=True,rows=[{k:r.get(k) for k in ('key','quantity_raw','rate_raw','amount','excluded_work')} for r in preview_rows],total=str(preview_total),issues=list(dict.fromkeys(preview_issues)))
+                    return jsonify(preview=True,rows=[dict({k:r.get(k) for k in ('key','quantity_raw','rate_raw','amount','excluded_work','classification_bound','specified_source')},quantity_display=display_decimal(r.get('quantity_raw')),rate_display=display_decimal(r.get('rate_raw')),amount_display=display_decimal(r.get('amount')),zero_quantity=parse_decimal(r.get('quantity_raw'))==0) for r in preview_rows],total=str(preview_total),total_display=fmt_money(preview_total),adjustment_display=fmt_money(preview_total-sum((c.get('amount_exact') or Decimal(0) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))),issues=list(dict.fromkeys(preview_issues)),rollups=preview_rollups(state,block,level,part,preview_total,preview_rows,prior_basic))
                 if capture is not None:
                     if part not in part_names:raise ValueError('No measurement register applies to this constituent.')
                     if part in STRUCTURAL_PROFILES:
@@ -406,6 +445,12 @@ def register_routes(bp):
                         source_versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND (NOT(data ? 'basic_cost') OR node_id<>:lid) ORDER BY id"),dict(pid=project_id,uid=uid,lid=lid)).mappings()}
 
             except (ValueError,TypeError) as exc:db.session.rollback();return jsonify(error=str(exc)),400
+        if request.method=='POST':
+            saved_scope_rows={r['key']:r for r in settings.get('rows',[])}
+            for row in rows:
+                if row.get('classification_bound') and saved_scope_rows.get(row['key'],{}).get('classification_bound'):
+                    inactive={key:value for key,value in settings.get('overrides',{}).get(row['key'],{}).items() if key!='rate'}
+                    overrides[row['key']]=dict(inactive,**overrides.get(row['key'],{}))
         inherit_previous=settings.get('inherit_previous',False) if request.method!='POST' else payload.get('inherit_previous') is True
         apply_quantity_inheritance(rows,records,block,level,part,overrides,inherit_previous)
         try:
@@ -415,7 +460,7 @@ def register_routes(bp):
             raise
         existing=sum((c.get('amount_exact') or Decimal(0) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (not part or cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))
         incomplete=any(incomplete_row(r) for r in rows)
-        if incomplete:
+        if incomplete and not any(r.get('scoped_construction') for r in rows):
             total=max(total,existing)
             issues.append('Incomplete estimate: existing structural charges are retained as the minimum Basic Cost. Coverage remains provisional until quantities and relationships are reconciled.')
         issues.append('Existing structural charges are credited against the Basic Cost total; additional DC costs are not credited or removed.')
@@ -431,13 +476,8 @@ def register_routes(bp):
             entry=dict(inherit_previous=inherit_previous,component_id=cid,block_id=bid,amount_exact=str(total),rows=[{k:v for k,v in r.items() if k!='measurement_editor'} for r in rows],overrides=clean,saved_at=datetime.now(timezone.utc).isoformat(),issues=issues,source_revisions=source_versions)
             if part=='beams':entry['beam_depth_basis']='below_slab'
             if part:
-                allocations=deepcopy(prior_basic.get('constituents',{}));allocations[part]=entry
                 known=sum((c.get('amount_exact') or Decimal(0) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id'])),Decimal(0))
-                legacy=Decimal(prior_basic.get('legacy_base_amount',prior_basic.get('amount_exact',str(known))))
-                assigned=sum((Decimal(e['amount_exact']) for e in allocations.values()),Decimal(0))
-                pending=set(allocations)!=set(part_names) or any(incomplete_row(r) for e in allocations.values() for r in e['rows'])
-                balance=(Decimal(prior_basic.get('unallocated_amount','0')) if prior_basic.get('constituents') else max(legacy-assigned,Decimal(0))) if pending else Decimal(0)
-                entry=dict(entry,amount_exact=str(assigned+balance),rows=[r for e in allocations.values() for r in e['rows']],overrides={},constituents=allocations,legacy_base_amount=str(legacy),unallocated_amount=str(balance))
+                entry=allocate_entry(prior_basic,part,entry,known,part_names,covered=existing)
             data['basic_cost']=entry
             params=dict(pid=project_id,uid=uid,lid=lid,data=json.dumps(data),gid=old['id'] if old else None)
             if old:db.session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:gid AND project_id=:pid AND user_id=:uid'),params)
@@ -454,4 +494,4 @@ def register_routes(bp):
             from .boq_superstructure import load
             local=load(db.session,project_id,uid,lid)
             editor.update(cost_rows=[dict(key=r['key'],material=r.get('common_material'),specified_source=bool(r.get('specified_source'))) for r in rows],fields=editor['fields'] if editor.get('schedule') else fields_for(editor['kind']),labels=dict(editor.get('labels',{}),**{'area_m2':'Area (m2)','quantity':'Quantity','depth_mm':'Overall depth (mm)' if editor['kind']=='beams' else 'Depth below slab top (mm)','depth_start_mm':'Start depth (mm)','depth_end_mm':'End depth (mm)','column_quantity':'Columns'}),independent=bool((local or {}).get('data',{}).get('superstructure_capture',{}).get('inheritance_disabled')))
-        return render_template('program_mechanic/project_boq/basic_cost.html',state=state,block=block,level=level,rows=rows,details=details,issues=list(dict.fromkeys(issues)),existing_total=str(existing),calculated_total=str(total),calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,measurement_editor=editor,inherit_previous=inherit_previous,common_expected={key:dict(rate=p['rate'],source=p['source']) for key,p in common_rates.items()},common_rates=common_rates,common_rates_url=url_for('mechanic_bp.project_boq_common_rates',project_id=project_id,block_id=bid,level_id=lid,part=part),constituent_name=part_names.get(part),back_url=back,save_url=request.url,template=FOUNDATION_TEMPLATE if level.get('construction_level')==0 else STOREY_TEMPLATE,setup_url=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='project_setup',setup_view='measurements',block_id=bid,measurement_node_id=lid))
+        return render_template('program_mechanic/project_boq/basic_cost.html',display_decimal=display_decimal,state=state,block=block,level=level,rows=rows,details=details,issues=list(dict.fromkeys(issues)),existing_total=str(existing),calculated_total=str(total),calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,measurement_editor=editor,inherit_previous=inherit_previous,common_expected={key:dict(rate=p['rate'],source=p['source']) for key,p in common_rates.items()},common_rates=common_rates,common_rates_url=url_for('mechanic_bp.project_boq_common_rates',project_id=project_id,block_id=bid,level_id=lid,part=part),constituent_name=part_names.get(part),back_url=back,save_url=request.url,template=FOUNDATION_TEMPLATE if level.get('construction_level')==0 else STOREY_TEMPLATE,setup_url=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='project_setup',setup_view='measurements',block_id=bid,measurement_node_id=lid))

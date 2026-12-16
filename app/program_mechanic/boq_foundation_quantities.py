@@ -129,7 +129,7 @@ def pile_quantities(group,unit):
         for index in range(int(count)):
             row=dict(diameter_mm=str(diameter*1000/scale) if diameter is not None else '',depth_mm=str(depth*1000/scale) if depth is not None else '')
             row.update(patches.get(str(index),{}));values.append(structural_quantities(row,kind)[0]['concrete'])
-            lengths.append(Decimal(0) if row.get('work_status') in ('retained','removed') else value(row.get('depth_mm'))/1000 if value(row.get('depth_mm')) is not None else None)
+            lengths.append(Decimal(0) if row.get('work_status') in ('retained','existing','removed') else value(row.get('depth_mm'))/1000 if value(row.get('depth_mm')) is not None else None)
         concrete=sum(values,Decimal(0)) if all(v is not None for v in values) else None
         drilling=sum(lengths,Decimal(0)) if all(v is not None for v in lengths) else None
     return dict(drilling_length=drilling,concrete_volume=concrete,drilling_display=display(drilling),concrete_display=display(concrete))

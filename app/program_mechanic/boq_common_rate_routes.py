@@ -85,9 +85,9 @@ def register_routes(bp):
                         quantity=parse_decimal(row.get('quantity_raw'));rate=parse_decimal(row.get('rate_raw'))
                         row['amount']=str(quantity*rate) if quantity is not None and rate is not None else '0'
                         if abs(Decimal(row['amount']))>Decimal('1e18'):raise ValueError('Calculated amount exceeds the estimate limit.')
-                        total+=Decimal(row['amount']);pending|=quantity is None or rate is None
+                        total+=Decimal(row['amount']);pending|=quantity is None or rate is None and quantity!=0
                     prior=sum((c.get('amount_exact') or Decimal(0) for c in known if not part or cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns'),Decimal(0))
-                    entry['amount_exact']=str(max(total,prior) if pending else total);entry['saved_at']=datetime.now(timezone.utc).isoformat();entry['common_rate_sources']={key:dict(source=p['source'],rate=p['rate']) for key,p in common.items()}
+                    entry['amount_exact']=str(max(total,prior) if pending and not any(r.get('scoped_construction') for r in entry['rows']) else total);entry['saved_at']=datetime.now(timezone.utc).isoformat();entry['common_rate_sources']={key:dict(source=p['source'],rate=p['rate']) for key,p in common.items()}
                 if allocations:
                     assigned=sum((Decimal(e['amount_exact']) for e in allocations.values()),Decimal(0))
                     part_names=PARTS[0 if node.get('construction_level')==0 else 1]

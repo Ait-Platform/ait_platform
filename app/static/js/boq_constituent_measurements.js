@@ -1,7 +1,7 @@
 /* Edits use the established layout/section records; source identities remain stable. */
 (()=>{
  const panel=document.getElementById('boq-measurement-editor');if(!panel)return;
- const model=JSON.parse(document.getElementById('boq-measurement-model').textContent),body=document.getElementById('boq-measurement-rows'),sources=new Map(model.rows.map(r=>[r.key,r])),fields=model.fields;
+ const model=JSON.parse(document.getElementById('boq-measurement-model').textContent);if(model.schedule)return;const body=document.getElementById('boq-measurement-rows'),sources=new Map(model.rows.map(r=>[r.key,r])),fields=model.fields;
  const statuses={new:'New',retained:'Existing retained',altered:'Altered',removed:'Removed'};
  const signal=()=>document.dispatchEvent(new Event('boq-measurements-change'));
  function input(field,value){const el=document.createElement('input');el.dataset.measureField=field;el.className='w-full rounded border border-slate-300 p-2';el.value=value??'';if(['reference','a','b','wall_reference','operation'].includes(field)){el.maxLength=['columns','strip','footings','foundation_columns','foundation_brickwork'].includes(model.kind)?80:40;}else{el.type='number';el.min='0';el.step='any';}return el;}

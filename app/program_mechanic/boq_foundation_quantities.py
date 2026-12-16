@@ -93,6 +93,25 @@ def footing_quantities(group,capture):
     if height is not None and height<0:height=None
     column=product([count,value(group.get('column_length'),True),value(group.get('column_width'),True),height])
     column=column/scale**3 if column is not None and scale else None
+    # Individual schedule overrides stay on the original footing group identity.
+    from .boq_measurement_engine import structural_quantities
+    for kind,quantity,base in (('footings',footing_count,dict(length_mm=value(group.get('length')),width_mm=value(group.get('width')),thickness_mm=value(group.get('thickness')))),('foundation_columns',count,dict(length_mm=value(group.get('column_length')),width_mm=value(group.get('column_width')),height_mm=height))):
+        patches=group.get('structural_overrides',{}).get(kind,{})
+        if not patches and not (kind=='foundation_columns' and group.get('structural_overrides',{}).get('footings')):continue
+        if quantity is None or scale is None:continue
+        measured=[]
+        for index in range(int(quantity)):
+            row={k:str(v*1000/scale) if v is not None else '' for k,v in base.items()}
+            if kind=='foundation_columns':
+                member_height=member_column_height(group,capture,index,height)
+                row['height_mm']=str(member_height*1000/scale) if member_height is not None else ''
+            row.update(work_status=group.get('work_statuses',{}).get(kind,'new'));patch=dict(patches.get(str(index),{}))
+            if kind=='foundation_columns' and patch.get('height_mode')=='level':patch.pop('height_mm',None)
+            row.update(patch)
+            measured.append(structural_quantities(row,kind)[0]['concrete'])
+        total=sum(measured,Decimal(0)) if all(v is not None for v in measured) else None
+        if kind=='footings':footing=total
+        else:column=total
     return dict(footing_volume=footing,column_volume=column,column_height=height,
         footing_display=display(footing),column_display=display(column),height_display=display(height),height_mode=mode)
 
@@ -102,6 +121,17 @@ def pile_quantities(group,unit):
     scale=factor(unit);count=value(group.get('count'),True);diameter=value(group.get('diameter'),True);depth=value(group.get('depth'),True)
     drilling=product([count,depth]);drilling=drilling/scale if drilling is not None and scale else None
     concrete=product([count,PI,diameter,diameter,depth]);concrete=concrete/(4*scale**3) if concrete is not None and scale else None
+    kind='auger_piles' if group.get('kind')=='auger' else 'piles'
+    patches=group.get('structural_overrides',{}).get(kind,{})
+    if patches and count is not None and scale:
+        from .boq_measurement_engine import structural_quantities
+        values=[];lengths=[]
+        for index in range(int(count)):
+            row=dict(diameter_mm=str(diameter*1000/scale) if diameter is not None else '',depth_mm=str(depth*1000/scale) if depth is not None else '')
+            row.update(patches.get(str(index),{}));values.append(structural_quantities(row,kind)[0]['concrete'])
+            lengths.append(Decimal(0) if row.get('work_status') in ('retained','removed') else value(row.get('depth_mm'))/1000 if value(row.get('depth_mm')) is not None else None)
+        concrete=sum(values,Decimal(0)) if all(v is not None for v in values) else None
+        drilling=sum(lengths,Decimal(0)) if all(v is not None for v in lengths) else None
     return dict(drilling_length=drilling,concrete_volume=concrete,drilling_display=display(drilling),concrete_display=display(concrete))
 
 
@@ -203,3 +233,14 @@ def build_report(captures,sources):
         'Column height is to the underside of the slab; derived heights remain overridable.',
         'Missing, negative derived or ambiguous information is Measurement Required; known subtotals are incomplete.',
         'Floor area must be explicitly captured. Totals use unrounded quantities and display two decimals.'])
+
+
+def member_column_height(group,capture,index,base_height):
+    """Reuse the established one-footing-per-column group order; never infer shared supports."""
+    if base_height is None:return None
+    mode=group.get('column_height_mode') or ('manual' if group.get('column_height') not in ('',None) else 'derived')
+    patch=group.get('structural_overrides',{}).get('footings',{}).get(str(index),{})
+    thickness=value(patch.get('thickness_mm'));old=value(group.get('thickness'));scale=factor(capture.get('unit'))
+    if mode=='manual' or thickness is None or old is None or not scale or value(group.get('footing_count',group.get('count')))!=value(group.get('count')):return base_height
+    height=base_height+old-thickness*scale/1000
+    return height if height>=0 else None

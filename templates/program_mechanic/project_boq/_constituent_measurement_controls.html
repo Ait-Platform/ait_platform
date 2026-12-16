@@ -1,3 +1,6 @@
+{% if measurement_editor and measurement_editor.schedule %}
+{% include 'program_mechanic/project_boq/_structural_schedule.html' %}
+{% else %}
 {% if measurement_editor %}
 <section id="boq-measurement-editor" data-basic-edit hidden class="rounded border p-3 space-y-3">
   <h2 class="font-semibold">Measurements</h2>
@@ -8,4 +11,6 @@
   {% if measurement_editor.kind in ['external_walls','internal_walls'] %}<button id="boq-add-opening" type="button" class="rounded border px-4 py-2">Add opening / deduction</button>{% endif %}
 </section>
 <script id="boq-measurement-model" type="application/json">{{ measurement_editor|tojson }}</script>
+{% endif %}
+
 {% endif %}

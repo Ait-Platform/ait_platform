@@ -8,11 +8,11 @@ from .boq_measurement_engine import section_quantities
 from .project_boq import parse_decimal
 
 
-def retrieve(session,pid,uid,lid):
+def retrieve(session,pid,uid,lid,include_foundation=False):
     vertical=applicable(session,pid,uid,lid);local=load(session,pid,uid,lid);issues=[];details=[]
     snapshot=(vertical or {}).get('layout_snapshot') or {}
     raw=local['data']['superstructure_capture'] if local else {}
-    if raw.get('network_role')=='foundation':raw={}
+    if raw.get('network_role')=='foundation' and not include_foundation:raw={}
     capture=normalise(deepcopy(raw or snapshot or {}))
     source={} if capture.get('inheritance_disabled') or capture.get('use_foundation')=='no' else capture.get('source_snapshot') or snapshot
     if not capture.get('footprint_alignment') and source.get('footprint_alignment'):capture['footprint_alignment']=deepcopy(source['footprint_alignment'])
@@ -52,7 +52,7 @@ def retrieve(session,pid,uid,lid):
         values=[]
         for group in capture.get(kind,[]):
             if kind=='columns':
-                if group.get('work_status') in ('retained','removed'):values.append(Decimal(0));formwork.append(Decimal(0));continue
+                if group.get('work_status') in ('retained','removed') and not group.get('member_dimensions'):values.append(Decimal(0));formwork.append(Decimal(0));continue
                 refs=group.get('positions',[]);count=parse_decimal(group.get('quantity'))
                 if refs and count is not None and len(refs)!=count:issues.append('Column count/reference mismatch: '+str(group.get('reference','')));values.append(None);formwork.append(None);continue
                 if not refs and count==0:values.append(Decimal(0));formwork.append(Decimal(0));continue
@@ -64,9 +64,12 @@ def retrieve(session,pid,uid,lid):
                         if not height and not capture.get('beams'):
                             floor=parse_decimal((vertical or {}).get('floor_height_mm')) or parse_decimal(capture.get('floor_height_mm'))
                             height=str(floor-thickness) if floor is not None and thickness is not None and floor>=thickness else ''
+                    member=group.get('member_dimensions',{}).get(ref,{}) if ref else {}
+                    if member.get('work_status',group.get('work_status','new')) in ('retained','removed'):values.append(Decimal(0));formwork.append(Decimal(0));continue
                     section=dict(shape='rectangle',count='1' if ref else str(count) if count is not None else '',length_mm=group.get('length_mm'),width_mm=group.get('width_mm'),height_mm=height)
+                    section.update({k:v for k,v in member.items() if k in ('length_mm','width_mm','height_mm') and not (k=='height_mm' and member.get('height_mode')=='level')})
                     quantity=section_quantities(section,{})['volume'] if ref or count is not None and count>0 else None
-                    perimeter=section_quantities(section,{})['linear'];height_m=parse_decimal(height)
+                    perimeter=section_quantities(section,{})['linear'];height_m=parse_decimal(section['height_mm'])
                     face_area=perimeter*height_m/1000 if quantity is not None and perimeter is not None and height_m is not None else None
                     formwork.append(face_area);column_sections.append(section)
                     values.append(quantity);details.append(dict(description=str(ref or group.get('reference','Column group')),quantity=str(quantity) if quantity is not None else 'Missing dimensions/height',unit='m3',estimated=False))
@@ -75,6 +78,7 @@ def retrieve(session,pid,uid,lid):
                 for pair in pairs:
                     distance=capture.get('structural_distances',{}).get(edge(pair['a'],pair['b']),{})
                     section=dict(shape='rectangle',count='1',length_mm=distance.get('length_mm') or group.get('length_mm'),width_mm=group.get('width_mm'),height_mm=group.get('depth_mm'))
+                    section.update({k:v for k,v in member.items() if k in ('length_mm','width_mm','height_mm') and not (k=='height_mm' and member.get('height_mode')=='level')})
                     quantity=section_quantities(section,{})['volume'];values.append(quantity)
                     total_depth=parse_decimal(group.get('depth_mm'));width=parse_decimal(group.get('width_mm'));length=parse_decimal(section['length_mm'])
                     below=max(total_depth-thickness,Decimal(0)) if total_depth is not None and thickness is not None else None

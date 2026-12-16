@@ -65,6 +65,23 @@ def foundation_views(session,pid,uid):
                         sections.append(dict(id='footing:'+str(group['id'])+(':'+ref if ref else ''),reference=group['reference']+(' / '+ref if ref else '')+' / Footing',shape='rectangle',count='1' if ref else footing_count,length_mm=mm(group.get('length')),width_mm=mm(group.get('width')),height_mm=mm(group.get('thickness'))))
                 for ref in ((assigned or ['']) if value(group.get('count')) is not None and value(group.get('count'))>0 else []):
                     sections.append(dict(id='column:'+str(group['id'])+(':'+ref if ref else ''),reference=(ref or group['reference'])+' / Column',shape='rectangle',count='1' if ref else group.get('count'),length_mm=mm(group.get('column_length')),width_mm=mm(group.get('column_width')),height_mm=mm(group.get('derived_column_height'))))
+            # Retain existing element IDs/cost links while resolving individual legacy overrides.
+            for section in sections:
+                raw_id=section['id'].split(':')[1]
+                kind='strip' if section['id'].startswith('run:') else 'footings' if section['id'].startswith('footing:') else 'foundation_columns'
+                source=next((g for g in capture.get('sides' if kind=='strip' else 'columns',[]) if str(g['id'])==raw_id),None)
+                patches=(source or {}).get('structural_overrides',{}).get(kind,{})
+                if not patches:continue
+                section.update(structural_kind=kind,work_status=source.get('work_statuses',{}).get(kind,'new'))
+                if kind in ('strip','footings'):section['thickness_mm']=section.get('height_mm','')
+                if kind=='strip':
+                    section.update(depth_start_mm=mm(source.get('display_depth_start')),depth_end_mm=mm(source.get('display_depth_end')),legacy_transition=True);section.update(patches.get('0',{}))
+                else:
+                    refs=positions.get((original['id'],source['id']),[])
+                    member_refs=refs[0] if len(refs)==1 else []
+                    suffix=section['id'].split(':')[2:]
+                    if suffix and suffix[0] in member_refs:section.update(patches.get(str(member_refs.index(suffix[0])),{}))
+                    else:section['structural_members']=patches
             adapted=dict(original,structural_id=str(original['structural_id']),inherits_id=None,data=dict(sections=sections,overlap_reviewed=False))
             view=evaluate_geometry([adapted])[original['id']];view.update(data=original['data'],capture_source=True,label='Foundation elements / '+level['name'])
             result[original['id']]=view
@@ -266,6 +283,7 @@ def register_routes(bp):
                 if str((vertical or {}).get('revision',''))!=request.form['level_height_revision']:abort(409,description='Shared Level Heights changed. Reopen Measurements before saving.')
             records = load_geometry(db.session,project_id,uid)
             old = records.get(gid)
+            if old and old['data'].get('structural_kind'):abort(400,description='Edit this structural schedule in its constituent workspace.')
             if old and old.get('capture_source'):abort(400,description='Edit these measurements in their Project Setup capture.')
             if gid and not old:
                 abort(404)

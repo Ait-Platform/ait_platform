@@ -8820,3 +8820,74 @@ capture, inheritance/detachment, status changes, shared confirmation, source-sav
 recalculation, cumulative totals and Output remain unverified. Reassigning live beam
 supports and allocating mixed engineer schedules remain explicit relationship checks.
 All unrelated HOLDs remain unchanged.
+
+
+### Unified structural measurement and costing schedules (16 December 2026)
+
+**The user defines the structure. AIT counts, measures, calculates and costs it.
+Capture once, retrieve everywhere. Never lock working measurements or costing.**
+
+Use a common individual-element schedule within the existing constituent workspace.
+Support strip foundations, piles, augered piles, footings, rafts, columns, beams,
+ground-bearing/suspended slabs, cantilevers, retaining walls and concrete stair
+flights/landings at any active Level. Project Setup structural menu entries and
+legacy foundation-register Edit/Remove links open these same schedules. Retain
+Footprint, Foundation Depths and Level Heights as source geometry/datums. Do not
+request an element quantity upfront: Add captures one element; the schedule counts
+its rows. Generate references automatically and retain permanent source identities.
+Existing grouped captures are exposed as individual members without changing their
+original group quantities/IDs or existing geometry cost-link targets.
+
+The source adapter reads original foundation/layout records and explicitly classified
+generic sections. Store individual overrides on the original groups/member keys,
+beam pair dimensions or existing section records. New elements use standard owned
+protrade_boq_geometry sections and existing inherits_id/structural_id relationships;
+no extra measurement table or parallel measurement store is introduced. Independent
+new geometry is not constrained to the footprint. Inheritance is optional, owned and
+scoped to the same Block, uses existing identity/cycle validation, and must not copy
+measurements into an already populated schedule and charge them again. Editing an
+inherited child retains resolved measurements locally, preserving the parent.
+
+Extend boq_measurement_engine using its existing rectangle, circle and right-triangle
+primitives. The same structural profile calculation supplies schedule quantities,
+standard geometry volumes and constituent costing. Browser previews call the existing
+server evaluator read-only; they do not maintain a second browser quantity engine or
+persist preview measurements. Retain the existing common Unified Price List and rate
+overrides. Excavation has no invented fallback rate; retrieve an applicable owned price
+or allow explicit rate capture. Known legacy strip/footing/pile allowances, ground-slab
+mesh and specified bar schedules are retained. New engineering allowances remain
+provisional/editable; an engineer-specified quantity takes precedence.
+
+Beams select real column references and centre-to-centre lengths. Retrieve exact saved
+lengths where available; never infer spacing between intermediate columns. Keep explicit
+beam depth/slab relationship: overall including a coincident slab, depth below slab,
+or a separate beam without slab overlap. Subtract slab thickness once only. Source
+column heights use declared connected beam sections/level datums; missing depth bases
+or independent beam levels require actual clear height rather than a guessed deduction.
+Shared versus actual column height remains editable. A one-footing-per-column legacy
+group can reuse its established member order for changed footing-thickness clearances;
+do not infer the support allocation for shared/pile-supported groups.
+
+Wide schedules expose Add / Edit / Remove with Save / Close and the existing simple
+Description / Unit / Quantity / Rate / Total costing table. Keep allowances, formed
+faces, mesh/excavation options and net deductions under each element's specifications.
+Remove retains the source as removed construction and remains reversible. Keep retained
+construction out of new-work costs. Confirm shared changes, replace working constituent
+allocations, recalculate dependent saved allocations and preserve additional DC costs,
+legacy reconciliation balances and immutable issued reports. Working Save never finalises.
+
+Schema requirement: none; existing JSON records, geometry identities and cost snapshots
+are reused. Unresolved dependencies reported before implementation: no spatial-coordinate
+model exists for automatic intersection unions; actual support/contact faces, excavation
+coverage and complex stair geometry require explicit measurements/relationships. Named
+junction deductions are checked once across a Level, including reversed pair keys; they
+are not proof of a geometric intersection. Keep gross/unverified overlaps visible and
+do not invent footing deductions, end allowances, stair winders/curves or reinforcement
+allocation for mixed retained/new engineering schedules. Straight stair flights use
+measured waist prisms and right-triangle step prisms; zero steps represents a landing.
+
+Verification is source/diff, Python/Jinja syntax and static lint inspection. No automated
+tests, application startup, migrations, production data changes or resets were executed.
+Node/browser runtime remains unavailable; live individual overrides, inheritance, preview,
+shared Save, dependent totals, legacy association reconciliation and Output remain
+unverified. All unrelated HOLDs remain unchanged.

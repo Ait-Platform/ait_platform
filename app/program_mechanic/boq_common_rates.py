@@ -8,12 +8,14 @@ MATERIALS={
  'steel':dict(name='Reinforcement steel',unit='kg',category='foundation',fallback='22'),
  'brickwork':dict(name='Brickwork',unit='m3',category='masonry',fallback='2500'),
  'mesh':dict(name='BRC mesh',unit='m2',category='foundation',fallback='65'),
+ 'excavation':dict(name='Excavation',unit='m3',category='earthworks',fallback=None),
  'formwork':dict(name='Formwork',unit='m2',category='foundation',fallback='450'),
 }
 
 
 def material(description):
     name=' '.join(re.sub(r'[^a-z0-9]+',' ',unicodedata.normalize('NFKC',str(description or '')).casefold()).split())
+    if 'excavation' in name or 'excavate' in name:return 'excavation'
     if 'concrete' in name or name in ('strip foundations','column footings','foundation columns','ground bearing slab','suspended slab'):return 'concrete'
     if 'brc' in name or re.search(r'\bmesh\b',name):return 'mesh'
     if 'reinforcement' in name or re.search(r'\b(steel|rebar)\b',name):return 'steel'
@@ -54,6 +56,7 @@ def resolve(session,pid,uid,sid):
             'brickwork':('brickwork','foundation brickwork'),
             'mesh':('brc mesh','mesh'),
             'formwork':('formwork','shuttering'),
+            'excavation':('excavation','trench excavation','foundation excavation'),
         }
         candidates=exact or [p for p in choices if str(p.get('description') or '').strip().casefold() in aliases[key]]
         if not candidates and len({Decimal(str(p['effective_rate'])) for p in choices})==1:candidates=choices

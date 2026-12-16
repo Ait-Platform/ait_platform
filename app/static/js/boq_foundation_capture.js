@@ -38,6 +38,19 @@
   const fields={slab_thickness:'foundation-slab-thickness'};
   let draft={},side=null,source=null,busy=false,uncertain=false,editingReference=null;
   let run=null,pointEdit=null;
+  const scheduleHub=document.getElementById('boq-foundation-workspace');
+  scheduleHub?.addEventListener('click',event=>{
+    const action=event.target.closest('[data-foundation-edit],[data-foundation-group-edit],[data-foundation-common-edit],[data-foundation-remove-record],[data-foundation-entry]');
+    if(!action||!scheduleHub.dataset.scheduleUrl)return;
+    let part=action.dataset.foundationCommonEdit!==undefined?'ground_slab':action.dataset.foundationGroupKind==='pile'?'piles':action.dataset.foundationGroupEdit?'footings':action.dataset.foundationEdit?'strip':action.dataset.foundationEntry==='side'?'strip':action.dataset.foundationEntry==='pile'?'piles':action.dataset.foundationEntry==='footing'?'footings':action.dataset.foundationRemoveSide?'strip':action.dataset.foundationRemoveKind==='common'?'ground_slab':action.dataset.foundationRemoveKind==='pile'?'piles':'footings';
+    if(part==='piles'){
+      const record=records.find(r=>String(r.id)===String(action.dataset.foundationGroupRecord||action.dataset.foundationRemoveRecord||action.dataset.entryRecord));
+      const group=record?.data?.foundation_capture?.piles?.find(g=>String(g.id)===String(action.dataset.foundationGroupEdit||action.dataset.foundationRemoveGroup||action.dataset.entryId));
+      if(group?.kind==='auger')part='auger_piles';
+    }
+    const url=new URL(scheduleHub.dataset.scheduleUrl,location.href);url.searchParams.set('part',part);event.preventDefault();event.stopImmediatePropagation();location.assign(url);
+  },true);
+
   const overridden=new Set();
   let captureKind='side',group=null,editingGroupId=null,reportRequest=0;
   const steelScopes=[['strip','Strip foundations'],['footings','Column footings'],['columns','Columns'],['piles','Piling / augering'],['slab','Ground slab']];

@@ -298,7 +298,8 @@ def column_clearances(session,pid,uid,lid,capture):
             depths=[value(beam.get('pair_dimensions',{}).get(edge(pair['a'],pair['b']),{}).get('depth_mm',beam.get('depth_mm')),True) for beam in connected for pair in beam.get('pairs',[dict(a=beam.get('a'),b=beam.get('b'))]) if ref in (pair['a'],pair['b']) and beam.get('pair_dimensions',{}).get(edge(pair['a'],pair['b']),{}).get('work_status',beam.get('work_status','new'))!='removed']
             obstruction=max([slab]+depths) if slab is not None and all(depth is not None for depth in depths) else None
             height=floor-obstruction if floor is not None and obstruction is not None else None
-            override=value(group.get('height_override_mm'))
+            member=group.get('member_dimensions',{}).get(ref,{})
+            override=value(group.get('height_override_mm') if member.get('height_mode')=='level' else member.get('height_mm',group.get('height_override_mm')))
             heights[ref]=format(override if override is not None else height,'f') if override is not None or height is not None and height>=0 else ''
         result[group['id']]=heights
     return result

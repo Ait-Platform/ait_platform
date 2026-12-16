@@ -75,6 +75,11 @@ def build_report(records,sources,options,include_slab=True,constituent=None):
             allowance=abs(a-b)+2*thickness if a is not None and b is not None and thickness is not None and a!=b else Decimal(0) if a is not None and b is not None and thickness is not None else None
             transition=product([allowance,width,thickness]);transition=transition/scale**3 if transition is not None and scale else None
             if side.get('work_statuses',{}).get('strip') in ('retained','removed'):horizontal=transition=Decimal(0)
+            patches=side.get('structural_overrides',{}).get('strip',{})
+            if patches and scale:
+                from .boq_measurement_engine import structural_quantities
+                measured=dict(length_mm=str(length*1000/scale) if length is not None else '',width_mm=str(width*1000/scale) if width is not None else '',thickness_mm=str(thickness*1000/scale) if thickness is not None else '',depth_start_mm=str(a*1000/scale) if a is not None else '',depth_end_mm=str(b*1000/scale) if b is not None else '',legacy_transition=True,work_status=side.get('work_statuses',{}).get('strip','new'))
+                measured.update(patches.get('0',{}));horizontal=structural_quantities(measured,'strip')[0]['concrete'];transition=Decimal(0)
             total=horizontal+transition if horizontal is not None and transition is not None else None
             add(ref+' horizontal foundation concrete','Concrete','m3',horizontal);add(ref+' Estimated transition concrete','Concrete','m3',transition,True);scope['strip'].append((ref,total))
             slab=value(capture.get('slab_thickness'),True)
@@ -95,8 +100,8 @@ def build_report(records,sources,options,include_slab=True,constituent=None):
             prefix='columns.'+str(i)+'.';ref=group['reference']
             for key in ('count','length','width','thickness','column_length','column_width'):number(prefix+key,ref+' '+key.replace('_',' '))
             q=footing_quantities(group,capture)
-            if group.get('work_statuses',{}).get('footings') in ('retained','removed'):q['footing_volume']=Decimal(0)
-            if group.get('work_statuses',{}).get('foundation_columns') in ('retained','removed'):q['column_volume']=Decimal(0)
+            if group.get('work_statuses',{}).get('footings') in ('retained','removed') and not group.get('structural_overrides',{}).get('footings'):q['footing_volume']=Decimal(0)
+            if group.get('work_statuses',{}).get('foundation_columns') in ('retained','removed') and not group.get('structural_overrides',{}).get('foundation_columns'):q['column_volume']=Decimal(0)
             if q['column_height'] is None:need(prefix+'column_height',ref+' column height to slab underside (override)')
             add(ref+' grouped footing concrete','Concrete','m3',q['footing_volume']);add(ref+' grouped column concrete','Concrete','m3',q['column_volume'])
             scope['footings'].append((ref,q['footing_volume']));scope['columns'].append((ref,q['column_volume']))

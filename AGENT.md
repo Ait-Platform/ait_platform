@@ -8979,3 +8979,51 @@ or database writes were executed by the agent. Verification is source/diff, Pyth
 syntax and static lint review. Browser/Node access remains unavailable; live formwork
 Save, linked-perimeter reuse, source-change recalculation, totals and Output remain
 unverified. All unrelated HOLDs remain unchanged.
+
+
+### Level register and opening schedules (16 December 2026)
+
+Capture openings once. Retrieve them for window and door costing and automatically
+deduct them from the associated walls.
+
+Levels 1 onwards show Columns, Beams, External walls, Internal walls, Suspended slab,
+Windows, Doors and Concrete stair flights / landings. Keep substructure at Level 0;
+specialised schedules remain addressable and existing allocations remain included in
+totals. Preserve the existing + Item catalogue/DC workflow and every saved record.
+
+Window/door schedules extend the existing owned geometry sections, with permanent
+section IDs, generated references, a same-Block/Level wall key, individual width/height,
+specification and supply/install rate. No new table or parallel quantity engine.
+Retrieve unambiguously matching shop Unified Price List per-item specifications/rates;
+leave missing or ambiguous rates for explicit capture. Never infer an opening type or
+wall link from unclassified deductions. Reuse typed opening sections and uniquely
+resolvable legacy wall references; report unresolved, grouped or inherited associations.
+Grouped legacy openings are preserved rather than silently split into invented records.
+
+Opening classification supports New and Existing; soft removal retains measurement
+history. Existing openings exclude supply/install costing but still deduct physical
+width x height x associated wall thickness. Removed schedule entries no longer deduct.
+Wall adapters exclude typed opening sections from generic deductions and apply each
+owned opening ID once. Perimeter wall keys remain stable when measurements are saved.
+Validate deductions against the associated wall, not another wall's volume. Unclassified
+legacy deductions remain in their original calculation and must be reconciled before
+adding a potentially identical opening. No guessed thickness or spatial overlap.
+
+Opening changes reuse server-side previews and the existing confirmed shared-measurement
+Save, revision guard, constituent replacement, dependent recalculation and cumulative
+rollups. Preserve individual source measurements, rate overrides and issued reports.
+Preview rollups include affected saved wall allocations. Decimal calculations retain
+full precision; opening dimensions/rates and calculated totals display two decimals.
+Legacy direct Windows/Doors component costs reconcile through the existing Basic Cost
+credit path, rather than accumulating another full charge. Unclassified legacy costs
+or deductions require association review; do not delete or invent their relationships.
+
+No schema change, migrations, automated tests, app startup, production writes or resets.
+Verification is static Python/Jinja syntax, lint and diff review. Node/browser runtime
+is unavailable: live Add/Edit/Remove, Save, wall recalculation, total reconciliation and
+Output remain unverified. All unrelated HOLDs remain unchanged.
+
+Inherited opening geometry resolves through the existing geometry evaluator. Editing
+materialises only the owned child sections and preserves parent records and source
+metadata. Missing legacy opening references receive stable sequential schedule
+references; unverified wall links still require explicit same-level selection.

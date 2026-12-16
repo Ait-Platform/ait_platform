@@ -41,7 +41,7 @@ def fields_for(kind):
     return {'beams':['length_mm','width_mm','depth_mm'], 'columns':['quantity','length_mm','width_mm','height_mm'], 'suspended_slab':['area_m2','thickness_mm']}.get(kind,['length_mm','height_mm','thickness_mm'])
 
 
-def model(session,state,uid,block,level,part):
+def model(session,state,uid,block,level,part,include_openings=True):
     if part in ('strip','footings','foundation_columns','foundation_brickwork','ground_slab'):
         from .boq_foundation_constituent_editor import model as foundation_model
         return foundation_model(session,state,uid,block,level,part)
@@ -93,6 +93,7 @@ def model(session,state,uid,block,level,part):
             record['data']=dict(record['data'],sections=view['sections'],heights=view['heights'])
         sources.append(record);sections=[]
         for section in record['data'].get('sections',[]):
+            if section.get('opening_kind'):continue  # Linked openings are deducted once below.
             s=deepcopy(section)
             if s.get('operation','add')!='add':declared_deductions=True
             if s.get('length_mode')=='perimeter' and s.get('perimeter_reference') in boundary_by_ref:s['length_mm']=boundary_by_ref[s['perimeter_reference']]['length_mm']
@@ -109,6 +110,11 @@ def model(session,state,uid,block,level,part):
     included=[r for r in rows if chargeable(r) and r.get('operation','add')=='add']+[r for r in rows if has_work and r.get('operation','add')!='add' and r.get('work_status')!='removed']
     complete=bool(rows) and all(all(r.get(k) not in (None,'') for k in ('length_mm','height_mm','thickness_mm')) for r in included)
     quantity=sum(((Decimal(-1) if r.get('operation','add')!='add' else Decimal(1))*section_quantities(dict(shape=r.get('shape','rectangle'),count=r.get('count','1'),length_mm=r['length_mm'],width_mm=r['thickness_mm'],height_mm=r['height_mm']),{})['volume'] for r in included),Decimal(0)) if complete else None
+    if include_openings:
+        from .boq_opening_schedules import deductions
+        opening_volume,opening_issues=deductions(session,state,uid,block,level,rows)
+        missing_deductions.extend(opening_issues)
+        if quantity is not None:quantity-=opening_volume
     # Keep known deductions available even while thickness/other dimensions await capture.
     gross=Decimal(0)
     if quantity is not None and quantity<0:quantity=None;missing_deductions.append('Deductions exceed measured wall volume.')

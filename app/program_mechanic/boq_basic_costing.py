@@ -12,12 +12,12 @@ from .boq_foundation_report import build_report,PROVISIONAL_CONCRETE_RATE,PROVIS
 from .project_boq_catalog import component_catalogue_category
 
 FOUNDATION_TEMPLATE=('Strip foundations','Column footings','Column concrete','Foundation brickwork','Ground-bearing slab','Reinforcement steel','BRC mesh')
-PARTS={0:{'strip':'Strip foundations','footings':'Column footings','foundation_columns':'Foundation columns','foundation_brickwork':'Foundation brickwork','ground_slab':'Ground-bearing slab'},1:{'columns':'Columns','beams':'Beams','external_walls':'External walls','internal_walls':'Internal walls','suspended_slab':'Suspended slab'}}
+PARTS={0:{'strip':'Strip foundations','footings':'Column footings','foundation_columns':'Foundation columns','foundation_brickwork':'Foundation brickwork','ground_slab':'Ground-bearing slab'},1:{'columns':'Columns','beams':'Beams','external_walls':'External walls','internal_walls':'Internal walls','suspended_slab':'Suspended slab','windows':'Windows','doors':'Doors','stairs':'Concrete stair flights / landings'}}
 
 from .boq_measurement_engine import STRUCTURAL_PROFILES
-for _level_parts in PARTS.values():
-    for _key,_profile in STRUCTURAL_PROFILES.items():
-        if _key not in ('columns','foundation_columns'):_level_parts.setdefault(_key,_profile['name'])
+# Specialised schedules remain addressable without cluttering the level register.
+SCHEDULE_PARTS={key:profile['name'] for key,profile in STRUCTURAL_PROFILES.items()}
+for _key in ('piles','auger_piles','raft'):PARTS[0][_key]=SCHEDULE_PARTS[_key]
 
 STOREY_TEMPLATE=('Column concrete','Beam concrete','Suspended slab concrete','Brickwork','Reinforcement steel','Formwork')
 
@@ -30,6 +30,7 @@ def structural(cost,nodes):
     if cost.get('basic_cost') or cost.get('foundation_report'):return True
     node=nodes.get(cost['component_id'],{});kind=component_catalogue_category(node.get('name',''),node.get('component_category'))
     name=' '.join(str(cost.get(k) or '') for k in ('description','activity_name','material_spec')).lower()
+    if node.get('name','').strip().casefold() in ('windows','doors','windows & glazing','doors & frames'):return True
     if re.search(r'\b(tlb|labou?r|excavation|plant|windows?|doors?|plumbing|electrical|finishes)\b',name):return False
     if cost.get('rate_mode')=='split' and not cost.get('material_rate'):return False
     return kind in ('column','beam','slab','masonry') or bool(re.search(r'\b(concrete|brickwork|reinforcement|steel|mesh|formwork|shuttering)\b',name))
@@ -69,6 +70,9 @@ def register_summary(state):
 
 
 def calculate(session,state,uid,block,level,constituent=None):
+    if constituent in ('windows','doors'):
+        from .boq_opening_schedules import calculate as opening_calculate
+        return opening_calculate(session,state,uid,block,level,constituent)
     if constituent in STRUCTURAL_PROFILES:
         from .boq_structural_schedules import calculate as schedule_calculate
         return schedule_calculate(session,state,uid,block,level,constituent)
@@ -256,6 +260,7 @@ def evaluate_rows(rows,overrides,issues):
     for row in rows:
         entry=overrides.get(row['key'],{});override={};inactive={}
         if not isinstance(entry,dict):raise ValueError('Invalid temporary inputs.')
+        if row.get('schedule_total'):entry={}  # Individual opening schedule rates own this sum.
         if row.get('classification_bound'):
             for key,raw in entry.items():
                 if key=='rate' or key not in ('quantity','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity') or raw in ('',None):continue
@@ -316,6 +321,8 @@ def cost_part(cost,nodes):
     if kind=='column':return 'columns'
     if kind=='beam':return 'beams'
     name=node.get('name','').strip().casefold()
+    if name in ('windows','windows & glazing'):return 'windows'
+    if name in ('doors','doors & frames'):return 'doors'
     if name=='external walls':return 'external_walls'
     if name=='internal walls':return 'internal_walls'
     return None
@@ -340,7 +347,7 @@ def recalculate_dependents(session,state,uid,exclude):
                     if not row.get('classification_bound') and row['quantity_raw'] is None and row['key'] in prior_rows:row['quantity_raw']=prior_rows[row['key']].get('source_quantity')
             clean,total=evaluate_rows(rows,entry.get('overrides',{}),issues)
             # A missing association cannot silently erase already retained costing.
-            if any(incomplete_row(r) for r in rows) and not any(r.get('scoped_construction') for r in rows):total=max(total,Decimal(entry['amount_exact']))
+            if any(r.get('opening_incomplete') for r in rows) or any(incomplete_row(r) for r in rows) and not any(r.get('scoped_construction') for r in rows):total=max(total,Decimal(entry['amount_exact']))
             rows=[{k:v for k,v in r.items() if k!='measurement_editor'} for r in rows]
             signature=lambda values:[(r['key'],r.get('quantity_raw'),r.get('rate_raw'),r.get('amount'),r.get('classification_bound'),r.get('scoped_construction')) for r in values]
             if signature(rows)==signature(entry['rows']) and total==Decimal(entry['amount_exact']):continue
@@ -395,7 +402,7 @@ def register_routes(bp):
         from .boq_level_heights import guard_active_level
         guard_active_level(db.session,project_id,uid,lid)
         part=request.args.get('part')
-        part_names=PARTS[0 if level.get('construction_level')==0 else 1]
+        part_names=dict(SCHEDULE_PARTS,**PARTS[0 if level.get('construction_level')==0 else 1])
         if part and part not in part_names:abort(404)
         rows,issues,details=calculate(db.session,state,uid,block,level,part)
         calculation_token=hashlib.sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest()
@@ -425,16 +432,26 @@ def register_routes(bp):
                 if not isinstance(overrides,dict) or set(overrides)-{r['key'] for r in rows}:raise ValueError('Invalid estimate rows.')
                 capture=payload.get('measurement_capture')
                 if payload.get('preview') is True:
-                    if part not in STRUCTURAL_PROFILES:raise ValueError('This constituent has no structural schedule.')
-                    from .boq_structural_schedules import preview
+                    if part in ('windows','doors'):
+                        from .boq_opening_schedules import preview
+                    elif part in STRUCTURAL_PROFILES:
+                        from .boq_structural_schedules import preview
+                    else:raise ValueError('This constituent has no structural schedule.')
                     preview_rows,preview_issues,preview_details=preview(db.session,state,uid,block,level,part,capture)
                     apply_quantity_inheritance(preview_rows,records,block,level,part,overrides,payload.get('inherit_previous',settings.get('inherit_previous',False)) is True)
                     clean,preview_total=evaluate_rows(preview_rows,overrides,preview_issues)
+                    rollups=preview_rollups(state,block,level,part,preview_total,preview_rows,prior_basic)
+                    if part in ('windows','doors'):
+                        from .boq_opening_schedules import preview_wall_delta
+                        delta=preview_wall_delta(db.session,state,uid,block,level,part,preview_rows[0]['measurement_editor'],prior_basic)
+                        for scope in ('level','block','project'):rollups[scope]=fmt_money(Decimal(rollups[scope].replace(',',''))+delta)
                     db.session.rollback()
-                    return jsonify(preview=True,rows=[dict({k:r.get(k) for k in ('key','quantity_raw','rate_raw','amount','excluded_work','classification_bound','specified_source')},quantity_display=display_decimal(r.get('quantity_raw')),rate_display=display_decimal(r.get('rate_raw')),amount_display=display_decimal(r.get('amount')),zero_quantity=parse_decimal(r.get('quantity_raw'))==0) for r in preview_rows],total=str(preview_total),total_display=fmt_money(preview_total),adjustment_display=fmt_money(preview_total-sum((c.get('amount_exact') or Decimal(0) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))),issues=list(dict.fromkeys(preview_issues)),rollups=preview_rollups(state,block,level,part,preview_total,preview_rows,prior_basic))
+                    return jsonify(preview=True,openings=[dict(key=r['key'],rate=r.get('rate',''),total_display=display_decimal(r.get('total','0'))) for r in preview_rows[0].get('measurement_editor',{}).get('rows',[])] if part in ('windows','doors') else [],rows=[dict({k:r.get(k) for k in ('key','quantity_raw','rate_raw','amount','excluded_work','classification_bound','specified_source','schedule_total')},quantity_display=display_decimal(r.get('quantity_raw')),rate_display=display_decimal(r.get('rate_raw')),amount_display=display_decimal(r.get('amount')),zero_quantity=parse_decimal(r.get('quantity_raw'))==0) for r in preview_rows],total=str(preview_total),total_display=fmt_money(preview_total),adjustment_display=fmt_money(preview_total-sum((c.get('amount_exact') or Decimal(0) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))),issues=list(dict.fromkeys(preview_issues)),rollups=rollups)
                 if capture is not None:
                     if part not in part_names:raise ValueError('No measurement register applies to this constituent.')
-                    if part in STRUCTURAL_PROFILES:
+                    if part in ('windows','doors'):
+                        from .boq_opening_schedules import save as save_measurements
+                    elif part in STRUCTURAL_PROFILES:
                         from .boq_structural_schedules import save as save_measurements
                     else:
                         from .boq_constituent_measurements import save as save_measurements
@@ -459,6 +476,9 @@ def register_routes(bp):
             if request.method=='POST':db.session.rollback();return jsonify(error=str(exc)),400
             raise
         existing=sum((c.get('amount_exact') or Decimal(0) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (not part or cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))
+        if any(r.get('opening_incomplete') for r in rows):
+            total=max(total,existing)
+            if existing:issues.append('Legacy opening costs are retained until missing schedule rates/associations are reconciled.')
         incomplete=any(incomplete_row(r) for r in rows)
         if incomplete and not any(r.get('scoped_construction') for r in rows):
             total=max(total,existing)

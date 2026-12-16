@@ -28,11 +28,11 @@ def perimeter(capture):
     return result
 
 
-STATUSES=('new','retained','altered','removed')
+STATUSES=('new','retained','altered','removed','existing')
 
 
 def chargeable(row):
-    return row.get('work_status','new') not in ('retained','removed')
+    return row.get('work_status','new') not in ('retained','existing','removed')
 
 
 def fields_for(kind):
@@ -100,25 +100,42 @@ def model(session,state,uid,block,level,part,include_openings=True):
             if s.get('height_mode')=='level':s['height_mm']=height
             if s.get('height_reference'):s['height_mm']=record['data'].get('heights',{}).get(s['height_reference'],s.get('height_mm',''))
             elif not s.get('height_mm'):s['height_mm']=height
-            rows.append(dict(key=str(record['id'])+':'+s['id'],reference=s.get('reference') or s['id'],length_mm=str(s.get('length_mm') or ''),height_mm=str(s.get('height_mm') or ''),thickness_mm=str(s.get('width_mm') or ''),source_length_mm=boundary_by_ref.get(s.get('perimeter_reference'),{}).get('length_mm',''),geometry_id=record['id'],section_id=s['id'],perimeter_reference=s.get('perimeter_reference'),count=str(s.get('count',1)),operation=s.get('operation','add'),work_status=s.get('work_status','new'),shape=s.get('shape','rectangle'),length_mode=s.get('length_mode','actual'),height_mode=s.get('height_mode','level' if not section.get('height_mm') and not section.get('height_reference') else 'actual'),inherited=bool(record.get('inherits_id'))))
+            rows.append(dict(key=str(record['id'])+':'+s['id'],reference=s.get('reference') or s['id'],length_mm=str(s.get('length_mm') or ''),height_mm=str(s.get('height_mm') or ''),thickness_mm=str(s.get('width_mm') or ''),source_length_mm=boundary_by_ref.get(s.get('perimeter_reference'),{}).get('length_mm',''),geometry_id=record['id'],section_id=s['id'],perimeter_reference=s.get('perimeter_reference'),count=str(s.get('count',1)),operation=s.get('operation','add'),work_status=s.get('work_status','new'),wall_area_mode=s.get('wall_area_mode','calculated'),net_area_m2=str(s['net_area_m2']) if s.get('net_area_m2') is not None else '',wall_key=s.get('wall_key'),wall_reference=s.get('wall_reference'),shape=s.get('shape','rectangle'),length_mode=s.get('length_mode','actual'),height_mode=s.get('height_mode','level' if not section.get('height_mm') and not section.get('height_reference') else 'actual'),inherited=bool(record.get('inherits_id'))))
             sections.append(s)
     if part=='external_walls':
         existing={r.get('perimeter_reference') or r['reference'] for r in rows if r.get('operation','add')=='add'}
         for row in boundaries:
-            if row['perimeter_reference'] not in existing and row['reference'] not in existing:rows.append(dict(row,height_mm=height,thickness_mm='',count='1'))
-    has_work=any(chargeable(r) and r.get('operation','add')=='add' for r in rows)
-    included=[r for r in rows if chargeable(r) and r.get('operation','add')=='add']+[r for r in rows if has_work and r.get('operation','add')!='add' and r.get('work_status')!='removed']
-    complete=bool(rows) and all(all(r.get(k) not in (None,'') for k in ('length_mm','height_mm','thickness_mm')) for r in included)
-    quantity=sum(((Decimal(-1) if r.get('operation','add')!='add' else Decimal(1))*section_quantities(dict(shape=r.get('shape','rectangle'),count=r.get('count','1'),length_mm=r['length_mm'],width_mm=r['thickness_mm'],height_mm=r['height_mm']),{})['volume'] for r in included),Decimal(0)) if complete else None
+            if row['perimeter_reference'] not in existing and row['reference'] not in existing:rows.append(dict(row,height_mm=height,thickness_mm='',count='1',wall_area_mode='direct',net_area_m2=''))
+    quantity,missing_deductions=recalculate_walls(session,state,uid,block,level,rows,include_openings)
+    return dict(kind=part,rows=rows,height_mm=height,common_fields=['thickness_mm'],quantity_raw=str(quantity) if quantity is not None else None,deduction_volume='0',declared_deductions=declared_deductions,issues=missing_deductions)
+
+
+def wall_section(row):
+    return dict(shape=row.get('shape','rectangle'),count=row.get('count','1'),length_mm=row.get('length_mm'),width_mm=row.get('thickness_mm'),height_mm=row.get('height_mm'),wall_area_mode=row.get('wall_area_mode','calculated'),net_area_m2=row.get('net_area_m2'))
+
+
+def recalculate_walls(session,state,uid,block,level,rows,include_openings=True):
+    issues=[];adds=[r for r in rows if chargeable(r) and r.get('operation','add')=='add']
+    direct=any(r.get('wall_area_mode')=='direct' for r in adds)
+    included=list(adds)
+    for row in rows:
+        if row.get('operation','add')=='add' or row.get('work_status')=='removed' or not adds:continue
+        if direct:
+            # Unassociated old deductions cannot be charged against supplied net areas.
+            target=next((r for r in adds if row.get('wall_key')==r['key'] or row.get('wall_reference')==r['reference']),None)
+            if target is None or target.get('wall_area_mode')=='direct':
+                issues.append(row['reference']+': legacy deduction retained but not reapplied to supplied net areas; verify its calculated-wall association.');continue
+        included.append(row)
+    values=[section_quantities(wall_section(r),{})['volume'] for r in included]
+    quantity=sum((v*(-1 if r.get('operation','add')!='add' else 1) for r,v in zip(included,values)),Decimal(0)) if rows and all(v is not None for v in values) else None
     if include_openings:
         from .boq_opening_schedules import deductions
-        opening_volume,opening_issues=deductions(session,state,uid,block,level,rows)
-        missing_deductions.extend(opening_issues)
+        opening_volume,notes=deductions(session,state,uid,block,level,rows)
+        issues.extend(notes)
         if quantity is not None:quantity-=opening_volume
-    # Keep known deductions available even while thickness/other dimensions await capture.
-    gross=Decimal(0)
-    if quantity is not None and quantity<0:quantity=None;missing_deductions.append('Deductions exceed measured wall volume.')
-    return dict(kind=part,rows=rows,height_mm=height,common_fields=['thickness_mm'],quantity_raw=str(quantity) if quantity is not None else None,deduction_volume=str(gross),declared_deductions=declared_deductions,issues=missing_deductions)
+    if quantity is not None and quantity<0:quantity=None;issues.append('Deductions exceed measured wall volume.')
+    return quantity,issues
+
 
 
 def merge_values(editor,capture):
@@ -136,6 +153,13 @@ def merge_values(editor,capture):
         if not isinstance(entry,dict):raise ValueError('Invalid measurement entry.')
     for row in result:
         entry=entries.get(row['key'],{});original=deepcopy(row)
+        if editor['kind'] in ('external_walls','internal_walls'):
+            mode=entry.get('wall_area_mode',row.get('wall_area_mode','direct' if row['key'].startswith('new:') else 'calculated'))
+            if mode not in ('direct','calculated'):raise ValueError('Select Direct Net Area or Calculated Area.')
+            row['wall_area_mode']=mode
+            if 'net_area_m2' in entry:
+                from .boq_measurement_engine import number as finite_number
+                value=finite_number(entry['net_area_m2']);row['net_area_m2']=str(value) if value is not None else ''
         for field in fields:
             raw=entry.get(field)
             if raw in (None,'') and not row.get(field):raw=common.get(field)
@@ -163,7 +187,7 @@ def merge_values(editor,capture):
             row['a']=str(entry.get('a','')).strip().upper();row['b']=str(entry.get('b','')).strip().upper()
             if row['a'] not in editor['columns'] or row['b'] not in editor['columns'] or row['a']==row['b']:raise ValueError('Select two different registered columns for the new beam.')
             row['reference']=row['a']+'-'+row['b']
-        changed|=any(str(row.get(f) or '')!=str(original.get(f) or '') for f in (*fields,'reference','work_status','operation','length_mode','height_mode'))
+        changed|=any(str(row.get(f) or '')!=str(original.get(f) or '') for f in (*fields,'reference','work_status','operation','length_mode','height_mode','wall_area_mode','net_area_m2'))
     refs=[r['reference'].casefold() for r in result]
     for row in result:
         original=known.get(row['key'])
@@ -251,6 +275,7 @@ def save(session,state,uid,block,level,part,capture,confirmed):
             if section is None:section=dict(id=sid,shape='rectangle',operation='add');data['sections'].append(section)
             before=deepcopy({k:v for k,v in section.items() if k!='history'})
             section.update(operation=row.get('operation','add'),work_status=row['work_status'],reference=row['reference'],count=row.get('count','1'),length_mm=row['length_mm'],width_mm=row['thickness_mm'],height_mm=row['height_mm'])
+            if part in ('external_walls','internal_walls'):section.update(wall_area_mode=row.get('wall_area_mode','calculated'),net_area_m2=row.get('net_area_m2',''))
             if row.get('perimeter_reference'):section['perimeter_reference']=row['perimeter_reference']
             section['length_mode']=row.get('length_mode','actual');section['height_mode']=row.get('height_mode','actual')
             section.pop('height_reference',None)  # The explicit actual/level mode now owns this association.

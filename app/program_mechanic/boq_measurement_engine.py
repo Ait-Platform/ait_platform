@@ -155,6 +155,8 @@ def validate_data(data):
             raise ValueError('Invalid section operation.')
         if section.get('shape', 'rectangle') not in ('rectangle', 'triangle', 'circle', 'line'):
             raise ValueError('Select a supported shape; divide other geometry into sections.')
+        if section.get('wall_area_mode') not in (None,'direct','calculated'):raise ValueError('Invalid wall area basis.')
+        number(section.get('net_area_m2'))
         for name in ('length_mm', 'width_mm', 'height_mm', 'count'):
             number(section.get(name))
         for name in FOUNDATION_FIELDS:
@@ -304,6 +306,9 @@ def section_quantities(section, heights):
             members.append(structural_quantities(member,section['structural_kind'])[0]['concrete'])
         values['volume']=sum(members,Decimal(0)) if all(v is not None for v in members) else None
         return values
+    if section.get('wall_area_mode')=='direct':
+        net=number(section.get('net_area_m2'));thickness=number(section.get('width_mm'))
+        return dict(linear=None,area=net,volume=net*thickness/1000 if net is not None and thickness is not None else None)
     l, w, h = (number(section.get(k)) for k in ('length_mm', 'width_mm', 'height_mm'))
     ref = section.get('height_reference')
     if ref:
@@ -375,7 +380,12 @@ def evaluate_geometry(records):
         if not sections:
             warnings.append('Incomplete geometry: add measured sections.')
             buckets['gross'] = dict.fromkeys(METRICS)
+        supplied_walls=[s for s in sections if s.get('operation','add')=='add' and s.get('wall_area_mode')=='direct']
         for index,section in enumerate(sections):
+            if supplied_walls and section.get('operation','add') in ('deduct','overlap'):
+                target=next((s for s in sections if s.get('operation','add')=='add' and (section.get('wall_reference')==s.get('reference') and section.get('wall_reference') or section.get('wall_key')==s.get('id'))),None)
+                if target is None or target.get('wall_area_mode')=='direct':
+                    warnings.append('Saved deduction retained but not reapplied to supplied net wall area; verify calculated-wall association.');continue
             values = section_quantities(section, heights)
             op = section.get('operation', 'add')
             bucket = 'gross' if op == 'add' else 'deductions' if op == 'deduct' else 'overlap'

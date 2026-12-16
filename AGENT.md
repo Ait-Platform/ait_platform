@@ -9027,3 +9027,46 @@ Inherited opening geometry resolves through the existing geometry evaluator. Edi
 materialises only the owned child sections and preserves parent records and source
 metadata. Missing legacy opening references receive stable sequential schedule
 references; unverified wall links still require explicit same-level selection.
+
+
+### Individual net-area wall schedules (16 December 2026)
+
+The professional supplies the measurements. The user captures them. AIT calculates
+and costs them. Never deduct twice from a supplied net measurement.
+
+External and Internal walls use Reference | Net Area | Thickness | Construction |
+Edit | Remove in the existing wide constituent workspace. New/perimeter placeholder
+rows default to Direct Net Area. Existing saved wall sections without an explicit
+area basis remain Calculated Area: never relabel previously captured gross areas as
+net. Keep lengths, heights, section IDs, counts, perimeter/height relationships and
+historical records when switching basis. Calculated Area remains available under
+individual Edit; detailed deductions and working controls belong in Calculation
+Breakdown. Preserve Edit | Save | Close and the common brickwork rate/override path.
+
+Explicit supplied net area is the total area of that schedule row, including any
+legacy group represented by the row; do not multiply it by group count again. The
+existing section quantity engine calculates net area x thickness / 1000 for cubic
+metres. Zero area is valid; missing area/thickness remains identified. Existing or
+retained/removed walls are excluded from new-construction costing. The standard
+confirmed source Save updates owned geometry sections and replaces/recalculates
+working constituent/level/block/project costs; issued reports remain unchanged.
+
+Store the explicit wall area basis and supplied net area as metadata on existing
+geometry sections. No table/schema change or separate measurement register. Linked
+windows/doors retain their measurements and supply/install costing but do not deduct
+from direct net-area walls. Unassociated legacy structural/opening deductions are
+retained, flagged and not reapplied to supplied net areas. In mixed schedules they
+require an explicit calculated-wall association; never allocate them by assumption.
+Calculated-only legacy schedules retain their existing deduction treatment.
+
+Saved/JSON costing amounts can be decimal strings. Restore Decimal at the Basic Cost
+aggregation/reconciliation boundaries before addition; retain full precision and
+two-decimal display. The reported Decimal + str production exception has no supplied
+stack trace; the arithmetic boundary is corrected but its precise live origin and
+resolution are not verified by a production run. Do not claim a reproduced live fix.
+
+No migrations, automated tests, application startup, production writes or resets.
+Verification is Python/Jinja syntax, static lint and diff review; Node/browser runtime
+is unavailable. Live wall Add/Edit/Remove, net/calculated switching, Save, deduction
+reconciliation, cumulative totals and Output remain outstanding. All unrelated HOLDs
+remain unchanged.

@@ -43,7 +43,7 @@ def state_lines(session,pid,uid,nodes,costs,evaluate):
         if lid in seen or not node or node.get('level_id')!=lid:raise ValueError('Basic Cost has an unresolved or duplicate Level association.')
         seen.add(lid)
         covered=[c for c in costs if c.get('level_id')==lid and structural(c,nodes)]
-        existing=sum((c.get('amount_exact') or Decimal(0) for c in covered),Decimal(0))
+        existing=sum((Decimal(str(c.get('amount_exact') or 0)) for c in covered),Decimal(0))
         amount=Decimal(saved['amount_exact'])-existing
         raw=dict(id=-1000000000-record['id'],component_id=cid,activity_id=0,measurement_id=None,description='Basic Cost reconciliation / '+saved.get('saved_at',''),unit='Sum',quantity_mode='manual',manual_quantity='1',rate_mode='combined',combined_rate=str(amount),material_rate=None,labour_rate=None,material_spec='Provisional structural estimate',price_list_source=None)
         line=evaluate(raw,[],{},dict(activity_name='Basic structural cost',activity_code='BASIC-COST',category=node.get('component_category') or 'general',unit='Sum',material_group='Basic Cost'))
@@ -58,18 +58,21 @@ def register_summary(state):
     for block in state['blocks']:
         for level in block['levels']:
             known.add(level['id']);costs=[c for c in state['cost_items'] if c.get('level_id')==level['id']]
-            basic=sum((c.get('amount_exact') or Decimal(0) for c in costs if structural(c,state['nodes_by_id'])),Decimal(0))
-            additional=sum((c.get('amount_exact') or Decimal(0) for c in costs if not structural(c,state['nodes_by_id'])),Decimal(0))
+            basic=sum((Decimal(str(c.get('amount_exact') or 0)) for c in costs if structural(c,state['nodes_by_id'])),Decimal(0))
+            additional=sum((Decimal(str(c.get('amount_exact') or 0)) for c in costs if not structural(c,state['nodes_by_id'])),Decimal(0))
             allocation=next((c.get('basic_constituents',{}) for c in costs if c.get('basic_cost')), {})
             assigned=sum((Decimal(p['amount_exact']) for p in allocation.values()),Decimal(0))
             result.append(dict(block=block,level=level,basic=fmt_money(basic),additional=fmt_money(additional),total=fmt_money(basic+additional),constituents={key:fmt_money(Decimal(p['amount_exact'])) for key,p in allocation.items()},unallocated=fmt_money(basic-assigned) if basic!=assigned else None))
     legacy=[c for c in state['cost_items'] if c.get('level_id') not in known]
     if legacy:
-        amount=sum((c.get('amount_exact') or Decimal(0) for c in legacy),Decimal(0));result.append(dict(block=dict(name='Unresolved association'),level=dict(name='Review existing costing'),basic='0.00',additional=fmt_money(amount),total=fmt_money(amount),unresolved=True))
+        amount=sum((Decimal(str(c.get('amount_exact') or 0)) for c in legacy),Decimal(0));result.append(dict(block=dict(name='Unresolved association'),level=dict(name='Review existing costing'),basic='0.00',additional=fmt_money(amount),total=fmt_money(amount),unresolved=True))
     return result
 
 
 def calculate(session,state,uid,block,level,constituent=None):
+    if constituent in ('external_walls','internal_walls'):
+        from .boq_wall_schedules import calculate as wall_calculate
+        return wall_calculate(session,state,uid,block,level,constituent)
     if constituent in ('windows','doors'):
         from .boq_opening_schedules import calculate as opening_calculate
         return opening_calculate(session,state,uid,block,level,constituent)
@@ -373,14 +376,14 @@ def allocate_entry(prior,part,entry,known,part_names,covered=Decimal(0)):
 
 def preview_rollups(state,block,level,part,total,rows,prior):
     costs=state['cost_items'];lid=level['id'];bid=block['id']
-    known=sum((c.get('amount_exact') or Decimal(0) for c in costs if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id'])),Decimal(0))
-    covered=sum((c.get('amount_exact') or Decimal(0) for c in costs if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))
+    known=sum((Decimal(str(c.get('amount_exact') or 0)) for c in costs if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id'])),Decimal(0))
+    covered=sum((Decimal(str(c.get('amount_exact') or 0)) for c in costs if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))
     entry=allocate_entry(prior,part,dict(amount_exact=str(total),rows=rows),known,PARTS[0 if level.get('construction_level')==0 else 1],covered=covered)
-    additional=sum((c.get('amount_exact') or Decimal(0) for c in costs if c.get('level_id')==lid and not structural(c,state['nodes_by_id'])),Decimal(0))
-    before=sum((c.get('amount_exact') or Decimal(0) for c in costs if c.get('level_id')==lid),Decimal(0))
+    additional=sum((Decimal(str(c.get('amount_exact') or 0)) for c in costs if c.get('level_id')==lid and not structural(c,state['nodes_by_id'])),Decimal(0))
+    before=sum((Decimal(str(c.get('amount_exact') or 0)) for c in costs if c.get('level_id')==lid),Decimal(0))
     after=Decimal(entry['amount_exact'])+additional;delta=after-before
-    block_total=sum((c.get('amount_exact') or Decimal(0) for c in costs if c.get('block_id')==bid),Decimal(0))+delta
-    project_total=sum((c.get('amount_exact') or Decimal(0) for c in costs),Decimal(0))+delta
+    block_total=sum((Decimal(str(c.get('amount_exact') or 0)) for c in costs if c.get('block_id')==bid),Decimal(0))+delta
+    project_total=sum((Decimal(str(c.get('amount_exact') or 0)) for c in costs),Decimal(0))+delta
     return dict(constituent=fmt_money(total),level=fmt_money(after),block=fmt_money(block_total),project=fmt_money(project_total))
 
 
@@ -432,7 +435,9 @@ def register_routes(bp):
                 if not isinstance(overrides,dict) or set(overrides)-{r['key'] for r in rows}:raise ValueError('Invalid estimate rows.')
                 capture=payload.get('measurement_capture')
                 if payload.get('preview') is True:
-                    if part in ('windows','doors'):
+                    if part in ('external_walls','internal_walls'):
+                        from .boq_wall_schedules import preview
+                    elif part in ('windows','doors'):
                         from .boq_opening_schedules import preview
                     elif part in STRUCTURAL_PROFILES:
                         from .boq_structural_schedules import preview
@@ -441,12 +446,14 @@ def register_routes(bp):
                     apply_quantity_inheritance(preview_rows,records,block,level,part,overrides,payload.get('inherit_previous',settings.get('inherit_previous',False)) is True)
                     clean,preview_total=evaluate_rows(preview_rows,overrides,preview_issues)
                     rollups=preview_rollups(state,block,level,part,preview_total,preview_rows,prior_basic)
-                    if part in ('windows','doors'):
+                    if part in ('external_walls','internal_walls'):
+                        from .boq_wall_schedules import preview
+                    elif part in ('windows','doors'):
                         from .boq_opening_schedules import preview_wall_delta
                         delta=preview_wall_delta(db.session,state,uid,block,level,part,preview_rows[0]['measurement_editor'],prior_basic)
                         for scope in ('level','block','project'):rollups[scope]=fmt_money(Decimal(rollups[scope].replace(',',''))+delta)
                     db.session.rollback()
-                    return jsonify(preview=True,openings=[dict(key=r['key'],rate=r.get('rate',''),total_display=display_decimal(r.get('total','0'))) for r in preview_rows[0].get('measurement_editor',{}).get('rows',[])] if part in ('windows','doors') else [],rows=[dict({k:r.get(k) for k in ('key','quantity_raw','rate_raw','amount','excluded_work','classification_bound','specified_source','schedule_total')},quantity_display=display_decimal(r.get('quantity_raw')),rate_display=display_decimal(r.get('rate_raw')),amount_display=display_decimal(r.get('amount')),zero_quantity=parse_decimal(r.get('quantity_raw'))==0) for r in preview_rows],total=str(preview_total),total_display=fmt_money(preview_total),adjustment_display=fmt_money(preview_total-sum((c.get('amount_exact') or Decimal(0) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))),issues=list(dict.fromkeys(preview_issues)),rollups=rollups)
+                    return jsonify(preview=True,walls=[dict(key=r['key'],area_display=r.get('area_display','Required')) for r in preview_rows[0].get('measurement_editor',{}).get('rows',[])] if part in ('external_walls','internal_walls') else [],openings=[dict(key=r['key'],rate=r.get('rate',''),total_display=display_decimal(r.get('total','0'))) for r in preview_rows[0].get('measurement_editor',{}).get('rows',[])] if part in ('windows','doors') else [],rows=[dict({k:r.get(k) for k in ('key','quantity_raw','rate_raw','amount','excluded_work','classification_bound','specified_source','schedule_total')},quantity_display=display_decimal(r.get('quantity_raw')),rate_display=display_decimal(r.get('rate_raw')),amount_display=display_decimal(r.get('amount')),zero_quantity=parse_decimal(r.get('quantity_raw'))==0) for r in preview_rows],total=str(preview_total),total_display=fmt_money(preview_total),adjustment_display=fmt_money(preview_total-sum((Decimal(str(c.get('amount_exact') or 0)) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))),issues=list(dict.fromkeys(preview_issues)),rollups=rollups)
                 if capture is not None:
                     if part not in part_names:raise ValueError('No measurement register applies to this constituent.')
                     if part in ('windows','doors'):
@@ -475,7 +482,7 @@ def register_routes(bp):
         except (ValueError,TypeError) as exc:
             if request.method=='POST':db.session.rollback();return jsonify(error=str(exc)),400
             raise
-        existing=sum((c.get('amount_exact') or Decimal(0) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (not part or cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))
+        existing=sum((Decimal(str(c.get('amount_exact') or 0)) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (not part or cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))
         if any(r.get('opening_incomplete') for r in rows):
             total=max(total,existing)
             if existing:issues.append('Legacy opening costs are retained until missing schedule rates/associations are reconciled.')
@@ -496,7 +503,7 @@ def register_routes(bp):
             entry=dict(inherit_previous=inherit_previous,component_id=cid,block_id=bid,amount_exact=str(total),rows=[{k:v for k,v in r.items() if k!='measurement_editor'} for r in rows],overrides=clean,saved_at=datetime.now(timezone.utc).isoformat(),issues=issues,source_revisions=source_versions)
             if part=='beams':entry['beam_depth_basis']='below_slab'
             if part:
-                known=sum((c.get('amount_exact') or Decimal(0) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id'])),Decimal(0))
+                known=sum((Decimal(str(c.get('amount_exact') or 0)) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id'])),Decimal(0))
                 entry=allocate_entry(prior_basic,part,entry,known,part_names,covered=existing)
             data['basic_cost']=entry
             params=dict(pid=project_id,uid=uid,lid=lid,data=json.dumps(data),gid=old['id'] if old else None)

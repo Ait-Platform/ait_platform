@@ -156,7 +156,7 @@ def deductions(session,state,uid,block,level,wall_rows,replacement=None):
                 matches=[w for w in wall_rows if w['reference']==s['wall_reference'] and w.get('operation','add')=='add']
                 if len(matches)==1:wall=matches[0]
             if wall is None:continue
-            if not chargeable(wall):continue
+            if not chargeable(wall) or wall.get('wall_area_mode')=='direct':continue
             volume=section_quantities(dict(shape='rectangle',count=s.get('count',1),length_mm=s.get('length_mm'),height_mm=s.get('height_mm'),width_mm=wall.get('thickness_mm')),{})['volume']
             if volume is None:issues.append(s.get('reference','Opening')+': missing opening dimensions or associated wall thickness.')
             else:

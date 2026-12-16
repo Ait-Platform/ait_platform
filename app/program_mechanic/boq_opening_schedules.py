@@ -23,7 +23,7 @@ def records(session,state,uid,level):
 
 def walls(session,state,uid,block,level):
     from .boq_constituent_measurements import model
-    return [dict(row,part=part,key='perimeter:'+row['perimeter_reference'] if row.get('perimeter_reference') else row['key']) for part in ('external_walls','internal_walls') for row in model(session,state,uid,block,level,part,include_openings=False)['rows'] if row.get('operation','add')=='add' and row.get('work_status')!='removed']
+    return [dict(row,part=part,geometry_key=row['key'],key='perimeter:'+row['perimeter_reference'] if row.get('perimeter_reference') else row['key']) for part in ('external_walls','internal_walls') for row in model(session,state,uid,block,level,part,include_openings=False)['rows'] if row.get('operation','add')=='add' and row.get('work_status')!='removed']
 
 def model(session,state,uid,block,level,kind):
     from .project_boq import load_shop_price_list_options
@@ -38,6 +38,8 @@ def model(session,state,uid,block,level,kind):
                 while prefix+str(sequence).zfill(2) in used:sequence+=1
                 row['reference']=prefix+str(sequence).zfill(2);used.add(row['reference']);sequence+=1
             if number(section.get('count',1))!=1:issues.append(row.get('reference','Opening')+': legacy grouped opening retained; resolve individual references before editing.')
+            canonical=next((w for w in targets if w.get('geometry_key')==row['wall_key']),None)
+            if canonical:row['wall_key']=canonical['key']
             if not row['wall_key'] and section.get('wall_reference'):
                 matches=[w for w in targets if w['reference']==section['wall_reference']]
                 if len(matches)==1:row['wall_key']=matches[0]['key']
@@ -50,6 +52,7 @@ def merge(editor,capture):
     entries=(capture or {}).get('rows',{})
     if not isinstance(entries,dict) or len(entries)>500:raise ValueError('Use up to 500 openings.')
     known={r['key']:r for r in editor['rows']};result=[]
+    from .boq_constituent_measurements import wall_decimal
     for key,entry in entries.items():
         if not isinstance(entry,dict):raise ValueError('Invalid opening.')
         if key not in known:
@@ -60,10 +63,11 @@ def merge(editor,capture):
         if not row['reference'] or len(row['reference'])>40 or len(row['specification'])>500:raise ValueError('Use a unique reference (40 characters) and specification (500 characters).')
         if row['work_status'] not in ('new','existing','retained','removed'):raise ValueError('Select New or Existing construction.')
         for field in ('width_mm','height_mm','rate'):
-            value=number(entry.get(field,row.get(field)))
+            value=number(wall_decimal(entry.get(field,row.get(field))))
             row[field]=str(value) if value is not None else ''
         if number(row.get('count',1))!=1 and row!=known.get(key):raise ValueError('Resolve the grouped opening association before revising it.')
-        if row['work_status']!='removed' and row['wall_key'] not in {w['key'] for w in editor['walls']}:raise ValueError(row['reference']+': select a wall in this Block and Level.')
+        unchanged_link=key in known and row['wall_key']==known[key].get('wall_key')
+        if row['work_status']!='removed' and not unchanged_link and row['wall_key'] not in {w['key'] for w in editor['walls']}:raise ValueError(row['reference']+': select a wall in this Block and Level.')
         if row['rate']=='':
             matches=[p for p in editor['rate_options'] if p['description'].strip().casefold()==row['specification'].casefold()]
             if len(matches)==1:row['rate']=str(number(matches[0]['effective_rate']))
@@ -94,7 +98,7 @@ def calculate(session,state,uid,block,level,kind,editor=None):
             if missing:issues.append(row['reference']+': physical deduction needs '+', '.join(missing)+'.')
         row['total']=str(amount);row['total_display']=fmt_money(amount);count+=q;total+=amount
         details.append(dict(description=row['reference'],quantity=str(q),unit='No',estimated=False))
-    line=dict(key=kind,description=KINDS[kind],unit='Sum',quantity_raw='1' if count else '0',rate_raw=str(total),opening_incomplete=incomplete or not editor['rows'],basis=str(count)+' new openings / sum of individual supply/install costs; retained openings excluded.',provisional=incomplete,classification_bound=True,schedule_total=True,scoped_construction=True,measurement_editor=editor)
+    line=dict(key=kind,description=KINDS[kind],unit='No',quantity_raw=str(count),rate_raw=str(total/count) if count else '0',schedule_amount=str(total),opening_incomplete=incomplete or not editor['rows'],basis=str(count)+' new openings / sum of individual supply/install costs; retained openings excluded.',provisional=incomplete,classification_bound=True,schedule_total=True,scoped_construction=True,measurement_editor=editor)
     return [line],issues,details
 
 def preview(session,state,uid,block,level,kind,capture):

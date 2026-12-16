@@ -9168,3 +9168,48 @@ No schema changes, migrations, automated tests, application startup, production 
 or resets. Verification is Python/Jinja syntax, static lint and diff review. Browser/Node
 runtime remains unavailable: live responsive layout, routine/destructive/dependent Save,
 cumulative totals and Output remain unverified. All unrelated HOLDs remain unchanged.
+
+
+### Windows/Doors active Save, count and desktop width (16 December 2026)
+
+The source-level Save failure is the opening schedule's pending/invalid-preview lock:
+Save was disabled while its unbounded fetch displayed Calculating. Windows/Doors did
+not share the active-edit Save path already provided to walls. An unresolved request
+therefore left no way to retain current rows. Fix the dependency, not the measurements:
+opening Save reads every current row (including disabled saved values and the focused
+input), does not require Done or a successful preview, cancels stale preview work, and
+validates/recalculates on the existing authoritative server Save path. Preview requests
+have a bounded timeout, clear pending state, show a meaningful failure and leave Save
+available. Preserve uncertainty/revision guards and replacement costing. The original
+production request stall itself has not been observed/reproduced by the agent; do not
+claim an upstream service/database cause without evidence.
+
+Window/door dimensions and individual rates accept decimal comma or point in decimal
+text inputs, normalised on client and server with full precision retained. Count
+individual new items for the costing quantity; retain Existing/retained items and wall
+links while excluding their construction charge. Display the aggregate per-item rate
+as the mean where individual rates vary, but use the exact sum of individual costs for
+the final amount, avoiding rounding through an average rate. Keep aggregate quantity
+and rate read-only; rates are edited on the individual opening records. Four new items
+at R1500.00 each mean quantity 4 and R6000.00; this is not hardcoded application data.
+
+Reuse the same owned geometry sections/IDs and Basic Cost reconciliation; do not
+append a second charge on repeated Save. Canonicalise an old geometry wall key only
+when it resolves to the same owned wall. Preserve unresolved saved wall associations
+without silently clearing them; new/reassigned links must select a valid local wall.
+Never deduct openings again from supplied net brickwork areas. Existing historical
+reports and measurements remain unchanged.
+
+The actual layout restriction is in layout.html: outer_container_classes defaults
+to max-w-6xl and page_wrap_classes to max-w-3xl. A wider inner card cannot override
+those parents. Override those existing blocks locally in basic_cost.html; do not
+change global layouts or other programs. On desktop the eight opening columns use
+proportional widths and fitting inputs/selects with Edit/Remove together, no forced
+minimum table/specification width and no horizontal overflow. Keep the small-screen
+overflow fallback and existing capture columns, without reintroducing a Total column.
+
+No schema change, migrations, automated tests, app startup, production writes or
+resets. Verification is static Python/Jinja syntax, lint and diff review only. Browser/
+Node runtime remains unavailable: live desktop layout, preview timeout, decimal-comma
+entry, active Save, BOQ reconciliation and Output remain unverified. All unrelated
+HOLDs remain unchanged.

@@ -309,6 +309,7 @@ def evaluate_rows(rows,overrides,issues):
         if row.get('excluded_work'):deduction=Decimal(0)
         if quantity is not None and deduction>quantity:raise ValueError('A deduction cannot exceed its gross quantity.')
         net=quantity-deduction if quantity is not None else None;amount=net*rate if net is not None and rate is not None else Decimal(0)
+        if row.get('schedule_total') and row.get('schedule_amount') is not None:amount=Decimal(row['schedule_amount'])
         if abs(amount)>Decimal('1e18'):raise ValueError('Calculated amount exceeds the estimate limit.')
         row.update(quantity_raw=str(net) if net is not None else None,rate_raw=str(rate) if rate is not None else '',amount=str(amount),overrides=override,provisional=row['provisional'] or bool(override) or net is None or rate is None)
         if incomplete_row(row):issues.append(row['description']+': incomplete; excluded from preliminary subtotal.')

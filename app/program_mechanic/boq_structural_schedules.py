@@ -210,6 +210,7 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         if material=='steel' and editor['specified_steel'] and not scope_bound:row['specified_source']=True
         if scope_bound or material in ('demolition','removal'):row['classification_bound']=True
         if scope_bound:row['scoped_construction']=True
+        if kind=='suspended_slab':row['schedule_quantities']=True
         if material=='concrete':row['measurement_editor']=editor
         if editor['rows'] and all(construction_classification(r) in ('existing','removed') for r in editor['rows']):row['excluded_work']=True
         rows.append(row)

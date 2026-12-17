@@ -275,6 +275,9 @@ def evaluate_rows(rows,overrides,issues):
             from .boq_constituent_measurements import wall_decimal
             entry={key:wall_decimal(value) for key,value in entry.items()}
         if row.get('schedule_total'):entry={}  # Individual opening schedule rates own this sum.
+        # Slab quantities belong to individual elements, not an old aggregate snapshot.
+        # Keep legacy overrides archived in settings; retain applicable rate overrides.
+        if row.get('schedule_quantities'):entry={key:value for key,value in entry.items() if key=='rate'}
         if row.get('classification_bound'):
             for key,raw in entry.items():
                 if key=='rate' or key not in ('quantity','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity') or raw in ('',None):continue

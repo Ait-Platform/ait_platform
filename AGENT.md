@@ -9803,3 +9803,26 @@ review, Python syntax parsing, targeted lint and diff review only. No automated 
 application startup, migrations, resets or production operations. Live Plumbing,
 Electrical and Finishes retrieval/Save and multi-item total verification remain
 outstanding. All existing HOLD instructions remain unchanged.
+
+
+## BOQ processing and suspended slab schedules (17 December 2026)
+
+Use the reusable BOQ Please Wait modal for foreground saving, inheritance,
+recalculation and report generation. Prevent repeat submissions and dismiss on
+completion; retain actual validation errors and entered data on failure. Report
+download initiation is not proof of an operating-system file save.
+
+Individual slab schedule elements own their concrete, reinforcement and formwork
+quantities. Aggregate quantity snapshots must not replace the sum after Add, Edit
+or Remove; retain individual engineering allowances/deductions and rate overrides.
+Deduplicate by structural identity, never equal area. Add preserves the original;
+Edit revises its identity; Remove excludes only that element. Save replaces the
+constituent allocation and refreshes cumulative/Cost Analysis totals through the
+existing engine. Existing snapshots remain in Basic Cost history.
+
+Code trace: the structural adapter already iterates all slab rows, but the later
+evaluate_rows step accepted old aggregate quantity/dimension overrides, masking
+the schedule sum. Slab rows now use schedule-owned quantities in both preview and
+persistence. Production First Floor records and live browser behaviour remain
+unverified. No migrations, resets or automated tests were performed; all HOLDs
+remain unchanged.

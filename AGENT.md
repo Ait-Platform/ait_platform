@@ -9415,3 +9415,39 @@ adapter modules lint clean. project_boq.py retains three pre-existing unused-imp
 local lint findings, outside this task. Browser/Node runtime is unavailable; live Save,
 inheritance/independence, duplicate rejection, Cost Analysis arithmetic/area selection,
 PDF/issued history and Output remain unverified. All unrelated HOLDs remain unchanged.
+
+
+### Electrical, Plumbing and Finishes capture refinement (17 December 2026)
+
+Use the relevant component schedule heading and Reference | Description | Unit |
+Quantity | Rate | Construction | Edit | Remove. Reuse the controlled UNIT_IDS
+registry, searchable Description choices and existing owned Unified Price List
++ Custom modal/save endpoint. Scope selectable prices by authenticated shop and
+component category, sort alphabetically and preserve explicit saved source links.
+New supplied descriptions are retained through the existing price-list saver;
+individual rate overrides must not rewrite established common rates. Quantity and
+rate accept decimal comma/point and retain precision; use the existing schedule
+sum and Basic Cost replacement evaluator. Existing/removed work is not charged.
+
+Do not repeat Contractor Quantity selectors. Preserve established quantity-source
+links internally until the user edits the quantity, which makes it a supplied
+independent quantity. Ask only for missing information. Manual service schedules
+must not traverse unrelated slab, staircase and wall retrieval on every preview.
+The prior retrieval loop overwrote the requested trade with internal_walls;
+retain separate variable identities. Service measurements do not alter another
+structural schedule: do not recalculate every saved structural constituent when
+saving independent service items. That path could reject/roll back a service Save
+on unrelated unresolved geometry. Preserve cross-cost duplicate checks and owned
+price/schedule history. Source review establishes these failure paths, not which
+one occurred in the reported production session; no runtime traceback is available.
+
+Save captures active edits without Done. Issue Saved successfully only after the
+transaction commits. Close/Back cancel pending preview timers/requests and return
+directly to the selected Block/Level register. Remove structural controls and hide
+Calculation Breakdown/reconciliation messages for these non-structural schedules;
+retain meaningful missing-item/quantity/rate validation. Do not change the register.
+
+No schema changes, migrations, automated tests, production writes or resets.
+Python/Jinja syntax, targeted lint and diff review only; Node is unavailable.
+Live Save, Close timing, category isolation, + Custom, inheritance and acceptance
+arithmetic remain unverified in the application. All unrelated HOLDs remain unchanged.

@@ -1,5 +1,5 @@
 <dialog id="boq-custom-price" class="rounded-xl border border-slate-300 p-5 w-[94%] max-w-lg">
-  <form class="boq-price-editor space-y-3" data-price-url="{{ url_for('mechanic_bp.boq_working_price_save',shop_id=selected_shop_id) }}" data-price-target="boq-item-choice">
+  <form class="boq-price-editor space-y-3" data-price-url="{{ url_for('mechanic_bp.boq_working_price_save',shop_id=selected_shop_id) }}" data-price-target="boq-item-choice" {% if measurement_editor is defined and measurement_editor.service_schedule %}data-price-event="boq-service-price-saved"{% endif %}>
     <h3 class="font-bold">Custom Item</h3>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="category" value="{{ (component_catalogue_categories.get(selected_component.id) if selected_component else '') or '' }}">
     <label>Item<input name="description" required maxlength="255" class="pboq-input w-full p-2"></label>
@@ -9,4 +9,4 @@
     <p data-price-error role="alert"></p><div class="flex gap-2"><button class="rounded bg-slate-800 text-white px-4 py-2">Save</button><button type="button" onclick="this.closest('dialog').close()" class="rounded border px-4 py-2">Cancel</button></div>
   </form>
 </dialog>
-<script src="{{ url_for('static',filename='js/boq_working_prices.js',v='working-boq-20261214') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_working_prices.js',v='service-capture-20261217') }}"></script>

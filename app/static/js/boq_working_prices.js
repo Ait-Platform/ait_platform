@@ -29,7 +29,8 @@
         if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Save could not be confirmed. Reopen this workspace before retrying.');
         const result=await response.json();if(!response.ok||!result.saved)throw Error(result.error||'Unable to save this Item.');
         const target=document.getElementById(form.dataset.priceTarget);
-        if(target){let option=[...target.options].find(option=>option.value===result.item.source_key);if(!option){option=new Option(result.item.code+' / '+result.item.name,result.item.source_key);target.add(option);}target.value=result.item.source_key;form.closest('dialog').close();target.focus();document.dispatchEvent(new Event('boq-capture-dirty'));}
+        if(form.dataset.priceEvent){form.closest('dialog').close();document.dispatchEvent(new CustomEvent(form.dataset.priceEvent,{detail:result.item}));}
+        else if(target){let option=[...target.options].find(option=>option.value===result.item.source_key);if(!option){option=new Option(result.item.code+' / '+result.item.name,result.item.source_key);target.add(option);}target.value=result.item.source_key;form.closest('dialog').close();target.focus();document.dispatchEvent(new Event('boq-capture-dirty'));}
         else{document.dispatchEvent(new Event('boq-capture-clean'));window.location.reload();}
       }catch(failure){error.textContent=failure.message;}
       finally{busy=false;buttons.forEach(button=>button.disabled=false);}

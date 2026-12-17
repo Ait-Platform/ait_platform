@@ -16,7 +16,9 @@ def item_name(value):return ' '.join(str(value or '').split()).casefold()
 def records(session,state,uid,level,kind):
     return [dict(r) for r in session.execute(text("SELECT * FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:lid AND data->>'service_kind'=:kind ORDER BY id"),dict(pid=state['project']['id'],uid=uid,lid=level['id'],kind=kind)).mappings()]
 
-def measurements(session,state,uid,block,level,kind):
+def measurements(session,state,uid,block,level,kind,requested=None):
+    manual=dict(manual=dict(label="Contractor quantity",unit="",quantity=None))
+    if requested is not None and not (set(requested)-{"manual"}):return manual
     from .boq_floor_retrieval import retrieve
     from .boq_constituent_measurements import model as walls
     floor=retrieve(session,state['project']['id'],uid,level['id'],include_foundation=True)
@@ -31,13 +33,13 @@ def measurements(session,state,uid,block,level,kind):
             areas.append(area-opening)
     floor_area=sum(areas,Decimal(0)) if areas and len(areas)==len([s for s in slabs if s.get('operation','add')=='add' and s.get('work_status')!='removed']) else floor['area'] if not slabs else None
     result={'manual':dict(label='Contractor quantity',unit='',quantity=None),'slab_area':dict(label='Net floor/slab area',unit='m2',quantity=floor_area)}
-    for kind,label in (('external_walls','External net wall area'),('internal_walls','Internal net wall area')):
-        view=walls(session,state,uid,block,level,kind);values=[]
+    for wall_kind,label in (('external_walls','External net wall area'),('internal_walls','Internal net wall area')):
+        view=walls(session,state,uid,block,level,wall_kind);values=[]
         for row in view['rows']:
             if row.get('operation','add')!='add' or row.get('work_status')=='removed':continue
             if row.get('wall_area_mode')=='direct':values.append(number(row.get('net_area_m2')))
             else:values.append(None)  # Do not mistake gross wall geometry for a supplied net finish area.
-        result[kind]=dict(label=label,unit='m2',quantity=sum(values,Decimal(0)) if values and all(v is not None for v in values) else None)
+        result[wall_kind]=dict(label=label,unit='m2',quantity=sum(values,Decimal(0)) if values and all(v is not None for v in values) else None)
     from .project_boq_catalog import component_catalogue_category
     for measured in state.get('measurements',[]):
         node=state['nodes_by_id'].get(measured.get('component_id'),{})
@@ -53,8 +55,12 @@ def model(session,state,uid,block,level,kind):
     for record in owned:
         for section in record['data'].get('sections',[]):
             if section.get('item_schedule'):rows.append(dict(deepcopy(section['item_schedule']),key=str(record['id'])+':'+section['id'],geometry_id=record['id'],section_id=section['id']))
-    prices=[dict(description=p['description'],unit=p['unit'],rate=str(p['effective_rate']),source=p['source_key']) for p in load_shop_price_list_options(uid,state['project']['shop_id'],session=session) if p['source_key'].startswith('boq:') and p.get('effective_rate') not in ('',None)]
-    return dict(kind=kind,schedule=True,service_schedule=True,rows=rows,fields=[],labels={},common_fields=[],prefix=PREFIX[kind],defaults=dict(work_status='new',quantity_source='manual'),inherit_sources=[],inherits_id=None,issues=[],prices=prices,quantity_sources=measurements(session,state,uid,block,level,kind))
+    from .boq_dynamic_prices import UNIT_IDS
+    prices=[dict(description=p['description'],unit=p['unit'],rate=str(p['effective_rate']) if p.get('effective_rate') is not None else '',source=p['source_key']) for p in load_shop_price_list_options(uid,state['project']['shop_id'],session=session) if p.get('trade')==kind]
+    prices.sort(key=lambda p:(item_name(p['description']),p['unit'].casefold()))
+    units=list(UNIT_IDS)
+    units.extend(sorted({r.get('unit') for r in rows if r.get('unit') and r['unit'] not in units}))
+    return dict(kind=kind,title=KINDS[kind]+' schedule',units=units,schedule=True,service_schedule=True,rows=rows,fields=[],labels={},common_fields=[],prefix=PREFIX[kind],defaults=dict(work_status='new',quantity_source='manual'),inherit_sources=[],inherits_id=None,issues=[],prices=prices,quantity_sources=measurements(session,state,uid,block,level,kind,{r.get('quantity_source','manual') for r in rows}))
 
 def merge(editor,capture):
     entries=(capture or {}).get('rows',{})
@@ -71,8 +77,9 @@ def merge(editor,capture):
         refs.add(row['reference'].casefold())
         by_name=[p for p in editor['prices'] if item_name(p['description'])==item_name(row['description'])]
         if not row['unit'] and len({canonical_unit(p['unit']) for p in by_name})==1:row['unit']=by_name[0]['unit']
-        if not row['description'] or len(row['description'])>500 or not row['unit'] or len(row['unit'])>20:raise ValueError('Enter an item description and unit.')
+        if not row['description'] or len(row['description'])>255 or not row['unit'] or len(row['unit'])>20:raise ValueError('Enter an item description and unit.')
         if row['work_status'] not in ('new','existing','removed'):raise ValueError('Select New or Existing construction.')
+        if row['unit'] not in editor['units']:raise ValueError('Select a registered unit.')
         if row['quantity_source'] not in editor['quantity_sources']:raise ValueError('Select an applicable quantity source.')
         for field in ('quantity','rate'):
             value=number(wall_decimal(patch.get(field,row.get(field))));row[field]=str(value) if value is not None else ''
@@ -82,8 +89,9 @@ def merge(editor,capture):
         if 'price_source' not in patch and (old.get('description')!=row['description'] or canonical_unit(old.get('unit',''))!=canonical_unit(row['unit'])):requested='';row.pop('price_source',None)
         if not requested:row['price_source']=''
         source=next((p for p in matches if p['source']==requested),None) if requested else matches[0] if len(matches)==1 else None
-        if requested and source is None:raise ValueError('The saved Price List source no longer matches this item/unit.')
-        if source and (not row['rate'] or number(row['rate'])==number(source['rate'])):row.update(rate=source['rate'],price_source=source['source'],rate_override=False)
+        if requested and source is None and not (requested==old.get('price_source') and row['description']==old.get('description') and row['unit']==old.get('unit')):raise ValueError('The saved Price List source no longer matches this item/unit.')
+        if source:row['price_source']=source['source']
+        if source and source['rate'] not in ('',None) and (not row['rate'] or number(row['rate'])==number(source['rate'])):row.update(rate=source['rate'],price_source=source['source'],rate_override=False)
         else:row['rate_override']=True
         rows.append(row)
     if set(known)-set(entries):raise ValueError('Use Remove to preserve the item history.')
@@ -98,8 +106,8 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         matches=[p for p in editor['prices'] if item_name(p['description'])==item_name(row.get('description','')) and canonical_unit(p['unit'])==canonical_unit(row.get('unit',''))]
         rate=number(row.get('rate'))
         bound=next((p for p in matches if p['source']==row.get('price_source')),None)
-        if bound and not row.get('rate_override'):rate=number(bound['rate']);row['rate']=str(rate)
-        if rate is None and len(matches)==1:rate=number(matches[0]['rate']);row['rate']=str(rate)
+        if bound and bound['rate'] not in ('',None) and not row.get('rate_override'):rate=number(bound['rate']);row['rate']=str(rate)
+        if rate is None and len(matches)==1 and matches[0]['rate'] not in ('',None):rate=number(matches[0]['rate']);row['rate']=str(rate)
         excluded=row.get('work_status') in ('existing','removed')
         amount=Decimal(0) if excluded or quantity is None or rate is None else quantity*rate
         if not excluded and (quantity is None or rate is None):issues.append(row['reference']+': '+('quantity/source measurement' if quantity is None else 'rate')+' required.')
@@ -115,6 +123,14 @@ def preview(session,state,uid,block,level,kind,capture):
 def save(session,state,uid,block,level,kind,capture,confirmed):
     editor=model(session,state,uid,block,level,kind);rows=merge(editor,capture)
     if rows==editor['rows']:return False
+    # Reuse the existing shop/category price capture; individual overrides never rewrite common prices.
+    from .boq_working_prices import save_price
+    from types import SimpleNamespace
+    for row in rows:
+        if row.get('work_status')!='new' or row.get('rate') in ('',None):continue
+        if not any(item_name(p['description'])==item_name(row['description']) and canonical_unit(p['unit'])==canonical_unit(row['unit']) for p in editor['prices']):
+            price=save_price(SimpleNamespace(id=state['project']['shop_id']),dict(category=kind,description=row['description'],unit=row['unit'],material_rate=row['rate'],labour_rate='0'))
+            row.update(price_source=price['source_key'],rate_override=False)
     pid=state['project']['id'];lid=level['id'];owned=records(session,state,uid,level,kind)
     updates={r['id']:deepcopy(r['data']) for r in owned};fallback=owned[0]['id'] if owned else None
     for row in rows:

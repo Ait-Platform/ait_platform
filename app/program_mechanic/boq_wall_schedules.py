@@ -10,7 +10,7 @@ def model(session,state,uid,block,level,kind):
     editor=measured(session,state,uid,block,level,kind)
     for row in editor['rows']:
         if row.get('wall_area_mode')!='direct':row['net_area_m2']=''  # Never present derived/gross area as supplied net.
-    editor.update(schedule=True,wall_schedule=True,fields=['net_area_m2','thickness_mm'],labels={},prefix='EW' if kind=='external_walls' else 'IW',defaults=dict(wall_area_mode='direct',net_area_m2='',height_mode='level',height_mm=editor.get('height_mm','')),inherit_sources=[],inherits_id=None)
+    editor.update(schedule=True,wall_schedule=True,fields=['net_area_m2','thickness_mm'],labels={},prefix='EW' if kind=='external_walls' else 'IW',defaults=dict(plaster_faces='0',paint_faces='0',work_status='new',wall_area_mode='direct',net_area_m2='',height_mode='level',height_mm=editor.get('height_mm','')),inherit_sources=[],inherits_id=None)
     return editor
 
 def calculate(session,state,uid,block,level,kind,editor=None):
@@ -54,7 +54,8 @@ def save(session,state,uid,block,level,kind,capture,confirmed):
     for row in rows:
         if row.get('operation','add')!='add' or row.get('work_status') in ('removed','existing','retained') or row.get('wall_area_mode')!='direct':continue
         old=known.get(row['key'],{})
-        if all(row.get(f)==old.get(f) for f in ('net_area_m2','thickness_mm','wall_area_mode','work_status')):continue
+        defaults=dict(net_area_m2='',thickness_mm='',wall_area_mode='calculated',work_status='new',plaster_faces='0',paint_faces='0')
+        if all(row.get(f,default)==old.get(f,default) for f,default in defaults.items()):continue
         if number(row.get('net_area_m2')) is None:raise ValueError(row['reference']+': enter the net brickwork area (m2).')
         if not number(row.get('thickness_mm')):raise ValueError(row['reference']+': enter the wall thickness (mm).')
     return save_measurements(session,state,uid,block,level,kind,capture,confirmed)

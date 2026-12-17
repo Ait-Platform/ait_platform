@@ -81,7 +81,7 @@ def inherit(session,state,uid,block,source,destination,kinds):
                     patch['staircase']['opening_slab_key']=linked or ''
                     if patch['staircase'].get('opening_mode')=='deduct' and not patch['staircase']['opening_slab_key']:patch['staircase']['opening_mode']='unresolved'
             elif kind in ('external_walls','internal_walls'):
-                patch={k:v for k,v in old.items() if k in ('reference','length_mm','height_mm','thickness_mm','net_area_m2','wall_area_mode','count','operation','work_status','height_mode','shape')}
+                patch={k:v for k,v in old.items() if k in ('reference','length_mm','height_mm','thickness_mm','net_area_m2','wall_area_mode','count','operation','work_status','height_mode','shape','plaster_faces','paint_faces')}
                 if patch.get('height_mode')=='level':patch['height_mm']=vertical.get('wall_height_mm','')
             elif kind in ('windows','doors'):
                 from .boq_opening_schedules import walls
@@ -106,8 +106,11 @@ def inherit(session,state,uid,block,source,destination,kinds):
         if kind in ('external_walls','internal_walls','columns','beams','suspended_slab'):
             for row in target['rows']:
                 if row.get('reference') not in {r['reference'] for r in entries.values()}:
-                    entries[row['key']]={k:v for k,v in row.items() if k in ('reference','net_area_m2','wall_area_mode','length_mm','width_mm','height_mm','thickness_mm','depth_mm','work_status','height_mode')}
+                    entries[row['key']]={k:v for k,v in row.items() if k in ('reference','net_area_m2','wall_area_mode','plaster_faces','paint_faces','length_mm','width_mm','height_mm','thickness_mm','depth_mm','work_status','height_mode')}
                     if kind=='suspended_slab' and row.get('area_m2') in ('',None):entries[row['key']]['work_status']='removed'
+        if kind in ('electrical','plumbing','finishes'):
+            for row in target['rows']:
+                if row['reference'] not in {r['reference'] for r in entries.values()}:entries[row['key']]=deepcopy(row)
         capture=dict(rows=entries,inherits_id=target.get('inherits_id'))
         module.save(session,state,uid,block,destination,kind,capture,True)
         fresh=module.model(session,state,uid,block,destination,kind)

@@ -9541,3 +9541,61 @@ No migrations, resets, automated tests or production data changes. Python/Jinja
 syntax, targeted lint and diff review only. Live Save, reopening, draft recovery,
 Close timing and production Plumbing recoverability remain outstanding. All
 unrelated HOLDs remain unchanged.
+
+
+### Wall register, separate capture and linked Finishes (17 December 2026)
+
+Capture once, retrieve everywhere. Separate capture from register. Ask only for
+information not already available.
+
+Internal/External Walls open a compact read-only register. Add/Edit opens one
+separate capture workspace and hides the register/cost summary. Capture Reference,
+Net Area, Thickness, Construction and independent Plastering/Painting face selections
+(Neither / One Face / Both Faces). Keep a narrower page and numeric controls with
+the established dark fonts. Save persists and returns to the refreshed wall register;
+Cancel restores the original row without writing. Back from capture returns to the
+wall register. Repeated edits remain allowed. Show Successfully saved after commit.
+Remove routine confirmations and hide Calculation Breakdown in the normal wall view.
+Preserve meaningful validation and failed-Save values; avoid a preview hiding the
+actual Save error. Never require incomplete, unrelated perimeter placeholders to
+be completed in order to save the selected wall.
+
+Store plaster_faces/paint_faces as metadata on the same wall sections, defaulting
+to zero for legacy walls. Preserve existing geometry, IDs, thickness, classification,
+net/gross distinction and section history. Inherit these selections as independent
+owned copies with the existing wall adapter. Never convert a legacy calculated/gross
+area to supplied net area without the user entering the supplied measurement.
+Supplied net areas receive no further column/beam/window/door deductions.
+
+Finishes retrieves linked External/Internal wall plastering and painting quantities
+from supplied net areas times the selected faces, through the existing geometry
+primitive. Explicit finish selections specify finishing work independently of the
+brickwork classification (new painting can apply to retained brickwork); Finishes
+retains its own New/Existing classification and quantity/rate overrides. Existing
+retained Finishes remain excluded. Neither is the default, so no old retained wall
+receives a new finishing charge automatically.
+
+Reuse the owned service schedule, Unified Price List and Basic Cost replacement
+posting; do not introduce another measurement/pricing/cost engine or schema. Link
+finish sources by wall category and finish type within the same Level, retaining
+owned item records even when faces are later deselected. Deselecting all faces
+produces zero quantities and removes the related working charge, without deleting
+history. A zero quantity does not require an invented rate. Retrieve a rate only
+from an unambiguous applicable m2 Price List match; permit missing rates to be
+captured/saved through the existing shop/category saver and reused. Existing common
+rates are not overwritten by individual overrides. Preserve explicit supplied
+Finishes quantity overrides until the user changes them.
+
+Wall Save refreshes affected Finishes in the same Level and transaction, including
+new linked finish items where selected. Do not rebuild or change unrelated Levels.
+Brickwork remains in Walls; finishing costs remain in Finishes. Detect matching
+manual/Additional finish work and require reconciliation instead of adding duplicate
+charges or replacing professional quantities by assumption. Ambiguous price matches
+remain missing, not guessed. Preserve unmatched destination finish links during
+explicit inheritance, especially where the destination footprint differs.
+
+No schema changes, migrations, resets, automated tests or production operations.
+Verification is static Python/Jinja syntax, targeted lint and diff review. Node and
+live browser verification remain unavailable. Live register/capture layout, Cancel,
+Save, face quantities, rate reuse and affected-total verification remain outstanding,
+as requested. Historical issued reports and unrelated HOLDs remain unchanged.

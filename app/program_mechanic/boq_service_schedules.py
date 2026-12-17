@@ -58,9 +58,16 @@ def model(session,state,uid,block,level,kind):
     from .boq_dynamic_prices import UNIT_IDS
     prices=[dict(description=p['description'],unit=p['unit'],rate=str(p['effective_rate']) if p.get('effective_rate') is not None else '',source=p['source_key']) for p in load_shop_price_list_options(uid,state['project']['shop_id'],session=session) if p.get('trade')==kind]
     prices.sort(key=lambda p:(item_name(p['description']),p['unit'].casefold()))
+    finish_sources={};finish_issues=[]
+    if kind=='finishes':
+        from .boq_wall_finishes import enrich
+        finish_sources,finish_issues=enrich(session,state,uid,block,level,rows,prices)
+    requested={r.get('quantity_source','manual') for r in rows}
+    sources=measurements(session,state,uid,block,level,kind,requested-set(finish_sources))
+    sources.update(finish_sources)
     units=list(UNIT_IDS)
     units.extend(sorted({r.get('unit') for r in rows if r.get('unit') and r['unit'] not in units}))
-    return dict(kind=kind,title=KINDS[kind]+' schedule',units=units,schedule=True,service_schedule=True,rows=rows,fields=[],labels={},common_fields=[],prefix=PREFIX[kind],defaults=dict(work_status='new',quantity_source='manual'),inherit_sources=[],inherits_id=None,issues=[],prices=prices,quantity_sources=measurements(session,state,uid,block,level,kind,{r.get('quantity_source','manual') for r in rows}))
+    return dict(kind=kind,title=KINDS[kind]+' schedule',units=units,schedule=True,service_schedule=True,rows=rows,fields=[],labels={},common_fields=[],prefix=PREFIX[kind],defaults=dict(work_status='new',quantity_source='manual'),inherit_sources=[],inherits_id=None,issues=finish_issues,prices=prices,quantity_sources=sources)
 
 def merge(editor,capture):
     entries=(capture or {}).get('rows',{})
@@ -81,6 +88,8 @@ def merge(editor,capture):
         if row['work_status'] not in ('new','existing','removed'):raise ValueError('Select New or Existing construction.')
         if row['unit'] not in editor['units']:raise ValueError('Select a registered unit.')
         if row['quantity_source'] not in editor['quantity_sources']:raise ValueError('Select an applicable quantity source.')
+        if row['quantity_source'].startswith('wall-finish:'):
+            _,row['finish_wall_kind'],row['finish_kind']=row['quantity_source'].split(':')
         for field in ('quantity','rate'):
             value=number(wall_decimal(patch.get(field,row.get(field))));row[field]=str(value) if value is not None else ''
         matches=[p for p in editor['prices'] if item_name(p['description'])==item_name(row['description']) and canonical_unit(p['unit'])==canonical_unit(row['unit'])]
@@ -95,10 +104,15 @@ def merge(editor,capture):
         else:row['rate_override']=True
         rows.append(row)
     if set(known)-set(entries):raise ValueError('Use Remove to preserve the item history.')
+    for linked in rows:
+        if not linked.get('finish_kind') or linked.get('work_status')!='new':continue
+        for other in rows:
+            if other.get('finish_kind') or other.get('work_status')!='new' or canonical_unit(other['unit'])!=canonical_unit(linked['unit']):continue
+            if item_name(other['description'])==item_name(linked['description']) or linked.get('price_source') and other.get('price_source')==linked['price_source']:raise ValueError(linked['reference']+': this finish work is already included in a linked wall item.')
     return rows
 
 def calculate(session,state,uid,block,level,kind,editor=None):
-    editor=editor or model(session,state,uid,block,level,kind);total=Decimal(0);issues=[];details=[]
+    editor=editor or model(session,state,uid,block,level,kind);total=Decimal(0);issues=list(editor.get('issues',[]));details=[]
     for row in editor['rows']:
         source=editor['quantity_sources'].get(row.get('quantity_source','manual'),{})
         quantity=number(row.get('quantity')) if row.get('quantity_source','manual')=='manual' else number(source.get('quantity'))
@@ -110,7 +124,7 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         if rate is None and len(matches)==1 and matches[0]['rate'] not in ('',None):rate=number(matches[0]['rate']);row['rate']=str(rate)
         excluded=row.get('work_status') in ('existing','removed')
         amount=Decimal(0) if excluded or quantity is None or rate is None else quantity*rate
-        if not excluded and (quantity is None or rate is None):issues.append(row['reference']+': '+('quantity/source measurement' if quantity is None else 'rate')+' required.')
+        if not excluded and (quantity is None or rate is None and quantity!=0):issues.append(row['reference']+': '+('quantity/source measurement' if quantity is None else 'rate')+' required.')
         total+=amount;row['quantity_display']=fmt_money(quantity) if quantity is not None else 'Required';row['total_display']=fmt_money(amount)
         details.append(dict(description=row['reference']+' / '+row.get('description','')+' / R'+fmt_money(amount),quantity=str(quantity) if quantity is not None else 'Required',unit=row.get('unit',''),estimated=bool(issues)))
     if not editor['rows']:issues.append('Add an item to this schedule.')
@@ -134,7 +148,10 @@ def save(session,state,uid,block,level,kind,capture,confirmed):
             editor['prices'].append(dict(description=row['description'],unit=row['unit'],rate=price['total_rate'],source=price['source_key']))
         else:
             match=next((p for p in editor['prices'] if item_name(p['description'])==item_name(row['description']) and canonical_unit(p['unit'])==canonical_unit(row['unit'])),None)
-            if match and not row.get('price_source'):row['price_source']=match['source']
+            if match and match['rate'] in ('',None):
+                price=save_price(SimpleNamespace(id=state['project']['shop_id']),dict(category=kind,description=row['description'],unit=row['unit'],source_key=match['source'],material_rate=row['rate'],labour_rate='0'))
+                match.update(rate=price['total_rate'],source=price['source_key']);row.update(price_source=price['source_key'],rate_override=False)
+            elif match and not row.get('price_source'):row['price_source']=match['source']
     pid=state['project']['id'];lid=level['id'];owned=records(session,state,uid,level,kind)
     updates={r['id']:deepcopy(r['data']) for r in owned};fallback=owned[0]['id'] if owned else None
     for row in rows:

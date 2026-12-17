@@ -344,10 +344,11 @@ def cost_part(cost,nodes):
     return None
 
 
-def recalculate_dependents(session,state,uid,exclude):
+def recalculate_dependents(session,state,uid,exclude,parts_only=None):
     """Refresh saved working allocations only; never issue or rewrite a report."""
     pid=state['project']['id']
     for record in saved_records(session,pid,uid):
+        if parts_only is not None and record['node_id']!=exclude[0]:continue
         level=next((l for b in state['blocks'] for l in b['levels'] if l['id']==record['node_id']),None)
         if level is None:raise ValueError('A saved constituent has an unresolved level association; shared changes were not saved.')
         block=next(b for b in state['blocks'] if any(l['id']==level['id'] for l in b['levels']))
@@ -355,7 +356,7 @@ def recalculate_dependents(session,state,uid,exclude):
         if not allocations:continue  # Preserve legacy unallocated charges until their associations are reviewed.
         entries=allocations;changed=False
         for part,entry in entries.items():
-            if (level['id'],part)==exclude:continue
+            if (level['id'],part)==exclude or parts_only is not None and part not in parts_only:continue
             rows,issues,details=calculate(session,state,uid,block,level,part)
             if entry.get('inherit_previous'):
                 prior_rows={r['key']:r for r in entry['rows']}
@@ -572,12 +573,25 @@ def register_routes(bp):
             else:db.session.execute(text("INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data) VALUES(:pid,:uid,:lid,CAST(:sid AS uuid),'Basic Cost',CAST(:data AS jsonb))"),dict(params,sid=str(uuid.uuid4())))
             if measurements_changed and part not in ('electrical','plumbing','finishes'):
                 # Independent item quantities do not alter other structural measurement schedules.
-                try:recalculate_dependents(db.session,state,uid,exclude=(lid,part))
+                try:
+                    wall_change=part in ('external_walls','internal_walls')
+                    if wall_change and level.get('construction_level',0)>0:
+                        from .boq_service_schedules import model as finish_model,save as save_finishes
+                        current=compute_project_state(project_id,uid,session=db.session,include_output_support=False)
+                        finish_editor=finish_model(db.session,current,uid,block,level,'finishes')
+                        if any(r.get('finish_kind') for r in finish_editor['rows']):
+                            # Retain owned source links even after both faces are later deselected.
+                            save_finishes(db.session,current,uid,block,level,'finishes',dict(rows={r['key']:r for r in finish_editor['rows']}),True)
+                    recalculate_dependents(db.session,state,uid,exclude=(lid,part),parts_only=('finishes',) if wall_change else None)
+                    if wall_change and level.get('construction_level',0)>0 and not prior_basic.get('constituents',{}).get('finishes'):
+                        current=compute_project_state(project_id,uid,session=db.session,include_output_support=False)
+                        finish_editor=finish_model(db.session,current,uid,block,level,'finishes')
+                        if any(r.get('finish_kind') for r in finish_editor['rows']):retain_calculated(db.session,current,uid,block,level,'finishes')
                 except (ValueError,TypeError) as exc:db.session.rollback();return jsonify(error=str(exc)),400
             db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),params);db.session.commit();
-            if part in ('electrical','plumbing','finishes'):flash('Successfully saved','boq_saved')
+            if part in ('electrical','plumbing','finishes','external_walls','internal_walls'):flash('Successfully saved','boq_saved')
             elif part=='stairs':flash('Saved successfully','boq_saved')
-            return jsonify(saved=True,redirect=back)
+            return jsonify(saved=True,redirect=request.url if part in ('external_walls','internal_walls') else back)
         from .boq_common_rates import resolve
         common_rates=resolve(db.session,project_id,uid,state['project']['shop_id'])
         editor=next((r.get('measurement_editor') for r in rows if r.get('measurement_editor')),None)

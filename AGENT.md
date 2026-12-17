@@ -9779,3 +9779,27 @@ opening a register or Add must not generate an item. Generated finish references
 also respect archived/deleted references. Preview and Save use the same selected-item
 validation; Remove uses key/ownership checks without requiring Description or Unit.
 The legacy shared row-edit controls are no longer used by service workspaces.
+
+
+### Urgent shared service calculator return correction (17 December 2026)
+
+Confirmed source cause of the Plumbing unpacking failure at the Basic Cost review
+calculate() call: boq_service_schedules.calculate returned from inside its row loop.
+When no valid rows remained (including an empty or placeholder-only schedule), it
+fell through and returned None. With multiple valid rows it returned prematurely
+after the first row. Electrical and Finishes use the same service delegate and
+therefore had the identical defect. This was introduced in the previous item-workflow
+change; syntax/lint checks did not detect the incorrect control-flow indentation.
+
+Move the existing return after the loop. Initialise total/issues/details once,
+process all valid rows, then return the same three-value result for every schedule,
+including a valid zero-cost result when empty. Do not add a None fallback or mask
+the unpacking exception. Keep placeholder filtering, stored item rates, records,
+selected-item Save/Remove, inheritance and the agreed capture/register UI unchanged.
+This correction changes no measurements, rates, schemas, layouts or production data.
+
+Verification is source tracing of the caller/delegate, manual indentation/control-flow
+review, Python syntax parsing, targeted lint and diff review only. No automated tests,
+application startup, migrations, resets or production operations. Live Plumbing,
+Electrical and Finishes retrieval/Save and multi-item total verification remain
+outstanding. All existing HOLD instructions remain unchanged.

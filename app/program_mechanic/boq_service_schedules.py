@@ -174,7 +174,7 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         if not excluded and (quantity is None or rate is None and quantity!=0):issues.append(row['reference']+': '+('quantity/source measurement' if quantity is None else 'rate')+' required.')
         total+=amount;row['quantity_display']=fmt_money(quantity) if quantity is not None else 'Required';row['total_display']=fmt_money(amount)
         details.append(dict(description=row['reference']+' / '+row.get('description','')+' / R'+fmt_money(amount),quantity=str(quantity) if quantity is not None else 'Required',unit=row.get('unit',''),estimated=bool(issues)))
-        return [dict(key=kind,description=KINDS[kind],unit='Sum',quantity_raw='1',rate_raw=str(total),service_incomplete=bool(issues),schedule_amount=str(total),schedule_total=True,classification_bound=True,scoped_construction=True,provisional=bool(issues),basis='Sum of individual working schedule items.',measurement_editor=editor)],issues,details
+    return [dict(key=kind,description=KINDS[kind],unit='Sum',quantity_raw='1',rate_raw=str(total),service_incomplete=bool(issues),schedule_amount=str(total),schedule_total=True,classification_bound=True,scoped_construction=True,provisional=bool(issues),basis='Sum of individual working schedule items.',measurement_editor=editor)],issues,details
 
 def selected(editor,capture):
     operation=capture.get('operation');key=str(capture.get('item_key') or '')

@@ -9269,3 +9269,39 @@ No schema change, migrations, automated tests, application startup, production w
 or resets. Static Python/Jinja syntax, lint and diff review only. Browser/Node runtime
 is unavailable: live generated rows, overrides, Save notification, dependent slab
 deductions, totals and Output remain unverified. All unrelated HOLDs remain unchanged.
+
+
+### Compact vertical staircase capture (17 December 2026)
+
+Simplify the interface, not the calculation engine. Staircase capture is a compact
+vertical stack of retrieved floor-to-floor height, intermediate landing count, tread
+depth, preferred riser height, staircase width and waist thickness. Generate landing
+cards with Length | Width | Thickness only. Do not show landing-height override or
+flight-engineering fields in the main capture. Keep references, classifications and
+Add/Edit/Remove functionality, with Save | Close and the existing successful-save flash.
+There is no Continue step in the staircase workspace; do not change the unrelated
+generic Add Item/DC modal or its other trade workflows.
+
+Use regular block/card layout for staircases instead of the shared capture table's
+1000px minimum width. Landing/advanced fields and calculated arrangements must wrap
+vertically without a horizontal scrolling wrapper. Keep other constituent schedules
+unchanged. Move landing-height overrides, flight adjustments, allowances, specified
+quantities, junction deductions, stairwell/slab associations, rate controls and detailed
+arrangements under closed optional Advanced settings. Keep calculation messages in
+Calculation Breakdown, with only meaningful validation errors exposed when needed.
+
+The main staircase costing table shows only Concrete, Reinforcement and Formwork.
+Preserve any nonzero legacy additional material charges in the existing evaluator and
+show their figures in the collapsed breakdown rather than silently dropping them.
+Do not change flight/landing geometry, automatic generation, uniform-riser checks,
+full-precision calculations, editable engineering allowances, source associations,
+opening de-duplication, cost replacement, cumulative totals or issued reports. Keep
+all metadata, including optional advanced values, in the same existing Save payload.
+Starting/ending passages and already-accounted stairwell openings remain excluded
+by the existing engine.
+
+No schema changes, migrations, automated tests, application startup, production writes
+or resets. Verification is static Jinja syntax and source/diff review; no calculation
+engine changes. Browser/Node runtime remains unavailable: live vertical layout, generated
+landing fields, advanced edits, Save notification, cumulative totals and Output remain
+unverified. All unrelated HOLDs remain unchanged.

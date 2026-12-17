@@ -3,7 +3,9 @@ from decimal import Decimal,InvalidOperation
 from copy import deepcopy
 from datetime import datetime,timezone
 import json,re,uuid,hashlib
-from flask import abort,render_template,request,url_for,jsonify,flash
+from flask import abort,render_template,request,url_for,jsonify,flash,current_app
+from functools import wraps
+from sqlalchemy.exc import SQLAlchemyError
 from flask_login import current_user,login_required
 from sqlalchemy import text
 from app.extensions import db
@@ -417,17 +419,35 @@ def retain_calculated(session,state,uid,block,level,part,rate_overrides=None):
     else:session.execute(text("INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data) VALUES(:pid,:uid,:lid,CAST(:sid AS uuid),'Basic Cost',CAST(:data AS jsonb))"),params)
 
 
+def service_errors(view):
+    """Return actionable errors without losing the browser's submitted service rows."""
+    @wraps(view)
+    def guarded(*args,**kwargs):
+        if request.method!='POST' or request.args.get('part') not in ('electrical','plumbing','finishes'):return view(*args,**kwargs)
+        try:return view(*args,**kwargs)
+        except (ValueError,TypeError) as exc:
+            db.session.rollback();return jsonify(error=str(exc)),400
+        except SQLAlchemyError as exc:
+            db.session.rollback();reference=uuid.uuid4().hex[:12]
+            code=str(getattr(getattr(exc,'orig',None),'pgcode','') or '')
+            current_app.logger.exception('BOQ service Save/calculation failed; reference %s',reference)
+            reason={'23505':'A duplicate record prevented saving.','23503':'A referenced record is no longer available.','40001':'Another revision changed this schedule. Reopen before retrying.','40P01':'Concurrent changes interrupted saving. Retry your retained rows.'}.get(code,'The database could not complete this request.')
+            return jsonify(error=reason+' Your entered rows are retained. Error reference: '+reference),409 if code in ('23505','40001') else 500
+    return guarded
+
+
 def register_routes(bp):
     from .boq_common_rate_routes import register_routes as register_common_rates
     register_common_rates(bp)
     @bp.route('/mechanic/project-boq/<int:project_id>/basic-cost',methods=['GET','POST'],endpoint='project_boq_basic_cost')
     @login_required
+    @service_errors
     def review(project_id):
         uid=int(current_user.id)
         if not db.session.execute(text('SELECT p.id FROM protrade_project_boq p JOIN mech_shops s ON s.id=p.shop_id AND s.user_id=p.user_id WHERE p.id=:pid AND p.user_id=:uid'),dict(pid=project_id,uid=uid)).scalar():abort(404)
         preview_request=request.get_json(silent=True) if request.method=='POST' else None
         if request.method=='POST' and not (isinstance(preview_request,dict) and preview_request.get('preview') is True):db.session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=project_id,uid=uid)).one()
-        state=compute_project_state(project_id,uid,session=db.session)
+        state=compute_project_state(project_id,uid,session=db.session,include_output_support=request.args.get('part') not in ('electrical','plumbing','finishes'))
         try:bid=int(request.args.get('block_id',''));lid=int(request.args.get('level_id',''))
         except ValueError:abort(404)
         block=next((b for b in state['blocks'] if b['id']==bid),None);level=next((l for l in block['levels'] if l['id']==lid),None) if block else None
@@ -438,7 +458,10 @@ def register_routes(bp):
         part_names=dict(SCHEDULE_PARTS,**PARTS[0 if level.get('construction_level')==0 else 1])
         if part and part not in part_names:abort(404)
         rows,issues,details=calculate(db.session,state,uid,block,level,part)
-        calculation_token=hashlib.sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest()
+        # Custom descriptions update the price catalogue, not measurement revisions.
+        # Service capture is guarded by the existing geometry/revision checks below.
+        token_basis=dict(project_id=project_id,user_id=uid,block_id=bid,level_id=lid,part=part) if part in ('electrical','plumbing','finishes') else rows
+        calculation_token=hashlib.sha256(json.dumps(token_basis,sort_keys=True).encode()).hexdigest()
         records=saved_records(db.session,project_id,uid);matches=[r for r in records if r['node_id']==lid]
         if len(matches)>1:abort(409,description='Duplicate Basic Cost association requires review.')
         old=matches[0] if matches else None
@@ -502,7 +525,7 @@ def register_routes(bp):
                         from .boq_constituent_measurements import save as save_measurements
                     if save_measurements(db.session,state,uid,block,level,part,capture,payload.get('measurements_confirmed')):
                         measurements_changed=True
-                        state=compute_project_state(project_id,uid,session=db.session)
+                        state=compute_project_state(project_id,uid,session=db.session,include_output_support=request.args.get('part') not in ('electrical','plumbing','finishes'))
                         rows,issues,details=calculate(db.session,state,uid,block,level,part)
                         source_versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND (NOT(data ? 'basic_cost') OR node_id<>:lid) ORDER BY id"),dict(pid=project_id,uid=uid,lid=lid)).mappings()}
 
@@ -552,7 +575,8 @@ def register_routes(bp):
                 try:recalculate_dependents(db.session,state,uid,exclude=(lid,part))
                 except (ValueError,TypeError) as exc:db.session.rollback();return jsonify(error=str(exc)),400
             db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),params);db.session.commit();
-            if part in ('stairs','electrical','plumbing','finishes'):flash('Saved successfully','boq_saved')
+            if part in ('electrical','plumbing','finishes'):flash('Successfully saved','boq_saved')
+            elif part=='stairs':flash('Saved successfully','boq_saved')
             return jsonify(saved=True,redirect=back)
         from .boq_common_rates import resolve
         common_rates=resolve(db.session,project_id,uid,state['project']['shop_id'])

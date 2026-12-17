@@ -9489,3 +9489,55 @@ Python/Jinja syntax, targeted lint and diff review only. Live filtering, desktop
 contrast and current-rate/Output verification remain outstanding. Pic 2 was not
 attached in this turn; the existing permanent breakdown structure is retained.
 All unrelated HOLDs remain unchanged.
+
+
+### Service schedule Save, row retention and recovery (17 December 2026)
+
+Electrical, Plumbing and Finishes retain every visible row across Done and Add.
+Done changes edit state and refreshes capture; Add appends rather than rebuilding.
+Save always captures the entire service schedule, including disabled/completed and
+active rows. Reuse the existing quantity-times-rate calculation and replacement
+posting. Existing retained/removed work remains excluded. No routine service Save
+confirmation is needed. Show Successfully saved only after successful commit.
+
+Root cause established in source: calculation_token hashed the complete rendered
+service model, including the live Unified Price List. + Custom commits a description
+and changes that model; the next preview/Save then rejected its own old token as
+stale. Service tokens now identify the owned Project/Block/Level/component scope;
+existing geometry source revisions and Basic Cost revisions still reject concurrent
+measurement/cost edits. Do not weaken those checks or bind Save validity to changes
+in the selectable catalogue. Cache newly captured descriptions within a multi-row
+Save, so repeated use of the same new description reuses its price instead of
+attempting a duplicate insertion. Category/shop isolation remains enforced.
+
+Retain quantities, units and entered rates when a description is edited; retrieve
+applicable defaults when an existing description is actually selected. Preserve
+individual overrides. Save new descriptions through the existing Unified Price List.
+Preserve entered data on failure in the form and a per-user/project/schedule session
+draft. Restore only against the same saved revision/source set; never automatically
+overwrite a newer saved schedule. Clear the draft only after confirmed Save. Keep
+actual server validation errors visible through preview refresh. Database failures
+return an actionable reason and log reference; retain full exceptions in server
+logs, never expose connection details/SQL. Idempotent replacement and revision
+guards permit service retry without duplicate charges.
+
+Close cancels scheduled previews and returns to the selected Block/Level register.
+Register/service requests skip Output-only foundation measurement/report rebuilding,
+which was performed on every return despite not contributing to register costs.
+The full default Output path remains unchanged. Never bypass linked quantity/cost
+calculation or return stale cached totals in order to claim instant navigation.
+Live Close timings remain unverified.
+
+The read-only, identity-guarded scripts/boq_measurement_trace.py now includes
+service_recovery: current service rows, section history, owned saved descriptions
+and legacy Additional Cost service rows. It never restores, deletes or charges data.
+The user reports Electrical entries but no Plumbing schedule in the diagnostic from
+deployed e4914ed2; that commit predates this new diagnostic section. Previously
+unpersisted row quantities cannot be reconstructed from descriptions/rates alone.
+Do not claim Plumbing recovery until actual current/history/draft data is verified.
+Confirm the updated diagnostic commit is deployed before requesting another run.
+
+No migrations, resets, automated tests or production data changes. Python/Jinja
+syntax, targeted lint and diff review only. Live Save, reopening, draft recovery,
+Close timing and production Plumbing recoverability remain outstanding. All
+unrelated HOLDs remain unchanged.

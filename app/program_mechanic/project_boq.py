@@ -713,7 +713,7 @@ def list_historical_standard_boq_quotes(
 
 
 @decimal_quantities
-def compute_project_state(project_id: int, user_id: int, session=None) -> Optional[Dict[str, Any]]:
+def compute_project_state(project_id: int, user_id: int, session=None, include_output_support=True) -> Optional[Dict[str, Any]]:
     """Load and dynamically recalculate the entire Project BOQ tree and all 7 consolidated summaries."""
     sess = session or db.session
     if not project_boq_schema_ready(sess):
@@ -966,7 +966,7 @@ def compute_project_state(project_id: int, user_id: int, session=None) -> Option
     covered_placeholder_ids={c['id'] for c in all_cost_items if covered_placeholder(c,nodes_by_id,foundation_report_lines)}
     # Keep placeholders in the direct editor, but do not require a second costing basis.
     all_cost_items=[c for c in all_cost_items if c['id'] not in covered_placeholder_ids]
-    foundation_support=load_support(sess,project_id,user_id,nodes_by_id,foundation_report_lines)
+    foundation_support=load_support(sess,project_id,user_id,nodes_by_id,foundation_report_lines) if include_output_support else dict(rows=[],issues=[])
     outstanding_items=[dict(component_id=c['component_id'],activity_id=c['activity_id'],block_id=c.get('block_id'),level_id=c.get('level_id'),block=c.get('block_name',''),level=c.get('level_name',''),component=c.get('component_name',''),activity=c['activity_name'],issue='Item '+str(c['id'])+': '+str(c.get('description') or c['activity_name'])+' - '+c['incomplete_reason'],workspace='direct',cost_item_id=c['id']) for c in all_cost_items if c['is_incomplete']]
     outstanding_items.extend(foundation_support['issues'])
 

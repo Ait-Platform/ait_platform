@@ -131,6 +131,10 @@ def save(session,state,uid,block,level,kind,capture,confirmed):
         if not any(item_name(p['description'])==item_name(row['description']) and canonical_unit(p['unit'])==canonical_unit(row['unit']) for p in editor['prices']):
             price=save_price(SimpleNamespace(id=state['project']['shop_id']),dict(category=kind,description=row['description'],unit=row['unit'],material_rate=row['rate'],labour_rate='0'))
             row.update(price_source=price['source_key'],rate_override=False)
+            editor['prices'].append(dict(description=row['description'],unit=row['unit'],rate=price['total_rate'],source=price['source_key']))
+        else:
+            match=next((p for p in editor['prices'] if item_name(p['description'])==item_name(row['description']) and canonical_unit(p['unit'])==canonical_unit(row['unit'])),None)
+            if match and not row.get('price_source'):row['price_source']=match['source']
     pid=state['project']['id'];lid=level['id'];owned=records(session,state,uid,level,kind)
     updates={r['id']:deepcopy(r['data']) for r in owned};fallback=owned[0]['id'] if owned else None
     for row in rows:

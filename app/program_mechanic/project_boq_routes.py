@@ -235,7 +235,7 @@ def register_project_boq_routes(bp) -> None:
 
         state = None
         if project_id is not None:
-            state = compute_project_state(project_id, uid, session=db.session)
+            state = compute_project_state(project_id, uid, session=db.session, include_output_support=request.args.get('tab')!='boq_register')
             if state is None:
                 abort(404)
             project_shop_id = state["project"].get("shop_id")

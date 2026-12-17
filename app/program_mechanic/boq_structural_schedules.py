@@ -174,6 +174,15 @@ def calculate(session,state,uid,block,level,kind,editor=None):
     from .boq_common_rates import resolve
     editor=editor if editor is not None else model(session,state,uid,block,level,kind);totals=dict.fromkeys(('concrete','steel','formwork','mesh','excavation','demolition','removal'),Decimal(0));issues=list(editor['issues']);details=[]
     for element in editor['rows']:
+        if kind=='suspended_slab':
+            from .boq_staircase_schedules import slab_openings
+            opening_area,opening_edge,opening_issues=slab_openings(session,state,uid,block,level,element['key'],element);issues.extend(opening_issues)
+            if opening_area:
+                element=deepcopy(element);area=number(element.get('area_m2'))
+                if area is not None:
+                    if opening_area>area:raise ValueError('Stairwell openings exceed the selected slab area.')
+                    element['area_m2']=str(area-opening_area)
+                if opening_edge:element['source_perimeter_mm']=str((number(element.get('source_perimeter_mm')) or Decimal(0))+opening_edge)
         values,notes=structural_quantities(element,kind);issues.extend(notes)
         sign=-1 if element.get('operation') in ('deduct','overlap') else 1
         for key,value in values.items():totals[key]=None if value is None or totals[key] is None else totals[key]+sign*value
@@ -221,6 +230,9 @@ def merge(editor,capture,kind):
             if not key.startswith('new:'):raise ValueError('Schedule source changed. Reopen the constituent.')
             uuid.UUID(key[4:]);base=dict(editor['defaults'],key=key,source='new',reference='')
         before=deepcopy(base)
+        if kind=='stairs' and patch.get('staircase'):
+            from .boq_staircase_quantities import normalise
+            base['staircase']=normalise(patch['staircase'])
         for field in allowed:
             if field in patch:
                 value=number(patch[field]);base[field]=str(value) if value is not None else ''
@@ -359,7 +371,7 @@ def save_sections(session,state,uid,block,level,kind,editor,rows,parent):
             sid=row.get('section_id') or row['key'][4:]
             section=sections.setdefault(sid,dict(id=sid,count='1',shape='circle' if kind in ('piles','auger_piles') else 'rectangle',operation='add'))
             before=deepcopy({k:v for k,v in section.items() if k!='history'})
-            fields=set(STRUCTURAL_PROFILES[kind]['fields'])|set(STRUCTURAL_EXTRA_FIELDS)|{'reference','work_status','operation','formwork_mode','mesh_enabled','excavation_enabled','a','b','pair','deduction_reference','shape','beam_depth_basis','height_mode'}
+            fields=set(STRUCTURAL_PROFILES[kind]['fields'])|set(STRUCTURAL_EXTRA_FIELDS)|{'reference','work_status','operation','formwork_mode','mesh_enabled','excavation_enabled','a','b','pair','deduction_reference','shape','beam_depth_basis','height_mode','staircase'}
             patch={k:v for k,v in row.items() if k in fields}
             if row.get('original_count',1)>1:section.setdefault('structural_members',{})[row['member']]=patch
             else:section.update(patch)

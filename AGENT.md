@@ -9213,3 +9213,59 @@ resets. Verification is static Python/Jinja syntax, lint and diff review only. B
 Node runtime remains unavailable: live desktop layout, preview timeout, decimal-comma
 entry, active Save, BOQ reconciliation and Output remain unverified. All unrelated
 HOLDs remain unchanged.
+
+
+### Simplified staircase arrangements (17 December 2026)
+
+Use the existing structural schedule/geometry sections and quantity primitives. New
+whole-staircase arrangements are metadata on the same permanent sections, not another
+measurement store. Existing individual flight/landing records retain their identities,
+dimensions, classifications, costs and histories; never infer a complete staircase or
+convert legacy flights automatically. New/explicitly revised arrangements capture only
+retrieved floor-to-floor height, intermediate landing count, tread depth, preferred
+riser height, staircase width and waist thickness. Retrieve the selected Level Height
+by owned node identity. Only capture a height override when that source is genuinely
+missing; an established slab-top height remains authoritative.
+
+Generate intermediate landing rows and flights = landing count + 1. Landing length,
+width and thickness are independent required measurements, not inferred from stair
+width/waist. Default landing elevations are H x index / flight count, with explicit
+overrides. For the equal-rise default, choose a whole common riser count per flight
+using ceil(H / flights / preferred riser), then calculate actual uniform riser height
+from H / total risers. Straight flights require at least two risers. Treads = risers -
+1 because the upper landing/slab supplies the last surface; run = treads x tread depth,
+and sloping length = sqrt(run squared + rise squared). Flight riser counts, tread,
+width, waist, run and slope may be adjusted to architectural specifications. Flag
+inconsistent landing/riser/slope arrangements rather than describing them as uniform.
+The 20-landing/10000-riser bounds are input/computation guards, not engineering approval.
+
+Reuse the existing straight waist-slab and right-triangle step-volume primitives,
+plus intermediate landing slabs only. Do not add starting/ending floor passages.
+Formwork includes measured flight soffits and riser faces, and provisional landing
+soffit/edge faces. Flight side/contact faces and landing/slab junctions need verified
+specifications/deductions; do not invent them. Keep provisional reinforcement (existing
+200 kg/m3 allowance) editable; engineer-specified steel and specified formwork take
+precedence. Keep concrete/formwork deductions editable, applying each once.
+
+Only Concrete, Reinforcement and Formwork show by default, using the common Unified
+Price List rates and existing overrides. Retain relevant nonzero legacy mesh, excavation or demolition/removal
+scope when present; hide unrelated zero/Pending materials. Keep details/engineering
+controls collapsed, Add/Edit/Remove per staircase, and Save/Close. Save captures active
+inputs without Done, replaces working constituent costs, recalculates dependents and
+shows the existing hub's success flash. Preserve record ownership, revision guards,
+historical issued reports and all existing costing reconciliation.
+
+Stairwell deductions need an explicitly measured opening area and selected owned slab.
+Never infer a void from flight lengths/widths or assume slab area is gross. The user
+selects Already included in slab net area, Deduct from selected gross slab, or leaves
+the association unresolved for preliminary costing. Shared void references identify
+one deduction across staircases; conflicting areas require correction. Existing tagged
+slab deductions are retained and not applied twice. An explicit opening perimeter adds
+known inner-edge formwork; never infer it from area. Existing retained stairs can still
+define a physical void. Missing/untagged legacy opening associations remain unresolved.
+Changes to these separately maintained slab quantities retain selective confirmation.
+
+No schema change, migrations, automated tests, application startup, production writes
+or resets. Static Python/Jinja syntax, lint and diff review only. Browser/Node runtime
+is unavailable: live generated rows, overrides, Save notification, dependent slab
+deductions, totals and Output remain unverified. All unrelated HOLDs remain unchanged.

@@ -3,7 +3,7 @@ from decimal import Decimal,InvalidOperation
 from copy import deepcopy
 from datetime import datetime,timezone
 import json,re,uuid,hashlib
-from flask import abort,render_template,request,url_for,jsonify
+from flask import abort,render_template,request,url_for,jsonify,flash
 from flask_login import current_user,login_required
 from sqlalchemy import text
 from app.extensions import db
@@ -30,7 +30,7 @@ def structural(cost,nodes):
     if cost.get('basic_cost') or cost.get('foundation_report'):return True
     node=nodes.get(cost['component_id'],{});kind=component_catalogue_category(node.get('name',''),node.get('component_category'))
     name=' '.join(str(cost.get(k) or '') for k in ('description','activity_name','material_spec')).lower()
-    if node.get('name','').strip().casefold() in ('windows','doors','windows & glazing','doors & frames'):return True
+    if node.get('name','').strip().casefold() in ('windows','doors','windows & glazing','doors & frames','concrete staircases','staircases','stairs','concrete stair flights / landings'):return True
     if re.search(r'\b(tlb|labou?r|excavation|plant|windows?|doors?|plumbing|electrical|finishes)\b',name):return False
     if cost.get('rate_mode')=='split' and not cost.get('material_rate'):return False
     return kind in ('column','beam','slab','masonry') or bool(re.search(r'\b(concrete|brickwork|reinforcement|steel|mesh|formwork|shuttering)\b',name))
@@ -70,6 +70,9 @@ def register_summary(state):
 
 
 def calculate(session,state,uid,block,level,constituent=None):
+    if constituent=='stairs':
+        from .boq_staircase_schedules import calculate as stair_calculate
+        return stair_calculate(session,state,uid,block,level)
     if constituent in ('external_walls','internal_walls'):
         from .boq_wall_schedules import calculate as wall_calculate
         return wall_calculate(session,state,uid,block,level,constituent)
@@ -328,6 +331,7 @@ def cost_part(cost,nodes):
     if kind=='column':return 'columns'
     if kind=='beam':return 'beams'
     name=node.get('name','').strip().casefold()
+    if name in ('concrete staircases','staircases','stairs','concrete stair flights / landings'):return 'stairs'
     if name in ('windows','windows & glazing'):return 'windows'
     if name in ('doors','doors & frames'):return 'doors'
     if name=='external walls':return 'external_walls'
@@ -439,7 +443,9 @@ def register_routes(bp):
                 if not isinstance(overrides,dict) or set(overrides)-{r['key'] for r in rows}:raise ValueError('Invalid estimate rows.')
                 capture=payload.get('measurement_capture')
                 if payload.get('preview') is True:
-                    if part in ('external_walls','internal_walls'):
+                    if part=='stairs':
+                        from .boq_staircase_schedules import preview
+                    elif part in ('external_walls','internal_walls'):
                         from .boq_wall_schedules import preview
                     elif part in ('windows','doors'):
                         from .boq_opening_schedules import preview
@@ -455,10 +461,12 @@ def register_routes(bp):
                         delta=preview_wall_delta(db.session,state,uid,block,level,part,preview_rows[0]['measurement_editor'],prior_basic)
                         for scope in ('level','block','project'):rollups[scope]=fmt_money(Decimal(rollups[scope].replace(',',''))+delta)
                     db.session.rollback()
-                    return jsonify(preview=True,walls=[dict(key=r['key'],area_display=r.get('area_display','Required')) for r in preview_rows[0].get('measurement_editor',{}).get('rows',[])] if part in ('external_walls','internal_walls') else [],openings=[dict(key=r['key'],rate=r.get('rate',''),total_display=display_decimal(r.get('total','0'))) for r in preview_rows[0].get('measurement_editor',{}).get('rows',[])] if part in ('windows','doors') else [],rows=[dict({k:r.get(k) for k in ('key','quantity_raw','rate_raw','amount','excluded_work','classification_bound','specified_source','schedule_total')},quantity_display=display_decimal(r.get('quantity_raw')),rate_display=display_decimal(r.get('rate_raw')),amount_display=display_decimal(r.get('amount')),zero_quantity=parse_decimal(r.get('quantity_raw'))==0) for r in preview_rows],total=str(preview_total),total_display=fmt_money(preview_total),adjustment_display=fmt_money(preview_total-sum((Decimal(str(c.get('amount_exact') or 0)) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))),issues=list(dict.fromkeys(preview_issues)),rollups=rollups)
+                    return jsonify(preview=True,staircases=[dict(key=r['key'],arrangement=r.get('arrangement',{})) for r in preview_rows[0].get('measurement_editor',{}).get('rows',[])] if part=='stairs' else [],walls=[dict(key=r['key'],area_display=r.get('area_display','Required')) for r in preview_rows[0].get('measurement_editor',{}).get('rows',[])] if part in ('external_walls','internal_walls') else [],openings=[dict(key=r['key'],rate=r.get('rate',''),total_display=display_decimal(r.get('total','0'))) for r in preview_rows[0].get('measurement_editor',{}).get('rows',[])] if part in ('windows','doors') else [],rows=[dict({k:r.get(k) for k in ('key','quantity_raw','rate_raw','amount','excluded_work','classification_bound','specified_source','schedule_total')},quantity_display=display_decimal(r.get('quantity_raw')),rate_display=display_decimal(r.get('rate_raw')),amount_display=display_decimal(r.get('amount')),zero_quantity=parse_decimal(r.get('quantity_raw'))==0) for r in preview_rows],total=str(preview_total),total_display=fmt_money(preview_total),adjustment_display=fmt_money(preview_total-sum((Decimal(str(c.get('amount_exact') or 0)) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))),issues=list(dict.fromkeys(preview_issues)),rollups=rollups)
                 if capture is not None:
                     if part not in part_names:raise ValueError('No measurement register applies to this constituent.')
-                    if part in ('external_walls','internal_walls'):
+                    if part=='stairs':
+                        from .boq_staircase_schedules import save as save_measurements
+                    elif part in ('external_walls','internal_walls'):
                         from .boq_wall_schedules import save as save_measurements
                     elif part in ('windows','doors'):
                         from .boq_opening_schedules import save as save_measurements
@@ -516,7 +524,9 @@ def register_routes(bp):
             if measurements_changed:
                 try:recalculate_dependents(db.session,state,uid,exclude=(lid,part))
                 except (ValueError,TypeError) as exc:db.session.rollback();return jsonify(error=str(exc)),400
-            db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),params);db.session.commit();return jsonify(saved=True,redirect=back)
+            db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),params);db.session.commit();
+            if part=='stairs':flash('Staircase measurements and costs saved.','success')
+            return jsonify(saved=True,redirect=back)
         from .boq_common_rates import resolve
         common_rates=resolve(db.session,project_id,uid,state['project']['shop_id'])
         editor=next((r.get('measurement_editor') for r in rows if r.get('measurement_editor')),None)

@@ -481,6 +481,10 @@ def structural_quantities(element,kind):
         if not has_scope:issues.append(str(element.get('reference','Element'))+': specify the '+classification+' work quantities; full element measurements are not charged.')
         return scoped,issues
     if classification!='new':raise ValueError('Select New, Existing, Alteration or Demolition.')
+    if kind=='stairs' and element.get('staircase'):
+        from .boq_staircase_quantities import calculate as staircase_quantities
+        quantities,notes,arrangement=staircase_quantities(element)
+        return quantities,notes
     def volume(l,w,h,shape='rectangle',count=1):return section_quantities(dict(shape=shape,length_mm=l,width_mm=w,height_mm=h,count=count),{})['volume']
     l=values.get('length_mm');w=values.get('width_mm');h=values.get('height_mm');t=values.get('thickness_mm');area=values.get('area_m2')
     if kind in ('piles','auger_piles'):result['concrete']=volume(values['diameter_mm'],None,values['depth_mm'],'circle')

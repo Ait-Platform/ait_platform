@@ -3,8 +3,8 @@
     <!-- Static Alert Container -->
     <div id="flash-toast-container" class="flex flex-col gap-3 w-full my-4 px-4">
       {% for cat, msg in msgs %}
-        <div class="pointer-events-auto flex items-start justify-between rounded-lg border px-4 py-3 shadow-xl backdrop-blur-sm transition-all duration-500 transform
-                    {% if cat == 'success' %}border-emerald-200 bg-emerald-50/95 text-emerald-800
+        <div {% if cat == 'boq_saved' %}data-persistent-flash role="status" aria-live="polite"{% endif %} class="pointer-events-auto flex items-start justify-between rounded-lg border px-4 py-3 shadow-xl backdrop-blur-sm transition-all duration-500 transform
+                    {% if cat in ['success','boq_saved'] %}border-emerald-200 bg-emerald-50/95 text-emerald-800
                     {% elif cat == 'warning' %}border-amber-200 bg-amber-50/95 text-amber-800
                     {% elif cat == 'danger' or cat == 'error' %}border-rose-200 bg-rose-50/95 text-rose-800
                     {% else %}border-blue-200 bg-blue-50/95 text-blue-800{% endif %}">
@@ -20,7 +20,7 @@
       setTimeout(() => {
         const container = document.getElementById('flash-toast-container');
         if (container) {
-          Array.from(container.children).forEach((child, index) => {
+          Array.from(container.children).filter(child => !child.hasAttribute('data-persistent-flash')).forEach((child, index) => {
             setTimeout(() => {
               child.style.opacity = '0';
               setTimeout(() => child.remove(), 500);

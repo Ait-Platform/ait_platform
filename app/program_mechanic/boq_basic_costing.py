@@ -525,7 +525,7 @@ def register_routes(bp):
                 try:recalculate_dependents(db.session,state,uid,exclude=(lid,part))
                 except (ValueError,TypeError) as exc:db.session.rollback();return jsonify(error=str(exc)),400
             db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),params);db.session.commit();
-            if part=='stairs':flash('Staircase measurements and costs saved.','success')
+            if part=='stairs':flash('Saved successfully','boq_saved')
             return jsonify(saved=True,redirect=back)
         from .boq_common_rates import resolve
         common_rates=resolve(db.session,project_id,uid,state['project']['shop_id'])

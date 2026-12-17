@@ -9305,3 +9305,35 @@ or resets. Verification is static Jinja syntax and source/diff review; no calcul
 engine changes. Browser/Node runtime remains unavailable: live vertical layout, generated
 landing fields, advanced edits, Save notification, cumulative totals and Output remain
 unverified. All unrelated HOLDs remain unchanged.
+
+
+### Staircase paired layout and Save visibility (17 December 2026)
+
+Centre the staircase workspace at approximately 75% desktop width, full width on small
+screens. Pair fields in row order: floor-to-floor height / intermediate landings;
+tread / preferred riser; staircase width / waist thickness. Landing dimensions remain
+in one Length | Width | Thickness row. Keep the existing costing table underneath and
+optional advanced settings unchanged; no new capture fields or formula changes.
+
+The user clarified that the staircase did save and there was no error: it did not show
+the result/acknowledgement clearly. Do not report a reproduced persistence/calculation
+exception. The existing success notice used the generic eight-second auto-dismiss
+flash; the prior six-row main form also placed results further below the capture.
+Use the existing post-commit flash path with a BOQ-specific persistent success category
+and exact text Saved successfully. Queue it only after commit succeeds. Other programmes'
+ordinary flash timing and appearance remain unchanged; users can dismiss the BOQ notice.
+The calculator, historical documents and cost replacement/rollups remain unchanged.
+
+Harden active-edit capture by re-reading each current common/landing/flight/advanced
+control before serialising the existing staircase metadata payload, rather than relying
+only on input-event updates to hidden JSON. Do not require Done, clear stored optional
+measurements, promote unchanged legacy flights or introduce another save mechanism.
+Existing model hydration retrieves saved dimensions when reopened; preserve level-height
+associations, decimal comma/point input, precision, allowances and opening de-duplication.
+
+No migrations, automated tests, application startup, production writes or resets.
+Verification is static Python/Jinja syntax, lint and diff review. JavaScript syntax
+verification through Node was attempted but unavailable (Node runtime not found).
+Live two-column layout, reopened dimensions, active-edit Save and persistent receipt
+remain unverified by the agent; successful persistence was reported by the user.
+All unrelated HOLDs remain unchanged.

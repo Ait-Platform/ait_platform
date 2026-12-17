@@ -1,3 +1,4 @@
+{% if measurement_editor.service_schedule %}{% include 'program_mechanic/project_boq/_service_schedule.html' %}{% else %}
 <section id="boq-structural-schedule" class="rounded border border-slate-300 p-3 space-y-3 {% if measurement_editor.staircase_schedule %}boq-staircase-schedule{% endif %}">
  <div id="boq-schedule-heading" class="flex justify-between items-center"><h2 class="font-semibold">{{ measurement_editor.title if measurement_editor.service_schedule else 'Staircases' if measurement_editor.staircase_schedule else 'Wall schedule' if measurement_editor.wall_schedule else 'Opening schedule' if measurement_editor.opening_schedule else 'Structural schedule' }} <span id="boq-schedule-count"></span></h2><button id="boq-schedule-add" type="button" class="rounded border bg-green-100 px-4 py-2">Add</button></div>
  <input id="boq-schedule-inherit" type="hidden" value="{{ measurement_editor.inherits_id or '' }}">
@@ -19,3 +20,5 @@
  <p id="boq-schedule-status" role="status" class="text-sm"></p>
 </section>
 <script id="boq-measurement-model" type="application/json">{{ measurement_editor|tojson }}</script>
+
+{% endif %}

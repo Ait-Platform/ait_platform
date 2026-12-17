@@ -498,9 +498,10 @@ def register_routes(bp):
                 capture=payload.get('measurement_capture')
                 if capture is not None and not isinstance(capture,dict):raise ValueError('Invalid capture data. Your entered values are retained.')
                 if part in ('electrical','plumbing','finishes'):
-                    submitted=(capture or {}).get('rows',{}) if isinstance(capture,dict) else {}
+                    if not isinstance(capture,dict) or capture.get('operation') not in ('upsert','remove'):raise ValueError('Reopen this workspace before saving. Select Add, Edit or Remove for one item.')
+                    submitted=({capture.get('item_key'):capture.get('item')} if capture.get('operation')=='upsert' else capture.get('rows',{})) if isinstance(capture,dict) else {}
                     summary=[dict(key=str(key),reference=str(value.get('reference',''))[:40],description_length=len(str(value.get('description',''))),unit_length=len(str(value.get('unit',''))),has_description=bool(str(value.get('description','')).strip()),has_unit=bool(str(value.get('unit','')).strip())) for key,value in submitted.items() if isinstance(value,dict)] if isinstance(submitted,dict) else []
-                    current_app.logger.info('BOQ service submitted capture: %s',json.dumps(dict(project_id=project_id,block_id=bid,level_id=lid,part=part,preview=payload.get('preview') is True,active_key=capture.get('active_key') if isinstance(capture,dict) else None,row_count=len(summary),rows=summary),sort_keys=True))
+                    current_app.logger.info('BOQ service submitted capture: %s',json.dumps(dict(project_id=project_id,block_id=bid,level_id=lid,part=part,operation=capture.get('operation') if isinstance(capture,dict) else None,preview=payload.get('preview') is True,active_key=capture.get('active_key') if isinstance(capture,dict) else None,row_count=len(summary),rows=summary),sort_keys=True))
                 if payload.get('preview') is True:
                     if part in ('electrical','plumbing','finishes'):
                         from .boq_service_schedules import preview
@@ -590,14 +591,14 @@ def register_routes(bp):
                     if wall_change and level.get('construction_level',0)>0:
                         from .boq_service_schedules import model as finish_model,save as save_finishes
                         current=compute_project_state(project_id,uid,session=db.session,include_output_support=False)
-                        finish_editor=finish_model(db.session,current,uid,block,level,'finishes')
+                        finish_editor=finish_model(db.session,current,uid,block,level,'finishes',include_derived=True)
                         if any(r.get('finish_kind') for r in finish_editor['rows']):
                             # Retain owned source links even after both faces are later deselected.
                             save_finishes(db.session,current,uid,block,level,'finishes',dict(rows={r['key']:r for r in finish_editor['rows']}),True)
                     recalculate_dependents(db.session,state,uid,exclude=(lid,part),parts_only=('finishes',) if wall_change else None)
                     if wall_change and level.get('construction_level',0)>0 and not prior_basic.get('constituents',{}).get('finishes'):
                         current=compute_project_state(project_id,uid,session=db.session,include_output_support=False)
-                        finish_editor=finish_model(db.session,current,uid,block,level,'finishes')
+                        finish_editor=finish_model(db.session,current,uid,block,level,'finishes',include_derived=True)
                         if any(r.get('finish_kind') for r in finish_editor['rows']):retain_calculated(db.session,current,uid,block,level,'finishes')
                 except (ValueError,TypeError) as exc:log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
             db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),params);db.session.commit();

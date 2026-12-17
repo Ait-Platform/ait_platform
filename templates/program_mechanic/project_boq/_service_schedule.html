@@ -1,0 +1,16 @@
+<section id="boq-service-editor" class="rounded border border-slate-300 p-3 space-y-4">
+ <div id="boq-service-register" class="space-y-3"><div class="flex justify-between items-center"><h2 class="font-semibold">{{ measurement_editor.title }}</h2><button id="boq-service-add" type="button" class="rounded border bg-green-100 px-4 py-2">Add</button></div>
+ <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr>{% for label in ['Reference','Description','Unit','Quantity','Rate','Total','Edit','Remove'] %}<th class="p-2">{{ label }}</th>{% endfor %}</tr></thead><tbody>
+ {% for item in measurement_editor.rows %}<tr class="border-t"><td class="p-2">{{ item.reference or 'Unassigned' }}</td><td class="p-2">{{ item.description }}</td><td>{{ item.unit }}</td><td>{{ item.quantity_display }}</td><td>{{ display_decimal(item.rate) }}</td><td class="font-semibold">{{ item.total_display }}</td><td><button type="button" data-service-edit="{{ item.key }}" class="rounded border px-2 py-1">Edit</button></td><td><button type="button" data-service-remove="{{ item.key }}" class="rounded border px-2 py-1">Remove</button></td></tr>{% endfor %}
+ </tbody><tfoot><tr class="border-t font-bold"><td colspan="5" class="p-2">Total</td><td>{{ display_decimal(calculated_total) }}</td><td colspan="2"></td></tr></tfoot></table></div></div>
+ <section id="boq-service-capture" hidden class="max-w-lg mx-auto space-y-4"><h2 class="font-semibold">Item capture</h2><div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+ <label class="block">Reference<input data-service-field="reference" maxlength="40" class="w-full rounded border p-2"></label>
+ <label class="block">Description<input data-service-field="description" list="boq-service-prices" maxlength="{{ measurement_editor.description_limit }}" class="w-full rounded border p-2"><button id="boq-service-custom" type="button" class="text-blue-800 underline">+ Custom</button></label>
+ <label class="block">Unit<select data-service-field="unit" class="w-full rounded border p-2"></select></label>
+ <label class="block">Quantity<input data-service-field="quantity" inputmode="decimal" data-decimal-input="1" data-decimal-comma="1" class="w-full rounded border p-2"></label>
+ <label class="block">Rate (R)<input data-service-field="rate" inputmode="decimal" data-decimal-input="1" data-decimal-comma="1" class="w-full rounded border p-2"></label>
+ <label class="block">Construction<select data-service-field="work_status" class="w-full rounded border p-2"><option value="new">New</option><option value="existing">Existing</option></select></label>
+ </div><div class="flex gap-2"><button id="boq-service-save" type="button" class="rounded bg-slate-800 text-white px-4 py-2">Save</button><button id="boq-service-cancel" type="button" class="rounded border px-4 py-2">Cancel</button></div></section>
+ <datalist id="boq-service-prices">{% for price in measurement_editor.prices %}<option value="{{ price.description }}"></option>{% endfor %}</datalist>
+</section>
+<script id="boq-measurement-model" type="application/json">{{ measurement_editor|tojson }}</script>

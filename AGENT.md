@@ -9710,3 +9710,72 @@ Python/Jinja parsing, targeted Python lint, diff review and JavaScript syntax-st
 parsing with modern operators normalised for the installed legacy parser. No live
 form, Save, rate retrieval or totals verification is claimed. Preserve all saved
 measurements, costing, inheritance, issued history and existing HOLD instructions.
+
+
+### Service item capture and register persistence (17 December 2026)
+
+Electrical, Plumbing and Finishes share one item-oriented adapter over the existing
+service sections, price saver, Basic Cost calculator and replacement posting.
+The register is saved text only: Reference | Description | Unit | Quantity | Rate |
+Total | Edit | Remove. No input boxes, placeholder rows, duplicated cost summary or
+normal Calculation Breakdown. Capture is a separate compact two-column workspace
+with searchable Description, + Custom, controlled Unit and independent working edits.
+
+Add creates a local draft and unique reference only. It must not append an item to
+the register or persist a section. Save submits one explicit upsert operation with
+one item key and its values; validate only that selected item, plus reference and
+cross-cost duplicate checks. Preserve every unselected section and stored rate.
+Recalculate the constituent through the same engine and replace its allocation,
+updating Level/Block/Project totals. Show Saved successfully only after commit and
+reload the updated register with capture cleared. Save of a custom description uses
+the existing owned Unified Price List in the same transaction; the separately explicit
++ Custom Save retains its price definition for future selection.
+
+Edit loads the selected stable key and updates the same section. Cancel discards
+the local draft without saving. Back returns to the main BOQ Register with the
+current Block/Level. Failure keeps all entered values and actual server validation
+text. Older whole-register browser drafts are preserved separately for recovery,
+but must not be imported as saved items or empty rows. Source revisions and ownership
+checks still protect stale/concurrent requests. Old public whole-register payloads
+must reopen the workspace; internal explicit inheritance/wall-link adapters retain
+the existing bulk path.
+
+Root cause established in the capture/persistence code: Save serialised and validated
+the entire register, so an unrelated empty placeholder could reject a populated item.
+Remove reused the same merger and validated Description/Unit even for a row marked
+removed. The merger also required all known rows to remain present. This prevented
+real per-item deletion. In Finishes, removing a generated row without retaining its
+source suppression allowed wall-face enrichment to generate a replacement.
+
+Remove now targets only the selected owned section, archives its prior item state,
+and physically removes that section from the working register. It does not validate
+unrelated rows, delete prices, modify another Level, or add another item. Suppress
+only the removed derived finish source where no other active source item remains.
+Retain deleted references in the existing metadata history so the next Add does not
+reuse a deleted identity. An intentionally empty schedule has zero working cost;
+it must not retain the last removed charge merely because no rows remain.
+
+Filter genuinely empty manual placeholders from register/calculation/validation,
+without deleting/resetting their underlying records. Never hide a meaningful
+description, price/finish link, non-zero rate, malformed financial value or referenced
+non-empty measurement as an empty placeholder. Preserve partial financial records
+for explicit editing/reconciliation. Unselected valid item data stays unchanged;
+this protects PB01 and its user-reported R4500.00 while other items are saved/removed.
+Do not hardcode that reference or amount. Persisted item rates are retained on
+unrelated item operations; choosing/editing an item's price remains explicit.
+
+No schema changes, migrations, resets, automated tests or production operations.
+Verification is source tracing, Python/Jinja syntax, targeted lint, diff review and
+JavaScript syntax-structure parsing using normalised modern operators for the legacy
+parser. Live single-item Save/Edit/Remove, PB01's production amount, rate reuse,
+face-source suppression and cumulative totals remain unverified. Historical issued
+reports, measurements, rate records, inheritance and existing HOLDs are preserved.
+
+
+Service register follow-through: normal service models now expose only owned saved
+items, never unsaved derived candidates. Wall Save explicitly requests/materialises
+its selected derived finish links through the existing internal bulk adapter. Merely
+opening a register or Add must not generate an item. Generated finish references
+also respect archived/deleted references. Preview and Save use the same selected-item
+validation; Remove uses key/ownership checks without requiring Description or Unit.
+The legacy shared row-edit controls are no longer used by service workspaces.

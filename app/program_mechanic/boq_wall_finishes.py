@@ -5,7 +5,7 @@ from .boq_measurement_engine import section_quantities
 from .boq_common_rates import unit
 
 
-def enrich(session,state,uid,block,level,rows,prices):
+def enrich(session,state,uid,block,level,rows,prices,suppressed=(),reserved_references=()):
     from .boq_wall_schedules import model as walls
     from .boq_constituent_measurements import wall_section
     from .boq_service_schedules import item_name
@@ -15,6 +15,7 @@ def enrich(session,state,uid,block,level,rows,prices):
         wall_rows=walls(session,state,uid,block,level,wall_kind)['rows']
         for finish,field,name,short in (('plaster','plaster_faces','plastering','PL'),('paint','paint_faces','painting','PA')):
             source='wall-finish:'+wall_kind+':'+finish
+            if source in suppressed:continue
             selected=[r for r in wall_rows if r.get('operation','add')=='add' and r.get('work_status') not in ('removed',) and str(r.get(field,'0')) in ('1','2')]
             values=[]
             for row in selected:
@@ -47,7 +48,7 @@ def enrich(session,state,uid,block,level,rows,prices):
                 issues.append(label+' wall '+name+': matching finish work is already captured. Reconcile that item before adding linked wall finishes.');continue
             key='new:'+str(uuid.uuid5(uuid.NAMESPACE_URL,'boq-wall-finish:'+str(state['project']['id'])+':'+str(level['id'])+':'+source))
             reference='FN-'+prefix+'-'+short;sequence=2
-            used={r['reference'].casefold() for r in rows}
+            used={r['reference'].casefold() for r in rows}|{ref.casefold() for ref in reserved_references}
             while reference.casefold() in used:reference='FN-'+prefix+'-'+short+'-'+str(sequence);sequence+=1
             rows.append(dict(key=key,reference=reference,description=description,unit=match['unit'] if match else 'm\u00b2',quantity='',quantity_source=source,rate=match['rate'] if match else '',price_source=match['source'] if match else '',rate_override=False,work_status='new',finish_wall_kind=wall_kind,finish_kind=finish))
     return sources,issues

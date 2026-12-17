@@ -71,6 +71,9 @@ def guard_direct_changes(session,pid,uid,component_id=None):
         level=session.execute(text('SELECT parent_id FROM protrade_project_node WHERE id=:cid AND project_id=:pid AND user_id=:uid'),dict(cid=component_id,pid=pid,uid=uid)).scalar()
         if level is None:return
     try:
+        if level is not None:
+            from .boq_service_schedules import guard_duplicates
+            guard_duplicates(session,pid,uid,level,side='additional')
         for row in postings(session,pid,uid):
             if component_id is None or row['node_id']==level:
                 basic=session.execute(text("SELECT id FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:lid AND data ? 'basic_cost'"),dict(pid=pid,uid=uid,lid=row['node_id'])).scalar()

@@ -44,6 +44,7 @@ REPORT_TYPES: List[Tuple[str, str]] = [
     ("measurement_schedule", "Measurement Schedule"),
     ("detailed_boq", "Detailed BOQ"),
     ("cost_summary", "Cost Summary"),
+    ("cost_analysis", "Construction Cost Analysis"),
     ("material_schedule", "Material Schedule"),
     ("activity_schedule", "Item Schedule"),
 ]
@@ -77,6 +78,7 @@ def resolve_presentation_mode(report_type: str, presentation: Optional[str] = No
     - When omitted (legacy callers / pre-refinement issued snapshots), preserves existing defaults:
       ``cost_summary`` -> ``summary_client``, all other report types -> ``internal_working``.
     """
+    if report_type=="cost_analysis":return "internal_working",PRESENTATION_MODE_LABELS["internal_working"],True
     raw = (presentation or "").strip().lower()
     if raw in PRESENTATION_MODE_LABELS:
         return raw, PRESENTATION_MODE_LABELS[raw], raw == "internal_working"
@@ -1302,6 +1304,7 @@ def build_selective_report(
     """Build a JSON-serialisable report payload for Preview, Print, PDF, Email, or Immutable Issue."""
     rtype = report_type if report_type in REPORT_TYPE_LABELS else "detailed_boq"
     stype = scope_type if scope_type in SCOPE_TYPE_LABELS else "project"
+    if rtype=="cost_analysis" and stype not in ("project","block","level"):stype="project"
     pres_code, pres_label, is_internal = resolve_presentation_mode(rtype, presentation)
     project = state["project"]
     cur_sym = project["currency_symbol"]
@@ -1615,7 +1618,7 @@ def build_selective_report(
         for cg in comp_agg.values()
     ]
 
-    return {
+    report = {
         "project_id": int(project["id"]),
         "project_name": project["name"],
         "project_code": project.get("project_code") or "",
@@ -1662,6 +1665,17 @@ def build_selective_report(
         "blocks": serialised_blocks,
         "components": serialised_components,
     }
+    if rtype=="cost_analysis":
+        from .boq_cost_analysis import build as cost_analysis
+        bid=scope_id if stype=='block' else block_filter_id
+        lid=scope_id if stype=='level' else None
+        if lid:bid=state['nodes_by_id'].get(int(lid),{}).get('parent_id')
+        report['cost_analysis']=cost_analysis(db.session,state,int(project['user_id']),bid,lid)
+        report['totals']['area']=report['cost_analysis']['floor_area']
+        report['totals']['cost']=report['cost_analysis']['total']
+        report['totals']['cost_2dp']=report['cost_analysis']['total'].replace(',','')
+    return report
+
 
 
 def issue_project_boq_snapshot(
@@ -1805,7 +1819,7 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
     is_client_summary = pres_code == "summary_client"
     is_client_detailed = pres_code == "detailed_client"
     use_landscape = (
-        (not is_client_summary and not is_client_detailed and rtype in ("measurement_schedule", "detailed_boq"))
+        (not is_client_summary and not is_client_detailed and rtype in ("measurement_schedule", "detailed_boq", "cost_analysis"))
     )
     page_size = landscape(A4) if use_landscape else A4
 
@@ -1900,7 +1914,17 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
 
     avail_w = page_size[0] - 24 * mm
 
-    if is_client_summary:
+    if rtype=="cost_analysis":
+        from xml.sax.saxutils import escape as xml_escape
+        analysis=report['cost_analysis']
+        story.append(Paragraph(xml_escape(analysis['status']),warn_s))
+        data=[['Block','Level','Area m2','Basic','Additional','Total','Cost/m2','Costing stage','Outstanding']]
+        for row in analysis['rows']:data.append([Paragraph(xml_escape(str(row[key])),cell_s) for key in ('block','level','floor_area','basic','additional','total','rate','stage','outstanding')])
+        data.append(['Selected scope','',analysis['floor_area'],analysis['basic'],analysis['additional'],analysis['total'],analysis['rate'],'',''])
+        table=Table(data,colWidths=[avail_w*f for f in (.09,.09,.09,.10,.10,.10,.10,.12,.21)],repeatRows=1);table.setStyle(base_style);story.append(table)
+        story.append(Paragraph(xml_escape(analysis['note']),meta_s))
+        for issue in analysis['issues']:story.append(Paragraph(xml_escape(issue),warn_s))
+    elif is_client_summary:
         # Summary BOQ — Client Presentation: Lump-sum per component/work section ONLY.
         # Strictly excludes measurements, material/labour rates, allowances, and formulas.
         headers = ["Description", f"Amount ({cur})"]

@@ -295,6 +295,8 @@ def calculate_foundations(geometry, specifications=None):
 
 def section_quantities(section, heights):
     """Line length or shape boundary; triangle is an explicitly right triangle."""
+    if section.get('item_schedule'):
+        return dict.fromkeys(('linear','area','volume'),Decimal(0))  # Non-geometric trade quantities use the existing costing evaluator.
     if section.get('structural_kind') in STRUCTURAL_PROFILES:
         plain=dict(section);plain.pop('structural_kind',None)
         values=section_quantities(plain,heights)

@@ -99,7 +99,7 @@
       {% set pid = state.project.id %}
       {% set cid = selected_component.id if selected_component else none %}
       {% if active_tab in ('', 'boq_register') %}
-      <nav aria-label="Active Project BOQ" id="project-boq-nav" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-b border-slate-200 pb-4">
+      <nav aria-label="Active Project BOQ" id="project-boq-nav" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 border-b border-slate-200 pb-4">
         {% set project_tabs = [
           ('project_setup', 'Project Setup', '#f0f9ff', '#7dd3fc'),
           ('output', 'Output', '#ecfdf5', '#6ee7b7'),
@@ -112,6 +112,7 @@
           {{ label }}
         </a>
         {% endfor %}
+        <a class="inline-flex items-center justify-center rounded-lg border border-blue-300 bg-blue-50 px-4 py-3 font-semibold" href="{{ url_for('mechanic_bp.project_boq_cost_analysis',project_id=pid) }}">Cost Analysis</a>
       </nav>
       {% endif %}
 

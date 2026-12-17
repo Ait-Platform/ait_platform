@@ -22,6 +22,7 @@
 <p class="font-semibold">{{ report_preview.presentation_label }} &middot; {{ report_preview.scope_label }}</p>
 {% if report_preview.is_internal %}<p class="text-xs font-bold text-rose-900">INTERNAL WORKING COPY - NOT FOR CLIENT DISTRIBUTION</p>{% endif %}
 <p>Total: <strong>{{ report_preview.currency_symbol }}{{ report_preview.totals.cost }}</strong>{% if report_preview.is_internal %} &middot; Measurements: {{ report_preview.measurements|length }}{% endif %}</p>
+{% if report_preview.report_type=='cost_analysis' %}{% set analysis=report_preview.cost_analysis %}{% include 'program_mechanic/project_boq/_cost_analysis_table.html' %}{% endif %}
 {% if report_preview.totals.incomplete_count>0 %}<a class="block text-amber-900 underline font-semibold" href="{{ url_for('mechanic_bp.project_boq_output_outstanding',project_id=state.project.id,**out_q) }}">{{ report_preview.totals.incomplete_count }} outstanding / incomplete / unpriced item(s) - view and fix</a>{% endif %}
 <div class="boq-output-actions">
 <a href="{{ url_for('mechanic_bp.project_boq_output_preview',project_id=state.project.id,**out_q) }}">Preview</a>
@@ -94,4 +95,4 @@
 {% else %}<p>Create a Project BOQ first.</p>{% endif %}
 </section>
 <style>#workspace-output details table{width:100%;table-layout:fixed}#workspace-output details td,#workspace-output details th{overflow-wrap:anywhere}#workspace-output [hidden]{display:none!important}.boq-output-selectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1rem}.boq-output-selectors label{font-size:.85rem;min-width:0}.boq-output-selectors select,.boq-output-selectors input{display:block;width:100%;min-width:0;box-sizing:border-box;border:1px solid #94a3b8;border-radius:.3rem;padding:.65rem;background:white;margin-top:.3rem}.boq-output-actions{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;flex-wrap:nowrap}.boq-output-actions>a,.boq-output-actions>button{border:1px solid #94a3b8;background:#f8fafc;border-radius:.3rem;padding:.55rem .85rem;white-space:nowrap;font-size:.85rem}@media(max-width:450px){.boq-output-actions{gap:.25rem}.boq-output-actions>a,.boq-output-actions>button{font-size:.7rem;padding:.5rem .3rem}}</style>
-<script src="{{ url_for('static',filename='js/boq_output.js') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_output.js',v='cost-analysis-20261217') }}"></script>

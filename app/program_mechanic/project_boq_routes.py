@@ -163,6 +163,8 @@ def register_project_boq_routes(bp) -> None:
     register_strip_routes(bp)
     from .boq_basic_costing import register_routes as register_basic_routes
     register_basic_routes(bp)
+    from .boq_construction_routes import register_routes as register_construction_routes
+    register_construction_routes(bp)
     register_geometry_routes(bp)
     register_footprint_routes(bp)
     register_foundation_capture_routes(bp)

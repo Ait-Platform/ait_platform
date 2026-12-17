@@ -21,6 +21,7 @@
     {% if floor.construction_level is defined and floor.construction_level == 0 %}{% set parts=constituent_parts[0] %}<h2 class="text-lg font-bold">Substructure</h2>
     {% elif floor.construction_level is defined and floor.construction_level > 0 %}{% set parts=constituent_parts[1] %}<h2 class="text-lg font-bold">Superstructure</h2>
     {% else %}{% set parts={} %}<p role="alert">The construction-level association requires review in Project Setup.</p>{% endif %}
+    {% if floor.construction_level is defined and floor.construction_level>0 %}<a class="inline-flex rounded border bg-blue-100 px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_inherit_level',project_id=pid,block_id=scope.summary.block.id,level_id=floor.id) }}">Inherit schedules</a>{% endif %}
     <table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr><th class="p-3">Constituent Part</th><th class="p-3 text-right">Cost (R)</th></tr></thead><tbody>
       {% for key,part in parts.items() %}<tr class="border-t"><td class="p-3"><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_basic_cost',project_id=pid,block_id=scope.summary.block.id,level_id=floor.id,part=key) }}">{{ part }}</a></td><td class="p-3 text-right">{% if key in scope.summary.constituents %}{{ scope.summary.constituents[key] }}{% else %}&mdash;{% endif %}</td></tr>{% endfor %}
       {% if scope.summary.unallocated %}<tr class="border-t"><td class="p-3">Existing structural balance pending reconciliation</td><td class="p-3 text-right">{{ scope.summary.unallocated }}</td></tr>{% endif %}

@@ -1,0 +1,7 @@
+/* BOQ text contrast only. Keep established sizes, spacing and layouts. */
+body main { color: #1e293b; }
+body main :is(h1,h2,h3,h4,label,th,td,input,select,textarea):not(.text-white) { color: #0f172a; }
+body main :is(p,small):not(.text-white) { color: #334155; }
+body main :is([class~="text-slate-400"],[class~="text-slate-500"],[class~="text-slate-600"],[class~="text-gray-400"],[class~="text-gray-500"],[class~="text-gray-600"]) { color: #334155 !important; }
+body main :is(input,textarea)::placeholder { color: #475569; opacity: 1; }
+body main :is(tfoot,.font-bold,.font-semibold):not(.text-white) { color: #0f172a; }

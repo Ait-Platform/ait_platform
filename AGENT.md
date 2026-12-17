@@ -9451,3 +9451,41 @@ No schema changes, migrations, automated tests, production writes or resets.
 Python/Jinja syntax, targeted lint and diff review only; Node is unavailable.
 Live Save, Close timing, category isolation, + Custom, inheritance and acceptance
 arithmetic remain unverified in the application. All unrelated HOLDs remain unchanged.
+
+
+### Cost Analysis filtering, current rate and BOQ contrast (17 December 2026)
+
+Retain the permanent Block/Level breakdown table. Both selectors submit on change;
+Block changes clear the preceding Level. Entire Project ignores stale Level filters
+and restores every Block/Level; All Levels restores the selected Block. Validate
+owned Block/Level relationships. The prior Level selector had no change handler,
+so it did not refresh without Apply. Remove Apply rather than adding another filter.
+
+Use saved costs and existing floor-area retrieval only. The old denominator added
+every upper-floor area before considering whether that Level had any saved cost,
+which diluted the current rate with uncosted floors. Include a Level's area only
+when it has a non-zero saved working cost. Combine corresponding floor costs and
+Plinth costs from the same costed Blocks; Plinth never adds floor area. Plinth-only
+Blocks remain in scope totals but cannot supply a floor rate. Missing areas on
+costed floors or unallocated non-zero legacy charges prevent a misleading rate.
+Do not use a partial set of known slab areas as a complete Level area. Level-only
+rates do not invent an allocation of Plinth costs. Display the actual numerator
+and denominator separately from complete saved scope totals.
+
+Use Preliminary Construction Cost with a neutral background. Replace lengthy
+outstanding component descriptions with Incomplete / Not yet costed links to the
+same Block/Level register. Preserve the complete breakdown, meaningful association
+errors, saved measurements/costs, inherited relationships and historical snapshots.
+Reuse the same analysis builder in new Output previews/PDFs; historical reports
+retain their issued values. Costing coverage is not physical construction progress.
+
+Load the shared BOQ-only readability stylesheet on costing, register, analysis,
+measurement/report and price-list pages. Darken text, labels, values and muted
+explanations while preserving white action text, existing sizes/layouts and bold
+totals. Do not alter other programmes or rewrite historical issued documents.
+
+No migrations, automated tests or production writes/resets. Verification is static
+Python/Jinja syntax, targeted lint and diff review only. Live filtering, desktop
+contrast and current-rate/Output verification remain outstanding. Pic 2 was not
+attached in this turn; the existing permanent breakdown structure is retained.
+All unrelated HOLDs remain unchanged.

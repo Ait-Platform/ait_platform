@@ -20,7 +20,12 @@ def register_routes(bp):
     @login_required
     def analysis(project_id):
         from .boq_cost_analysis import build
-        uid=int(current_user.id);state=owned(project_id,uid);bid=request.args.get('block_id',type=int);lid=request.args.get('level_id',type=int);block,level=scope(state,bid,lid)
+        uid=int(current_user.id);state=owned(project_id,uid)
+        bid=request.args.get('block_id',type=int);lid=request.args.get('level_id',type=int)
+        if any(request.args.get(key) and request.args.get(key,type=int) is None for key in ('block_id','level_id')):abort(400,description='Select a valid Block and Level.')
+        # Entire Project always restores every Level, including a stale level query.
+        if bid is None:lid=None
+        block,level=scope(state,bid,lid)
         return render_template('program_mechanic/project_boq/cost_analysis.html',state=state,block=block,level=level,analysis=build(db.session,state,uid,bid,lid))
 
     @bp.route('/mechanic/project-boq/<int:project_id>/inherit-level',methods=['GET','POST'],endpoint='project_boq_inherit_level')

@@ -1,4 +1,5 @@
 {% extends 'layout.html' %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static',filename='css/boq_readability.css',v='20261217') }}">{% endblock %}
 {% block title %}Project BOQ Preview — {{ report.project_name }}{% endblock %}
 {% block flashes %}{% endblock %}
 

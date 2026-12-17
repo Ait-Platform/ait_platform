@@ -1917,12 +1917,13 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
     if rtype=="cost_analysis":
         from xml.sax.saxutils import escape as xml_escape
         analysis=report['cost_analysis']
-        story.append(Paragraph(xml_escape(analysis['status']),warn_s))
+        story.append(Paragraph(xml_escape(analysis['status']),meta_s))
         data=[['Block','Level','Area m2','Basic','Additional','Total','Cost/m2','Costing stage','Outstanding']]
         for row in analysis['rows']:data.append([Paragraph(xml_escape(str(row[key])),cell_s) for key in ('block','level','floor_area','basic','additional','total','rate','stage','outstanding')])
         data.append(['Selected scope','',analysis['floor_area'],analysis['basic'],analysis['additional'],analysis['total'],analysis['rate'],'',''])
         table=Table(data,colWidths=[avail_w*f for f in (.09,.09,.09,.10,.10,.10,.10,.12,.21)],repeatRows=1);table.setStyle(base_style);story.append(table)
         story.append(Paragraph(xml_escape(analysis['note']),meta_s))
+        if 'rate_cost' in analysis:story.append(Paragraph(xml_escape('Current rate basis: R'+analysis['rate_cost']+' / '+analysis['floor_area']+' m2.'),meta_s))
         for issue in analysis['issues']:story.append(Paragraph(xml_escape(issue),warn_s))
     elif is_client_summary:
         # Summary BOQ — Client Presentation: Lump-sum per component/work section ONLY.

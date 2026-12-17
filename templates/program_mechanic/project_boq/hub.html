@@ -1,4 +1,5 @@
 {% extends 'layout.html' %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static',filename='css/boq_readability.css',v='20261217') }}">{% endblock %}
 {% block title %}{% if state %}BOQ — {{ selected_shop.business_name if selected_shop else state.project.name }} {{ 'Footprint' if active_tab == 'activity_cost' and costing_workspace == 'superstructure' else 'Measurement' if (active_tab == 'activity_cost' and costing_workspace == 'measurement') or active_tab in ('foundation_measurements','geometry') else 'Item Costing' if active_tab == 'activity_cost' and costing_workspace == 'direct' else 'Item Costing' if active_tab == 'activity_cost' else 'Project Setup' if active_tab == 'project_setup' else 'Item' if active_tab == 'row_activity' else 'Register' }}{% else %}Bill of Quantities (BOQ){% endif %}{% endblock %}
 {% block flashes %}{% endblock %}
 

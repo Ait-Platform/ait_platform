@@ -1,4 +1,5 @@
 {% extends 'layout.html' %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static',filename='css/boq_readability.css',v='20261217') }}">{% endblock %}
 {% block outer_container_classes %}mx-auto w-full max-w-none px-2 sm:px-4{% endblock %}
 {% block page_wrap_classes %}mx-auto w-full max-w-none px-0 py-4{% endblock %}
 {% block title %}BOQ {{ constituent_name or 'Basic Cost' }}{% endblock %}

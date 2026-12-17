@@ -2,13 +2,14 @@
 {% include 'program_mechanic/project_boq/_structural_schedule.html' %}
 {% else %}
 {% if measurement_editor %}
-<section id="boq-measurement-editor" data-basic-edit hidden class="rounded border p-3 space-y-3">
-  <h2 class="font-semibold">Measurements</h2>
-  {% if measurement_editor.kind in ['beams','columns','suspended_slab'] %}<label class="block"><input id="boq-independent-layout" type="checkbox" {% if measurement_editor.independent %}checked{% endif %}> Independent level arrangement (keep current measurements as local values)</label>{% endif %}
-  <div class="flex flex-wrap gap-3">{% for field in measurement_editor.common_fields %}<label>Common {{ measurement_editor.labels.get(field,field|replace('_mm','')|replace('_',' ')) }} (missing values)<input data-measure-common="{{ field }}" type="number" min="0" step="any" class="rounded border border-slate-300 p-2"></label>{% endfor %}</div>
+<section id="boq-measurement-editor" class="rounded border p-3 space-y-3">
+  <h2 data-measure-heading class="font-semibold">Measurements</h2>
+  {% if measurement_editor.kind in ['beams','columns','suspended_slab'] %}<label hidden><input id="boq-independent-layout" type="checkbox" {% if measurement_editor.independent %}checked{% endif %}></label>{% endif %}
+  <div data-capture-controls hidden class="flex flex-wrap gap-3">{% for field in measurement_editor.common_fields %}<label>Common {{ measurement_editor.labels.get(field,field|replace('_mm','')|replace('_',' ')) }} (missing values)<input data-measure-common="{{ field }}" type="number" min="0" step="any" class="rounded border border-slate-300 p-2"></label>{% endfor %}</div>
   <div class="w-full overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr><th>Reference</th>{% for field in measurement_editor.fields %}<th>{{ measurement_editor.labels.get(field,field|replace('_mm',' (mm)')|replace('_',' ')) }}</th>{% endfor %}<th>Construction</th><th></th></tr></thead><tbody id="boq-measurement-rows"></tbody></table></div>
-  {% if measurement_editor.kind in ['beams','columns','internal_walls','external_walls','strip','footings','foundation_columns'] %}<button id="boq-add-measurement" type="button" class="rounded border px-4 py-2">Add {{ 'beam' if measurement_editor.kind=='beams' else 'column group' if measurement_editor.kind=='columns' else 'foundation run' if measurement_editor.kind=='strip' else 'footing group' if measurement_editor.kind=='footings' else 'column group' if measurement_editor.kind=='foundation_columns' else 'wall' }}</button>{% endif %}
-  {% if measurement_editor.kind in ['external_walls','internal_walls'] %}<button id="boq-add-opening" type="button" class="rounded border px-4 py-2">Add opening / deduction</button>{% endif %}
+  {% if measurement_editor.kind in ['beams','columns','internal_walls','external_walls','strip','footings','foundation_columns'] %}<button data-register-tool id="boq-add-measurement" type="button" class="rounded border px-4 py-2">Add {{ 'beam' if measurement_editor.kind=='beams' else 'column group' if measurement_editor.kind=='columns' else 'foundation run' if measurement_editor.kind=='strip' else 'footing group' if measurement_editor.kind=='footings' else 'column group' if measurement_editor.kind=='foundation_columns' else 'wall' }}</button>{% endif %}
+  {% if measurement_editor.kind in ['external_walls','internal_walls'] %}<button data-register-tool id="boq-add-opening" type="button" class="rounded border px-4 py-2">Add opening / deduction</button>{% endif %}
+{% include 'program_mechanic/project_boq/_capture_workspace.html' %}
 </section>
 <script id="boq-measurement-model" type="application/json">{{ measurement_editor|tojson }}</script>
 {% endif %}

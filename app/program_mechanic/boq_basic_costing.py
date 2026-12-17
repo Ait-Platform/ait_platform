@@ -421,17 +421,17 @@ def retain_calculated(session,state,uid,block,level,part,rate_overrides=None):
 
 
 def service_errors(view):
-    """Return actionable errors without losing the browser's submitted service rows."""
+    """Return actionable errors without losing submitted constituent values."""
     @wraps(view)
     def guarded(*args,**kwargs):
-        if request.method!='POST' or request.args.get('part') not in ('electrical','plumbing','finishes'):return view(*args,**kwargs)
+        if request.method!='POST':return view(*args,**kwargs)
         try:return view(*args,**kwargs)
         except (ValueError,TypeError) as exc:
             db.session.rollback();return jsonify(error=str(exc)),400
         except SQLAlchemyError as exc:
             db.session.rollback();reference=uuid.uuid4().hex[:12]
             code=str(getattr(getattr(exc,'orig',None),'pgcode','') or '')
-            current_app.logger.exception('BOQ service Save/calculation failed; reference %s',reference)
+            current_app.logger.exception('BOQ constituent Save/calculation failed; reference %s',reference)
             reason={'23505':'A duplicate record prevented saving.','23503':'A referenced record is no longer available.','40001':'Another revision changed this schedule. Reopen before retrying.','40P01':'Concurrent changes interrupted saving. Retry your retained rows.'}.get(code,'The database could not complete this request.')
             return jsonify(error=reason+' Your entered rows are retained. Error reference: '+reference),409 if code in ('23505','40001') else 500
     return guarded
@@ -554,7 +554,6 @@ def register_routes(bp):
             issues.append('Incomplete estimate: existing structural charges are retained as the minimum Basic Cost. Coverage remains provisional until quantities and relationships are reconciled.')
         if part not in ('external_walls','internal_walls','electrical','plumbing','finishes'):issues.append('Existing structural charges are credited against the Basic Cost total; additional DC costs are not credited or removed.')
         back=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='boq_register',block_id=bid,parent_id=lid)
-        if request.args.get('parent_menu')=='measurements':back=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='project_setup',setup_view='measurements',block_id=bid,measurement_node_id=lid)
         if request.method=='POST':
             candidates=[c for c in state['components'] if c.get('parent_id')==lid]
             cid=(old or {}).get('data',{}).get('basic_cost',{}).get('component_id')
@@ -589,9 +588,8 @@ def register_routes(bp):
                         if any(r.get('finish_kind') for r in finish_editor['rows']):retain_calculated(db.session,current,uid,block,level,'finishes')
                 except (ValueError,TypeError) as exc:db.session.rollback();return jsonify(error=str(exc)),400
             db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),params);db.session.commit();
-            if part in ('electrical','plumbing','finishes','external_walls','internal_walls'):flash('Successfully saved','boq_saved')
-            elif part=='stairs':flash('Saved successfully','boq_saved')
-            return jsonify(saved=True,redirect=request.url if part in ('external_walls','internal_walls') else back)
+            flash('Saved successfully','boq_saved')
+            return jsonify(saved=True,redirect=request.url)
         from .boq_common_rates import resolve
         common_rates=resolve(db.session,project_id,uid,state['project']['shop_id'])
         editor=next((r.get('measurement_editor') for r in rows if r.get('measurement_editor')),None)

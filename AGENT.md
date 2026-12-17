@@ -9599,3 +9599,55 @@ Verification is static Python/Jinja syntax, targeted lint and diff review. Node 
 live browser verification remain unavailable. Live register/capture layout, Cancel,
 Save, face quantities, rate reuse and affected-total verification remain outstanding,
 as requested. Historical issued reports and unrelated HOLDs remain unchanged.
+
+
+### Standard constituent capture and navigation (17 December 2026)
+
+Register → Add/Edit → Capture → Save → Updated Register.
+
+Apply the same workflow to structural, wall, window/door, staircase, service and
+legacy constituent editors. Individual workspaces must not expose Inherit schedule,
+Independent or preceding-Level quantity inheritance controls. Preserve their saved
+metadata internally; do not clear existing associations simply because the controls
+are removed. Explicit Inherit schedules remains on the main BOQ Register.
+
+Use the existing row editors and calculation/capture APIs inside one shared capture
+container. Add/Edit hides the register, Add button and schedule count. Move the actual
+controls with their permanent keys rather than cloning controls or making another
+measurement engine. Staircase landing/flight state and advanced settings stay with
+the original controls. Register rows are read-only; rates/working adjustments remain
+available during capture. Keep the established separate wall capture implementation
+and standardise its Back/Save behaviour with the other constituent workspaces.
+
+Save includes active and completed row values, persists through the existing guarded
+replacement posting and dependent recalculation, then reloads the same constituent
+register with an empty capture area. Show the existing green persistent Saved
+successfully message only after commit. Remove redundant Close; Back always opens
+the main BOQ Register with the selected Block/Level. Do not redirect Save to the main
+BOQ Register. Retain entered values and the actual validation/database error on
+failure; preview success must not erase a Save error. Keep full database exceptions
+in logs with a safe error reference, not SQL/connection details in the user interface.
+
+Cancel performs no persistence write: discard a newly added row or restore the
+complete pre-edit snapshot, including decimal precision, quantity/rate overrides,
+construction classification and staircase state. Return controls to the register
+and hide capture. Reset decimal input caches as well as displayed values. Empty/
+legacy staircase payloads must restore their original representation without treating
+null as a new engineered arrangement. Preserve saved legacy Independent flags when
+no such control is displayed. Do not allow a second capture or cancellation midway
+through persistence.
+
+Use existing user/project/workspace-scoped browser drafts to retain failed edits;
+restore only against the same Basic Cost/source revisions. Clear the draft only
+when Save is confirmed. Keep revision/ownership/duplicate-cost safeguards. Routine
+working edits and retained Remove revisions need no repeated Save confirmation;
+retain confirmation for changes to separately maintained slab/junction relationships
+or genuinely shared measurement sources. Remove is persisted through the same Save
+path, with the prior row restored on failure; historical measurement records remain.
+
+No schema changes, migrations, resets, automated tests or production operations.
+Static verification: Python/Jinja parsing, targeted Python lint, diff review and
+JavaScript syntax-structure parsing with modern operators normalised for the installed
+legacy parser. This is not browser/runtime verification. Live Add/Edit, Save/Cancel,
+Back, green receipts, failed-edit retention, source independence and affected totals
+remain outstanding. All existing HOLD instructions remain unchanged.

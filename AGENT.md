@@ -9651,3 +9651,62 @@ JavaScript syntax-structure parsing with modern operators normalised for the ins
 legacy parser. This is not browser/runtime verification. Live Add/Edit, Save/Cancel,
 Back, green receipts, failed-edit retention, source independence and affected totals
 remain outstanding. All existing HOLD instructions remain unchanged.
+
+
+### Compact service capture and validation investigation (17 December 2026)
+
+Electrical, Plumbing and Finishes use the same compact two-column capture layout
+as Walls. Keep the actual keyed row controls in the shared capture container so
+field values, decimal precision and source identities are not lost by cloning.
+Show Reference, searchable Description with + Custom, controlled Unit, Quantity,
+Rate and Construction. Add starts with clean values and the next unique reference.
+Hide the register, Add/count header, costing summary and Edit/Remove headings during
+capture. Save returns to the updated constituent register with the green Saved
+successfully receipt only after commit; Cancel restores the previous row. Failed
+Saves keep entered values and the server's actual error.
+
+Source investigation found that service validation used one generic Description/
+Unit error for four different conditions (missing description, description over 255,
+missing unit, unit over 20), without identifying the offending row. The existing
+Unified Price List accepts descriptions up to 4000 characters. Reuse that limit,
+including the service + Custom modal, and allow exact established catalogue labels
+without truncating/reinterpreting them. Return reference/field-specific validation
+instead of describing a populated over-length value as missing. New capture and
++ Custom use the controlled unit registry; retain stored legacy unit identities.
+Map known canonical unit variants into valid dropdown choices without rewriting
+legacy Price List units. Changing Unit retrieves an applicable price and does not
+carry a bound rate from an incompatible unit. Individual overrides remain editable.
+Normalise whitespace for new Price List descriptions and prevent same-category/unit
+duplicates through the existing owned saver. Preserve alphabetical retrieval and
+shop/category isolation.
+
+This is NOT a verified root cause for the reported production Plumbing rejection.
+The user supplied repeated HTTP 400 access logs for project 1 / Block 1 / Level 6,
+latest 17 December 2026 11:10:48 UTC (13:10:48 SAST), but no response body, exact item
+values or submitted payload. Internal Walls reportedly returned 200 and Plumbing
+calculations appeared before Save. Service preview and Save both call the same
+merge validator; a successful preview with an unchanged payload must not be blamed
+on a guessed missing field or length. Walls apply a separate net-area patch adapter;
+service Save additionally saves descriptions/rates through the Unified Price List.
+Do not assert that the observed HTTP 400 incident is resolved from source review.
+
+Focused diagnostics now record the owned scope, preview/Save phase, active row key,
+submitted row references, Description/Unit presence and lengths, and exact rejecting
+field/reason. Normal requests use info logging; rejected fields/reasons use warnings.
+Do not log descriptions, quantities or rates. These diagnostics identify whether a
+current capture or another submitted row failed and distinguish capture rejection
+from Price List persistence rejection. Keep actual validation text in the response;
+do not bypass validation, discard old rows, reset records or invent missing values.
+
+Computer-use skill initialisation was attempted for read-only live access and failed
+with Node runtime not found. No authenticated production payload was inspected and
+no production data was changed. Production deployment/version and subsequent live
+Save verification remain outstanding; do not request another diagnostic run before
+confirming the updated code is deployed. The precise runtime rejection remains
+unresolved until the response/targeted diagnostic evidence is available.
+
+No schema changes, migrations, resets or automated tests. Static verification is
+Python/Jinja parsing, targeted Python lint, diff review and JavaScript syntax-structure
+parsing with modern operators normalised for the installed legacy parser. No live
+form, Save, rate retrieval or totals verification is claimed. Preserve all saved
+measurements, costing, inheritance, issued history and existing HOLD instructions.

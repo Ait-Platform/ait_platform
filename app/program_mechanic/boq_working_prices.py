@@ -12,11 +12,13 @@ from .boq_dynamic_prices import UNIT_IDS
 from app.protrade_boq_catalog import decimal_value, UNITS, component_work_items_for
 
 
+MAX_DESCRIPTION_LENGTH=4000
+
 def save_price(shop,payload=None):
     uid=int(current_user.id);payload=request.form if payload is None else payload
     db.session.execute(text('SELECT id FROM mech_shops WHERE id=:sid AND user_id=:uid FOR UPDATE'),dict(sid=shop.id,uid=uid))
-    category=payload.get('category','');name=payload.get('description','').strip();unit=payload.get('unit','')
-    if category not in COMPONENT_CATEGORY_LABELS or not name or len(name)>4000 or unit not in UNITS:raise ValueError('Select a Component and Unit, and enter an Item name.')
+    category=payload.get('category','');name=' '.join(payload.get('description','').split());unit=payload.get('unit','')
+    if category not in COMPONENT_CATEGORY_LABELS or not name or len(name)>MAX_DESCRIPTION_LENGTH or unit not in UNITS:raise ValueError('Select a Component and Unit, and enter an Item name.')
     source=payload.get('source_key','');groups=load_shop_activity_catalogue(uid,shop.id,session=db.session,include_items=True,complete_components=True)
     definition=next((item for group in groups if group['category']==category for item in group['items'] if item['source_key']==source),None)
     if source and definition is None:raise ValueError('Select an Item in this Component.')
@@ -40,7 +42,7 @@ def save_price(shop,payload=None):
         if number>99:raise ValueError('This Component has no available Item codes.')
         code=f'{stem}{number:02d}'
     params=dict(uid=uid,sid=shop.id,category=category,name=name,unit=unit,unit_id=UNIT_IDS[unit],mr=mr,lr=lr,cr=combined,code=code,id=existing['id'] if existing else 0,check_name=existing is None or existing['description'].strip().casefold()!=name.casefold() or existing['unit']!=unit)
-    duplicate=db.session.execute(text("SELECT id FROM protrade_boq_items WHERE user_id=:uid AND shop_id=:sid AND id<>:id AND unit=:unit AND (code=:code OR (:check_name AND trade=:category AND lower(trim(description))=lower(:name)))"),params).scalar()
+    duplicate=db.session.execute(text(r"SELECT id FROM protrade_boq_items WHERE user_id=:uid AND shop_id=:sid AND id<>:id AND unit=:unit AND (code=:code OR (:check_name AND trade=:category AND lower(trim(regexp_replace(description,'\s+',' ','g')))=lower(:name)))"),params).scalar()
     if duplicate:raise ValueError('This Item already exists. Select it to edit its rates.')
     if existing:
         db.session.execute(text('UPDATE protrade_boq_items SET description=:name,unit=:unit,unit_id=:unit_id,material_rate=:mr,labour_rate=:lr,combined_rate=:cr WHERE id=:id AND user_id=:uid AND shop_id=:sid'),params);iid=existing['id']

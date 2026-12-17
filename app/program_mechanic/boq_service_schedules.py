@@ -3,10 +3,12 @@ from copy import deepcopy
 from decimal import Decimal
 import json,uuid
 from sqlalchemy import text
+from flask import current_app,has_request_context,request
 from .boq_measurement_engine import number
 from .boq_constituent_measurements import wall_decimal
 from .project_boq import load_shop_price_list_options,fmt_money
 from .boq_common_rates import unit as canonical_unit
+from .boq_working_prices import MAX_DESCRIPTION_LENGTH
 
 KINDS={'electrical':'Electrical','plumbing':'Plumbing','finishes':'Finishes'}
 PREFIX={'electrical':'EL','plumbing':'PB','finishes':'FN'}
@@ -67,7 +69,16 @@ def model(session,state,uid,block,level,kind):
     sources.update(finish_sources)
     units=list(UNIT_IDS)
     units.extend(sorted({r.get('unit') for r in rows if r.get('unit') and r['unit'] not in units}))
-    return dict(kind=kind,title=KINDS[kind]+' schedule',units=units,schedule=True,service_schedule=True,rows=rows,fields=[],labels={},common_fields=[],prefix=PREFIX[kind],defaults=dict(work_status='new',quantity_source='manual'),inherit_sources=[],inherits_id=None,issues=finish_issues,prices=prices,quantity_sources=sources)
+    unit_aliases={p['unit']:next((u for u in units if canonical_unit(u)==canonical_unit(p['unit'])),p['unit']) for p in prices}
+    return dict(description_limit=MAX_DESCRIPTION_LENGTH,price_units=list(UNIT_IDS),unit_aliases=unit_aliases,kind=kind,title=KINDS[kind]+' schedule',units=units,schedule=True,service_schedule=True,rows=rows,fields=[],labels={},common_fields=[],prefix=PREFIX[kind],defaults=dict(work_status='new',quantity_source='manual'),inherit_sources=[],inherits_id=None,issues=finish_issues,prices=prices,quantity_sources=sources)
+
+def validation_error(editor,row,key,field,reason):
+    if has_request_context():
+        payload=request.get_json(silent=True) or {}
+        if not isinstance(payload,dict):payload={}
+        current_app.logger.warning('BOQ service validation rejected: %s',json.dumps(dict(project_id=(request.view_args or {}).get('project_id'),part=editor['kind'],preview=payload.get('preview') is True,active_key=(payload.get('measurement_capture') or {}).get('active_key'),row_key=key,reference=row.get('reference',''),field=field,description_length=len(row.get('description','')),unit_length=len(row.get('unit','')),unit_registered=row.get('unit') in editor['units'],reason=reason),sort_keys=True))
+    raise ValueError((row.get('reference') or 'Item')+': '+reason)
+
 
 def merge(editor,capture):
     entries=(capture or {}).get('rows',{})
@@ -83,10 +94,13 @@ def merge(editor,capture):
         if not row['reference'] or len(row['reference'])>40 or row['reference'].casefold() in refs:raise ValueError('Use unique item references (up to 40 characters).')
         refs.add(row['reference'].casefold())
         by_name=[p for p in editor['prices'] if item_name(p['description'])==item_name(row['description'])]
-        if not row['unit'] and len({canonical_unit(p['unit']) for p in by_name})==1:row['unit']=by_name[0]['unit']
-        if not row['description'] or len(row['description'])>255 or not row['unit'] or len(row['unit'])>20:raise ValueError('Enter an item description and unit.')
+        if not row['unit'] and len({canonical_unit(p['unit']) for p in by_name})==1:row['unit']=editor.get('unit_aliases',{}).get(by_name[0]['unit'],by_name[0]['unit'])
+        if not row['description']:validation_error(editor,row,key,'description','Description is required.')
+        if len(row['description'])>MAX_DESCRIPTION_LENGTH and not by_name:validation_error(editor,row,key,'description','Description exceeds '+str(MAX_DESCRIPTION_LENGTH)+' characters.')
+        if not row['unit']:validation_error(editor,row,key,'unit','Select a Unit.')
+        if len(row['unit'])>20:validation_error(editor,row,key,'unit','Unit exceeds 20 characters.')
         if row['work_status'] not in ('new','existing','removed'):raise ValueError('Select New or Existing construction.')
-        if row['unit'] not in editor['units']:raise ValueError('Select a registered unit.')
+        if row['unit'] not in editor['units']:validation_error(editor,row,key,'unit','Select a registered Unit.')
         if row['quantity_source'] not in editor['quantity_sources']:raise ValueError('Select an applicable quantity source.')
         if row['quantity_source'].startswith('wall-finish:'):
             _,row['finish_wall_kind'],row['finish_kind']=row['quantity_source'].split(':')
@@ -149,7 +163,7 @@ def save(session,state,uid,block,level,kind,capture,confirmed):
         else:
             match=next((p for p in editor['prices'] if item_name(p['description'])==item_name(row['description']) and canonical_unit(p['unit'])==canonical_unit(row['unit'])),None)
             if match and match['rate'] in ('',None):
-                price=save_price(SimpleNamespace(id=state['project']['shop_id']),dict(category=kind,description=row['description'],unit=row['unit'],source_key=match['source'],material_rate=row['rate'],labour_rate='0'))
+                price=save_price(SimpleNamespace(id=state['project']['shop_id']),dict(category=kind,description=row['description'],unit=match['unit'],source_key=match['source'],material_rate=row['rate'],labour_rate='0'))
                 match.update(rate=price['total_rate'],source=price['source_key']);row.update(price_source=price['source_key'],rate_override=False)
             elif match and not row.get('price_source'):row['price_source']=match['source']
     pid=state['project']['id'];lid=level['id'];owned=records(session,state,uid,level,kind)

@@ -420,6 +420,13 @@ def retain_calculated(session,state,uid,block,level,part,rate_overrides=None):
     else:session.execute(text("INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data) VALUES(:pid,:uid,:lid,CAST(:sid AS uuid),'Basic Cost',CAST(:data AS jsonb))"),params)
 
 
+def log_service_rejection(exc):
+    if request.args.get('part') not in ('electrical','plumbing','finishes'):return
+    payload=request.get_json(silent=True) or {}
+    if not isinstance(payload,dict):payload={}
+    current_app.logger.warning('BOQ service request rejected: %s',json.dumps(dict(project_id=(request.view_args or {}).get('project_id'),part=request.args.get('part'),preview=payload.get('preview') is True,error=str(exc)),sort_keys=True))
+
+
 def service_errors(view):
     """Return actionable errors without losing submitted constituent values."""
     @wraps(view)
@@ -427,6 +434,7 @@ def service_errors(view):
         if request.method!='POST':return view(*args,**kwargs)
         try:return view(*args,**kwargs)
         except (ValueError,TypeError) as exc:
+            log_service_rejection(exc)
             db.session.rollback();return jsonify(error=str(exc)),400
         except SQLAlchemyError as exc:
             db.session.rollback();reference=uuid.uuid4().hex[:12]
@@ -488,6 +496,11 @@ def register_routes(bp):
                 overrides=payload.get('overrides',{})
                 if not isinstance(overrides,dict) or set(overrides)-{r['key'] for r in rows}:raise ValueError('Invalid estimate rows.')
                 capture=payload.get('measurement_capture')
+                if capture is not None and not isinstance(capture,dict):raise ValueError('Invalid capture data. Your entered values are retained.')
+                if part in ('electrical','plumbing','finishes'):
+                    submitted=(capture or {}).get('rows',{}) if isinstance(capture,dict) else {}
+                    summary=[dict(key=str(key),reference=str(value.get('reference',''))[:40],description_length=len(str(value.get('description',''))),unit_length=len(str(value.get('unit',''))),has_description=bool(str(value.get('description','')).strip()),has_unit=bool(str(value.get('unit','')).strip())) for key,value in submitted.items() if isinstance(value,dict)] if isinstance(submitted,dict) else []
+                    current_app.logger.info('BOQ service submitted capture: %s',json.dumps(dict(project_id=project_id,block_id=bid,level_id=lid,part=part,preview=payload.get('preview') is True,active_key=capture.get('active_key') if isinstance(capture,dict) else None,row_count=len(summary),rows=summary),sort_keys=True))
                 if payload.get('preview') is True:
                     if part in ('electrical','plumbing','finishes'):
                         from .boq_service_schedules import preview
@@ -530,7 +543,7 @@ def register_routes(bp):
                         rows,issues,details=calculate(db.session,state,uid,block,level,part)
                         source_versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND (NOT(data ? 'basic_cost') OR node_id<>:lid) ORDER BY id"),dict(pid=project_id,uid=uid,lid=lid)).mappings()}
 
-            except (ValueError,TypeError) as exc:db.session.rollback();return jsonify(error=str(exc)),400
+            except (ValueError,TypeError) as exc:log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
         if request.method=='POST':
             saved_scope_rows={r['key']:r for r in settings.get('rows',[])}
             for row in rows:
@@ -542,7 +555,7 @@ def register_routes(bp):
         try:
             clean,total=evaluate_rows(rows,overrides,issues)
         except (ValueError,TypeError) as exc:
-            if request.method=='POST':db.session.rollback();return jsonify(error=str(exc)),400
+            if request.method=='POST':log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
             raise
         existing=sum((Decimal(str(c.get('amount_exact') or 0)) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (not part or cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))
         if any(r.get('opening_incomplete') or r.get('service_incomplete') for r in rows):
@@ -586,7 +599,7 @@ def register_routes(bp):
                         current=compute_project_state(project_id,uid,session=db.session,include_output_support=False)
                         finish_editor=finish_model(db.session,current,uid,block,level,'finishes')
                         if any(r.get('finish_kind') for r in finish_editor['rows']):retain_calculated(db.session,current,uid,block,level,'finishes')
-                except (ValueError,TypeError) as exc:db.session.rollback();return jsonify(error=str(exc)),400
+                except (ValueError,TypeError) as exc:log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
             db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),params);db.session.commit();
             flash('Saved successfully','boq_saved')
             return jsonify(saved=True,redirect=request.url)

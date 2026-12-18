@@ -167,15 +167,15 @@ def model(session,state,uid,block,level,kind):
     if kind=='auger_piles':defaults['excavation_enabled']=True
     if kind=='ground_slab':defaults.update(mesh_enabled=True,mesh_overlap_percent='10')
     fields=list(STRUCTURAL_PROFILES[kind]['fields'])
-    if kind in ('columns','foundation_columns'):fields=['schedule_quantity','width_mm','length_mm','height_mm']
-    if kind=='beams':fields=['schedule_quantity','length_mm','width_mm','depth_mm']
+    if kind in ('columns','foundation_columns'):fields=['width_mm','length_mm','height_mm']
+    if kind=='beams':fields=['length_mm','width_mm','depth_mm']
     known_lengths={key:str(value.get('length_mm') or '') for key,value in (floor['capture'] if floor else {}).get('structural_distances',{}).items()}
     return dict(known_lengths=known_lengths,defaults=defaults,kind=kind,schedule=True,local_structural=True,fields=fields,rows=rows,common_fields=[],labels={'length_mm':'Centre-to-centre length (mm)' if kind=='beams' else 'Sloping flight / landing length (mm)' if kind=='stairs' else 'Depth (mm)' if kind in ('columns','foundation_columns') else 'Length (mm)','schedule_quantity':'Quantity','steps':'Steps (0 = landing)','width_mm':'Width (mm)'},issues=issues,specified_steel=[str(v) if v is not None else None for v in specified],inherit_sources=sources,inherits_id=owned[0].get('inherits_id') if len(owned)==1 else None,columns=sorted(column_refs),prefix=STRUCTURAL_PROFILES[kind]['prefix'])
 
 
 def calculate(session,state,uid,block,level,kind,editor=None):
     from .boq_common_rates import resolve
-    editor=editor if editor is not None else model(session,state,uid,block,level,kind);totals=dict.fromkeys(('concrete','steel','formwork','mesh','excavation','demolition','removal'),Decimal(0));issues=list(editor['issues']);details=[]
+    editor=editor if editor is not None else model(session,state,uid,block,level,kind);totals=dict.fromkeys(('concrete','steel','formwork','mesh','excavation','demolition','removal'),Decimal(0));issues=list(editor['issues']);details=[];complete={key:0 for key in totals};missing=set()
     for element in editor['rows']:
         if kind=='suspended_slab':
             from .boq_staircase_schedules import slab_openings
@@ -189,9 +189,13 @@ def calculate(session,state,uid,block,level,kind,editor=None):
                 if opening_edge:element['source_perimeter_mm']=str((number(element.get('source_perimeter_mm')) or Decimal(0))+opening_edge)
         values,notes=structural_quantities(element,kind);issues.extend(notes)
         sign=-1 if element.get('operation') in ('deduct','overlap') else 1
-        for key,value in values.items():totals[key]=None if value is None or totals[key] is None else totals[key]+sign*value
+        for key,value in values.items():
+            if value is None:missing.add(key);issues.append(element['reference']+': '+key+' measurements incomplete; excluded from partial total.')
+            else:totals[key]+=sign*value;complete[key]+=1
         details.append(dict(description=element['reference'],quantity=str(values['concrete']) if values['concrete'] is not None else 'Missing dimensions',unit='m3',estimated=True))
         details.append(dict(description=element['reference']+' / Formwork',quantity=str(sign*values['formwork']) if values['formwork'] is not None else 'Unresolved formed faces',unit='m2',estimated=True))
+    for key in missing:
+        if not complete[key]:totals[key]=None
     if not editor['rows']:totals=dict.fromkeys(totals)
     scope_bound=any(construction_classification(r)!='new' for r in editor['rows'])
     if editor['specified_steel'] and not scope_bound:
@@ -210,7 +214,7 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         price=common[material]
         if price['ambiguous']:issues.append(name+': select the applicable common Unified Price List source; multiple rates are available.')
         if price['rate'] is None and quantity not in (None,Decimal(0)):issues.append(name+': rate is missing from the common price source; capture it once in Common rates or enter an individual override.')
-        row=dict(key=key,description=name,unit=unit,quantity_raw=str(quantity) if quantity is not None else None,rate_raw=price['rate'] or '',common_material=material,basis='Measured structural schedule; provisional engineering allowances and unresolved spatial overlaps',provisional=True)
+        row=dict(key=key,description=name,unit=unit,quantity_raw=str(quantity) if quantity is not None else None,rate_raw=price['rate'] or '',common_material=material,basis='Measured structural schedule; provisional engineering allowances and unresolved spatial overlaps',provisional=True,partial_quantity=material in missing)
         if material=='steel' and editor['specified_steel'] and not scope_bound:row['specified_source']=True
         if scope_bound or material in ('demolition','removal'):row['classification_bound']=True
         if scope_bound:row['scoped_construction']=True

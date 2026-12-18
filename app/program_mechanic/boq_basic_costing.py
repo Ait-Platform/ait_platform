@@ -369,7 +369,7 @@ def recalculate_dependents(session,state,uid,exclude,parts_only=None):
             # A missing association cannot silently erase already retained costing.
             if any(r.get('opening_incomplete') or r.get('service_incomplete') for r in rows) or any(incomplete_row(r) for r in rows) and not any(r.get('scoped_construction') for r in rows):total=max(total,Decimal(entry['amount_exact']))
             rows=[{k:v for k,v in r.items() if k!='measurement_editor'} for r in rows]
-            signature=lambda values:[(r['key'],r.get('quantity_raw'),r.get('rate_raw'),r.get('amount'),r.get('classification_bound'),r.get('scoped_construction')) for r in values]
+            signature=lambda values:[(r['key'],r.get('quantity_raw'),r.get('rate_raw'),r.get('amount'),r.get('classification_bound'),r.get('scoped_construction'),r.get('partial_quantity')) for r in values]
             if signature(rows)==signature(entry['rows']) and total==Decimal(entry['amount_exact']):continue
             entry.update(rows=rows,overrides=clean,amount_exact=str(total),issues=issues,saved_at=datetime.now(timezone.utc).isoformat());changed=True
         if not changed:continue

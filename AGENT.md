@@ -9853,3 +9853,30 @@ structural preview requests rather than claiming a server-delay diagnosis. Local
 syntax/lint and source review only: no automated tests, migrations, production
 writes or resets. Live browser/server parity and Save verification remain pending.
 All existing HOLD instructions remain unchanged.
+
+
+## Individual columns and consecutive beam runs (18 December 2026)
+
+Individually referenced columns and beams count once; do not request a Quantity
+for new individual entries. Preserve prior explicitly grouped quantities internally
+rather than silently changing saved measurements or costs. Retrieve column heights
+from Project Setup, preserving actual per-column height overrides.
+
+Add Beam Run selects an ordered sequence of owned level column references and
+creates consecutive individual connections. Reuse known centre-to-centre lengths;
+request only missing distances. Common width and overall depth apply once per run;
+individual dimensions may override them. Retrieve slab thickness and resolve depth
+below slab once. Reject existing/reversed connections locally and on Save. Do not
+hardcode a grid, column count, dimensions or rates. Cancel discards staged segments;
+Save uses existing schedule records and the existing transaction/replacement engine.
+
+Sum completed element/material quantities even when another element is incomplete.
+Label the result Partial total and retain missing-element diagnostics; do not report
+a partial estimate as completed construction. Unknown engineering schedules remain
+unresolved. Browser and server follow the same partial aggregation rule. Preserve
+independent floor layouts, issued history, common rates and shop isolation.
+
+Latest main verified before implementation. Syntax/lint and source checks only; no
+automated tests, migrations, production writes or resets. Live beam-run Save,
+reopening, partial totals and Cost Analysis verification remain outstanding.
+All existing HOLD instructions remain unchanged.

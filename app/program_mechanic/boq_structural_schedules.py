@@ -161,13 +161,16 @@ def model(session,state,uid,block,level,kind):
     vertical=applicable(session,pid,uid,lid) or {}
     if kind=='beams':
         for row in rows:row.setdefault('slab_thickness_mm',vertical.get('slab_thickness_mm',''))
-    defaults=dict(shape='circle' if kind in ('piles','auger_piles') else 'rectangle',reinforcement_kg_m3='120' if kind=='strip' else '80' if kind=='footings' else '0' if kind=='ground_slab' else '200',formwork_mode=STRUCTURAL_PROFILES[kind]['form'],height_mm=vertical.get('wall_height_mm',''),height_mode='level',slab_thickness_mm=vertical.get('slab_thickness_mm',''),work_status='new',operation='add',beam_depth_basis='')
+    defaults=dict(shape='circle' if kind in ('piles','auger_piles') else 'rectangle',reinforcement_kg_m3='120' if kind=='strip' else '80' if kind=='footings' else '0' if kind=='ground_slab' else '200',formwork_mode=STRUCTURAL_PROFILES[kind]['form'],height_mm=vertical.get('wall_height_mm',''),height_mode='level',slab_thickness_mm=vertical.get('slab_thickness_mm',''),work_status='new',operation='add',beam_depth_basis='overall_with_slab' if kind=='beams' and vertical.get('slab_thickness_mm') not in ('',None) else '',schedule_quantity='1')
     if kind=='suspended_slab' and level.get('construction_level',0)>0:defaults['thickness_mm']=vertical.get('slab_thickness_mm','')
     if kind=='ground_slab' and level.get('construction_level')==0:defaults['thickness_mm']=vertical.get('slab_thickness_mm','')
     if kind=='auger_piles':defaults['excavation_enabled']=True
     if kind=='ground_slab':defaults.update(mesh_enabled=True,mesh_overlap_percent='10')
+    fields=list(STRUCTURAL_PROFILES[kind]['fields'])
+    if kind in ('columns','foundation_columns'):fields=['schedule_quantity','width_mm','length_mm','height_mm']
+    if kind=='beams':fields=['schedule_quantity','length_mm','width_mm','depth_mm']
     known_lengths={key:str(value.get('length_mm') or '') for key,value in (floor['capture'] if floor else {}).get('structural_distances',{}).items()}
-    return dict(known_lengths=known_lengths,defaults=defaults,kind=kind,schedule=True,fields=STRUCTURAL_PROFILES[kind]['fields'],rows=rows,common_fields=[],labels={'length_mm':'Centre-to-centre length (mm)' if kind=='beams' else 'Sloping flight / landing length (mm)' if kind=='stairs' else 'Section length / diameter (mm)' if kind in ('columns','foundation_columns') else 'Length (mm)','steps':'Steps (0 = landing)','width_mm':'Section width (rectangular)' if kind in ('columns','foundation_columns') else 'Width (mm)'},issues=issues,specified_steel=[str(v) if v is not None else None for v in specified],inherit_sources=sources,inherits_id=owned[0].get('inherits_id') if len(owned)==1 else None,columns=sorted(column_refs),prefix=STRUCTURAL_PROFILES[kind]['prefix'])
+    return dict(known_lengths=known_lengths,defaults=defaults,kind=kind,schedule=True,local_structural=True,fields=fields,rows=rows,common_fields=[],labels={'length_mm':'Centre-to-centre length (mm)' if kind=='beams' else 'Sloping flight / landing length (mm)' if kind=='stairs' else 'Depth (mm)' if kind in ('columns','foundation_columns') else 'Length (mm)','schedule_quantity':'Quantity','steps':'Steps (0 = landing)','width_mm':'Width (mm)'},issues=issues,specified_steel=[str(v) if v is not None else None for v in specified],inherit_sources=sources,inherits_id=owned[0].get('inherits_id') if len(owned)==1 else None,columns=sorted(column_refs),prefix=STRUCTURAL_PROFILES[kind]['prefix'])
 
 
 def calculate(session,state,uid,block,level,kind,editor=None):
@@ -177,6 +180,7 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         if kind=='suspended_slab':
             from .boq_staircase_schedules import slab_openings
             opening_area,opening_edge,opening_issues=slab_openings(session,state,uid,block,level,element['key'],element);issues.extend(opening_issues)
+            element['linked_opening_area_m2']=str(opening_area);element['linked_opening_edge_mm']=str(opening_edge)
             if opening_area:
                 element=deepcopy(element);area=number(element.get('area_m2'))
                 if area is not None:
@@ -210,7 +214,7 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         if material=='steel' and editor['specified_steel'] and not scope_bound:row['specified_source']=True
         if scope_bound or material in ('demolition','removal'):row['classification_bound']=True
         if scope_bound:row['scoped_construction']=True
-        if kind=='suspended_slab':row['schedule_quantities']=True
+        row['schedule_quantities']=True
         if material=='concrete':row['measurement_editor']=editor
         if editor['rows'] and all(construction_classification(r) in ('existing','removed') for r in editor['rows']):row['excluded_work']=True
         rows.append(row)
@@ -254,12 +258,12 @@ def merge(editor,capture,kind):
         if not ref or len(ref)>(80 if key in known else 40) or ref.casefold() in references:raise ValueError('Use distinct references of up to 40 characters.')
         references.add(ref.casefold())
         if kind=='beams':
-            if (base['source']=='new' or not base.get('pair') and not (base.get('a') and base.get('b'))) and (construction_classification(base)=='new' or patch.get('a') or patch.get('b')):
-                a=str(patch.get('a','')).strip();b=str(patch.get('b','')).strip()
-                if a not in editor['columns'] or b not in editor['columns'] or a==b:raise ValueError('Select registered From and To columns.')
+            a=str(patch.get('a',base.get('a',''))).strip();b=str(patch.get('b',base.get('b',''))).strip()
+            if a or b:
+                if a not in editor['columns'] or b not in editor['columns'] or a==b:raise ValueError('Select registered From and To columns, or leave both blank for a measured beam.')
+                if base.get('pair') and edge(a,b)!=base['pair']:raise ValueError('Keep the saved beam endpoints; remove and add a different connection.')
                 base.update(a=a,b=b,pair=edge(a,b))
                 if not base.get('length_mm') and editor['known_lengths'].get(base['pair']):base['length_mm']=editor['known_lengths'][base['pair']]
-            elif patch.get('a') or patch.get('b'):raise ValueError('Keep the saved beam endpoints; remove and add a different connection.')
         if kind in ('columns','foundation_columns') and base.get('height_mode')=='level':base['height_mm']=known[key].get('height_mm','') if key in known else editor['defaults'].get('height_mm','')
         structural_quantities(base,kind)
         if number(base.get('concrete_deduction_m3')) and not base.get('deduction_reference'):raise ValueError('Identify the shared junction reference for a concrete deduction.')

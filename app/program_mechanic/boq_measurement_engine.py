@@ -452,7 +452,7 @@ STRUCTURAL_PROFILES={
  'retaining_walls':dict(name='Retaining walls',prefix='RW',fields=['length_mm','width_mm','height_mm'],form='wall'),
  'stairs':dict(name='Concrete stair flights / landings',prefix='ST',fields=['length_mm','width_mm','thickness_mm','step_rise_mm','step_going_mm','steps'],form='stairs'),
 }
-STRUCTURAL_EXTRA_FIELDS=('reinforcement_kg_m3','specified_steel_kg','formed_faces','shuttered_sides','exposed_ends','exposed_edge_length_mm','formwork_m2','mesh_area_m2','mesh_overlap_percent','excavation_length_mm','excavation_width_mm','excavation_depth_mm','concrete_deduction_m3','formwork_deduction_m2','mesh_deduction_m2','excavation_deduction_m3','alteration_concrete_m3','alteration_steel_kg','alteration_formwork_m2','alteration_mesh_m2','alteration_excavation_m3','demolition_quantity_m3','removal_quantity_m3','depth_start_mm','depth_end_mm','slab_thickness_mm')
+STRUCTURAL_EXTRA_FIELDS=('schedule_quantity','reinforcement_kg_m3','specified_steel_kg','formed_faces','shuttered_sides','exposed_ends','exposed_edge_length_mm','formwork_m2','mesh_area_m2','mesh_overlap_percent','excavation_length_mm','excavation_width_mm','excavation_depth_mm','concrete_deduction_m3','formwork_deduction_m2','mesh_deduction_m2','excavation_deduction_m3','alteration_concrete_m3','alteration_steel_kg','alteration_formwork_m2','alteration_mesh_m2','alteration_excavation_m3','demolition_quantity_m3','removal_quantity_m3','depth_start_mm','depth_end_mm','slab_thickness_mm')
 
 
 CONSTRUCTION_CLASSES=('new','existing','alteration','demolition')
@@ -467,6 +467,15 @@ def construction_classification(element):
 
 
 def structural_quantities(element,kind):
+    """A schedule entry may describe an explicit group of identical elements."""
+    count=number(element.get('schedule_quantity',1))
+    if count is None or count!=count.to_integral_value() or not 1<=count<=1000:
+        raise ValueError('Quantity must be a whole number from 1 to 1000.')
+    values,issues=_structural_element_quantities(element,kind)
+    return {key:value*count if value is not None else None for key,value in values.items()},issues
+
+
+def _structural_element_quantities(element,kind):
     """Measured straight sections; no spatial intersection or engineering specification inferred."""
     if kind not in STRUCTURAL_PROFILES:raise ValueError('Unknown structural schedule.')
     values={key:number(element.get(key)) for key in set(STRUCTURAL_PROFILES[kind]['fields'])|set(STRUCTURAL_EXTRA_FIELDS)}

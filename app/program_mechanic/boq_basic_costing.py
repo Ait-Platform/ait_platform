@@ -277,7 +277,7 @@ def evaluate_rows(rows,overrides,issues):
         if row.get('schedule_total'):entry={}  # Individual opening schedule rates own this sum.
         # Slab quantities belong to individual elements, not an old aggregate snapshot.
         # Keep legacy overrides archived in settings; retain applicable rate overrides.
-        if row.get('schedule_quantities'):entry={key:value for key,value in entry.items() if key=='rate'}
+        if row.get('schedule_quantities'):entry={key:value for key,value in entry.items() if key in ('rate','deduction','specified_quantity')}
         if row.get('classification_bound'):
             for key,raw in entry.items():
                 if key=='rate' or key not in ('quantity','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity') or raw in ('',None):continue

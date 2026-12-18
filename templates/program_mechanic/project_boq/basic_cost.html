@@ -33,6 +33,10 @@
 #boq-capture-workspace[hidden]{display:none!important}
 #boq-service-capture label{display:flex;flex-direction:column;gap:.3rem}
 #boq-service-capture input[data-decimal-input]{max-width:9rem}
+#boq-capture-workspace{max-width:64rem;margin-inline:auto;color:#0f172a}
+#boq-capture-workspace table{min-width:0;width:100%;table-layout:auto}
+#boq-capture-workspace input:not([type=checkbox]):not([type=hidden]),#boq-capture-workspace select{min-width:0;max-width:10rem}
+#boq-capture-workspace th{white-space:normal}
 </style>
 {% macro measurement_controls() %}<div data-basic-edit hidden class="rounded border p-3 space-y-2"><h2 class="font-semibold">Measurement and rate controls</h2><label hidden><input id="boq-inherit-previous" type="checkbox" {% if inherit_previous %}checked{% endif %}></label><button type="button" data-clear-dimensions class="rounded border px-4 py-2">Clear saved dimension overrides</button><a data-shared-edit class="text-blue-800 underline" href="{{ setup_url }}">Edit shared Project Setup measurements</a><div class="flex gap-2"><button type="button" onclick="document.getElementById('boq-common-rates').showModal()" class="rounded border px-4 py-2">Common rates</button><button type="button" id="boq-basic-recalculate" class="rounded border px-4 py-2">Retrieve and recalculate</button></div></div>{% endmacro %}
 <div class="mx-auto w-full {% if measurement_editor and measurement_editor.staircase_schedule %}lg:w-3/4{% endif %} {{ 'max-w-5xl' if measurement_editor and (measurement_editor.wall_schedule or measurement_editor.service_schedule) else 'max-w-none' }} py-4"><section class="rounded-xl border bg-white shadow overflow-hidden"><div class="h-2 bg-slate-700"></div><div class="p-6 space-y-4">
@@ -61,10 +65,11 @@
 <script id="boq-common-data" type="application/json">{{ dict(expected=common_expected,prices=common_rates)|tojson }}</script>
 </div></section></div>
 <script src="{{ url_for('static',filename='js/boq_staircase_schedule.js',v='service-item-crud-20261217') }}"></script>
-<script src="{{ url_for('static',filename='js/boq_structural_schedule.js',v='service-item-crud-20261217') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_local_quantities.js',v='local-20261218') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_structural_schedule.js',v='local-20261218') }}"></script>
 <script src="{{ url_for('static',filename='js/boq_constituent_measurements.js',v='service-item-crud-20261217') }}"></script>
 <script src="{{ url_for('static',filename='js/boq_capture_workflow.js',v='service-item-crud-20261217') }}"></script>
 <script src="{{ url_for('static',filename='js/boq_service_capture.js',v='service-item-crud-20261217') }}"></script>
-<script src="{{ url_for('static',filename='js/boq_basic_costing.js',v='slab-processing-20261217') }}"></script>
-<script src="{{ url_for('static',filename='js/boq_common_rates.js',v='slab-processing-20261217') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_basic_costing.js',v='local-20261218') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_common_rates.js',v='local-20261218') }}"></script>
 {% endblock %}

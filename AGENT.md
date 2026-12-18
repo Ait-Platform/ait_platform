@@ -9826,3 +9826,30 @@ the schedule sum. Slab rows now use schedule-owned quantities in both preview an
 persistence. Production First Floor records and live browser behaviour remain
 unverified. No migrations, resets or automated tests were performed; all HOLDs
 remain unchanged.
+
+
+## Local structural capture and costing (18 December 2026)
+
+Capture once, calculate locally, validate and save once, retrieve everywhere.
+
+Structural schedules calculate browser previews from the existing measured-element
+formulas without calculation POST requests. Server validation, full-precision
+recalculation, transaction persistence, replacement allocations and dependent totals
+remain authoritative on Save. Missing dimensions remain missing; never substitute
+fixed project measurements or prices. Keep engineering allowances, explicit
+quantities, deductions, construction classifications and slab-opening identities.
+Display two decimals only; retain unrounded inputs and server Decimal arithmetic.
+
+Columns and beams support a positive whole schedule quantity for identical elements
+using existing JSON measurements; legacy expanded members default to one each.
+Beam endpoint links are optional; validate both endpoints when supplied. Overall
+beam depth uses retrieved slab thickness once. Additional slab entries remain
+independent of the inherited original. Advanced specifications stay collapsed.
+Save returns to the updated constituent register with Saved successfully only after
+commit; Back retains the selected BOQ level. Failures retain entered measurements.
+
+The earlier production delay remains unconfirmed. This authorised workflow removes
+structural preview requests rather than claiming a server-delay diagnosis. Local
+syntax/lint and source review only: no automated tests, migrations, production
+writes or resets. Live browser/server parity and Save verification remain pending.
+All existing HOLD instructions remain unchanged.

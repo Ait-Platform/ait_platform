@@ -9880,3 +9880,29 @@ Latest main verified before implementation. Syntax/lint and source checks only; 
 automated tests, migrations, production writes or resets. Live beam-run Save,
 reopening, partial totals and Cost Analysis verification remain outstanding.
 All existing HOLD instructions remain unchanged.
+
+
+## Permanent BOQ constituent workspace standard (18 December 2026)
+
+Use one shared Add | Generate | Close menu. Back stays at the top right and
+returns to the selected Block/Level BOQ register. One active workspace and one
+shared Close: Close discards unsaved capture through its established cancel path,
+or closes the report, restoring the menu and saved compact register.
+
+Add/Edit capture uses the existing controls and identities. Present saved register
+values as dark read-only text, not disabled boxes. Keep dimensions compact,
+engineering details collapsed and individual height overrides unchanged. Default
+column height comes from Project Setup without repeated shared-height controls.
+Save persists, replaces affected costs and returns to the updated register with
+Saved successfully. Failures retain entered values and actual validation errors.
+
+Generate retrieves saved measurements/rates through the existing server evaluator,
+persists replacement constituent costs and opens the costing report. Use source
+revision comparison to flag regeneration after measurement/common-rate changes.
+Capture remains local; no service or structural preview requests during entry.
+Preserve inheritance, shop ownership and issued historical documents. No new
+calculation engine or storage schema is introduced by workspace presentation.
+
+Syntax/lint/source checks only; no automated tests, migrations, production data
+changes or resets. Live Generate, Close, Save/reopen and cumulative report
+verification remain outstanding. All existing HOLD instructions remain unchanged.

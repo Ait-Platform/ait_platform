@@ -460,6 +460,6 @@ def register_routes(bp):
             if changed_saved and payload.get('confirmed') is not True:raise ValueError('Confirm changes to existing measurements.')
             for before,entry in changes:entry.setdefault('history',[]).append({key:val for key,val in before.items() if key!='history'})
             if data==old['data']:db.session.rollback();return jsonify(saved=True)
-            write_registry(db.session,project_id,uid,bid,old,data);db.session.commit();return jsonify(saved=True)
+            write_registry(db.session,project_id,uid,bid,old,data);refresh_working_costs(db.session,project_id,uid);db.session.commit();return jsonify(saved=True)
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
             db.session.rollback();return jsonify(error=str(exc)),400

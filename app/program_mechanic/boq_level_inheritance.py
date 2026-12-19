@@ -3,7 +3,6 @@ from copy import deepcopy
 from decimal import Decimal
 import json,uuid
 from sqlalchemy import text
-from .project_boq import compute_project_state
 
 PARTS=('columns','beams','external_walls','internal_walls','suspended_slab','windows','doors','stairs','electrical','plumbing','finishes')
 
@@ -27,7 +26,6 @@ def preceding(block,level):
 
 def inherit(session,state,uid,block,source,destination,kinds):
     from .boq_level_heights import applicable
-    from .boq_basic_costing import retain_calculated,recalculate_dependents,saved_records
     from .boq_measurement_engine import STRUCTURAL_PROFILES,STRUCTURAL_EXTRA_FIELDS
     pid=state['project']['id'];lid=destination['id']
     if source['id'] not in {l['id'] for l in preceding(block,destination)}:raise ValueError('Select a preceding Level in this Block.')
@@ -47,7 +45,6 @@ def inherit(session,state,uid,block,source,destination,kinds):
         capture=deepcopy(retrieve(session,pid,uid,lid,include_foundation=True)['capture'])
         capture.update(inheritance_disabled=True,network_role='floor')
         session.execute(text("INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data) VALUES(:pid,:uid,:lid,CAST(:sid AS uuid),'Independent level measurements',CAST(:data AS jsonb))"),dict(pid=pid,uid=uid,lid=lid,sid=str(uuid.uuid4()),data=json.dumps(dict(superstructure_capture=capture))))
-    source_basic=next((r['data']['basic_cost'] for r in saved_records(session,pid,uid) if r['node_id']==source['id']),{})
     wall_links={};slab_links={};copied=[]
     for kind in PARTS:
         if kind not in kinds:continue
@@ -127,10 +124,6 @@ def inherit(session,state,uid,block,source,destination,kinds):
         if record['id'] in before and record['revision']==before[record['id']]:continue
         data=deepcopy(record['data']);data.setdefault('inheritance_copies',[]).append(dict(source_level_id=source['id'],schedules=copied,independent=True,source_height=str(source_vertical.get('floor_height_mm') or '')))
         session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1 WHERE id=:gid AND project_id=:pid AND user_id=:uid'),dict(gid=record['id'],pid=pid,uid=uid,data=json.dumps(data)))
-    for kind in copied:
-        current=compute_project_state(pid,uid,session=session)
-        source_entry=source_basic.get('constituents',{}).get(kind,{})
-        rates={key:dict(rate=value['rate']) for key,value in source_entry.get('overrides',{}).items() if value.get('rate') not in ('',None)}
-        retain_calculated(session,current,uid,block,destination,kind,rates)
-    current=compute_project_state(pid,uid,session=session);recalculate_dependents(session,current,uid,exclude=(lid,None))
+    from .boq_working_revisions import refresh
+    refresh(session,pid,uid)
     return copied

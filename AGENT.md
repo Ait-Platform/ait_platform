@@ -9942,3 +9942,42 @@ No Almond arrangement or dimensions are hardcoded.
 Source/syntax/lint review only; no automated tests, migrations, production writes
 or resets. Live footprint associations, legacy height splits, Generate/Save,
 inheritance and Cost Analysis verification remain outstanding. All HOLDs remain.
+
+
+## Separate Save, Retrieve and Generate (19 December 2026)
+
+Save captures. Retrieve displays. Generate calculates.
+
+Save persists measurement records only, uses Saving... Please wait., prevents
+repeat submission and returns to the parent register with Saved successfully
+after commit. On failure keep all capture values and show the actual error.
+Retrieve loads the measurement adapter and retained report rows; do not invoke
+the constituent costing calculator or evaluate replacement prices on GET.
+Generate invokes the selected constituent calculator once, uses Calculating...
+Please wait., persists replacement costing and updates aggregate totals. It does
+not require an open capture row. Keep existing costs until explicit regeneration.
+
+The shared working-revision hook marks retained allocations requires_regeneration
+instead of running project-wide recalculation. Project Setup, Level Heights and
+inheritance use that hook. Costing history and issued reports are not rewritten.
+Show Outdated - regenerate in constituent registers and Cost Analysis. Exclude
+Basic Cost records from measurement revision signatures to avoid changes to one
+calculated cost invalidating another merely through its financial revision.
+Legacy project-wide source signatures conservatively invalidate potentially
+affected allocations; precise cross-component dependency associations require
+verified data and must not be guessed.
+
+Confirmed unnecessary work: GET called calculate(), legacy measurement saves
+called project-wide refresh/recalculate_dependents(), inheritance recalculated
+inside a loop and again project-wide, and constituent state loaded Output support
+for unrelated report quantities. These paths are removed from Save/Retrieve.
+Fixed two validation conflicts: measurement-only Save checked override keys
+against an empty calculated-row set, and service Generate required an active
+upsert/remove capture. Save no longer performs duplicate adapter retrieval.
+
+Production timing is unmeasured; no claim is made that the exact live delay was
+reproduced. Existing measurement adapters still validate geometry/associations,
+and state aggregation of retained costs remains necessary. Live Save/Generate,
+legacy source associations and output verification remain outstanding. Syntax,
+lint and source review only; no automated tests, migrations, production writes
+or resets. All existing HOLD instructions remain unchanged.

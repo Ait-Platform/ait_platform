@@ -64,7 +64,7 @@ def register_summary(state):
             additional=sum((Decimal(str(c.get('amount_exact') or 0)) for c in costs if not structural(c,state['nodes_by_id'])),Decimal(0))
             allocation=next((c.get('basic_constituents',{}) for c in costs if c.get('basic_cost')), {})
             assigned=sum((Decimal(p['amount_exact']) for p in allocation.values()),Decimal(0))
-            result.append(dict(block=block,level=level,basic=fmt_money(basic),additional=fmt_money(additional),total=fmt_money(basic+additional),constituents={key:fmt_money(Decimal(p['amount_exact'])) for key,p in allocation.items()},unallocated=fmt_money(basic-assigned) if basic!=assigned else None))
+            result.append(dict(block=block,level=level,basic=fmt_money(basic),additional=fmt_money(additional),total=fmt_money(basic+additional),outdated=[key for key,value in allocation.items() if value.get('requires_regeneration')],constituents={key:fmt_money(Decimal(p['amount_exact'])) for key,p in allocation.items()},unallocated=fmt_money(basic-assigned) if basic!=assigned else None))
     legacy=[c for c in state['cost_items'] if c.get('level_id') not in known]
     if legacy:
         amount=sum((Decimal(str(c.get('amount_exact') or 0)) for c in legacy),Decimal(0));result.append(dict(block=dict(name='Unresolved association'),level=dict(name='Review existing costing'),basic='0.00',additional=fmt_money(amount),total=fmt_money(amount),unresolved=True))
@@ -448,6 +448,30 @@ def service_errors(view):
     return guarded
 
 
+def retrieve_rows(session,state,uid,block,level,part,settings):
+    """Load saved measurements and retained results; never run a costing calculator."""
+    from .boq_level_inheritance import adapter
+    from .boq_common_rates import resolve
+    if part in STRUCTURAL_PROFILES or part in ('external_walls','internal_walls','windows','doors','electrical','plumbing','finishes'):
+        editor=adapter(part).model(session,state,uid,block,level,part)
+    else:
+        from .boq_constituent_measurements import model
+        editor=model(session,state,uid,block,level,part) if part else None
+    rows=deepcopy(settings.get('rows',[]));prices=resolve(session,state['project']['id'],uid,state['project']['shop_id']);state['_boq_common_prices']=prices
+    if not rows:
+        if part in ('electrical','plumbing','finishes','windows','doors'):specs=[(part,part.replace('_',' ').title(),'No',None)]
+        elif part in ('external_walls','internal_walls','foundation_brickwork'):specs=[('foundation:Foundation brickwork|m3' if part=='foundation_brickwork' else 'wall','Brickwork','m3','brickwork')]
+        else:
+            concrete={'columns':'column','beams':'beam','suspended_slab':'slab'}.get(part,'foundation:Concrete|m3' if part in ('strip','footings','foundation_columns','ground_slab') else 'concrete')
+            specs=[(concrete,'Concrete','m3','concrete'),('foundation:Reinforcement steel|kg' if part in ('strip','footings','foundation_columns','ground_slab') else 'steel','Reinforcement steel','kg','steel'),('column_formwork' if part=='foundation_columns' else 'formwork','Formwork','m2','formwork')]
+            if part!='stairs':specs += [('foundation:BRC mesh|m2' if part=='ground_slab' else 'mesh','BRC mesh','m2','mesh'),('excavation','Excavation','m3','excavation'),('demolition','Demolition','m3','demolition'),('removal','Removal','m3','removal')]
+        rows=[dict(key=key,description=name,unit=unit,common_material=material,quantity_raw=None,rate_raw=(prices.get(material) or {}).get('rate') or '',amount='0',basis='Not yet generated',provisional=True,overrides={}) for key,name,unit,material in specs]
+    for row in rows:
+        row.setdefault('source_quantity',row.get('quantity_raw'));row.setdefault('source_rate',row.get('rate_raw',''));row.setdefault('local_quantity',row.get('quantity_raw'));row.setdefault('overrides',{});row.setdefault('amount','0')
+    if editor and rows:rows[0]['measurement_editor']=editor
+    return rows,list(dict.fromkeys(list(settings.get('issues',[]))+list((editor or {}).get('issues',[])))),[]
+
+
 def register_routes(bp):
     from .boq_common_rate_routes import register_routes as register_common_rates
     register_common_rates(bp)
@@ -459,7 +483,7 @@ def register_routes(bp):
         if not db.session.execute(text('SELECT p.id FROM protrade_project_boq p JOIN mech_shops s ON s.id=p.shop_id AND s.user_id=p.user_id WHERE p.id=:pid AND p.user_id=:uid'),dict(pid=project_id,uid=uid)).scalar():abort(404)
         preview_request=request.get_json(silent=True) if request.method=='POST' else None
         if request.method=='POST' and not (isinstance(preview_request,dict) and preview_request.get('preview') is True):db.session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=project_id,uid=uid)).one()
-        state=compute_project_state(project_id,uid,session=db.session,include_output_support=request.args.get('part') not in ('electrical','plumbing','finishes'))
+        state=compute_project_state(project_id,uid,session=db.session,include_output_support=False)
         try:bid=int(request.args.get('block_id',''));lid=int(request.args.get('level_id',''))
         except ValueError:abort(404)
         block=next((b for b in state['blocks'] if b['id']==bid),None);level=next((l for l in block['levels'] if l['id']==lid),None) if block else None
@@ -469,16 +493,16 @@ def register_routes(bp):
         part=request.args.get('part')
         part_names=dict(SCHEDULE_PARTS,**PARTS[0 if level.get('construction_level')==0 else 1])
         if part and part not in part_names:abort(404)
+        records=saved_records(db.session,project_id,uid);matches=[r for r in records if r['node_id']==lid]
+        if len(matches)>1:abort(409,description='Duplicate Basic Cost association requires review.')
+        old=matches[0] if matches else None;prior_basic=(old or {}).get('data',{}).get('basic_cost',{})
+        settings=prior_basic.get('constituents',{}).get(part,{}) if part else prior_basic
         measurement_save=isinstance(preview_request,dict) and preview_request.get('measurements_only') is True
-        rows,issues,details=([],[],[]) if measurement_save else calculate(db.session,state,uid,block,level,part)
+        rows,issues,details=([],[],[]) if measurement_save else retrieve_rows(db.session,state,uid,block,level,part,settings) if request.method=='GET' else calculate(db.session,state,uid,block,level,part)
         # Custom descriptions update the price catalogue, not measurement revisions.
         # Service capture is guarded by the existing geometry/revision checks below.
         token_basis=dict(project_id=project_id,user_id=uid,block_id=bid,level_id=lid,part=part)
         calculation_token=hashlib.sha256(json.dumps(token_basis,sort_keys=True).encode()).hexdigest()
-        records=saved_records(db.session,project_id,uid);matches=[r for r in records if r['node_id']==lid]
-        if len(matches)>1:abort(409,description='Duplicate Basic Cost association requires review.')
-        old=matches[0] if matches else None
-        prior_basic=(old or {}).get('data',{}).get('basic_cost',{})
         if not part and prior_basic.get('constituents'):
             if request.method=='POST':abort(400,description='Edit the individual constituent to preserve its allocation.')
             return render_template('program_mechanic/project_boq/constituent_summary.html',state=state,block=block,level=level,parts=part_names,saved=prior_basic,back_url=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='boq_register',block_id=bid,parent_id=lid))
@@ -490,7 +514,7 @@ def register_routes(bp):
             overrides={key:dict(rate=value['rate']) for key,value in prior_basic.get('overrides',{}).items() if value.get('rate') not in ('',None) and key in {r['key'] for r in rows}}
             direct_key={'columns':'column','beams':'beam','suspended_slab':'slab'}.get(part)
             if direct_key and prior_basic.get('overrides',{}).get(direct_key):overrides[direct_key]=deepcopy(prior_basic['overrides'][direct_key])
-        source_versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND (NOT(data ? 'basic_cost') OR node_id<>:lid) ORDER BY id"),dict(pid=project_id,uid=uid,lid=lid)).mappings()}
+        source_versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT(data ? 'basic_cost') ORDER BY id"),dict(pid=project_id,uid=uid,lid=lid)).mappings()}
         measurements_changed=False
         if request.method=='POST':
             try:
@@ -498,10 +522,10 @@ def register_routes(bp):
                 payload=request.get_json()
                 if not isinstance(payload,dict) or payload.get('calculation_token')!=calculation_token or payload.get('sources')!=source_versions or payload.get('revision')!=(old['revision'] if old else 0):raise ValueError('Measurements or costing changed. Reopen Basic Cost before saving.')
                 overrides=payload.get('overrides',{})
-                if not isinstance(overrides,dict) or set(overrides)-{r['key'] for r in rows}:raise ValueError('Invalid estimate rows.')
+                if not isinstance(overrides,dict) or not measurement_save and set(overrides)-{r['key'] for r in rows}:raise ValueError('Invalid estimate rows.')
                 capture=payload.get('measurement_capture')
                 if capture is not None and not isinstance(capture,dict):raise ValueError('Invalid capture data. Your entered values are retained.')
-                if part in ('electrical','plumbing','finishes'):
+                if part in ('electrical','plumbing','finishes') and (measurement_save or capture is not None):
                     if not isinstance(capture,dict) or capture.get('operation') not in ('upsert','remove'):raise ValueError('Reopen this workspace before saving. Select Add, Edit or Remove for one item.')
                     submitted=({capture.get('item_key'):capture.get('item')} if capture.get('operation')=='upsert' else capture.get('rows',{})) if isinstance(capture,dict) else {}
                     summary=[dict(key=str(key),reference=str(value.get('reference',''))[:40],description_length=len(str(value.get('description',''))),unit_length=len(str(value.get('unit',''))),has_description=bool(str(value.get('description','')).strip()),has_unit=bool(str(value.get('unit','')).strip())) for key,value in submitted.items() if isinstance(value,dict)] if isinstance(submitted,dict) else []
@@ -545,11 +569,13 @@ def register_routes(bp):
                     if save_measurements(db.session,state,uid,block,level,part,capture,payload.get('measurements_confirmed')):
                         measurements_changed=True
                         if payload.get('measurements_only') is True:
+                            from .boq_working_revisions import refresh as mark_outdated
+                            mark_outdated(db.session,project_id,uid)
                             db.session.commit();flash('Saved successfully','boq_saved')
                             return jsonify(saved=True,redirect=request.url)
-                        state=compute_project_state(project_id,uid,session=db.session,include_output_support=request.args.get('part') not in ('electrical','plumbing','finishes'))
+                        state=compute_project_state(project_id,uid,session=db.session,include_output_support=False)
                         rows,issues,details=calculate(db.session,state,uid,block,level,part)
-                        source_versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND (NOT(data ? 'basic_cost') OR node_id<>:lid) ORDER BY id"),dict(pid=project_id,uid=uid,lid=lid)).mappings()}
+                        source_versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT(data ? 'basic_cost') ORDER BY id"),dict(pid=project_id,uid=uid,lid=lid)).mappings()}
 
             except (ValueError,TypeError) as exc:log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
         if request.method=='POST' and payload.get('measurements_only') is True:
@@ -562,9 +588,9 @@ def register_routes(bp):
                     inactive={key:value for key,value in settings.get('overrides',{}).get(row['key'],{}).items() if key!='rate'}
                     overrides[row['key']]=dict(inactive,**overrides.get(row['key'],{}))
         inherit_previous=settings.get('inherit_previous',False) if request.method!='POST' else payload.get('inherit_previous') is True
-        apply_quantity_inheritance(rows,records,block,level,part,overrides,inherit_previous)
+        if request.method=='POST':apply_quantity_inheritance(rows,records,block,level,part,overrides,inherit_previous)
         try:
-            clean,total=evaluate_rows(rows,overrides,issues)
+            clean,total=evaluate_rows(rows,overrides,issues) if request.method=='POST' else (overrides,Decimal(settings.get('amount_exact') or 0))
         except (ValueError,TypeError) as exc:
             if request.method=='POST':log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
             raise
@@ -590,6 +616,7 @@ def register_routes(bp):
             if part:
                 known=sum((Decimal(str(c.get('amount_exact') or 0)) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id'])),Decimal(0))
                 entry=allocate_entry(prior_basic,part,entry,known,part_names,covered=existing)
+            entry['requires_regeneration']=any(value.get('requires_regeneration',False) for value in entry.get('constituents',{}).values())
             data['basic_cost']=entry
             params=dict(pid=project_id,uid=uid,lid=lid,data=json.dumps(data),gid=old['id'] if old else None)
             if old:db.session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:gid AND project_id=:pid AND user_id=:uid'),params)
@@ -615,7 +642,7 @@ def register_routes(bp):
             flash('Saved successfully','boq_saved')
             return jsonify(saved=True,redirect=request.url)
         from .boq_common_rates import resolve
-        common_rates=resolve(db.session,project_id,uid,state['project']['shop_id'])
+        common_rates=state.get('_boq_common_prices') or resolve(db.session,project_id,uid,state['project']['shop_id'])
         editor=next((r.get('measurement_editor') for r in rows if r.get('measurement_editor')),None)
         if editor:
             from .boq_constituent_measurements import fields_for
@@ -626,4 +653,4 @@ def register_routes(bp):
             dependents=set(db.session.execute(text('SELECT DISTINCT inherits_id FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND inherits_id=ANY(:ids) AND node_id<>:lid'),dict(pid=project_id,uid=uid,ids=source_ids,lid=lid)).scalars()) if source_ids else set()
             editor['dependent_keys']=[key for key,gid in sources_by_key.items() if gid in dependents]
             editor.update(cost_rows=[dict(key=r['key'],material=r.get('common_material'),specified_source=bool(r.get('specified_source'))) for r in rows],fields=editor['fields'] if editor.get('schedule') else fields_for(editor['kind']),labels=dict(editor.get('labels',{}),**{'area_m2':'Area (m2)','quantity':'Quantity','depth_mm':'Overall depth (mm)' if editor['kind']=='beams' else 'Depth below slab top (mm)','depth_start_mm':'Start depth (mm)','depth_end_mm':'End depth (mm)','column_quantity':'Columns'}),independent=bool((local or {}).get('data',{}).get('superstructure_capture',{}).get('inheritance_disabled')))
-        return render_template('program_mechanic/project_boq/basic_cost.html',display_decimal=display_decimal,state=state,block=block,level=level,rows=rows,details=details,issues=list(dict.fromkeys(issues)),existing_total=str(existing),calculated_total=str(total),calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,measurement_editor=editor,regeneration_required=bool(settings.get('source_revisions')!=source_versions and (settings or editor and editor.get('rows'))),inherit_previous=inherit_previous,common_expected={key:dict(rate=p['rate'],source=p['source']) for key,p in common_rates.items()},common_rates=common_rates,common_rates_url=url_for('mechanic_bp.project_boq_common_rates',project_id=project_id,block_id=bid,level_id=lid,part=part),constituent_name=part_names.get(part),back_url=back,save_url=request.url,template=FOUNDATION_TEMPLATE if level.get('construction_level')==0 else STOREY_TEMPLATE,setup_url=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='project_setup',setup_view='measurements',block_id=bid,measurement_node_id=lid))
+        return render_template('program_mechanic/project_boq/basic_cost.html',display_decimal=display_decimal,state=state,block=block,level=level,rows=rows,details=details,issues=list(dict.fromkeys(issues)),existing_total=str(existing),calculated_total=str(total),calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,measurement_editor=editor,regeneration_required=bool(settings.get('requires_regeneration') or settings.get('source_revisions')!=source_versions and (settings or editor and editor.get('rows'))),inherit_previous=inherit_previous,common_expected={key:dict(rate=p['rate'],source=p['source']) for key,p in common_rates.items()},common_rates=common_rates,common_rates_url=url_for('mechanic_bp.project_boq_common_rates',project_id=project_id,block_id=bid,level_id=lid,part=part),constituent_name=part_names.get(part),back_url=back,save_url=request.url,template=FOUNDATION_TEMPLATE if level.get('construction_level')==0 else STOREY_TEMPLATE,setup_url=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='project_setup',setup_view='measurements',block_id=bid,measurement_node_id=lid))

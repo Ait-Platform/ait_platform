@@ -27,7 +27,7 @@
   {% if request.path.startswith('/admin') or request.endpoint == 'payment_bp.pricing_review' or platform_admin_bridge|default(false) %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/ait_admin.css', v='20261130') }}">
   {% endif %}
-  {% if request and '/project-boq' in request.path %}<script src="{{ url_for('static',filename='js/boq_processing.js',v='20261217') }}" defer></script>{% endif %}
+  {% if request and '/project-boq' in request.path %}<script src="{{ url_for('static',filename='js/boq_processing.js',v='separate-20261219') }}" defer></script>{% endif %}
   {% block head %}{% endblock %}
 </head>
 

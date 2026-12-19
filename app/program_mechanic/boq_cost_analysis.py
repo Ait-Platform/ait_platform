@@ -42,10 +42,11 @@ def build(session,state,uid,block_id=None,level_id=None):
             missing=[]
             for key in expected:
                 entry=parts.get(key)
-                if not entry or not entry.get('rows') or any(incomplete_row(r) or r.get('service_incomplete') for r in entry.get('rows',[])):missing.append(key)
+                if not entry or entry.get('requires_regeneration') or not entry.get('rows') or any(incomplete_row(r) or r.get('service_incomplete') for r in entry.get('rows',[])):missing.append(key)
             provisional=any(r.get('provisional') for entry in parts.values() for r in entry.get('rows',[])) or any(entry.get('issues') for entry in parts.values())
             coverage='Not yet costed' if not costed and not parts else 'Substructure' if n==0 else 'Services / finishes' if any(k in parts for k in ('electrical','plumbing','finishes')) else 'Structural work'
-            outstanding='Not yet costed' if not parts and not costed else 'Incomplete' if missing or provisional else 'Scope priced'
+            outdated=any(entry.get('requires_regeneration') for entry in parts.values())
+            outstanding='Outdated - regenerate' if outdated else 'Not yet costed' if not parts and not costed else 'Incomplete' if missing or provisional else 'Scope priced'
             rows.append(dict(block=block['name'],block_id=block['id'],level=level['name'],level_id=level['id'],floor_area=fmt_money(area) if area is not None else 'Excluded (Plinth)' if n==0 else 'Required',basic=fmt_money(b),additional=fmt_money(a),total=fmt_money(amount),rate=fmt_money(amount/area) if area and costed else 'Not yet costed' if n!=0 and not costed else 'Not applicable',stage=coverage,outstanding=outstanding,rate_area=fmt_money(area) if area and costed and n!=0 else '0.00'))
         # Foundation costs accompany costed floors of the same Block, without a second area.
         if costed_floors:rate_cost+=block_rate+plinth

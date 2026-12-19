@@ -448,7 +448,7 @@ def column_height(session,pid,uid,lid,reference,cache=None):
     vertical=cache['vertical'];floor=number(vertical.get('floor_height_mm'));slab=number(vertical.get('slab_thickness_mm'))
     if floor is None or slab is None:return '',reference+': source level height/slab thickness is missing; capture the actual column height.'
     if 'capture' not in cache:cache['capture']=retrieve(session,pid,uid,lid,include_foundation=True)['capture']
-    depths=[slab];capture=cache['capture']
+    projection=number(vertical.get('beam_projection_mm'));depths=[slab+(projection or Decimal(0))];capture=cache['capture']
     for beam in capture.get('beams',[]):
         for pair in beam.get('pairs',[]):
             if reference not in (pair['a'],pair['b']):continue

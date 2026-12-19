@@ -9906,3 +9906,39 @@ calculation engine or storage schema is introduced by workspace presentation.
 Syntax/lint/source checks only; no automated tests, migrations, production data
 changes or resets. Live Generate, Close, Save/reopen and cumulative report
 verification remain outstanding. All existing HOLD instructions remain unchanged.
+
+
+## Project Setup and Generate authority (19 December 2026)
+
+Capture once, retrieve everywhere, calculate on Generate.
+
+Project Setup exposes the existing per-Block/Level footprint and individual
+column, beam-run, wall and slab schedules. Keep the existing ordered perimeter,
+irregular-outline area and explicit level overrides; do not create a second
+footprint or infer an area from bounding dimensions. Preserve all legacy source
+identities and inheritance associations. Conflicting saved footprint/geometry
+associations require review, never automatic consolidation or recapture.
+
+Level Heights accepts clear headroom, projection below slab and slab thickness;
+floor-to-floor height is their sum. Persist these in the existing level register
+JSON. Recover existing floor-to-floor/slab measurements without guessing their
+headroom/projection split. Common values respect individual overrides; column
+height defaults account for the declared projection and individual saved heights.
+No level identities, previous floors or engineering deductions are rewritten.
+
+Add/Edit Save now retains measurements only and does not replace financial
+allocations or recalculate dependent costs. Existing costs remain until Generate.
+Generate retrieves saved inputs and common rates through the existing engine and
+saves replacement costing; source revision changes flag regeneration. Capture has
+no local or server costing loop. Shared Close restores the menu/register. Keep
+common rates visible in the constituent workspace from the existing source.
+
+Existing beam runs select any ordered registered column sequence, reuse known
+centre distances and request only missing ones; angled and straight spans use
+the measured lengths without inferred coordinates. Common sections retain span
+overrides, slab thickness is retrieved, and reversed/duplicate pairs are rejected.
+No Almond arrangement or dimensions are hardcoded.
+
+Source/syntax/lint review only; no automated tests, migrations, production writes
+or resets. Live footprint associations, legacy height splits, Generate/Save,
+inheritance and Cost Analysis verification remain outstanding. All HOLDs remain.

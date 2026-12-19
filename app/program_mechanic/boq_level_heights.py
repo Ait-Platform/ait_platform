@@ -160,7 +160,7 @@ def context(session,pid,uid,bid,basements_override=None,storeys_override=None):
         height=measurement('floor_height_mm');slab=measurement('slab_thickness_mm')
         row.update(level_name=prior.get('level_name') if capture.get('convention_version')==2 and prior.get('level_name') else row['default_name'],measurement_source_node_id=source,
             floor_height_mm='' if n==0 else prior.get('floor_height_mm') or height['value'],slab_thickness_mm=slab['value'] if n==0 and slab['value'] else prior.get('slab_thickness_mm') or slab['value'],
-            recovered_height=height,recovered_slab=slab)
+            clear_headroom_mm=prior.get('clear_headroom_mm',''),beam_projection_mm=prior.get('beam_projection_mm',''),recovered_height=height,recovered_slab=slab)
         if n==0 and row['level_name'] in ('Foundation & Plinth','Level 0 - Foundation & Plinth'):row['level_name']='Plinth Level (Level 0)'
         row.pop('layout_snapshot',None);row.pop('history',None)
         row['recovery_conflict']=(height['conflict'] if n else False) or slab['conflict']
@@ -251,6 +251,7 @@ def applicable(session,pid,uid,lid,beam_depth_mm=None):
     row=next((row for row in view['rows'] if row['node_id']==lid),None)
     if not row:return None
     result=deepcopy(row);a=value(row.get('floor_height_mm'));slab=value(row.get('slab_thickness_mm'));beam=value(beam_depth_mm)
+    if beam is None and value(row.get('beam_projection_mm')) is not None and slab is not None:beam=slab+value(row['beam_projection_mm'])
     result['revision']=record['revision'] if record else None;result['node_id']=lid
     stored=(record or {}).get('data',{}).get(KEY,{}).get('levels',{}).get(str(lid),{})
     for key in ('layout_snapshot','layout_source_node_id'):
@@ -296,7 +297,7 @@ def column_clearances(session,pid,uid,lid,capture):
             connected=[beam for beam in capture.get('beams',[]) if any(ref in (pair['a'],pair['b']) for pair in beam.get('pairs',[dict(a=beam.get('a'),b=beam.get('b'))]))]
             from .boq_superstructure import edge
             depths=[value(beam.get('pair_dimensions',{}).get(edge(pair['a'],pair['b']),{}).get('depth_mm',beam.get('depth_mm')),True) for beam in connected for pair in beam.get('pairs',[dict(a=beam.get('a'),b=beam.get('b'))]) if ref in (pair['a'],pair['b']) and beam.get('pair_dimensions',{}).get(edge(pair['a'],pair['b']),{}).get('work_status',beam.get('work_status','new'))!='removed']
-            obstruction=max([slab]+depths) if slab is not None and all(depth is not None for depth in depths) else None
+            obstruction=max([slab+(value(vertical.get('beam_projection_mm')) or Decimal(0))]+depths) if slab is not None and all(depth is not None for depth in depths) else None
             height=floor-obstruction if floor is not None and obstruction is not None else None
             member=group.get('member_dimensions',{}).get(ref,{})
             override=value(group.get('height_override_mm') if member.get('height_mode')=='level' else member.get('height_mm',group.get('height_override_mm')))
@@ -419,6 +420,13 @@ def register_routes(bp):
             if capture.get('convention_version')!=2:raise ValueError('Save Number of Storeys in Project Setup first.')
             def fields(row):return (row.get('level_name'),value(row.get('floor_height_mm')),value(row.get('slab_thickness_mm')))
             changes=[]
+            if payload.get('clear_headroom_mm') not in ('',None):
+                head=number(payload.get('clear_headroom_mm'),'Clear headroom',required=True)
+                projection=number(payload.get('beam_projection_mm'),'Beam projection',required=True)
+                thickness=number(payload.get('slab_thickness_mm'),'Slab thickness',required=True)
+                if Decimal(head)<=0 or Decimal(thickness)<=0:raise ValueError('Headroom and slab thickness must be positive.')
+                payload['floor_height_mm']=str(Decimal(head)+Decimal(projection)+Decimal(thickness))
+            elif payload.get('beam_projection_mm') not in ('',None):raise ValueError('Enter clear headroom before setting beam projection.')
             if payload.get('mode')=='common':
                 height=number(payload.get('floor_height_mm'),'Common height to slab top');slab=number(payload.get('slab_thickness_mm'),'Common slab thickness')
                 if not height and not slab:raise ValueError('Enter at least one common value.')
@@ -428,8 +436,12 @@ def register_routes(bp):
                     entry=capture['levels'][str(projected['node_id'])];before=deepcopy(entry)
                     if height and not entry.get('height_override'):entry['floor_height_mm']=height
                     if slab and not entry.get('slab_override'):entry['slab_thickness_mm']=slab
+                    if not entry.get('height_override') and all(value(entry.get(field)) is not None for field in ('clear_headroom_mm','beam_projection_mm','slab_thickness_mm')) and payload.get('clear_headroom_mm') in ('',None):
+                        entry['floor_height_mm']=str(sum((value(entry[field]) for field in ('clear_headroom_mm','beam_projection_mm','slab_thickness_mm')),Decimal(0)))
                     if value(entry.get('floor_height_mm')) is not None and value(entry.get('slab_thickness_mm')) is not None and Decimal(entry['floor_height_mm'])<=Decimal(entry['slab_thickness_mm']):raise ValueError('Height to slab top must exceed slab thickness for every storey.')
-                    if fields(before)!=fields(entry):
+                    if payload.get('clear_headroom_mm') not in ('',None) and not entry.get('height_override'):
+                        entry.update(clear_headroom_mm=head,beam_projection_mm=projection)
+                    if fields(before)!=fields(entry) or before.get('clear_headroom_mm')!=entry.get('clear_headroom_mm') or before.get('beam_projection_mm')!=entry.get('beam_projection_mm'):
                         changes.append((before,entry))
                 if height:capture['common_height_mm']=height
                 if slab:capture['common_slab_mm']=slab
@@ -442,11 +454,12 @@ def register_routes(bp):
                     height=number(payload.get('floor_height_mm'),'Height to slab top',required=True);slab=number(payload.get('slab_thickness_mm'),'Slab thickness',required=True)
                     if Decimal(slab)<=0 or Decimal(height)<=Decimal(slab):raise ValueError('Height to slab top must exceed a positive slab thickness.')
                     entry.update(floor_height_mm=height,slab_thickness_mm=slab,height_override=value(height)!=value(capture.get('common_height_mm')),slab_override=value(slab)!=value(capture.get('common_slab_mm')))
-                if fields(before)!=fields(entry):changes.append((before,entry))
-            changed_saved=any((a.get('level_name') and a.get('level_name')!=b.get('level_name')) or any(value(a.get(field)) is not None and value(a.get(field))!=value(b.get(field)) for field in ('floor_height_mm','slab_thickness_mm')) for a,b in changes)
+                if payload.get('clear_headroom_mm') not in ('',None):entry.update(clear_headroom_mm=head,beam_projection_mm=projection)
+                if fields(before)!=fields(entry) or before.get('clear_headroom_mm')!=entry.get('clear_headroom_mm') or before.get('beam_projection_mm')!=entry.get('beam_projection_mm'):changes.append((before,entry))
+            changed_saved=any((a.get('level_name') and a.get('level_name')!=b.get('level_name')) or any(value(a.get(field)) is not None and value(a.get(field))!=value(b.get(field)) for field in ('floor_height_mm','slab_thickness_mm','clear_headroom_mm','beam_projection_mm')) for a,b in changes)
             if changed_saved and payload.get('confirmed') is not True:raise ValueError('Confirm changes to existing measurements.')
             for before,entry in changes:entry.setdefault('history',[]).append({key:val for key,val in before.items() if key!='history'})
             if data==old['data']:db.session.rollback();return jsonify(saved=True)
-            write_registry(db.session,project_id,uid,bid,old,data);refresh_working_costs(db.session,project_id,uid);db.session.commit();return jsonify(saved=True)
+            write_registry(db.session,project_id,uid,bid,old,data);db.session.commit();return jsonify(saved=True)
         except (ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
             db.session.rollback();return jsonify(error=str(exc)),400

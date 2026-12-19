@@ -54,9 +54,8 @@
   function commonFields(host){
     const pointOrder=[...(draft.point_sequence||[]),...Object.keys(draft.points).filter(ref=>!(draft.point_sequence||[]).includes(ref))];
     const grid=document.createElement('div');grid.className='lgf-fields';
-    const preview=field('Height to slab underside (mm)',underside(draft),null,{readonly:true,text:true});
     if(networkRole!=='foundation'&&sharedHeights){const note=document.createElement('p');note.textContent='Level Heights: '+sharedHeights.level_name+' / floor-to-floor '+sharedHeights.floor_height_mm+' mm; slab '+sharedHeights.slab_thickness_mm+' mm; underside '+sharedHeights.underside_mm+' mm. Edit through Measurement / Level Heights.';grid.append(note,field('Supplied slab area (m2)',draft.slab_area_m2,value=>draft.slab_area_m2=value).wrap);}
-    if(networkRole!=='foundation'&&!sharedHeights)grid.append(field('Floor-to-floor height (mm)',draft.floor_height_mm,value=>{draft.floor_height_mm=value;preview.control.value=underside(draft);},{required:true}).wrap,field('Suspended slab thickness (mm)',draft.slab_thickness_mm??'170',value=>{draft.slab_thickness_mm=value;preview.control.value=underside(draft);},{required:true}).wrap,preview.wrap,field('Supplied slab area (m2)',draft.slab_area_m2,value=>draft.slab_area_m2=value).wrap);grid.append(field('Footprint point references (comma separated)',pointOrder.join(', '),value=>draft.point_input=value,{text:true,long:true}).wrap);host.append(grid);draft.point_input=pointOrder.join(', ');
+    if(networkRole!=='foundation'&&!sharedHeights){const note=document.createElement('p');note.textContent='Level Heights are missing. Capture them in Project Setup / Level Heights.';grid.append(note,field('Supplied slab area (m2)',draft.slab_area_m2,value=>draft.slab_area_m2=value).wrap);}grid.append(field('Footprint point references (comma separated)',pointOrder.join(', '),value=>draft.point_input=value,{text:true,long:true}).wrap);host.append(grid);draft.point_input=pointOrder.join(', ');
     heading(host,'Footprint segments');const rows=document.createElement('div');host.append(rows);
     function draw(){rows.replaceChildren();draft.segments.forEach((segment,index)=>{
       const line=document.createElement('div');line.className='lgf-segment-row mt-2';
@@ -68,7 +67,7 @@
     draw();const add=button('Add Segment',()=>{draft.segments.push({id:crypto.randomUUID(),a:'',b:'',edit_length:''});document.dispatchEvent(new Event('boq-capture-dirty'));draw();});add.className='lgf-add-segment';host.append(add);
   }
   function drawCommon(){
-    fields.replaceChildren();heading(fields,'Footprint and vertical measurements');
+    fields.replaceChildren();heading(fields,'Footprint');
     const details=document.createElement('div');fields.append(details);
     if(!saved){
       function redraw(){details.replaceChildren();if(useFoundation&&(useFoundation==='no'||sourceLevel))commonFields(details);}
@@ -79,7 +78,7 @@
       fields.insertBefore(source.wrap,details);
       fields.prepend(select('Use an existing footprint and structural layout?',useFoundation,[['yes','Yes'],['no','No']],value=>{
         useFoundation=value;source.wrap.hidden=value!=='yes';source.control.required=value==='yes';
-        if(value==='no'){sourceLevel='';source.control.value='';const names=['A','B','C','D','E'];draft={points:Object.fromEntries(names.map(ref=>[ref,{}])),segments:names.map((a,index)=>({id:crypto.randomUUID(),a,b:names[(index+1)%names.length]})),distances:{},columns:[],beams:[],structural_points:{},structural_distances:{},slab_area_m2:'',floor_height_mm:'',slab_thickness_mm:'170'};}
+        if(value==='no'){sourceLevel='';source.control.value='';const names=['A','B','C','D','E'];draft={points:Object.fromEntries(names.map(ref=>[ref,{}])),segments:names.map((a,index)=>({id:crypto.randomUUID(),a,b:names[(index+1)%names.length]})),distances:{},columns:[],beams:[],structural_points:{},structural_distances:{},slab_area_m2:'',floor_height_mm:'',slab_thickness_mm:''};}
         redraw();
       }).wrap);
       source.wrap.hidden=useFoundation!=='yes';if(useFoundation&&(useFoundation==='no'||sourceLevel))commonFields(details);

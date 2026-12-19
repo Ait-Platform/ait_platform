@@ -469,10 +469,11 @@ def register_routes(bp):
         part=request.args.get('part')
         part_names=dict(SCHEDULE_PARTS,**PARTS[0 if level.get('construction_level')==0 else 1])
         if part and part not in part_names:abort(404)
-        rows,issues,details=calculate(db.session,state,uid,block,level,part)
+        measurement_save=isinstance(preview_request,dict) and preview_request.get('measurements_only') is True
+        rows,issues,details=([],[],[]) if measurement_save else calculate(db.session,state,uid,block,level,part)
         # Custom descriptions update the price catalogue, not measurement revisions.
         # Service capture is guarded by the existing geometry/revision checks below.
-        token_basis=dict(project_id=project_id,user_id=uid,block_id=bid,level_id=lid,part=part) if part in ('electrical','plumbing','finishes') else rows
+        token_basis=dict(project_id=project_id,user_id=uid,block_id=bid,level_id=lid,part=part)
         calculation_token=hashlib.sha256(json.dumps(token_basis,sort_keys=True).encode()).hexdigest()
         records=saved_records(db.session,project_id,uid);matches=[r for r in records if r['node_id']==lid]
         if len(matches)>1:abort(409,description='Duplicate Basic Cost association requires review.')
@@ -543,11 +544,17 @@ def register_routes(bp):
                         from .boq_constituent_measurements import save as save_measurements
                     if save_measurements(db.session,state,uid,block,level,part,capture,payload.get('measurements_confirmed')):
                         measurements_changed=True
+                        if payload.get('measurements_only') is True:
+                            db.session.commit();flash('Saved successfully','boq_saved')
+                            return jsonify(saved=True,redirect=request.url)
                         state=compute_project_state(project_id,uid,session=db.session,include_output_support=request.args.get('part') not in ('electrical','plumbing','finishes'))
                         rows,issues,details=calculate(db.session,state,uid,block,level,part)
                         source_versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND (NOT(data ? 'basic_cost') OR node_id<>:lid) ORDER BY id"),dict(pid=project_id,uid=uid,lid=lid)).mappings()}
 
             except (ValueError,TypeError) as exc:log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
+        if request.method=='POST' and payload.get('measurements_only') is True:
+            db.session.commit();flash('Saved successfully','boq_saved')
+            return jsonify(saved=True,redirect=request.url)
         if request.method=='POST':
             saved_scope_rows={r['key']:r for r in settings.get('rows',[])}
             for row in rows:
@@ -619,4 +626,4 @@ def register_routes(bp):
             dependents=set(db.session.execute(text('SELECT DISTINCT inherits_id FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND inherits_id=ANY(:ids) AND node_id<>:lid'),dict(pid=project_id,uid=uid,ids=source_ids,lid=lid)).scalars()) if source_ids else set()
             editor['dependent_keys']=[key for key,gid in sources_by_key.items() if gid in dependents]
             editor.update(cost_rows=[dict(key=r['key'],material=r.get('common_material'),specified_source=bool(r.get('specified_source'))) for r in rows],fields=editor['fields'] if editor.get('schedule') else fields_for(editor['kind']),labels=dict(editor.get('labels',{}),**{'area_m2':'Area (m2)','quantity':'Quantity','depth_mm':'Overall depth (mm)' if editor['kind']=='beams' else 'Depth below slab top (mm)','depth_start_mm':'Start depth (mm)','depth_end_mm':'End depth (mm)','column_quantity':'Columns'}),independent=bool((local or {}).get('data',{}).get('superstructure_capture',{}).get('inheritance_disabled')))
-        return render_template('program_mechanic/project_boq/basic_cost.html',display_decimal=display_decimal,state=state,block=block,level=level,rows=rows,details=details,issues=list(dict.fromkeys(issues)),existing_total=str(existing),calculated_total=str(total),calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,measurement_editor=editor,regeneration_required=bool(settings and settings.get('source_revisions')!=source_versions),inherit_previous=inherit_previous,common_expected={key:dict(rate=p['rate'],source=p['source']) for key,p in common_rates.items()},common_rates=common_rates,common_rates_url=url_for('mechanic_bp.project_boq_common_rates',project_id=project_id,block_id=bid,level_id=lid,part=part),constituent_name=part_names.get(part),back_url=back,save_url=request.url,template=FOUNDATION_TEMPLATE if level.get('construction_level')==0 else STOREY_TEMPLATE,setup_url=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='project_setup',setup_view='measurements',block_id=bid,measurement_node_id=lid))
+        return render_template('program_mechanic/project_boq/basic_cost.html',display_decimal=display_decimal,state=state,block=block,level=level,rows=rows,details=details,issues=list(dict.fromkeys(issues)),existing_total=str(existing),calculated_total=str(total),calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,measurement_editor=editor,regeneration_required=bool(settings.get('source_revisions')!=source_versions and (settings or editor and editor.get('rows'))),inherit_previous=inherit_previous,common_expected={key:dict(rate=p['rate'],source=p['source']) for key,p in common_rates.items()},common_rates=common_rates,common_rates_url=url_for('mechanic_bp.project_boq_common_rates',project_id=project_id,block_id=bid,level_id=lid,part=part),constituent_name=part_names.get(part),back_url=back,save_url=request.url,template=FOUNDATION_TEMPLATE if level.get('construction_level')==0 else STOREY_TEMPLATE,setup_url=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='project_setup',setup_view='measurements',block_id=bid,measurement_node_id=lid))

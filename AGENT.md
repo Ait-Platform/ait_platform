@@ -9981,3 +9981,51 @@ and state aggregation of retained costs remains necessary. Live Save/Generate,
 legacy source associations and output verification remain outstanding. Syntax,
 lint and source review only; no automated tests, migrations, production writes
 or resets. All existing HOLD instructions remain unchanged.
+
+
+## Non-merging Master Structural Register (19 December 2026)
+
+Capture once, assign applicable levels, retrieve everywhere and calculate only
+on demand. The Master Register is a Block-owned index in the existing Level
+Heights registry JSON, not a replacement for existing geometry or costing records.
+Keep all source geometry, section, group, member, level and cost associations.
+Expose Master Structural Registers through Project Setup for the existing concrete
+structural schedule types. Ordinary level schedules use the same adapters/engine.
+
+Only group resolved live inheritance using a verified parent chain with matching
+structural identity and permanent section/member IDs. Equal references, dimensions,
+beam labels and independent-copy source-level provenance are insufficient. Show
+other occurrences separately and associate them explicitly, at most one occurrence
+per master and level. Never write a common dimension over differing source values.
+Existing measurements remain level values; explicit numeric overrides are stored
+on the index. New elements store common dimensions once plus independent level
+assignments/overrides. Master identities never replace source IDs.
+
+Y/N masks applicability in selected constituent generation. N does not delete,
+retire, change construction status or physically rewrite the source occurrence.
+Keep old costs until explicit Generate. New columns retrieve destination heights;
+beams retrieve destination slab thickness. Validate per-level references, endpoint
+ownership and reversed connections. Conflicting or unavailable sources are errors,
+never silently matched, consolidated or discarded. Existing grouped quantities and
+engineering specifications remain internal; new individuals count once.
+
+Save persists only index metadata after ownership, registered-level, revision and
+duplicate checks, then marks retained costs outdated. Generate resolves only the
+selected level/constituent and uses existing calculation/replacement costing.
+Master-managed entries are edited through the index/level overrides; ordinary
+constituent Edit/Remove must not accidentally materialise or alter master rows.
+Manual associations preserve member dimensions and source status. Keep the shared
+Add | Generate | Close pattern and the unified price source.
+
+No migration, automated tests, production connection or production writes were
+performed. Verification is source tracing, syntax parsing, targeted lint and diff
+review. Production identity/mapping, independent-copy counterpart confirmation and
+live Master Save/Generate/override verification remain outstanding. Brickwork wall
+and service schedules retain their existing level-specific workflow; this index
+uses the concrete structural profiles, not a second calculation engine.
+All existing HOLD instructions remain unchanged.
+
+Master Remove stages N for all levels and requires Save; it never deletes source
+records. Explicit unlink removes only index membership and restores the source
+occurrence as independently available. Association edits remain revision-guarded,
+and an unchanged Save does not invalidate retained costs.

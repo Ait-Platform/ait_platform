@@ -72,9 +72,9 @@
 {% if measurement_editor and measurement_editor.service_schedule %}{% set selected_shop_id=state.project.shop_id %}{% set selected_component=none %}{% set units=measurement_editor.price_units %}{% include 'program_mechanic/project_boq/_custom_price.html' %}{% endif %}
 <script id="boq-common-data" type="application/json">{{ dict(expected=common_expected,prices=common_rates)|tojson }}</script>
 </div></section></div>
-<script src="{{ url_for('static',filename='js/boq_staircase_schedule.js',v='service-item-crud-20261217') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_staircase_schedule.js',v='master-20261219') }}"></script>
 <script src="{{ url_for('static',filename='js/boq_local_quantities.js',v='separate-20261219') }}"></script>
-<script src="{{ url_for('static',filename='js/boq_structural_schedule.js',v='separate-20261219') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_structural_schedule.js',v='master-20261219') }}"></script>
 <script src="{{ url_for('static',filename='js/boq_constituent_measurements.js',v='service-item-crud-20261217') }}"></script>
 <script src="{{ url_for('static',filename='js/boq_capture_workflow.js',v='service-item-crud-20261217') }}"></script>
 <script src="{{ url_for('static',filename='js/boq_service_capture.js',v='separate-20261219') }}"></script>

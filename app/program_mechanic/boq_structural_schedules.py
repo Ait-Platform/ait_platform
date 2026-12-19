@@ -91,7 +91,7 @@ def legacy_rows(session,state,uid,block,level,kind,height_context=None):
     return rows,specified,issues
 
 
-def model(session,state,uid,block,level,kind):
+def model(session,state,uid,block,level,kind,include_master=True):
     pid=state['project']['id'];lid=level['id'];height_context={};rows,specified,issues=legacy_rows(session,state,uid,block,level,kind,height_context)
     owned=records(session,pid,uid,lid,kind)
     resolved_geometry=None;identities=set()
@@ -170,7 +170,12 @@ def model(session,state,uid,block,level,kind):
     if kind in ('columns','foundation_columns'):fields=['width_mm','length_mm','height_mm']
     if kind=='beams':fields=['length_mm','width_mm','depth_mm']
     known_lengths={key:str(value.get('length_mm') or '') for key,value in (floor['capture'] if floor else {}).get('structural_distances',{}).items()}
-    return dict(known_lengths=known_lengths,defaults=defaults,kind=kind,schedule=True,local_structural=True,fields=fields,rows=rows,common_fields=[],labels={'length_mm':'Centre-to-centre length (mm)' if kind=='beams' else 'Sloping flight / landing length (mm)' if kind=='stairs' else 'Depth (mm)' if kind in ('columns','foundation_columns') else 'Length (mm)','schedule_quantity':'Quantity','steps':'Steps (0 = landing)','width_mm':'Width (mm)'},issues=issues,specified_steel=[str(v) if v is not None else None for v in specified],inherit_sources=sources,inherits_id=owned[0].get('inherits_id') if len(owned)==1 else None,columns=sorted(column_refs),prefix=STRUCTURAL_PROFILES[kind]['prefix'])
+    editor=dict(known_lengths=known_lengths,defaults=defaults,kind=kind,schedule=True,local_structural=True,fields=fields,rows=rows,common_fields=[],labels={'length_mm':'Centre-to-centre length (mm)' if kind=='beams' else 'Sloping flight / landing length (mm)' if kind=='stairs' else 'Depth (mm)' if kind in ('columns','foundation_columns') else 'Length (mm)','schedule_quantity':'Quantity','steps':'Steps (0 = landing)','width_mm':'Width (mm)'},issues=issues,specified_steel=[str(v) if v is not None else None for v in specified],inherit_sources=sources,inherits_id=owned[0].get('inherits_id') if len(owned)==1 else None,columns=sorted(column_refs),prefix=STRUCTURAL_PROFILES[kind]['prefix'])
+    if include_master:
+        from .boq_master_register import apply
+        editor=apply(session,state,uid,block,level,kind,editor)
+    return editor
+
 
 
 def calculate(session,state,uid,block,level,kind,editor=None):
@@ -239,6 +244,14 @@ def merge(editor,capture,kind):
             if not key.startswith('new:'):raise ValueError('Schedule source changed. Reopen the constituent.')
             uuid.UUID(key[4:]);base=dict(editor['defaults'],key=key,source='new',reference='')
         before=deepcopy(base)
+        if base.get('master_id'):
+            for field,val in patch.items():
+                if field not in allowed|{'reference','work_status','operation','formwork_mode','mesh_enabled','excavation_enabled','deduction_reference','beam_depth_basis','shape','height_mode','a','b','staircase'}:continue
+                old=base.get(field)
+                if val==old or val in ('',None) and old in ('',None):continue
+                if field in allowed and number(val)==number(old):continue
+                raise ValueError('Edit this element or its level override in the Master Register.')
+            incoming.append(base);continue
         if kind=='stairs' and patch.get('staircase'):
             from .boq_staircase_quantities import normalise
             base['staircase']=normalise(patch['staircase'])
@@ -271,6 +284,7 @@ def merge(editor,capture,kind):
         if kind in ('columns','foundation_columns') and base.get('height_mode')=='level':base['height_mm']=known[key].get('height_mm','') if key in known else editor['defaults'].get('height_mm','')
         structural_quantities(base,kind)
         if number(base.get('concrete_deduction_m3')) and not base.get('deduction_reference'):raise ValueError('Identify the shared junction reference for a concrete deduction.')
+        if before.get('master_id') and base!=before:raise ValueError('Edit this element or its level override in the Master Register.')
         changed|=base!=before;incoming.append(base)
     if set(known)-set(entries):raise ValueError('Keep existing elements and use Remove to retain their source identities.')
     deductions=[r['deduction_reference'].strip().casefold() for r in incoming if r.get('deduction_reference') and number(r.get('concrete_deduction_m3')) and r.get('work_status') not in ('retained','removed')]

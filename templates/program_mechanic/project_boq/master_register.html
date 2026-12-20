@@ -1,16 +1,49 @@
 {% extends 'layout.html' %}
-{% block head %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static',filename='css/boq_readability.css') }}">{% endblock %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static',filename='css/boq_readability.css') }}">
+<style>
+#boq-master{width:100%;max-width:1680px;margin:auto;padding:1rem;color:#0f172a}
+#boq-master .master-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+#boq-master .master-heading>a{margin-left:auto;flex-shrink:0}
+#boq-master .master-actions{display:flex;justify-content:flex-end;align-items:center;gap:.5rem;flex-wrap:wrap}
+#boq-master table{width:100%;border-collapse:collapse;font-size:.875rem;table-layout:auto}
+#boq-master th,#boq-master td{padding:.5rem .625rem;vertical-align:middle;color:#0f172a}
+#boq-master th{font-weight:700;white-space:nowrap;background:#f1f5f9;border-bottom:1px solid #cbd5e1}
+#boq-master .master-level{text-align:center;min-width:4rem}
+#boq-master .master-dimension{white-space:nowrap;min-width:6rem}
+#boq-master .master-row-actions{text-align:right;white-space:nowrap}
+#boq-master .master-row-actions>div{display:flex;justify-content:flex-end;gap:.375rem}
+#boq-master button,#boq-master a.rounded{font-weight:600;color:#0f172a}
+#boq-master button.bg-slate-800{color:white}
+#boq-master label{display:block;font-weight:600;font-size:.875rem}
+#boq-master label>input,#boq-master label>select{display:block;margin-top:.3rem;max-width:22rem;color:#0f172a;font-weight:400}
+#boq-master #master-capture{max-width:64rem;margin-left:auto}
+#boq-master #master-fields{grid-template-columns:repeat(auto-fit,minmax(12rem,1fr))}
+#boq-master #master-assignments>section{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.75rem;align-items:start}
+#boq-master #master-assignments>section>h3{grid-column:1/-1;font-weight:700}
+#boq-master #master-assignments details{display:flex;flex-direction:column;align-items:stretch}
+#boq-master #master-assignments details>button{display:block;margin:.75rem 0 0 auto}
+#boq-master details>summary{font-weight:600;cursor:pointer}
+#boq-master [hidden]{display:none!important}
+@media(max-width:640px){
+#boq-master{padding:.75rem .5rem}#boq-master .master-heading h1{font-size:1.25rem}#boq-master th,#boq-master td{padding:.45rem}}
+</style>{% endblock %}
+{% block outer_container_classes %}mx-auto w-full max-w-none px-2 sm:px-4{% endblock %}
+{% block page_wrap_classes %}mx-auto w-full max-w-none px-0 py-4{% endblock %}
 {% block content %}
-<div class="mx-auto max-w-6xl p-4 text-slate-900 space-y-4" id="boq-master">
-<div class="flex justify-between gap-4"><h1 class="text-2xl font-bold">BOQ — {{ block.name }} Master Structural Register</h1><a class="rounded border px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=state.project.shop_id,tab='boq_register',block_id=block.id,parent_id=level_id) }}">Back</a></div>
-<form method="GET" class="flex gap-3 items-end"><input type="hidden" name="block_id" value="{{ block.id }}"><label>Constituent<select class="rounded border p-2" name="kind" onchange="this.form.requestSubmit()">{% for key,p in kinds.items() %}<option value="{{ key }}" {% if kind==key %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label><label>Generate for level<select name="level_id" id="master-level" class="rounded border p-2">{% for l in levels %}<option value="{{ l.id }}" {% if level_id==l.id %}selected{% endif %}>{{ l.name }}</option>{% endfor %}</select></label></form>
-<div class="flex gap-2"><button id="master-add" class="rounded border bg-green-100 px-4 py-2">Add</button><button id="master-generate" class="rounded border bg-blue-100 px-4 py-2">Generate</button><button id="master-close" class="rounded border px-4 py-2">Close</button></div>
+{% set dimension_fields=['width_mm','length_mm','height_mm'] if kind in ['columns','foundation_columns'] else profile.fields|reject('equalto','slab_thickness_mm')|list %}
+{% set labels={'width_mm':'Width (mm)','length_mm':'Depth (mm)' if kind in ['columns','foundation_columns'] else 'Length (mm)','height_mm':'Height (mm)','depth_mm':'Overall depth (mm)' if kind=='beams' else 'Depth (mm)','area_m2':'Area (m2)','thickness_mm':'Thickness (mm)','diameter_mm':'Diameter (mm)','step_rise_mm':'Riser (mm)','step_going_mm':'Tread (mm)','steps':'Steps'} %}
+{% macro dimension_cell(members,field) %}{% set cells=namespace(values=[],details=[]) %}{% for member in members %}{% set dims=member.dimensions|default(member) %}{% set value=dims.get(field) %}{% set value=value|string if value is not none and value!='' else '-' %}{% if value not in cells.values %}{% set cells.values=cells.values+[value] %}{% endif %}{% set cells.details=cells.details+[member.level_name ~ ': ' ~ value] %}{% endfor %}<td class="master-dimension" title="{{ cells.details|join('; ') }}">{% if cells.values|length==1 %}{{ cells.values[0] }}{% elif cells.values|length>1 %}<details><summary>Varies</summary>{% for detail in cells.details %}<div class="text-xs py-1">{{ detail }}</div>{% endfor %}</details>{% else %}&mdash;{% endif %}</td>{% endmacro %}
+<div class="space-y-4" id="boq-master">
+<div class="master-heading"><h1 class="text-2xl font-bold">BOQ &mdash; {{ block.name }} Master Structural Register</h1><a class="rounded border px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=state.project.shop_id,tab='boq_register',block_id=block.id,parent_id=level_id) }}">Back</a></div>
+<form method="GET"><input type="hidden" name="block_id" value="{{ block.id }}"><input type="hidden" name="level_id" value="{{ level_id or '' }}"><label>Constituent<select id="master-constituent" class="rounded border p-2" name="kind" onchange="this.form.requestSubmit()">{% for key,p in kinds.items() %}<option value="{{ key }}" {% if kind==key %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label></form>
+<div class="master-actions"><button type="button" id="master-add" class="rounded border bg-green-100 px-4 py-2">Add</button><button type="button" id="master-generate" class="rounded border bg-blue-100 px-4 py-2">Generate</button><button type="button" id="master-close" class="rounded border px-4 py-2">Close</button></div>
 <p role="alert" id="master-error" hidden class="text-red-800"></p>
-<section id="master-register" class="space-y-3"><div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="bg-slate-100"><tr><th>Reference / Connection</th><th>Dimensions by level</th>{% for l in levels %}<th>{{ l.name }}</th>{% endfor %}<th>Edit / Remove / Associate</th></tr></thead><tbody>
-{% for item in index['items'] if item.kind==kind %}<tr class="border-t"><td class="p-2">{{ item.reference }}{% if item.base.get('a') and item.base.get('b') %}<small class="block">{{ item.base.a }} ? {{ item.base.b }}</small>{% endif %}</td><td>{% for member in item.display_members %}<div>{{ member.level_name }}: {% for field in profile.fields %}{{ field|replace('_mm','') }} {{ member.dimensions.get(field,'?') }}{% if not loop.last %} / {% endif %}{% endfor %}</div>{% endfor %}</td>{% for l in levels %}<td>{{ 'Y' if item.levels.get(l.id|string,item.members.get(l.id|string)) else 'N' }}</td>{% endfor %}<td><button data-master-edit="{{ item.id }}" class="rounded border px-2 py-1">Edit</button><button data-master-deactivate="{{ item.id }}" class="rounded border px-2 py-1 ml-1">Remove</button></td></tr>{% endfor %}
-{% for group in groups %}{% set row=group[0] %}<tr class="border-t"><td class="p-2">{{ row.reference }}{% if row.get('pair') %}<small class="block">{{ row.pair|replace('|',' ? ') }}</small>{% endif %}{% if group|length>1 %}<small class="block">Verified inheritance</small>{% endif %}</td><td>{% for r in group %}<div>{{ r.level_name }}: {% for field in profile.fields %}{{ field|replace('_mm','') }} {{ r.get(field,'—') }}{% if not loop.last %} / {% endif %}{% endfor %}</div>{% endfor %}</td>{% for l in levels %}<td>{{ 'Y' if group|selectattr('level_id','equalto',l.id)|list else 'N' }}</td>{% endfor %}<td><button data-master-associate="{{ loop.index0 }}" class="rounded border px-2 py-1">Associate</button></td></tr>{% endfor %}
+<section id="master-register" class="rounded border border-slate-300 bg-white overflow-hidden"><div class="overflow-x-auto"><table class="text-left"><thead><tr><th>Reference / Connection</th>{% for field in dimension_fields %}<th>{{ labels.get(field,field|replace('_',' ')|title) }}</th>{% endfor %}{% for l in levels %}<th class="master-level">{{ l.name }}</th>{% endfor %}<th class="master-row-actions">Actions</th></tr></thead><tbody>
+{% for item in index['items'] if item.kind==kind %}<tr class="border-t"><td>{{ item.reference }}{% if item.base.get('a') and item.base.get('b') %}<small class="block">{{ item.base.a }} &ndash; {{ item.base.b }}</small>{% endif %}</td>{% for field in dimension_fields %}{{ dimension_cell(item.display_members,field) }}{% endfor %}{% for l in levels %}<td class="master-level">{{ 'Y' if item.levels.get(l.id|string,item.members.get(l.id|string)) else 'N' }}</td>{% endfor %}<td class="master-row-actions"><div><button type="button" data-master-edit="{{ item.id }}" class="rounded border px-2 py-1">Edit</button><button type="button" data-master-deactivate="{{ item.id }}" class="rounded border px-2 py-1">Remove</button></div></td></tr>{% endfor %}
+{% for group in groups %}{% set row=group[0] %}<tr class="border-t"><td>{{ row.reference }}{% if row.get('pair') %}<small class="block">{{ row.pair|replace('|',' - ') }}</small>{% endif %}{% if group|length>1 %}<small class="block text-xs">Verified inheritance</small>{% endif %}</td>{% for field in dimension_fields %}{{ dimension_cell(group,field) }}{% endfor %}{% for l in levels %}<td class="master-level">{{ 'Y' if group|selectattr('level_id','equalto',l.id)|list else 'N' }}</td>{% endfor %}<td class="master-row-actions"><div><button type="button" data-master-associate="{{ loop.index0 }}" class="rounded border px-2 py-1">Associate</button></div></td></tr>{% endfor %}
 </tbody></table></div></section>
-<form id="master-capture" hidden class="max-w-4xl space-y-3"><div id="master-fields" class="grid grid-cols-2 gap-3"></div><div id="master-assignments" class="space-y-3"></div><button class="rounded bg-slate-800 text-white px-4 py-2">Save</button></form>
+<section id="master-generate-workspace" hidden class="rounded border bg-slate-50 p-4 space-y-4 max-w-lg ml-auto"><h2 class="font-semibold">Generate {{ profile.name }}</h2><label>Level<select id="master-level" class="rounded border p-2 w-full">{% for l in levels %}<option value="{{ l.id }}" {% if level_id==l.id %}selected{% endif %}>{{ l.name }}</option>{% endfor %}</select></label><div class="master-actions"><button type="button" id="master-generate-confirm" class="rounded bg-slate-800 px-4 py-2 text-white">Generate</button></div></section>
+<form id="master-capture" hidden class="space-y-4"><div id="master-fields" class="grid gap-3"></div><div id="master-assignments" class="space-y-3"></div><div class="master-actions"><button class="rounded bg-slate-800 text-white px-4 py-2">Save</button></div></form>
 <script id="master-data" type="application/json">{{ dict(kind=kind,profile=profile,levels=levels,rows=rows,items=index['items'],groups=groups,versions=versions,columns=columns,known_lengths=known_lengths,csrf=csrf_token(),cost_url=url_for('mechanic_bp.project_boq_basic_cost',project_id=state.project.id,block_id=block.id))|tojson }}</script>
-</div><script src="{{ url_for('static',filename='js/boq_master_register.js',v='master-20261219') }}"></script>
+</div><script src="{{ url_for('static',filename='js/boq_master_register.js',v='layout-20261220') }}"></script>
 {% endblock %}

@@ -10029,3 +10029,19 @@ Master Remove stages N for all levels and requires Save; it never deletes source
 records. Explicit unlink removes only index membership and restores the source
 occurrence as independently available. Association edits remain revision-guarded,
 and an unchanged Save does not invalidate retained costs.
+
+
+## Master Structural Register presentation (20 December 2026)
+
+Right-align BOQ action buttons consistently: Add | Generate | Close, Save, row
+actions and Back. On the Master Structural Register, keep Back at the top right,
+use a wide responsive wrapper and compact readable dimension/level columns.
+Only Constituent is a permanent dropdown; choose the target level inside Generate.
+Display differing dimensions as Varies with their individual level values, never
+as an inferred common measurement. Preserve dynamic Y/N columns and existing
+Edit, Remove, Associate and override semantics. This convention governs layout,
+not identity matching, data merging, calculations or production changes.
+
+This page-only change was reviewed through template/JavaScript syntax and diff
+checks. No automated tests, migrations, production operations or resets. Live
+layout verification and production mapping remain outstanding.

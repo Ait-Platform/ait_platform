@@ -246,7 +246,7 @@
               </td>
               <td class="shop-actions p-3 text-right">
                 {% if row.shop is defined and row.shop.trade == 'boq' %}
-                <a href="{{ url_for('mechanic_bp.project_boq_hub', shop_id=row.shop.id, tab='project_setup') }}" class="inline-flex rounded-lg bg-slate-800 px-3 py-2 font-semibold text-white">Project Setup</a>
+                <a href="{{ url_for('mechanic_bp.project_boq_hub', shop_id=row.shop.id, tab='project_setup', entry='master_register') }}" class="inline-flex rounded-lg bg-slate-800 px-3 py-2 font-semibold text-white">Project Setup</a>
                 {% else %}
                 <a href="{{ url_for('mechanic_bp.catalog_manage', shop_id=row.shop.id) }}" class="inline-flex rounded-lg border border-amber-300 bg-yellow-50 px-3 py-2 font-semibold text-slate-900">Price List</a>
                 {% endif %}

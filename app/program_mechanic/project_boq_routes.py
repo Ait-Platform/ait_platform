@@ -249,6 +249,22 @@ def register_project_boq_routes(bp) -> None:
             if selected_shop_id is not None:
                 session["active_shop_id"] = selected_shop_id
 
+        # Dashboard entry resolves the existing owned project and registered block.
+        # Navigation never creates or repairs building records.
+        if state and request.args.get("entry") == "master_register":
+            requested_block = _int_arg("block_id")
+            if requested_block is not None:
+                entry_block = next((b for b in state["blocks"] if b["id"] == requested_block), None)
+                if entry_block is None:
+                    abort(404)
+            else:
+                entry_block = next(iter(state["blocks"]), None)
+            if entry_block:
+                entry_level = next(iter(entry_block["levels"]), {})
+                return redirect(url_for("mechanic_bp.project_boq_master_register",
+                    project_id=project_id, block_id=entry_block["id"],
+                    level_id=entry_level.get("id"), parent_menu="dashboard"))
+
         raw_tab = (request.args.get("tab") or "").strip().lower()
         raw_sub = (request.args.get("sub") or "").strip().lower()
 

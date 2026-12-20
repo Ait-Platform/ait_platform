@@ -10201,3 +10201,18 @@ existing shop-scoped Project Setup form directly. Its page heading is Project
 Setup. Preserve the existing form, fields, buttons, navigation functionality and
 Debtor Register access. This entry change does not authorise calculations,
 historical data work, migrations, production changes or redesign.
+
+
+## Direct Dashboard to Master Register navigation (20 December 2026)
+
+The ProTrade BOQ-shop Project Setup action opens the existing Master Structural
+Register directly, bypassing rendered Project Setup and Measurement pages. Resolve
+the authenticated shop and its existing project through the established shop
+resolver, then use the requested registered block or the first registered block
+in its existing order. Never hardcode shop/project/block names or IDs. If no
+block exists, retain the existing Project Setup entry to establish it. Do not
+create or repair records during navigation. Dashboard-origin Master Back and
+Close return to that shop on the ProTrade Dashboard, including after constituent
+changes. Preserve other entry contexts, intermediate pages, Debtor Register,
+measurements, calculations and register functionality. Navigation only; no
+automated tests, migrations, historical changes, resets or production repairs.

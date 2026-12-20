@@ -10148,3 +10148,47 @@ the register with the existing success notification. Failure retains all inputs.
 Only modal presentation and its preliminary-association handling changed. No
 automated tests, migrations, resets or production data repairs. Syntax/lint and
 diff review only; live Save/reopen and production mapping remain outstanding.
+
+
+## Directly editable Master Structural Registers (20 December 2026)
+
+The register is the capture workspace. Edit directly, save measurements and
+calculate only on demand. Avoid unnecessary forms and repeated capture.
+
+Use right-aligned Add | Save | Generate | Close. Add creates a client-side row,
+not a persisted placeholder. References, dimensions and Applicable Levels are
+editable in the register. Existing differences remain per-level values; use inline
+level overrides rather than replacing them with an inferred common dimension.
+Engineering/stair flight/landing overrides remain inline and retain their source
+structure. There is no routine Edit/Associate capture workspace. The four-input
+Footings modal remains the specific exception and uses saved strip measurements.
+Save register changes before opening it.
+
+Save changed rows atomically in one revision-guarded transaction and one existing
+Master JSON write. Keep entered rows on error and report real reference/endpoint
+conflicts inline. Save changes metadata/measurement overrides only, marks retained
+costs outdated and never runs the costing engine. Do not resend unchanged footing
+intersection declarations through the bulk Save or implicitly reconfirm them.
+Generate stays disabled while measurements are unsaved and uses saved records
+only. Report Generate/Save separation and historical Output remain unchanged.
+
+Remove requires confirmation. Unsaved new rows are discarded locally; saved/source
+rows are retired from the working index and masked N, preserving physical source
+records, IDs, dimensions, associations and old costs. Close returns to the parent
+workspace with Block/Level context, confirming discard only for unsaved changes.
+Close within Generate/report restores its parent register.
+
+Reference edits use level aliases on the index. Keep physical geometry/member
+keys and canonical beam endpoint identities stable; virtual master columns use
+their existing Master IDs for canonical identity. Resolve display aliases before
+beam duplicate checks, including reversed connections. Never identify independent
+elements by equal reference/dimensions. Only already verified inheritance groups
+are presented together; selecting a level occupied by an independent counterpart
+is a real conflict requiring clarification, not automatic association or merging.
+Preserve unchanged associations for inactive historical levels.
+
+Verification is source review, syntax/lint and diff checks only. No automated
+tests, migrations, production writes, resets or data repairs. Live inline Save,
+reference/beam alias interoperability, grouped records, Footings modal and
+Generate verification remain pending. Production mapping remains outstanding.
+All existing HOLD instructions remain unchanged.

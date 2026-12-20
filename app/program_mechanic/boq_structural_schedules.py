@@ -284,7 +284,9 @@ def merge(editor,capture,kind):
         if kind=='beams':
             a=str(patch.get('a',base.get('a',''))).strip();b=str(patch.get('b',base.get('b',''))).strip()
             if a or b:
-                if a not in editor['columns'] or b not in editor['columns'] or a==b:raise ValueError('Select registered From and To columns, or leave both blank for a measured beam.')
+                aliases=editor.get('column_aliases',{ref:ref for ref in editor['columns']})
+                if a not in aliases or b not in aliases or aliases[a]==aliases[b]:raise ValueError('Select registered From and To columns, or leave both blank for a measured beam.')
+                a,b=aliases[a],aliases[b]
                 if base.get('pair') and edge(a,b)!=base['pair']:raise ValueError('Keep the saved beam endpoints; remove and add a different connection.')
                 base.update(a=a,b=b,pair=edge(a,b))
                 if not base.get('length_mm') and editor['known_lengths'].get(base['pair']):base['length_mm']=editor['known_lengths'][base['pair']]

@@ -161,9 +161,24 @@ def register_routes(bp):
                     for lev,entries in intersections.items():
                         if not item['levels'].get(lev,bool(item['members'].get(lev))):raise ValueError('The strip must be applicable to this level before associating footings.')
                         entries=normalise(entries)
+                        legacy={}
+                        if payload.get('simple_footings') is True:
+                            from .boq_strip_intersections import legacy_refs
+                            legacy=legacy_refs(db.session,project_id,uid,int(lev),[row for row in rows if str(row['level_id'])==lev])
                         strip_source=dict(by_key.get((lev,item['members'].get(lev)),item.get('base',{})),**item.get('overrides',{}).get(lev,{}))
                         for entry in entries:
                             entry['strip_signature']={key:str(strip_source.get(key,'')) for key in ('width_mm','thickness_mm','depth_start_mm','depth_end_mm','source_revision')}
+                            if payload.get('simple_footings') is True and entry.get('preliminary_estimate'):
+                                conflicts=[other for other in index['items'] if other['id']!=item['id'] and other['kind']=='strip' and other.get('levels',{}).get(lev,bool(other.get('members',{}).get(lev))) and any(row.get('confirmed') and row.get('junction_reference','').casefold()==entry['junction_reference'].casefold() for row in other.get('footing_intersections',{}).get(lev,[]))]
+                                ref=entry['junction_reference'].casefold();owner=item['members'].get(lev,'master:'+item['id'])
+                                legacy_conflict=ref in legacy and legacy[ref]!=owner
+                                if ref in legacy and legacy[ref]==owner:
+                                    from .boq_strip_intersections import volume
+                                    if entry.get('confirmed') and (number(strip_source.get('concrete_deduction_m3')) or 0)!=volume(entry):legacy_conflict=True
+                                if conflicts or legacy_conflict:entry.update(confirmed=False,unresolved_junction=True)
+                                else:entry['unresolved_junction']=False
+                            if entry.get('unresolved_source'):
+                                entry['confirmed']=False;continue
                             if entry['footing_source']:
                                 from .boq_structural_schedules import model
                                 saved=next((r for r in model(db.session,state,uid,block,levels[lev],'footings')['rows'] if r['key']==entry['footing_source']),None)

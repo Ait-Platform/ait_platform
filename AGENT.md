@@ -10118,3 +10118,33 @@ confirmation; source changes clear effective confirmation in both capture and
 Generate. Replacing a separately registered manual footing group with an existing
 source requires explicit exclusion of that manual group first, avoiding duplicate
 full-volume costing. No production mappings or geometric intersections are inferred.
+
+
+## Simplified intersecting footings modal (20 December 2026)
+
+Keep capture simple; manage calculation complexity internally.
+
+The modal heading identifies the strip. Show only Number of footings, Length,
+Width and Thickness as primary inputs. Retain optional collapsed intersection
+adjustments and existing additional groups. Do not show level, source/junction
+references, confirmation checkboxes or Add Group. Resolve the existing applicable
+level from context; never apply a modal edit to other floors automatically.
+
+Retrieve bound footing dimensions, or dimensions from a single unambiguous saved
+source/group. Do not associate unrelated records merely because dimensions match.
+Ambiguous or missing source identities remain provisional; Save must not create
+duplicate physical footing measurements to repair an unresolved association.
+Keep source IDs and stable junction references internally. Existing custom/verified
+intersection dimensions remain unchanged unless explicitly adjusted.
+
+Save confirms a complete preliminary estimate without a separate checkbox. The
+existing default intersection dimensions and deduction validation remain in use.
+Keep unresolved source/junction relationships unconfirmed and gross quantities
+retained. An internally detected junction already allocated to another active
+strip is flagged provisional, never deducted again or silently re-referenced.
+Save | Cancel stay right-aligned; successful Save closes the modal and restores
+the register with the existing success notification. Failure retains all inputs.
+
+Only modal presentation and its preliminary-association handling changed. No
+automated tests, migrations, resets or production data repairs. Syntax/lint and
+diff review only; live Save/reopen and production mapping remain outstanding.

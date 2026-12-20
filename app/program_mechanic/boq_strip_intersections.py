@@ -15,7 +15,7 @@ def normalise(raw):
         if count is None or count!=count.to_integral_value() or not 1<=count<=1000:raise ValueError('Enter a whole intersecting footing count from 1 to 1000.')
         ref=str(entry.get('junction_reference','')).strip()
         if not ref or len(ref)>100 or ref.casefold() in seen:raise ValueError('Use a unique junction reference for each declared intersection group.')
-        seen.add(ref.casefold());row.update(junction_reference=ref,confirmed=entry.get('confirmed') is True,footing_source=str(entry.get('footing_source','')),footing_master_id=str(entry.get('footing_master_id','')),source_signature=deepcopy(entry.get('source_signature',{})),strip_signature=deepcopy(entry.get('strip_signature',{})))
+        seen.add(ref.casefold());row.update(junction_reference=ref,unresolved_source=entry.get('unresolved_source') is True,unresolved_junction=entry.get('unresolved_junction') is True,preliminary_estimate=entry.get('preliminary_estimate') is True,confirmed=entry.get('confirmed') is True and entry.get('unresolved_source') is not True,footing_source=str(entry.get('footing_source','')),footing_master_id=str(entry.get('footing_master_id','')),source_signature=deepcopy(entry.get('source_signature',{})),strip_signature=deepcopy(entry.get('strip_signature',{})))
         if any(number(row[key]) is not None and number(row[key])<=0 for key in ('length_mm','width_mm','thickness_mm')):raise ValueError('Footing dimensions must be positive when supplied.')
         if row['confirmed'] and any(number(row[key]) is None for key in FIELDS):raise ValueError('Complete all footing and intersection dimensions before confirming.')
         if row['confirmed']:

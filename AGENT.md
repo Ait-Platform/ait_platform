@@ -10192,3 +10192,12 @@ tests, migrations, production writes, resets or data repairs. Live inline Save,
 reference/beam alias interoperability, grouped records, Footings modal and
 Generate verification remain pending. Production mapping remains outstanding.
 All existing HOLD instructions remain unchanged.
+
+
+## ProTrade Project Setup entry (20 December 2026)
+
+The BOQ shop action on the ProTrade Dashboard is Project Setup and opens the
+existing shop-scoped Project Setup form directly. Its page heading is Project
+Setup. Preserve the existing form, fields, buttons, navigation functionality and
+Debtor Register access. This entry change does not authorise calculations,
+historical data work, migrations, production changes or redesign.

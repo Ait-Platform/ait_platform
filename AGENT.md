@@ -10276,3 +10276,33 @@ flags and the existing replacement costing path. Close and Back retain their
 established navigation. No automated tests, migrations, resets, production
 repairs or historical document changes. Live row edit, combined footing Save,
 Calc regeneration and cumulative-cost verification remain outstanding.
+
+
+## Master Register selection and read-only standard (20 December 2026)
+
+Registers open read-only. Edit enables capture. Save stores measurements.
+Generate calculates.
+
+Initial Dashboard entry has no implicit constituent or level. Show Select
+Constituent and Select Level with distinct light blue/green borders. Do not load
+a default constituent measurement inventory before selection. Generate also
+requires an explicit destination level.
+
+Applicable Levels sits alongside Constituent, outside the table, supporting All
+Levels, None and multiple individual selections. In read-only mode it filters
+visibility only; do not write row associations or dirty drafts when filtering.
+Edit activates only its selected row and loads that row applicability into the
+top control, labelled with its reference. In this editing context level changes
+affect that row only. Add explicitly creates an editable row using the chosen
+filter levels, or asks for applicable levels when none were selected. Keep
+differing dimensions, masks, source IDs and independent associations intact.
+
+Saved references, dimensions, Footings and Calc render as plain read-only values.
+Only Edit enables their controls; no separate row editing form or Applicable
+Levels table column. Switching the editing row preserves all existing drafts.
+Register Save persists measurements only and reloads saved rows read-only.
+Close ends inline editing while retaining unsaved drafts on the page; Back keeps
+the Dashboard destination. Keep right-aligned Edit | Remove and main actions.
+No calculations during retrieval, selection, editing or Save. No automated
+tests, migrations, resets, production writes or historical repairs. Live
+selection/filter isolation, row applicability Save and Generate checks pending.

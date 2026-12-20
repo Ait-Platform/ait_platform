@@ -141,11 +141,11 @@ def register_routes(bp):
         if not db.session.execute(text('SELECT p.id FROM protrade_project_boq p JOIN mech_shops s ON s.id=p.shop_id AND s.user_id=p.user_id WHERE p.id=:pid AND p.user_id=:uid'),dict(pid=project_id,uid=uid)).scalar():abort(404)
         if request.method=='POST':db.session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=project_id,uid=uid)).one()
         state=compute_project_state(project_id,uid,session=db.session,include_output_support=False,measurements_only=True)
-        bid=request.args.get('block_id',type=int);kind=request.args.get('kind','columns');lid=request.args.get('level_id',type=int)
+        bid=request.args.get('block_id',type=int);kind=request.args.get('kind','');lid=request.args.get('level_id',type=int)
         block=next((b for b in state['blocks'] if b['id']==bid),None)
-        if not block or kind not in STRUCTURAL_PROFILES:abort(404)
-        levels={str(l['id']):l for l in block['levels']};lid=lid if str(lid) in levels else next(iter(block['levels']),{}).get('id')
-        old,index=stored(db.session,project_id,uid,bid);rows=inventory(db.session,state,uid,block,kind);by_key={(str(r['level_id']),r['key']):r for r in rows}
+        if not block or kind and kind not in STRUCTURAL_PROFILES or request.method=='POST' and not kind:abort(404)
+        levels={str(l['id']):l for l in block['levels']};lid=lid if str(lid) in levels else None
+        old,index=stored(db.session,project_id,uid,bid);rows=inventory(db.session,state,uid,block,kind) if kind else [];by_key={(str(r['level_id']),r['key']):r for r in rows}
         versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT(data ? 'basic_cost')"),dict(pid=project_id,uid=uid)).mappings()}
         if request.method=='POST':
             try:
@@ -324,4 +324,4 @@ def register_routes(bp):
         aliases={str(level['id']):column_aliases(db.session,state,uid,block,level,index) for level in block['levels']} if kind=='beams' else {}
         columns=sorted({ref for values in aliases.values() for ref in values if not ref.startswith('@column:')})
         footing_rows=[dict(row,level_id=level['id']) for level in block['levels'] for row in model(db.session,state,uid,block,level,'footings')['rows']] if kind=='strip' else []
-        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,profile=STRUCTURAL_PROFILES[kind],levels=list(levels.values()),rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=STRUCTURAL_PROFILES,extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)
+        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,profile=STRUCTURAL_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=list(levels.values()),rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=STRUCTURAL_PROFILES,extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)

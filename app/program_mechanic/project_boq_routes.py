@@ -260,10 +260,9 @@ def register_project_boq_routes(bp) -> None:
             else:
                 entry_block = next(iter(state["blocks"]), None)
             if entry_block:
-                entry_level = next(iter(entry_block["levels"]), {})
                 return redirect(url_for("mechanic_bp.project_boq_master_register",
                     project_id=project_id, block_id=entry_block["id"],
-                    level_id=entry_level.get("id"), parent_menu="dashboard"))
+                    parent_menu="dashboard"))
             return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=selected_shop_id,tab="project_setup"))
 
         raw_tab = (request.args.get("tab") or "").strip().lower()

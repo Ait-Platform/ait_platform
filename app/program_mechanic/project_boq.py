@@ -713,7 +713,7 @@ def list_historical_standard_boq_quotes(
 
 
 @decimal_quantities
-def compute_project_state(project_id: int, user_id: int, session=None, include_output_support=True) -> Optional[Dict[str, Any]]:
+def compute_project_state(project_id: int, user_id: int, session=None, include_output_support=True, measurements_only=False) -> Optional[Dict[str, Any]]:
     """Load and dynamically recalculate the entire Project BOQ tree and all 7 consolidated summaries."""
     sess = session or db.session
     if not project_boq_schema_ready(sess):
@@ -847,6 +847,9 @@ def compute_project_state(project_id: int, user_id: int, session=None, include_o
             direct_project_components.append(comp)
 
     for block in blocks:block["levels"].sort(key=lambda node:(node.get("construction_level",10000),node.get("sort_order",0),node["id"]))
+
+    if measurements_only:
+        return dict(project=project, nodes_by_id=nodes_by_id, blocks=blocks, levels=levels, _capture_only=True)
 
     # Load measurements & evaluate dynamically
     meas_rows_raw = [

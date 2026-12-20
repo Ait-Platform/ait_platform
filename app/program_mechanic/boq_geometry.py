@@ -111,9 +111,18 @@ def structural_views(session,pid,uid):
     return result
 
 
-def load_geometry(session, pid, uid):
+def load_geometry(session, pid, uid, measurement_ids=None):
     if not schema_ready(session):
         return {}
+    if measurement_ids is not None:
+        # Resolve only requested records and their explicit inheritance ancestors.
+        rows=session.execute(text("""WITH RECURSIVE owned AS (
+            SELECT g.* FROM protrade_boq_geometry g WHERE g.project_id=:pid AND g.user_id=:uid AND g.id=ANY(:ids)
+            UNION SELECT parent.* FROM protrade_boq_geometry parent JOIN owned child ON parent.id=child.inherits_id
+            WHERE parent.project_id=:pid AND parent.user_id=:uid)
+            SELECT * FROM owned"""),dict(pid=pid,uid=uid,ids=list(measurement_ids))).mappings().all()
+        return evaluate_geometry([dict(r,structural_id=str(r['structural_id'])) for r in rows],measurements_only=True)
+
     rows = session.execute(text("SELECT * FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT (data ? 'foundation_capture') AND NOT (data ? 'superstructure_capture') AND NOT (data ? 'level_heights') AND NOT (data ? 'working_boq_backup') AND NOT (data ? 'basic_cost') AND NOT (data ? 'basic_rates') ORDER BY lower(label),id"), dict(pid=pid, uid=uid)).mappings().all()
     result=evaluate_geometry([dict(r, structural_id=str(r['structural_id'])) for r in rows])
     result.update(foundation_views(session,pid,uid))

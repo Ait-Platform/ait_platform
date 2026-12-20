@@ -137,7 +137,7 @@ def complete_perimeter_source(session,pid,uid,lid):
     except ValueError as exc:return dict(rows=[],error=str(exc))
 
 
-def context(session, state, uid, block_id=None, node_id=None):
+def context(session, state, uid, block_id=None, node_id=None, measurements_only=False):
     nodes = state['nodes_by_id']
     blocks = sorted((n for n in nodes.values() if n['node_type']=='block'), key=lambda n:n['name'].casefold())
     level = nodes.get(node_id) if node_id else None
@@ -176,17 +176,20 @@ def context(session, state, uid, block_id=None, node_id=None):
             start,end=slab_depths(capture,side,start,end)
             side['display_depth_start']=format(start,'f') if start is not None else ''
             side['display_depth_end']=format(end,'f') if end is not None else ''
-            side['concrete_estimate']=concrete_estimate(side,capture['unit'],start,end)
-        from .boq_foundation_quantities import footing_quantities,pile_quantities,footing_depth
-        for group in capture.get('columns',[]):
-            quantities=footing_quantities(group,capture)
-            depth=footing_depth(group,capture);group['display_slab_depth']=format(depth,'f') if depth is not None else ''
-            group['quantity_display']={key:val for key,val in quantities.items() if key.endswith('_display') or key=='height_mode'}
-            group['derived_column_height']=format(quantities['column_height'],'f') if quantities['column_height'] is not None else ''
-        for group in capture.get('piles',[]):
-            quantities=pile_quantities(group,capture.get('unit'))
-            group['quantity_display']={key:val for key,val in quantities.items() if key.endswith('_display')}
+            if not measurements_only:side['concrete_estimate']=concrete_estimate(side,capture['unit'],start,end)
+        if not measurements_only:
+            from .boq_foundation_quantities import footing_quantities,pile_quantities,footing_depth
+            for group in capture.get('columns',[]):
+                quantities=footing_quantities(group,capture)
+                depth=footing_depth(group,capture);group['display_slab_depth']=format(depth,'f') if depth is not None else ''
+                group['quantity_display']={key:val for key,val in quantities.items() if key.endswith('_display') or key=='height_mode'}
+                group['derived_column_height']=format(quantities['column_height'],'f') if quantities['column_height'] is not None else ''
+            for group in capture.get('piles',[]):
+                quantities=pile_quantities(group,capture.get('unit'))
+                group['quantity_display']={key:val for key,val in quantities.items() if key.endswith('_display')}
 
+
+    if measurements_only:return dict(foundation_records=saved)
 
     from .boq_measurement_network import hydrate
     network=hydrate(saved)

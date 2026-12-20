@@ -237,7 +237,7 @@ def register_project_boq_routes(bp) -> None:
 
         state = None
         if project_id is not None:
-            state = compute_project_state(project_id, uid, session=db.session, include_output_support=request.args.get('tab')!='boq_register')
+            state = compute_project_state(project_id, uid, session=db.session, include_output_support=request.args.get('tab')!='boq_register', measurements_only=request.args.get('entry')=='master_register')
             if state is None:
                 abort(404)
             project_shop_id = state["project"].get("shop_id")
@@ -264,6 +264,7 @@ def register_project_boq_routes(bp) -> None:
                 return redirect(url_for("mechanic_bp.project_boq_master_register",
                     project_id=project_id, block_id=entry_block["id"],
                     level_id=entry_level.get("id"), parent_menu="dashboard"))
+            return redirect(url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=selected_shop_id,tab="project_setup"))
 
         raw_tab = (request.args.get("tab") or "").strip().lower()
         raw_sub = (request.args.get("sub") or "").strip().lower()

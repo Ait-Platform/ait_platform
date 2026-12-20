@@ -13,16 +13,24 @@ def records(session,pid,uid,lid,kind):
     return [dict(r) for r in session.execute(text("SELECT g.* FROM protrade_boq_geometry g JOIN protrade_project_node n ON n.id=g.node_id AND n.project_id=g.project_id AND n.user_id=g.user_id WHERE g.project_id=:pid AND g.user_id=:uid AND (n.id=:lid OR n.parent_id=:lid) AND (g.data->>'structural_kind'=:kind OR (NOT(g.data ? 'structural_kind') AND g.data ? 'sections' AND n.node_type='component' AND lower(trim(n.name))=ANY(:names))) AND NOT(g.data ? 'foundation_capture') AND NOT(g.data ? 'superstructure_capture') AND NOT(g.data ? 'basic_cost') ORDER BY g.id"),dict(pid=pid,uid=uid,lid=lid,kind=kind,names=names)).mappings()]
 
 
+def capture_floor(session,state,uid,lid):
+    """Reuse the resolved measurement snapshot within a Master request only."""
+    from .boq_floor_retrieval import retrieve
+    if not state.get('_capture_only'):return retrieve(session,state['project']['id'],uid,lid,include_foundation=True)
+    cache=state.setdefault('_master_floors',{})
+    if lid not in cache:cache[lid]=retrieve(session,state['project']['id'],uid,lid,include_foundation=True,measurements_only=True)
+    return deepcopy(cache[lid])
+
+
 def legacy_rows(session,state,uid,block,level,kind,height_context=None):
     from .boq_constituent_measurements import model as legacy
-    from .boq_floor_retrieval import retrieve
-    pid=state['project']['id'];lid=level['id'];rows=[];specified=[];issues=[]
-    height_context=height_context if height_context is not None else {}
+    pid=state['project']['id'];lid=level['id'];rows=[];specified=[];issues=[];capture_only=state.get('_capture_only',False)
+    height_context=height_context if height_context is not None else {'measurements_only':capture_only}
     foundation=kind in ('strip','footings','foundation_columns','ground_slab','piles','auger_piles')
     if foundation:
         from .boq_foundation_capture import context
         from .boq_foundation_quantities import factor,footing_quantities,member_column_height
-        saved=context(session,state,uid,block['id'],lid)['foundation_records']
+        saved=context(session,state,uid,block['id'],lid,measurements_only=capture_only)['foundation_records']
         for record in saved:
             source_layout=load(session,pid,uid,lid)
             cap=record['data']['foundation_capture'];scale=factor(cap.get('unit'))
@@ -32,7 +40,7 @@ def legacy_rows(session,state,uid,block,level,kind,height_context=None):
             groups=cap.get('sides',[]) if kind=='strip' else cap.get('columns',[]) if kind in ('footings','foundation_columns') else cap.get('piles',[]) if kind in ('piles','auger_piles') else [cap] if record==saved[0] else []
             scope={'strip':'strip','footings':'footings','foundation_columns':'columns','ground_slab':'slab','piles':'piles','auger_piles':'piles'}[kind]
             spec=cap.get('reinforcement',{}).get(scope,{})
-            if spec.get('mode')=='bars':
+            if not capture_only and spec.get('mode')=='bars':
                 values=[]
                 for bar in spec.get('groups',[]):
                     values.append([number(bar.get(k)) for k in ('count','length_m','kg_per_m')])
@@ -53,7 +61,17 @@ def legacy_rows(session,state,uid,block,level,kind,height_context=None):
                     row=dict(key=key,reference=ref,source='foundation',geometry_id=record['id'],source_revision=str(record['revision']),group_id=gid,member=member,height_mode='level',work_status=group.get('work_statuses',{}).get(kind,group.get('work_status','new')),reinforcement_kg_m3=str(spec.get('kg_per_m3') if spec.get('kg_per_m3') not in (None,'') else 120 if kind=='strip' else 80 if kind in ('footings','piles','auger_piles') else 0 if kind=='ground_slab' else 200),formwork_mode=STRUCTURAL_PROFILES[kind]['form'],operation='add')
                     if kind=='strip':row.update(length_mm=mm(group.get('horizontal_length',group.get('length'))),width_mm=mm(group.get('width')),thickness_mm=mm(group.get('thickness')),depth_start_mm=mm(group.get('display_depth_start')),depth_end_mm=mm(group.get('display_depth_end')),legacy_transition=True)
                     elif kind=='footings':row.update(length_mm=mm(group.get('length')),width_mm=mm(group.get('width')),thickness_mm=mm(group.get('thickness')))
-                    elif kind=='foundation_columns':row.update(length_mm=mm(group.get('column_length')),width_mm=mm(group.get('column_width')),height_mm=mm(member_column_height(group,cap,index,footing_quantities(group,cap)['column_height'])))
+                    elif kind=='foundation_columns':
+                        if capture_only:
+                            from .boq_foundation_quantities import footing_depth,value as foundation_value
+                            h=foundation_value(group.get('column_height')) if group.get('column_height_mode')=='manual' or group.get('column_height_mode') is None and group.get('column_height') not in ('',None) else None
+                            if h is None and group.get('column_height_mode')!='manual':
+                                dims=[footing_depth(group,cap),foundation_value(cap.get('slab_thickness')),foundation_value(group.get('thickness'))]
+                                h=dims[0]-dims[1]-dims[2] if all(v is not None for v in dims) else None
+                            if h is not None and h<0:h=None
+                            h=member_column_height(group,cap,index,h)
+                        else:h=member_column_height(group,cap,index,footing_quantities(group,cap)['column_height'])
+                        row.update(length_mm=mm(group.get('column_length')),width_mm=mm(group.get('column_width')),height_mm=mm(h))
                     elif kind in ('piles','auger_piles'):row.update(diameter_mm=mm(group.get('diameter')),depth_mm=mm(group.get('depth')),excavation_enabled=True)
                     else:
                         from .boq_foundation_quantities import explicit_area
@@ -65,7 +83,8 @@ def legacy_rows(session,state,uid,block,level,kind,height_context=None):
                     row.update(patch);rows.append(row)
         return rows,specified,issues
     if kind not in ('columns','beams','suspended_slab'):return rows,specified,issues
-    floor=retrieve(session,pid,uid,lid,include_foundation=True);capture=floor['capture'];old=load(session,pid,uid,lid)
+    floor=capture_floor(session,state,uid,lid);capture=floor['capture'];old=load(session,pid,uid,lid)
+    if capture_only:height_context['capture']=capture
     if kind=='columns':
         from .boq_level_heights import column_clearances
         heights=column_clearances(session,pid,uid,lid,capture)
@@ -86,18 +105,27 @@ def legacy_rows(session,state,uid,block,level,kind,height_context=None):
             if group:row.update(deepcopy(group.get('pair_dimensions',{}).get(entry['key'],{})))
             rows.append(row)
     else:
-        base=legacy(session,state,uid,block,level,kind)['rows'][0]
+        if capture_only:
+            from .boq_foundation_capture import footprints
+            from .boq_floor_retrieval import slab_area
+            area,_=slab_area(floor,footprints(session,pid,uid,lid))
+            base=dict(reference='Slab',area_m2=str(area) if area is not None else '',thickness_mm=str(floor['thickness']) if floor['thickness'] is not None else '',work_status=capture.get('slab_work_status','new'))
+        else:base=legacy(session,state,uid,block,level,kind)['rows'][0]
         if old or base.get('area_m2') or base.get('thickness_mm'):rows.append(dict(dict(base,key='layout:slab',source='layout_slab',reinforcement_kg_m3='200',formwork_mode='auto',operation='add'),**deepcopy(capture.get('slab_schedule',{}))))
     return rows,specified,issues
 
 
 def model(session,state,uid,block,level,kind,include_master=True):
-    pid=state['project']['id'];lid=level['id'];height_context={};rows,specified,issues=legacy_rows(session,state,uid,block,level,kind,height_context)
+    cache=state.setdefault('_master_models',{}) if state.get('_capture_only') else None
+    cache_key=(level['id'],kind)
+    if cache is not None and not include_master and cache_key in cache:return deepcopy(cache[cache_key])
+    capture_only=state.get('_capture_only',False)
+    pid=state['project']['id'];lid=level['id'];height_context={'measurements_only':capture_only};rows,specified,issues=legacy_rows(session,state,uid,block,level,kind,height_context)
     owned=records(session,pid,uid,lid,kind)
     resolved_geometry=None;identities=set()
     if owned:
         from .boq_geometry import load_geometry
-        resolved_geometry=load_geometry(session,pid,uid)
+        resolved_geometry=load_geometry(session,pid,uid,measurement_ids=[r['id'] for r in owned] if capture_only else None)
         for record in owned:
             resolved=resolved_geometry[record['id']]
             for section in resolved['sections']:
@@ -110,11 +138,11 @@ def model(session,state,uid,block,level,kind,include_master=True):
                     row=deepcopy(section);row.update(key='section:'+str(record['id'])+':'+section['id']+':'+str(index),source='section',geometry_id=record['id'],source_revision=str(record['revision']),section_id=section['id'],member=str(index),original_count=int(count),reference=section.get('reference',STRUCTURAL_PROFILES[kind]['prefix'])+('-'+str(index+1).zfill(2) if count>1 else ''),reinforcement_kg_m3=section.get('reinforcement_kg_m3','0' if kind=='ground_slab' else '200'),work_status=section.get('work_status','new'),operation=section.get('operation','add'),formwork_mode=section.get('formwork_mode',STRUCTURAL_PROFILES[kind]['form']))
                     if resolved['data'].get('measurement_type')=='foundations' and not section.get('structural_kind') and kind in ('strip','footings'):
                         from .boq_measurement_engine import calculate_foundations
-                        takeoff=calculate_foundations(dict(sections=[dict(section,count='1')],data=resolved['data']),{'_subset':True})['quantities']
+                        takeoff=calculate_foundations(dict(sections=[dict(section,count='1')],data=resolved['data']),{'_subset':True})['quantities'] if not capture_only else {}
                         bucket='deductions' if section.get('operation')=='deduct' else 'overlap' if section.get('operation')=='overlap' else 'gross'
                         row.update(excavation_enabled=True,excavation_length_mm=section.get('length_mm',''),excavation_width_mm=section.get('width_mm',''),excavation_depth_mm=section.get('height_mm',''),length_mm=section.get('length_mm','') if section.get('concrete_follows_segment') is True else section.get('concrete_length_mm',''),width_mm=section.get('concrete_width_mm',''),thickness_mm=section.get('concrete_depth_mm',''))
-                        if takeoff['reinforcement'][bucket] is not None:row['specified_steel_kg']=str(takeoff['reinforcement'][bucket])
-                        if takeoff['formwork'][bucket] is not None:row.update(formwork_mode='manual',formwork_m2=str(takeoff['formwork'][bucket]))
+                        if not capture_only and takeoff['reinforcement'][bucket] is not None:row['specified_steel_kg']=str(takeoff['reinforcement'][bucket])
+                        if not capture_only and takeoff['formwork'][bucket] is not None:row.update(formwork_mode='manual',formwork_m2=str(takeoff['formwork'][bucket]))
                     if section.get('height_reference'):row['height_mm']=resolved['heights'].get(section['height_reference'],row.get('height_mm',''))
                     if kind=='beams' and not row.get('depth_mm'):
                         if section.get('height_reference'):issues.append(row['reference']+': saved height is a level datum; beam section depth is missing.')
@@ -133,21 +161,20 @@ def model(session,state,uid,block,level,kind,include_master=True):
         if not row.get('formwork_mode'):row['formwork_mode']=STRUCTURAL_PROFILES[kind]['form']
     floor=None
     if kind=='beams':
-        from .boq_floor_retrieval import retrieve
-        floor=retrieve(session,pid,uid,lid,include_foundation=True)
-    if kind=='suspended_slab':
+        floor=capture_floor(session,state,uid,lid)
+    if kind=='suspended_slab' and not capture_only:
         for row in rows:
             if row.get('source')=='layout_slab':
                 perimeter,edge_issue=slab_perimeter(session,state,uid,block,level)
                 if perimeter is not None:row['source_perimeter_mm']=str(perimeter)
                 if edge_issue:issues.append(edge_issue)
     column_refs=set()
-    if kind=='beams':
+    if kind=='beams' and not capture_only:
         column_kind='foundation_columns' if level.get('construction_level')==0 else 'columns'
         measured,_,_=legacy_rows(session,state,uid,block,level,column_kind)
         column_refs.update(r['reference'] for r in measured if r.get('work_status')!='removed')
     from .boq_geometry import load_geometry
-    for column_kind in ('columns','foundation_columns'):
+    for column_kind in (() if capture_only else ('columns','foundation_columns')):
         for record in records(session,pid,uid,lid,column_kind):
             if resolved_geometry is None:resolved_geometry=load_geometry(session,pid,uid)
             for section in resolved_geometry[record['id']]['sections']:
@@ -156,7 +183,7 @@ def model(session,state,uid,block,level,kind,include_master=True):
                 for index in range(count):
                     member=section.get('structural_members',{}).get(str(index),{})
                     if member.get('work_status',section.get('work_status'))!='removed':column_refs.add(member.get('reference') or section.get('reference','')+('-'+str(index+1).zfill(2) if count>1 else ''))
-    sources=[dict(id=r['id'],name=r['name']) for r in session.execute(text("SELECT g.id,l.name FROM protrade_boq_geometry g JOIN protrade_project_node n ON n.id=g.node_id AND n.project_id=g.project_id AND n.user_id=g.user_id JOIN protrade_project_node l ON l.id=CASE WHEN n.node_type='level' THEN n.id ELSE n.parent_id END AND l.project_id=g.project_id AND l.user_id=g.user_id WHERE g.project_id=:pid AND g.user_id=:uid AND l.parent_id=:bid AND l.id<>:lid AND g.data->>'structural_kind'=:kind ORDER BY l.sort_order,g.id"),dict(pid=pid,uid=uid,bid=block['id'],lid=lid,kind=kind)).mappings()]
+    sources=[] if capture_only else [dict(id=r['id'],name=r['name']) for r in session.execute(text("SELECT g.id,l.name FROM protrade_boq_geometry g JOIN protrade_project_node n ON n.id=g.node_id AND n.project_id=g.project_id AND n.user_id=g.user_id JOIN protrade_project_node l ON l.id=CASE WHEN n.node_type='level' THEN n.id ELSE n.parent_id END AND l.project_id=g.project_id AND l.user_id=g.user_id WHERE g.project_id=:pid AND g.user_id=:uid AND l.parent_id=:bid AND l.id<>:lid AND g.data->>'structural_kind'=:kind ORDER BY l.sort_order,g.id"),dict(pid=pid,uid=uid,bid=block['id'],lid=lid,kind=kind)).mappings()]
     from .boq_level_heights import applicable
     vertical=applicable(session,pid,uid,lid) or {}
     if kind=='beams':
@@ -171,6 +198,7 @@ def model(session,state,uid,block,level,kind,include_master=True):
     if kind=='beams':fields=['length_mm','width_mm','depth_mm']
     known_lengths={key:str(value.get('length_mm') or '') for key,value in (floor['capture'] if floor else {}).get('structural_distances',{}).items()}
     editor=dict(known_lengths=known_lengths,defaults=defaults,kind=kind,schedule=True,local_structural=True,fields=fields,rows=rows,common_fields=[],labels={'length_mm':'Centre-to-centre length (mm)' if kind=='beams' else 'Sloping flight / landing length (mm)' if kind=='stairs' else 'Depth (mm)' if kind in ('columns','foundation_columns') else 'Length (mm)','schedule_quantity':'Quantity','steps':'Steps (0 = landing)','width_mm':'Width (mm)'},issues=issues,specified_steel=[str(v) if v is not None else None for v in specified],inherit_sources=sources,inherits_id=owned[0].get('inherits_id') if len(owned)==1 else None,columns=sorted(column_refs),prefix=STRUCTURAL_PROFILES[kind]['prefix'])
+    if cache is not None and not include_master:cache[cache_key]=deepcopy(editor)
     if include_master:
         from .boq_master_register import apply
         editor=apply(session,state,uid,block,level,kind,editor)
@@ -470,7 +498,7 @@ def column_height(session,pid,uid,lid,reference,cache=None):
     if 'vertical' not in cache:cache['vertical']=applicable(session,pid,uid,lid) or {}
     vertical=cache['vertical'];floor=number(vertical.get('floor_height_mm'));slab=number(vertical.get('slab_thickness_mm'))
     if floor is None or slab is None:return '',reference+': source level height/slab thickness is missing; capture the actual column height.'
-    if 'capture' not in cache:cache['capture']=retrieve(session,pid,uid,lid,include_foundation=True)['capture']
+    if 'capture' not in cache:cache['capture']=retrieve(session,pid,uid,lid,include_foundation=True,measurements_only=cache.get('measurements_only',False))['capture']
     projection=number(vertical.get('beam_projection_mm'));depths=[slab+(projection or Decimal(0))];capture=cache['capture']
     for beam in capture.get('beams',[]):
         for pair in beam.get('pairs',[]):
@@ -480,8 +508,8 @@ def column_height(session,pid,uid,lid,reference,cache=None):
             depth=number(measured.get('depth_mm'))
             if depth is None:return '',reference+': connected beam depth is missing.'
             depths.append(depth)
-    if 'geometry' not in cache:cache['geometry']=load_geometry(session,pid,uid)
     if 'beams' not in cache:cache['beams']=records(session,pid,uid,lid,'beams')
+    if 'geometry' not in cache:cache['geometry']=load_geometry(session,pid,uid,measurement_ids=[r['id'] for r in cache['beams']] if cache.get('measurements_only') else None)
     geometry=cache['geometry']
     for record in cache['beams']:
         for beam in geometry[record['id']]['sections']:

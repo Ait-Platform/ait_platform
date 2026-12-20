@@ -334,7 +334,7 @@ def section_quantities(section, heights):
             'volume': None if area is None or h is None else area*h*count/1000000000}
 
 
-def evaluate_geometry(records):
+def evaluate_geometry(records, measurements_only=False):
     """Resolve live inheritance; modifications replace permanent section IDs."""
     by_id = {int(r['id']): r for r in records}
     results, visiting = {}, set()
@@ -376,6 +376,10 @@ def evaluate_geometry(records):
                 if any(s['id'] == patch['id'] for s in sections):
                     raise ValueError('Section identifier already exists in inherited geometry.')
                 sections.append(patch)
+        if measurements_only:
+            results[key]=dict(row, sections=sections, heights=heights, warnings=warnings, invalid_modification=invalid_modification)
+            visiting.remove(key)
+            return results[key]
         buckets = {name: {m: Decimal(0) for m in METRICS} for name in ('gross', 'overlap', 'deductions')}
         exclusions = set(data.get('far_exclusions', parent['far_exclusions'] if parent else []))
         far = Decimal(0)

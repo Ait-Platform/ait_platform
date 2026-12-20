@@ -16,3 +16,15 @@ def refresh(session,project_id,uid):
         basic['requires_regeneration']=any(e.get('requires_regeneration',False) for e in entries.values())
         if data!=record['data']:
             session.execute(text('UPDATE protrade_boq_geometry SET data=CAST(:data AS jsonb),revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=:gid AND project_id=:pid AND user_id=:uid'),dict(data=json.dumps(data),gid=record['id'],pid=project_id,uid=uid))
+
+
+def mark_outdated(session,project_id,uid):
+    """Flag saved costs in-place without reading rows, reconciliation or history."""
+    session.execute(text("""UPDATE protrade_boq_geometry SET data=jsonb_set(data,'{basic_cost}',
+        jsonb_set(data->'basic_cost','{requires_regeneration}','true'::jsonb) ||
+        CASE WHEN jsonb_typeof(data->'basic_cost'->'constituents')='object' THEN
+            jsonb_build_object('constituents',COALESCE((SELECT jsonb_object_agg(key,
+                jsonb_set(value,'{requires_regeneration}','true'::jsonb))
+                FROM jsonb_each(data->'basic_cost'->'constituents')),'{}'::jsonb))
+        ELSE '{}'::jsonb END),revision=revision+1,updated_at=CURRENT_TIMESTAMP
+        WHERE project_id=:pid AND user_id=:uid AND data ? 'basic_cost'"""),dict(pid=project_id,uid=uid))

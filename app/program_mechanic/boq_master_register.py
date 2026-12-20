@@ -139,7 +139,7 @@ def register_routes(bp):
         uid=int(current_user.id)
         if not db.session.execute(text('SELECT p.id FROM protrade_project_boq p JOIN mech_shops s ON s.id=p.shop_id AND s.user_id=p.user_id WHERE p.id=:pid AND p.user_id=:uid'),dict(pid=project_id,uid=uid)).scalar():abort(404)
         if request.method=='POST':db.session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=project_id,uid=uid)).one()
-        state=compute_project_state(project_id,uid,session=db.session,include_output_support=False)
+        state=compute_project_state(project_id,uid,session=db.session,include_output_support=False,measurements_only=True)
         bid=request.args.get('block_id',type=int);kind=request.args.get('kind','columns');lid=request.args.get('level_id',type=int)
         block=next((b for b in state['blocks'] if b['id']==bid),None)
         if not block or kind not in STRUCTURAL_PROFILES:abort(404)
@@ -307,25 +307,16 @@ def register_routes(bp):
                 if any(entry.get('direct_register') for entry in updates):validate_direct(db.session,state,uid,block,kind,index,rows,levels)
                 data=deepcopy(old['data']);data[KEY]=index
                 write_registry(db.session,project_id,uid,bid,old,data)
-                from .boq_working_revisions import refresh
-                refresh(db.session,project_id,uid);db.session.commit();flash('Saved successfully','boq_saved');return jsonify(saved=True)
+                from .boq_working_revisions import mark_outdated
+                mark_outdated(db.session,project_id,uid);db.session.commit();flash('Saved successfully','boq_saved');return jsonify(saved=True)
             except (ValueError,TypeError,KeyError) as exc:db.session.rollback();return jsonify(error=str(exc)),400
         # Group live-inherited sections only by validated root and permanent section/member IDs.
         groups={};assigned={(lev,key) for item in index['items'] if item['kind']==kind for lev,key in item.get('members',{}).items()}
         for row in rows:
             if (str(row['level_id']),row['key']) in assigned:continue
             identity=row['verified_identity'] or str(row['level_id'])+':'+row['key'];groups.setdefault(identity,[]).append(row)
-        for item in index['items']:
-            item['display_members']=[]
-            for lev in levels:
-                if not item.get('levels',{}).get(lev,bool(item.get('members',{}).get(lev))):continue
-                source=by_key.get((lev,item.get('members',{}).get(lev)),{})
-                dimensions=dict(source or item.get('base',{}),**item.get('overrides',{}).get(lev,{}))
-                dimensions['reference']=item.get('member_references',{}).get(lev,dimensions.get('reference',item['reference']))
-                dimensions.update(item.get('connections',{}).get(lev,{}))
-                if item.get('level_structures',{}).get(lev):dimensions['staircase']=deepcopy(item['level_structures'][lev])
-                item['display_members'].append(dict(level_name=levels[lev]['name'],dimensions=dimensions))
         from .boq_structural_schedules import model
-        columns=sorted({r['reference'] for level in block['levels'] for r in model(db.session,state,uid,block,level,'columns')['rows']}) if kind=='beams' else []
+        aliases={str(level['id']):column_aliases(db.session,state,uid,block,level,index) for level in block['levels']} if kind=='beams' else {}
+        columns=sorted({ref for values in aliases.values() for ref in values if not ref.startswith('@column:')})
         footing_rows=[dict(row,level_id=level['id']) for level in block['levels'] for row in model(db.session,state,uid,block,level,'footings')['rows']] if kind=='strip' else []
-        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,profile=STRUCTURAL_PROFILES[kind],levels=list(levels.values()),rows=rows,index=index,groups=list(groups.values()),versions=versions,level_id=lid,kinds=STRUCTURAL_PROFILES,extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases={str(level['id']):column_aliases(db.session,state,uid,block,level,index) for level in block['levels']} if kind=='beams' else {},level_defaults=state.get('_master_level_defaults',{}),parent_url=url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']) if request.args.get('parent_menu')=='dashboard' else url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='project_setup',setup_view='measurements',measurement_node_id=lid,block_id=bid) if request.args.get('parent_menu')=='measurements' else url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='boq_register',block_id=bid,parent_id=lid),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)
+        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,profile=STRUCTURAL_PROFILES[kind],levels=list(levels.values()),rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=STRUCTURAL_PROFILES,extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)

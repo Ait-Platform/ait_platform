@@ -10216,3 +10216,35 @@ Close return to that shop on the ProTrade Dashboard, including after constituent
 changes. Preserve other entry contexts, intermediate pages, Debtor Register,
 measurements, calculations and register functionality. Navigation only; no
 automated tests, migrations, historical changes, resets or production repairs.
+
+
+## Simple and fast Master Register capture (20 December 2026)
+
+Data capture must be fast and simple. Calculations run only when explicitly
+requested through Generate.
+
+Remove repeated Level overrides disclosures and Specifications / level overrides
+controls. Keep saved engineering data and differing level values intact; display
+existing differences as labelled editable values in their dimension cells, never
+flatten them into an assumed common measurement. Keep the four-input Footings
+modal and right-aligned actions. Close hides the active register/report on this
+page, preserving unsaved in-memory edits; Add reopens register capture. Back
+returns to the shop on the ProTrade Dashboard.
+
+Master loading and Save use a measurement-only hierarchy state, selected-kind
+schedules and required column/footing/height/explicit-inheritance dependencies.
+Resolve only selected section geometry and its verified ancestors. Reuse raw
+models and floor snapshots within the request; never run project totals, costing,
+report support, historical reconciliation or quantity takeoffs during retrieval.
+Save validates and writes measurements only; mark existing costs outdated with
+in-place metadata flags, without loading or copying costing/history payloads.
+Default full BOQ/Generate calculation paths remain unchanged.
+
+Source review found the prior Master path called the complete project-state
+calculator despite include_output_support=False, repeatedly evaluated project-wide
+geometry and floor concrete/formwork while assembling rows, retrieved unrelated
+column sections, and copied saved cost/history JSON to flag staleness. These
+were unnecessary processing paths, not production-profiled timing measurements.
+Live database latency, long inheritance chains and large schedules still require
+production timing and browser verification. No automated tests, migrations,
+resets, production writes or historical repairs are authorised by this change.

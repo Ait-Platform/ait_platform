@@ -8,7 +8,7 @@ from .boq_measurement_engine import section_quantities
 from .project_boq import parse_decimal
 
 
-def retrieve(session,pid,uid,lid,include_foundation=False):
+def retrieve(session,pid,uid,lid,include_foundation=False,measurements_only=False):
     vertical=applicable(session,pid,uid,lid);local=load(session,pid,uid,lid);issues=[];details=[]
     snapshot=(vertical or {}).get('layout_snapshot') or {}
     raw=local['data']['superstructure_capture'] if local else {}
@@ -43,6 +43,24 @@ def retrieve(session,pid,uid,lid,include_foundation=False):
                 for field in fields:
                     if field not in group.get('cleared_fields',[]) and group.get(field) in (None,'',[]):group[field]=deepcopy(matches[0].get(field,''))
     refresh_linked_lengths(capture)
+    if measurements_only:
+        thickness=parse_decimal(capture.get('slab_thickness_mm')) if capture.get('slab_thickness_override') else parse_decimal((vertical or {}).get('slab_thickness_mm')) or parse_decimal(capture.get('slab_thickness_mm'))
+        register={}
+        for group in capture.get('beams',[]):
+            pairs=group.get('pairs') or ([dict(a=group['a'],b=group['b'])] if group.get('a') and group.get('b') else [])
+            for pair in pairs:
+                key=edge(pair['a'],pair['b']);distance=capture.get('structural_distances',{}).get(key,{})
+                row=dict(key=key,reference=key.replace('|','-'),group_id=group['id'],a=pair['a'],b=pair['b'],length_mm=distance.get('length_mm') or group.get('length_mm',''),width_mm=group.get('width_mm',''),depth_mm=group.get('depth_mm',''),work_status=group.get('work_status','new'))
+                row.update(deepcopy(group.get('pair_dimensions',{}).get(key,{})))
+                if key in register and register[key]!=row:raise ValueError('Conflicting beam connection '+key+' requires review.')
+                register[key]=row
+        alignment=capture.get('footprint_alignment') or source.get('footprint_alignment') or {}
+        for pair in list(alignment.get('connections',[]))+list(alignment.get('additional_connections',[])):
+            if not pair.get('a') or not pair.get('b'):continue
+            key=edge(pair['a'],pair['b'])
+            if key in register or key in capture.get('excluded_alignments',[]):continue
+            register[key]=dict(key=key,reference=key.replace('|','-'),a=pair['a'],b=pair['b'],length_mm=capture.get('structural_distances',{}).get(key,{}).get('length_mm') or pair.get('length_mm',''),width_mm='',depth_mm='')
+        return dict(capture=capture,beam_register=list(register.values()),thickness=thickness,area=parse_decimal(capture.get('slab_area_m2')),issues=issues)
     # Saved floor measurements remain usable when central height capture is incomplete.
     clearances=column_clearances(session,pid,uid,lid,capture)
     formwork=[];column_sections=[];beam_runs={};beam_pending=False

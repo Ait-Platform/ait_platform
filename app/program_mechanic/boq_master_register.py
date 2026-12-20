@@ -24,13 +24,16 @@ def apply(session,state,uid,block,level,kind,editor):
             if row is None:raise ValueError('Master '+item['reference']+': saved Level association is unavailable. Review the Master Register.')
             if not enabled:rows=[r for r in rows if r['key']!=member];continue
             row.update(deepcopy(item.get('overrides',{}).get(lid,{})));row['master_id']=item['id']
+            if kind=='strip':row['footing_intersections']=deepcopy(item.get('footing_intersections',{}).get(lid,[]))
         elif enabled:
             row=dict(editor['defaults'],**deepcopy(item.get('base',{})));row.update(deepcopy(item.get('overrides',{}).get(lid,{})))
-            row.update(key='master:'+item['id'],source='master',master_id=item['id'],reference=item['reference'],schedule_quantity='1')
+            row.update(key='master:'+item['id'],source='master',master_id=item['id'],reference=item['reference'])
+            row['schedule_quantity']=item.get('overrides',{}).get(lid,{}).get('schedule_quantity',item.get('base',{}).get('schedule_quantity','1')) if kind=='footings' else '1'
             vertical=applicable(session,state['project']['id'],uid,level['id']) or {}
             if kind in ('columns','foundation_columns') and 'height_mm' not in item.get('overrides',{}).get(lid,{}):row.update(height_mm=vertical.get('column_height_mm',''),height_mode='level')
             if kind=='beams':row['slab_thickness_mm']=vertical.get('slab_thickness_mm','')
             if kind in ('ground_slab','suspended_slab') and row.get('thickness_mm') in ('',None):row['thickness_mm']=vertical.get('slab_thickness_mm','')
+            if kind=='strip':row['footing_intersections']=deepcopy(item.get('footing_intersections',{}).get(lid,[]))
             rows.append(row)
         active.append(item['id'])
     editor['rows']=rows;editor['master_ids']=active
@@ -148,8 +151,39 @@ def register_routes(bp):
                             for other in index['items']:
                                 otherpair=other.get('base',{}).get('pair') or '|'.join(sorted((other.get('base',{}).get('a',''),other.get('base',{}).get('b',''))))
                                 if other['id']!=item['id'] and other['kind']=='beams' and other.get('levels',{}).get(lev) and pair==otherpair:raise ValueError('Beam connection is already assigned to this level.')
-                if previous and {key:value for key,value in item.items() if key!='association_history'}=={key:value for key,value in previous.items() if key!='association_history'}:
+                if 'footing_intersections' not in payload and previous and {key:value for key,value in item.items() if key!='association_history'}=={key:value for key,value in previous.items() if key!='association_history'}:
                     db.session.rollback();flash('Saved successfully','boq_saved');return jsonify(saved=True)
+                if kind=='strip' and 'footing_intersections' in payload:
+                    from .boq_strip_intersections import normalise,validate
+                    intersections=payload['footing_intersections']
+                    if not isinstance(intersections,dict) or set(intersections)-set(levels):raise ValueError('Select a registered level for footing intersections.')
+                    item.setdefault('footing_intersections',{})
+                    for lev,entries in intersections.items():
+                        if not item['levels'].get(lev,bool(item['members'].get(lev))):raise ValueError('The strip must be applicable to this level before associating footings.')
+                        entries=normalise(entries)
+                        strip_source=dict(by_key.get((lev,item['members'].get(lev)),item.get('base',{})),**item.get('overrides',{}).get(lev,{}))
+                        for entry in entries:
+                            entry['strip_signature']={key:str(strip_source.get(key,'')) for key in ('width_mm','thickness_mm','depth_start_mm','depth_end_mm','source_revision')}
+                            if entry['footing_source']:
+                                from .boq_structural_schedules import model
+                                saved=next((r for r in model(db.session,state,uid,block,levels[lev],'footings')['rows'] if r['key']==entry['footing_source']),None)
+                                owned_manual=next((i for i in index['items'] if i['id']==entry.get('footing_master_id')),None)
+                                if owned_manual and owned_manual.get('levels',{}).get(lev) and entry['footing_source']!='master:'+owned_manual['id']:raise ValueError('The manual footing group remains separately registered. Exclude it in Footings before replacing it with an existing source.')
+                                if not saved:raise ValueError('The saved footing source is unavailable on this level.')
+                                entry['source_signature']={key:str(saved.get(key,'')) for key in ('length_mm','width_mm','thickness_mm','schedule_quantity','source_revision')}
+                            else:
+                                fid=entry.get('footing_master_id') or str(uuid.uuid4());footing=next((i for i in index['items'] if i['id']==fid),None)
+                                if footing and (footing['kind']!='footings' or footing.get('strip_owner')!=item['id']):raise ValueError('This footing group belongs to a separate schedule; select its saved source.')
+                                if not footing:
+                                    prefix='FT';used={r['reference'] for r in inventory(db.session,state,uid,block,'footings')}|{i['reference'] for i in index['items']};n=1
+                                    while prefix+str(n) in used:n+=1
+                                    footing=dict(id=fid,kind='footings',reference=prefix+str(n),members={},levels={},overrides={},base={},strip_owner=item['id'])
+                                    index['items'].append(footing)
+                                footing['levels'][lev]=True
+                                footing.setdefault('overrides',{})[lev]=dict(length_mm=entry['length_mm'],width_mm=entry['width_mm'],thickness_mm=entry['thickness_mm'],schedule_quantity=entry['count'])
+                                entry['footing_master_id']=fid
+                        item['footing_intersections'][lev]=entries
+                    proposed=dict(items=[i for i in index['items'] if i['id']!=item['id']]+[item]);validate(proposed,levels)
                 item.setdefault('association_history',[]).append({key:deepcopy(value) for key,value in previous.items() if key!='association_history'} if previous else {'created':True})
                 index['items']=[i for i in index['items'] if i['id']!=item['id']]+[item];data=deepcopy(old['data']);data[KEY]=index
                 write_registry(db.session,project_id,uid,bid,old,data)
@@ -170,4 +204,5 @@ def register_routes(bp):
                 item['display_members'].append(dict(level_name=levels[lev]['name'],dimensions=dimensions))
         from .boq_structural_schedules import model
         columns=sorted({r['reference'] for level in block['levels'] for r in model(db.session,state,uid,block,level,'columns')['rows']}) if kind=='beams' else []
-        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,profile=STRUCTURAL_PROFILES[kind],levels=list(levels.values()),rows=rows,index=index,groups=list(groups.values()),versions=versions,level_id=lid,kinds=STRUCTURAL_PROFILES,columns=columns,known_lengths=state.get('_master_known_lengths',{}))
+        footing_rows=[dict(row,level_id=level['id']) for level in block['levels'] for row in model(db.session,state,uid,block,level,'footings')['rows']] if kind=='strip' else []
+        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,profile=STRUCTURAL_PROFILES[kind],levels=list(levels.values()),rows=rows,index=index,groups=list(groups.values()),versions=versions,level_id=lid,kinds=STRUCTURAL_PROFILES,columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)

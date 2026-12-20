@@ -482,7 +482,7 @@ def register_routes(bp):
         uid=int(current_user.id)
         if not db.session.execute(text('SELECT p.id FROM protrade_project_boq p JOIN mech_shops s ON s.id=p.shop_id AND s.user_id=p.user_id WHERE p.id=:pid AND p.user_id=:uid'),dict(pid=project_id,uid=uid)).scalar():abort(404)
         preview_request=request.get_json(silent=True) if request.method=='POST' else None
-        if request.method=='POST' and not (isinstance(preview_request,dict) and preview_request.get('preview') is True):db.session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=project_id,uid=uid)).one()
+        if request.method=='POST' and not (isinstance(preview_request,dict) and (preview_request.get('preview') is True or preview_request.get('preview_generate') is True)):db.session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=project_id,uid=uid)).one()
         state=compute_project_state(project_id,uid,session=db.session,include_output_support=False)
         try:bid=int(request.args.get('block_id',''));lid=int(request.args.get('level_id',''))
         except ValueError:abort(404)
@@ -594,6 +594,12 @@ def register_routes(bp):
         except (ValueError,TypeError) as exc:
             if request.method=='POST':log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
             raise
+        if request.method=='POST' and part=='strip' and payload.get('preview_generate') is True:
+            incomplete=any(incomplete_row(row) for row in rows)
+            pending=any('unconfirmed' in note or 'cannot be deducted' in note for note in issues)
+            report_rows=[dict(description=row['description']+(' (gross where intersections are unconfirmed)' if row.get('common_material')=='concrete' and pending else ''),unit=row['unit'],quantity=display_decimal(row['quantity_raw']) if row['quantity_raw'] is not None else 'Missing measurements',rate=display_decimal(row['rate_raw']) if row['rate_raw'] not in ('',None) else 'Missing rate',total=display_decimal(row['amount'])) for row in rows if Decimal(row['amount'])!=0 or incomplete_row(row)]
+            db.session.rollback()
+            return jsonify(generated=True,rows=report_rows,total=fmt_money(total),incomplete=incomplete)
         existing=sum((Decimal(str(c.get('amount_exact') or 0)) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (not part or cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))
         if any(r.get('opening_incomplete') or r.get('service_incomplete') for r in rows):
             total=max(total,existing)

@@ -10066,3 +10066,55 @@ to its separately selected target level. No automatic matching or merging.
 Scope: this page and its presentation script only. Template/JavaScript syntax and
 diff checks, no automated tests, migrations, resets or production data repairs.
 Live interaction verification and production mapping remain pending.
+
+
+## Strip foundations: declared footing intersections (20 December 2026)
+
+Capture once, retrieve everywhere, calculate net quantities and cost once.
+
+Strip Master Register Footings capture stores per-level declarations in the
+existing Master JSON. Retrieve effective saved footing dimensions and stable
+source references; manual groups create separate Footings master measurements
+with the explicit grouped quantity. Keep individual groups/overrides independent.
+Do not recapture or duplicate existing footings, rename source IDs or automatically
+assume spatial placement, orientation, corner ownership or vertical coincidence.
+
+Default intersection length is the declared footing dimension along the strip;
+width is limited by strip/footing width; thickness is the lesser concrete
+thickness. These are assumptions until explicitly confirmed. Partial intersections
+and depth differences use editable declared intersection dimensions. Compute
+Count x intersection length x width x thickness in mm cubed / 1e9. Only confirmed
+intersections enter the existing concrete deduction input before the normal
+concrete/reinforcement evaluation. Unconfirmed or changed footing-source
+declarations retain gross concrete and are labelled provisional.
+
+A unique junction reference owns a deduction once per level. Reject repeated
+confirmed references across active strips, and collisions with legacy named
+deductions. A matching existing deduction on the same strip is retained once only
+when its volume agrees. Different references do not establish spatial disjointness:
+the user confirms corner/partial-region allocation; no automatic detection is
+claimed. Footing concrete remains costed separately at full volume using the
+existing Footings calculator. Removing an association does not delete a footing.
+
+Strip formwork defaults to zero for casting against excavated ground. Preserve
+explicit shuttered sides, measured formwork and junction overrides. Existing
+saved costs remain until explicit Save. Strip Master Generate now returns an
+unsaved report; Save revalidates source revisions and updates replacement BOQ
+costs; Close discards the report and returns to the register. Other constituent
+workflows remain unchanged. Use only Description | Unit | Quantity | Rate | Total,
+hide true zero-value rows and keep the one preliminary engineering note. Missing
+measurements/rates remain visible; prevent saving an incomplete misleading report.
+
+No schema migration is needed: associations and manual footing groups reuse
+existing owned geometry JSON and existing calculation/cost allocation engines.
+No automated tests, migrations, resets or production data repairs were run.
+Syntax/lint/source/diff review only. Live source relationships, corner allocations,
+modal Save/reopen, preview-without-persistence and BOQ Save verification remain
+outstanding. All existing HOLD instructions remain unchanged.
+
+The strip BOQ workspace and Master Register share the same unsaved strip report
+renderer. Source dimension/datum and native revision signatures are retained with
+confirmation; source changes clear effective confirmation in both capture and
+Generate. Replacing a separately registered manual footing group with an existing
+source requires explicit exclusion of that manual group first, avoiding duplicate
+full-volume costing. No production mappings or geometric intersections are inferred.

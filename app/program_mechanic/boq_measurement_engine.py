@@ -532,10 +532,10 @@ def _structural_element_quantities(element,kind):
         result['formwork']=l*(2*exposed+w)/1000000+ends*w*exposed/1000000 if all(v is not None for v in (l,w,exposed)) else None
         if values['exposed_ends'] is None:issues.append('Cantilever formwork includes one provisional exposed end; deduct verified support/junction contact areas.')
     elif form=='strip':
-        sides=values['shuttered_sides'] if values['shuttered_sides'] is not None else values['formed_faces'] if values['formed_faces'] is not None else Decimal(2)
+        sides=values['shuttered_sides'] if values['shuttered_sides'] is not None else values['formed_faces'] if values['formed_faces'] is not None else Decimal(0)
         if sides!=sides.to_integral_value() or sides>2:raise ValueError('Use zero, one or two shuttered strip sides.')
         result['formwork']=Decimal(0) if sides==0 else l*t*sides/1000000 if l is not None and t is not None else None
-        if values['shuttered_sides'] is None and values['formed_faces'] is None:issues.append('Strip formwork assumes two shuttered sides provisionally; choose zero/no formwork where cast against ground.')
+        if values['shuttered_sides'] is None and values['formed_faces'] is None:issues.append('Strip formwork defaults to zero for casting against excavated ground; specify shuttered sides where required.')
     elif form=='soffit_edges':
         soffit=area if area is not None else section_quantities(dict(shape=element.get('shape','rectangle'),length_mm=number(element.get('length_mm')),width_mm=number(element.get('width_mm')),count='1'),{})['area']
         edge=values['exposed_edge_length_mm']

@@ -49,7 +49,7 @@
 <form id="boq-basic-form" class="space-y-4" data-owner="{{ state.project.user_id }}" data-save-url="{{ save_url }}" data-back="{{ back_url }}" data-existing="{{ existing_total }}" data-inherit-previous="{{ '1' if inherit_previous else '0' }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <div id="boq-workspace-menu" class="flex gap-2"><button type="button" id="boq-workspace-add" class="rounded border bg-green-100 px-4 py-2">Add</button><button type="button" id="boq-workspace-generate" class="rounded border bg-blue-100 px-4 py-2">Generate</button><button type="button" id="boq-workspace-close" class="rounded border px-4 py-2">Close</button></div>
-{% set applicable_materials=rows|map(attribute='common_material')|list %}{% if common_rates %}<details class="rounded border p-3"><summary class="font-semibold">Common rates</summary><div class="flex flex-wrap gap-4">{% for key,price in common_rates.items() if price.rate is not none and key in applicable_materials %}<span>{{ price.label|default(key|replace('_',' ')|title) }}: R{{ display_decimal(price.rate) }}</span>{% endfor %}</div></details>{% endif %}
+{% set applicable_materials=rows|map(attribute='common_material')|list %}{% if common_rates %}<details id="boq-common-prices" class="rounded border p-3"><summary class="font-semibold">Common rates</summary><div class="flex flex-wrap gap-4">{% for key,price in common_rates.items() if price.rate is not none and key in applicable_materials %}<span>{{ price.label|default(key|replace('_',' ')|title) }}: R{{ display_decimal(price.rate) }}</span>{% endfor %}</div></details>{% endif %}
 <p id="boq-regenerate-note" {% if not regeneration_required %}hidden{% endif %} class="font-semibold">Outdated costing - measurements or rates changed. Generate to update.</p>
 {% if measurement_editor and measurement_editor.schedule %}{% include 'program_mechanic/project_boq/_constituent_measurement_controls.html' %}{% endif %}
 <table id="boq-cost-report" {% if measurement_editor and measurement_editor.wall_schedule %}data-wall-register-only{% endif %} {% if measurement_editor and measurement_editor.service_schedule %}data-service-register-only hidden{% endif %} class="w-full text-left text-sm"><thead class="bg-slate-100"><tr><th class="p-2">Description</th><th>Unit</th><th>Quantity</th><th>Rate</th><th class="text-right">Total</th></tr></thead><tbody>
@@ -73,13 +73,14 @@
 <script id="boq-common-data" type="application/json">{{ dict(expected=common_expected,prices=common_rates)|tojson }}</script>
 </div></section></div>
 <script src="{{ url_for('static',filename='js/boq_staircase_schedule.js',v='master-20261219') }}"></script>
-<script src="{{ url_for('static',filename='js/boq_local_quantities.js',v='separate-20261219') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_local_quantities.js',v='strip-intersections-20261220') }}"></script>
 <script src="{{ url_for('static',filename='js/boq_structural_schedule.js',v='master-20261219') }}"></script>
 <script src="{{ url_for('static',filename='js/boq_constituent_measurements.js',v='service-item-crud-20261217') }}"></script>
 <script src="{{ url_for('static',filename='js/boq_capture_workflow.js',v='service-item-crud-20261217') }}"></script>
-<script src="{{ url_for('static',filename='js/boq_service_capture.js',v='separate-20261219') }}"></script>
-<script src="{{ url_for('static',filename='js/boq_beam_run.js',v='separate-20261219') }}"></script>
-<script src="{{ url_for('static',filename='js/boq_basic_costing.js',v='separate-20261219') }}"></script>
-<script src="{{ url_for('static',filename='js/boq_common_rates.js',v='separate-20261219') }}"></script>
-<script src="{{ url_for('static',filename='js/boq_workspace.js',v='separate-20261219') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_service_capture.js',v='strip-intersections-20261220') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_beam_run.js',v='strip-intersections-20261220') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_basic_costing.js',v='strip-intersections-20261220') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_common_rates.js',v='strip-intersections-20261220') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_workspace.js',v='strip-intersections-20261220') }}"></script>
+{% if measurement_editor and measurement_editor.kind=='strip' %}<script src="{{ url_for('static',filename='js/boq_strip_report.js',v='strip-intersections-20261220') }}"></script>{% endif %}
 {% endblock %}

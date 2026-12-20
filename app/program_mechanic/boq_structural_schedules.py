@@ -50,7 +50,7 @@ def legacy_rows(session,state,uid,block,level,kind,height_context=None):
                     if kind=='foundation_columns' and source_layout:
                         matches=[g for g in source_layout['data']['superstructure_capture'].get('columns',[]) if g.get('source_geometry_id')==record['id'] and g.get('source_group_id')==gid]
                         if len(matches)==1 and len(matches[0].get('positions',[]))==count:ref=matches[0]['positions'][index]
-                    row=dict(key=key,reference=ref,source='foundation',geometry_id=record['id'],group_id=gid,member=member,height_mode='level',work_status=group.get('work_statuses',{}).get(kind,group.get('work_status','new')),reinforcement_kg_m3=str(spec.get('kg_per_m3') if spec.get('kg_per_m3') not in (None,'') else 120 if kind=='strip' else 80 if kind in ('footings','piles','auger_piles') else 0 if kind=='ground_slab' else 200),formwork_mode=STRUCTURAL_PROFILES[kind]['form'],operation='add')
+                    row=dict(key=key,reference=ref,source='foundation',geometry_id=record['id'],source_revision=str(record['revision']),group_id=gid,member=member,height_mode='level',work_status=group.get('work_statuses',{}).get(kind,group.get('work_status','new')),reinforcement_kg_m3=str(spec.get('kg_per_m3') if spec.get('kg_per_m3') not in (None,'') else 120 if kind=='strip' else 80 if kind in ('footings','piles','auger_piles') else 0 if kind=='ground_slab' else 200),formwork_mode=STRUCTURAL_PROFILES[kind]['form'],operation='add')
                     if kind=='strip':row.update(length_mm=mm(group.get('horizontal_length',group.get('length'))),width_mm=mm(group.get('width')),thickness_mm=mm(group.get('thickness')),depth_start_mm=mm(group.get('display_depth_start')),depth_end_mm=mm(group.get('display_depth_end')),legacy_transition=True)
                     elif kind=='footings':row.update(length_mm=mm(group.get('length')),width_mm=mm(group.get('width')),thickness_mm=mm(group.get('thickness')))
                     elif kind=='foundation_columns':row.update(length_mm=mm(group.get('column_length')),width_mm=mm(group.get('column_width')),height_mm=mm(member_column_height(group,cap,index,footing_quantities(group,cap)['column_height'])))
@@ -107,7 +107,7 @@ def model(session,state,uid,block,level,kind,include_master=True):
                 count=number(section.get('count',1))
                 if count is None or count!=count.to_integral_value() or count<1 or count>1000:raise ValueError('Resolve the legacy section count before using this schedule.')
                 for index in range(int(count)):
-                    row=deepcopy(section);row.update(key='section:'+str(record['id'])+':'+section['id']+':'+str(index),source='section',geometry_id=record['id'],section_id=section['id'],member=str(index),original_count=int(count),reference=section.get('reference',STRUCTURAL_PROFILES[kind]['prefix'])+('-'+str(index+1).zfill(2) if count>1 else ''),reinforcement_kg_m3=section.get('reinforcement_kg_m3','0' if kind=='ground_slab' else '200'),work_status=section.get('work_status','new'),operation=section.get('operation','add'),formwork_mode=section.get('formwork_mode',STRUCTURAL_PROFILES[kind]['form']))
+                    row=deepcopy(section);row.update(key='section:'+str(record['id'])+':'+section['id']+':'+str(index),source='section',geometry_id=record['id'],source_revision=str(record['revision']),section_id=section['id'],member=str(index),original_count=int(count),reference=section.get('reference',STRUCTURAL_PROFILES[kind]['prefix'])+('-'+str(index+1).zfill(2) if count>1 else ''),reinforcement_kg_m3=section.get('reinforcement_kg_m3','0' if kind=='ground_slab' else '200'),work_status=section.get('work_status','new'),operation=section.get('operation','add'),formwork_mode=section.get('formwork_mode',STRUCTURAL_PROFILES[kind]['form']))
                     if resolved['data'].get('measurement_type')=='foundations' and not section.get('structural_kind') and kind in ('strip','footings'):
                         from .boq_measurement_engine import calculate_foundations
                         takeoff=calculate_foundations(dict(sections=[dict(section,count='1')],data=resolved['data']),{'_subset':True})['quantities']
@@ -180,7 +180,7 @@ def model(session,state,uid,block,level,kind,include_master=True):
 
 def calculate(session,state,uid,block,level,kind,editor=None):
     from .boq_common_rates import resolve
-    editor=editor if editor is not None else model(session,state,uid,block,level,kind);totals=dict.fromkeys(('concrete','steel','formwork','mesh','excavation','demolition','removal'),Decimal(0));issues=list(editor['issues']);details=[];complete={key:0 for key in totals};missing=set()
+    editor=editor if editor is not None else model(session,state,uid,block,level,kind);totals=dict.fromkeys(('concrete','steel','formwork','mesh','excavation','demolition','removal'),Decimal(0));issues=list(editor['issues']);details=[];complete={key:0 for key in totals};missing=set();junctions={};intersection_sources=None
     for element in editor['rows']:
         if kind=='suspended_slab':
             from .boq_staircase_schedules import slab_openings
@@ -192,6 +192,13 @@ def calculate(session,state,uid,block,level,kind,editor=None):
                     if opening_area>area:raise ValueError('Stairwell openings exceed the selected slab area.')
                     element['area_m2']=str(area-opening_area)
                 if opening_edge:element['source_perimeter_mm']=str((number(element.get('source_perimeter_mm')) or Decimal(0))+opening_edge)
+        if kind=='strip' and element.get('footing_intersections'):
+            if intersection_sources is None:
+                intersection_sources={row['key']:row for row in model(session,state,uid,block,level,'footings')['rows']}
+                from .boq_strip_intersections import legacy_refs
+                junctions=legacy_refs(session,state['project']['id'],uid,level['id'],editor['rows'])
+            from .boq_strip_intersections import apply as apply_intersections
+            element,intersection_notes=apply_intersections(element,junctions,intersection_sources);issues.extend(intersection_notes)
         values,notes=structural_quantities(element,kind);issues.extend(notes)
         sign=-1 if element.get('operation') in ('deduct','overlap') else 1
         for key,value in values.items():
@@ -227,7 +234,7 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         if material=='concrete':row['measurement_editor']=editor
         if editor['rows'] and all(construction_classification(r) in ('existing','removed') for r in editor['rows']):row['excluded_work']=True
         rows.append(row)
-    if kind=='strip':issues.append('Gross strip measurements: footing overlap deductions and end allowances require verified relationships; existing transition estimates are retained.')
+    if kind=='strip':issues.append('Declared footing intersections are deducted only after confirmation; unverified intersections and other end/junction allowances remain provisional.')
     issues.append('Verify spatial junction/overlap deductions and excavation coverage against existing earthworks costs. No spatial union, support specification or missing rate is inferred.')
     return rows,list(dict.fromkeys(issues)),details
 

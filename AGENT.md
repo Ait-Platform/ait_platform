@@ -10045,3 +10045,24 @@ not identity matching, data merging, calculations or production changes.
 This page-only change was reviewed through template/JavaScript syntax and diff
 checks. No automated tests, migrations, production operations or resets. Live
 layout verification and production mapping remain outstanding.
+
+
+## Master Register shared styling and applicable levels (20 December 2026)
+
+Master Structural Register presentation reuses layout.html containers, the shared
+BOQ readability stylesheet and the established BOQ card, border, spacing and
+Tailwind utility classes. Do not add a separate page-specific style system. Keep
+Back, Add | Generate | Close, Save and row actions right-aligned.
+
+Replace separate floor columns with one Applicable Levels multi-select. Retrieve
+the saved per-level booleans (falling back to explicit source membership) and offer
+All Levels, None and individual/multiple selections. Register selection changes
+open the existing capture workspace and require Save; Close discards staged
+choices. Store the same existing Y/N map and preserve source members, status and
+level overrides. Level association/override controls remain available without
+repeating the applicability selector for every level. Generate remains scoped
+to its separately selected target level. No automatic matching or merging.
+
+Scope: this page and its presentation script only. Template/JavaScript syntax and
+diff checks, no automated tests, migrations, resets or production data repairs.
+Live interaction verification and production mapping remain pending.

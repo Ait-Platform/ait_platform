@@ -36,6 +36,7 @@ def apply(session,state,uid,block,level,kind,editor):
             if kind in ('ground_slab','suspended_slab') and row.get('thickness_mm') in ('',None):row['thickness_mm']=vertical.get('slab_thickness_mm','')
             if kind=='strip':row['footing_intersections']=deepcopy(item.get('footing_intersections',{}).get(lid,[]))
             rows.append(row)
+        if enabled:row['calc_enabled']=item.get('calc_levels',{}).get(lid,row.get('calc_enabled',True))
         if enabled and item.get('level_structures',{}).get(lid):row['staircase']=deepcopy(item['level_structures'][lid])
         if enabled and item.get('connections',{}).get(lid):
             connection=item['connections'][lid];row.update(connection)
@@ -184,6 +185,10 @@ def register_routes(bp):
                     if len(ref)>80:raise ValueError('Reference must be at most 80 characters.')
                     item.setdefault('canonical_reference',previous.get('canonical_reference',previous['reference']) if previous else ref)
                     item['reference']=ref
+                    calc=payload.get('calc_levels',{})
+                    if not isinstance(calc,dict) or any(type(value) is not bool for value in calc.values()):raise ValueError('Select Y or N for Calc.')
+                    preserve_inactive(calc,'calc_levels')
+                    item.setdefault('calc_levels',{}).update(calc)
                     structures=payload.get('level_structures',{})
                     if not isinstance(structures,dict):raise ValueError('Invalid stair level data.')
                     preserve_inactive(structures,'level_structures')

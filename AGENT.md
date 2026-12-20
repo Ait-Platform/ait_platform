@@ -10248,3 +10248,31 @@ were unnecessary processing paths, not production-profiled timing measurements.
 Live database latency, long inheritance chains and large schedules still require
 production timing and browser verification. No automated tests, migrations,
 resets, production writes or historical repairs are authorised by this change.
+
+
+## Master Register row editing, draft footings and Calc (20 December 2026)
+
+Saved/source rows display read-only values with right-aligned Edit | Remove.
+Edit enables that row inline; Add creates an editable unsaved row. No separate
+edit form. Keep dimensions and verified associations intact on Save.
+
+Intersecting Footings opens for edited/new strip rows without a prior register
+Save. Use the current unsaved dimensions. Modal Save stages only its changed
+level declarations in the row draft, closes the modal and preserves every other
+unsaved row. Register Save persists all drafts in the existing atomic guarded
+measurement transaction, including internal junction validation/manual footing
+records. Modal Cancel changes nothing. Validation failures retain drafts.
+
+Calc Y/N is independent of level applicability and construction status. New
+elements default Y. Preserve explicit saved level exclusions and construction
+classifications; mixed level flags display Varies until explicitly changed. N
+retains geometry, dimensions, column connections and physical overlap sources,
+but excludes that element from generated quantities and costs. Never hardcode
+reference exclusions. Engineer aggregate schedules require verified allocation
+when Calc excludes only some elements; do not prorate or reapply full-schedule
+quantities. Old aggregate quantity overrides must not reinstate excluded work.
+Save remains measurement-only and marks costs outdated. Generate uses saved Calc
+flags and the existing replacement costing path. Close and Back retain their
+established navigation. No automated tests, migrations, resets, production
+repairs or historical document changes. Live row edit, combined footing Save,
+Calc regeneration and cumulative-cost verification remain outstanding.

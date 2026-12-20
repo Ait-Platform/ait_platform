@@ -209,7 +209,9 @@ def model(session,state,uid,block,level,kind,include_master=True):
 def calculate(session,state,uid,block,level,kind,editor=None):
     from .boq_common_rates import resolve
     editor=editor if editor is not None else model(session,state,uid,block,level,kind);totals=dict.fromkeys(('concrete','steel','formwork','mesh','excavation','demolition','removal'),Decimal(0));issues=list(editor['issues']);details=[];complete={key:0 for key in totals};missing=set();junctions={};intersection_sources=None
-    for element in editor['rows']:
+    cost_elements=[row for row in editor['rows'] if row.get('calc_enabled',True)]
+    calc_bound=len(cost_elements)!=len(editor['rows'])
+    for element in cost_elements:
         if kind=='suspended_slab':
             from .boq_staircase_schedules import slab_openings
             opening_area,opening_edge,opening_issues=slab_openings(session,state,uid,block,level,element['key'],element);issues.extend(opening_issues)
@@ -237,13 +239,13 @@ def calculate(session,state,uid,block,level,kind,editor=None):
     for key in missing:
         if not complete[key]:totals[key]=None
     if not editor['rows']:totals=dict.fromkeys(totals)
-    scope_bound=any(construction_classification(r)!='new' for r in editor['rows'])
+    scope_bound=any(construction_classification(r)!='new' for r in cost_elements)
     if editor['specified_steel'] and not scope_bound:
-        active=[r for r in editor['rows'] if r.get('work_status') not in ('retained','removed')]
+        active=[r for r in cost_elements if r.get('work_status') not in ('retained','removed')]
         if not active:totals['steel']=Decimal(0)
         elif len(active)!=len(editor['rows']) or any(r['source']!='foundation' for r in active):totals['steel']=None;issues.append('Engineer schedule requires allocation to the revised/new elements; enter the verified net steel quantity.')
         else:totals['steel']=sum((Decimal(v) for v in editor['specified_steel']),Decimal(0)) if all(v is not None for v in editor['specified_steel']) else None
-    if editor['specified_steel'] and scope_bound and any(construction_classification(r)=='new' and number(r.get('specified_steel_kg')) is None for r in editor['rows']):
+    if editor['specified_steel'] and scope_bound and any(construction_classification(r)=='new' and number(r.get('specified_steel_kg')) is None for r in cost_elements):
         totals['steel']=None;issues.append('Allocate the engineer-specified steel schedule to the remaining New elements; no full-schedule or proportional quantity is assumed.')
     common=resolve(session,state['project']['id'],uid,state['project']['shop_id']);rows=[]
     concrete_key={'columns':'column','beams':'beam','suspended_slab':'slab'}.get(kind,'foundation:Concrete|m3' if kind in ('strip','footings','foundation_columns','ground_slab') else 'concrete')
@@ -256,11 +258,11 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         if price['rate'] is None and quantity not in (None,Decimal(0)):issues.append(name+': rate is missing from the common price source; capture it once in Common rates or enter an individual override.')
         row=dict(key=key,description=name,unit=unit,quantity_raw=str(quantity) if quantity is not None else None,rate_raw=price['rate'] or '',common_material=material,basis='Measured structural schedule; provisional engineering allowances and unresolved spatial overlaps',provisional=True,partial_quantity=material in missing)
         if material=='steel' and editor['specified_steel'] and not scope_bound:row['specified_source']=True
-        if scope_bound or material in ('demolition','removal'):row['classification_bound']=True
+        if scope_bound or calc_bound or material in ('demolition','removal'):row['classification_bound']=True
         if scope_bound:row['scoped_construction']=True
         row['schedule_quantities']=True
         if material=='concrete':row['measurement_editor']=editor
-        if editor['rows'] and all(construction_classification(r) in ('existing','removed') for r in editor['rows']):row['excluded_work']=True
+        if editor['rows'] and (not cost_elements or all(construction_classification(r) in ('existing','removed') for r in cost_elements)):row['excluded_work']=True
         rows.append(row)
     if kind=='strip':issues.append('Declared footing intersections are deducted only after confirmation; unverified intersections and other end/junction allowances remain provisional.')
     issues.append('Verify spatial junction/overlap deductions and excavation coverage against existing earthworks costs. No spatial union, support specification or missing rate is inferred.')

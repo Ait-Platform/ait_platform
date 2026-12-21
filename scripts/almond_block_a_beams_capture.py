@@ -25,7 +25,7 @@ PAIRS = [('C1','C2'),('C2','C5'),('C10','C6'),('C11','C12'),('C12','C15'),
          ('C8','C13'),('C4','C7'),('C7','C14'),('C5','C6'),('C6','C15')]
 FIELDS = ('length_mm', 'width_mm', 'depth_mm')
 KEY = 'master_structural_register'
-VERSION = 2
+VERSION = 3
 
 
 def need(ok, message):
@@ -128,121 +128,135 @@ def make_plan(conn):
     uid=state['project']['user_id'];pid=state['project']['id'];bid=block['id']
     index=deepcopy(register['data'].get(KEY,dict(items=[])))
     need(isinstance(index.get('items'),list), 'Invalid existing Master Register.')
-    original=deepcopy(index);items=index['items'];conflicts=[];summary=[];masked=[]
+    original=deepcopy(index);items=index['items'];conflicts=[];warnings=[];summary=[];masked=[]
+    need(len({item['id'] for item in items})==len(items), 'Duplicate physical Master IDs require review.')
     raw=inventory(conn,state,uid,block,'beams')
-    raw_by={(str(r['level_id']),r['key']):r for r in raw}
     target_ids={str(n['id']) for n in block['levels'] if n.get('target_floor')}
+    all_ids={str(level['id']) for level in block['levels']}
     aliases={str(level['id']):column_aliases(conn,state,uid,block,level,index) for level in block['levels']}
     namespace=uuid.uuid5(uuid.NAMESPACE_URL,'ait:almond-beams:'+str(pid)+':'+str(bid))
-    def new_item(identity,reference):
-        mid=str(uuid.uuid5(namespace,identity))
-        found=next((i for i in items if i['id']==mid),None)
-        if found:return found
-        result=dict(id=mid,kind='beams',reference=reference,canonical_reference=reference,base={},members={},levels={},overrides={},connections={},member_references={},calc_levels={})
-        items.append(result);return result
+    canonical_ids={str(uuid.uuid5(namespace,'authoritative:'+pair(a,b))) for a,b in PAIRS}
     owners={}
-    for item in items:
+    for item in original['items']:
         if item['kind']!='beams':continue
         for lid,key in item.get('members',{}).items():
-            if not key:continue
-            if (lid,key) in owners:conflicts.append('One saved source has multiple Master owners: '+lid+':'+key)
-            owners[lid,key]=item
-    def effective(lid):
-        result=[]
-        for (lev,key),source in raw_by.items():
-            if lev!=lid:continue
-            owner=owners.get((lev,key));row=deepcopy(source)
+            if key:owners.setdefault((lid,key),[]).append(item)
+    # Read each physical occurrence separately, including independent/conflicting
+    # Master overlays. Never collapse their identities into the new register.
+    candidates={lid:[] for lid in all_ids}
+    for row in raw:
+        lid=str(row['level_id']);key=row['key'];linked=owners.get((lid,key),[])
+        for owner in linked or [None]:
+            saved=deepcopy(row)
             if owner:
-                row.update(owner.get('overrides',{}).get(lid,{}));row.update(owner.get('connections',{}).get(lid,{}))
-            result.append((owner,row,key))
-        for item in items:
-            if item['kind']!='beams' or item.get('members',{}).get(lid):continue
+                saved.update(owner.get('overrides',{}).get(lid,{}))
+                saved.update(owner.get('connections',{}).get(lid,{}))
+            candidates[lid].append(dict(source_key=key,master_id=owner['id'] if owner else None,row=saved))
+    for item in original['items']:
+        if item['kind']!='beams':continue
+        for lid in all_ids:
+            if item.get('members',{}).get(lid):continue
             if lid not in item.get('levels',{}) and lid not in item.get('overrides',{}):continue
-            row=dict(item.get('base',{}),**item.get('overrides',{}).get(lid,{}));row.update(item.get('connections',{}).get(lid,{}));row['reference']=item.get('member_references',{}).get(lid,item['reference'])
-            result.append((item,row,'master:'+item['id']))
-        return result
+            row=dict(item.get('base',{}),**item.get('overrides',{}).get(lid,{}))
+            row.update(item.get('connections',{}).get(lid,{}))
+            row['reference']=item.get('member_references',{}).get(lid,item['reference'])
+            candidates[lid].append(dict(source_key='master:'+item['id'],master_id=item['id'],row=row))
     def endpoints(row,lid):
         a,b=row.get('a',''),row.get('b','')
-        if not a and not b and row.get('pair') and '|' in row['pair']:a,b=row['pair'].split('|')
+        if not a and not b and row.get('pair') and '|' in row['pair']:
+            refs=row['pair'].split('|')
+            if len(refs)==2:a,b=refs
         return aliases[lid].get(a,a),aliases[lid].get(b,b)
-    def adopt(owner,row,key,lid):
-        if owner:return owner
-        identity=row.get('verified_identity') or lid+':'+key
-        owner=new_item('source:'+identity,row.get('reference') or key)
-        owner['members'][lid]=key;owners[lid,key]=owner
-        return owner
-    owner_pairs={}
-    for level in block['levels']:
-        lid=str(level['id']);current=effective(lid);desired={pair(aliases[lid].get(a,a),aliases[lid].get(b,b)):(a,b) for a,b in PAIRS}
-        selected=lid in target_ids
-        if not selected:
-            for owner,row,key in current:
-                if pair(*endpoints(row,lid)) not in desired:continue
-                owner=adopt(owner,row,key,lid)
-                if owner.get('levels',{}).get(lid,bool(owner.get('members',{}).get(lid))):masked.append(dict(level=level['name'],reference=row.get('reference'),reason='outside requested four floors'))
-                owner.setdefault('levels',{})[lid]=False
-            continue
-        for canonical,(a,b) in desired.items():
-            label=a+'-'+b
-            matches=[candidate for candidate in current if pair(*endpoints(candidate[1],lid))==canonical]
-            if len(matches)>1:
-                conflicts.append(level['name']+': independent duplicate connection '+label+'; manual association review required.')
-                continue
-            if matches:
-                owner,row,key=matches[0];owner=adopt(owner,row,key,lid)
-            else:
-                # References alone never prove a saved source relationship.
-                named=[c for c in current if str(c[1].get('reference','')).replace('\u2013','-').replace('|','-') in (label,b+'-'+a)]
-                if named:
-                    conflicts.append(level['name']+': '+label+' has a matching label without verified endpoints; no duplicate will be inserted.')
-                    continue
-                owner=new_item('new:'+pair(a,b),label);row={};key='master:'+owner['id']
-            prior_pair=owner_pairs.setdefault(owner['id'],label)
-            if prior_pair!=label:
-                conflicts.append('A Master identity points to different requested pairs: '+owner['id']);continue
-            owner['reference']=label;owner['retired']=False
-            owner.setdefault('levels',{})[lid]=True;owner.setdefault('calc_levels',{})[lid]=True
-            owner.setdefault('member_references',{})[lid]=label
-            ca,cb=aliases[lid].get(a,a),aliases[lid].get(b,b)
-            owner.setdefault('connections',{})[lid]=dict(a=ca,b=cb,pair=pair(ca,cb))
-            dimensions={field:numeric(row.get(field)) for field in FIELDS}
-            known=state.get('_master_known_lengths',{}).get(lid,{})
-            known_values={numeric(value) for k,value in known.items() if '|' in k and pair(*(aliases[lid].get(ref,ref) for ref in k.split('|')))==canonical and value not in ('',None)}
-            if len(known_values)>1:conflicts.append(level['name']+': conflicting verified lengths for '+label)
-            if not dimensions['length_mm'] and len(known_values)==1:dimensions['length_mm']=next(iter(known_values))
-            owner.setdefault('overrides',{}).setdefault(lid,{}).update(dimensions)
-            # Explicit user-declared connection, not a guess about physical sections.
-            summary.append(dict(level=level['name'],level_id=int(lid),reference=label,master_id=owner['id'],source_key=key,calc='Y',dimensions=dimensions,missing=[field for field,value in dimensions.items() if value==''],unresolved_column_references=[ref for ref in (a,b) if ref not in aliases[lid]]))
-        wanted=set(desired)
-        for owner,row,key in current:
-            if pair(*endpoints(row,lid)) in wanted:continue
-            owner=adopt(owner,row,key,lid)
-            if owner.get('levels',{}).get(lid,bool(owner.get('members',{}).get(lid))):masked.append(dict(level=level['name'],reference=row.get('reference'),reason='superseded arrangement'))
-            owner.setdefault('levels',{})[lid]=False
+    # Retire every superseded beam index, preserving its fields and source IDs.
+    # Source geometry is never updated/deleted. These masks also hide native rows.
     for item in items:
-        previous=next((old for old in original['items'] if old['id']==item['id']),None)
-        if previous and previous!=item:
-            item.setdefault('association_history',[]).append({k:deepcopy(v) for k,v in previous.items() if k!='association_history'})
-    need(len({r['id'] for r in items})==len(items), 'Duplicate Master IDs require review.')
-    # Verify the effective non-merging measurement view, including native sources.
+        if item['kind']!='beams' or item['id'] in canonical_ids:continue
+        for lid in all_ids:
+            if item.get('levels',{}).get(lid,bool(item.get('members',{}).get(lid))):
+                masked.append(dict(level_id=int(lid),reference=item['reference'],master_id=item['id'],reason='superseded by authoritative 15-beam arrangement'))
+        item['retired']=True
+        for lid in set(item.get('levels',{}))|set(item.get('members',{}))|all_ids:
+            item.setdefault('levels',{})[lid]=False
+    for row in raw:
+        lid=str(row['level_id']);key=row['key']
+        if owners.get((lid,key)):continue
+        mid=str(uuid.uuid5(namespace,'superseded-source:'+lid+':'+key))
+        need(not any(item['id']==mid for item in items), 'Mask ID collision; stop rather than replace a saved record.')
+        item=dict(id=mid,kind='beams',reference=row.get('reference') or key,base={},members={lid:key},levels={lid:False},overrides={},retired=True,capture_role='superseded-source-mask')
+        items.append(item)
+        masked.append(dict(level_id=int(lid),reference=item['reference'],master_id=mid,source_key=key,reason='superseded native occurrence retained'))
+    active=[]
+    for a,b in PAIRS:
+        label=a+'-'+b;mid=str(uuid.uuid5(namespace,'authoritative:'+pair(a,b)))
+        item=next((entry for entry in items if entry['id']==mid),None)
+        if item is not None:
+            need(item.get('capture_role')=='authoritative-almond-15' and item['kind']=='beams' and not item.get('members'), 'Authoritative ID is occupied by a different source; no merge is permitted.')
+        else:
+            item=dict(id=mid,kind='beams',reference=label,canonical_reference=label,base={},members={},levels={},overrides={},connections={},member_references={},calc_levels={},capture_role='authoritative-almond-15')
+            items.append(item)
+        item['reference']=label;item['retired']=False;item.setdefault('dimension_sources',{})
+        for level in block['levels']:
+            lid=str(level['id']);selected=lid in target_ids
+            item.setdefault('levels',{})[lid]=selected
+            item.setdefault('calc_levels',{})[lid]=selected
+            if not selected:continue
+            ca,cb=aliases[lid].get(a,a),aliases[lid].get(b,b);canonical=pair(ca,cb)
+            item.setdefault('connections',{})[lid]=dict(a=ca,b=cb,pair=canonical)
+            item.setdefault('member_references',{})[lid]=label
+            matched=[entry for entry in candidates[lid] if pair(*endpoints(entry['row'],lid))==canonical]
+            provenance={field:[] for field in FIELDS}
+            for entry in matched:
+                for field in FIELDS:
+                    value=numeric(entry['row'].get(field))
+                    if value!='':provenance[field].append(dict(source_key=entry['source_key'],master_id=entry['master_id'],value=value))
+            for key,value in state.get('_master_known_lengths',{}).get(lid,{}).items():
+                refs=key.split('|')
+                if len(refs)!=2 or pair(*(aliases[lid].get(ref,ref) for ref in refs))!=canonical or value in ('',None):continue
+                provenance['length_mm'].append(dict(source_key='saved-distance:'+key,master_id=None,value=numeric(value)))
+            dimensions={};dimension_conflicts={}
+            for field,sources in provenance.items():
+                values={Decimal(entry['value']) for entry in sources}
+                dimensions[field]=sources[0]['value'] if len(values)==1 else ''
+                if len(values)>1:dimension_conflicts[field]=sources
+            unverified=[entry['source_key'] for entry in candidates[lid] if not pair(*endpoints(entry['row'],lid)) and str(entry['row'].get('reference','')).replace('\u2013','-').replace('|','-') in (label,b+'-'+a)]
+            if unverified:warnings.append(dict(level=level['name'],reference=label,reason='Same-label sources have no verified endpoints; dimensions not reused',source_keys=unverified))
+            if dimension_conflicts:warnings.append(dict(level=level['name'],reference=label,reason='Conflicting dimensions left blank',fields=dimension_conflicts))
+            item.setdefault('overrides',{})[lid]=dict(item.get('overrides',{}).get(lid,{}),**dimensions)
+            item['dimension_sources'][lid]=provenance
+            summary.append(dict(level=level['name'],level_id=int(lid),reference=label,master_id=mid,calc='Y',dimensions=dimensions,missing=[field for field,value in dimensions.items() if value==''],conflicting_fields=list(dimension_conflicts),unresolved_column_references=[ref for ref in (a,b) if ref not in aliases[lid]]))
+        active.append(item)
+    # Retained non-beam items and every pre-existing source relationship/dimension
+    # must be identical. Supersession changes applicability only, never ownership.
+    for previous in original['items']:
+        item=next(entry for entry in items if entry['id']==previous['id'])
+        if previous['kind']!='beams':need(item==previous,'An unrelated Master item changed.')
+        elif item['id'] not in canonical_ids:
+            need({k:v for k,v in item.items() if k not in ('levels','retired','association_history')}=={k:v for k,v in previous.items() if k not in ('levels','retired','association_history')},'A superseded source dimension or relationship changed.')
+        if item!=previous:item.setdefault('association_history',[]).append({k:deepcopy(v) for k,v in previous.items() if k!='association_history'})
+    need(len(active)==15 and len({item['reference'] for item in active})==15, 'Expected 15 unique authoritative Master references.')
+    need(len({item['id'] for item in items})==len(items),'Duplicate Master IDs.')
     verification=[]
     for level in block['levels']:
-        lid=str(level['id']);active=[]
-        for owner,row,key in effective(lid):
-            enabled=owner.get('levels',{}).get(lid,bool(owner.get('members',{}).get(lid))) if owner else True
-            if enabled:active.append((pair(*endpoints(row,lid)),owner))
-        if lid in target_ids:
-            wanted={pair(aliases[lid].get(a,a),aliases[lid].get(b,b)) for a,b in PAIRS}
-            if len(active)!=15 or {k for k,_ in active}!=wanted or any(not i or not i.get('calc_levels',{}).get(lid) for _,i in active):conflicts.append(level['name']+': effective schedule is not exactly 15 unique Calc Y beams.')
-            verification.append(dict(level=level['name'],level_id=level['id'],beam_occurrences=len(active)))
+        lid=str(level['id']);selected=lid in target_ids
+        effective=[item for item in items if item['kind']=='beams' and item.get('levels',{}).get(lid,bool(item.get('members',{}).get(lid)))]
+        expected_pairs={pair(aliases[lid].get(a,a),aliases[lid].get(b,b)) for a,b in PAIRS}
+        actual_pairs=[pair(*endpoints(item.get('connections',{}).get(lid,item.get('base',{})),lid)) for item in effective]
+        expected_count=15 if selected else 0
+        if len(effective)!=expected_count or len(actual_pairs)!=len(set(actual_pairs)) or selected and (set(actual_pairs)!=expected_pairs or any(not item.get('calc_levels',{}).get(lid) for item in effective)):
+            conflicts.append(level['name']+': active schedule does not match the authoritative plan.')
+        for row in raw:
+            if str(row['level_id'])!=lid:continue
+            masks=[item for item in items if item['kind']=='beams' and item.get('members',{}).get(lid)==row['key']]
+            if not masks or any(item.get('levels',{}).get(lid,True) for item in masks):conflicts.append(level['name']+': unmasked native occurrence '+row['key'])
+        verification.append(dict(level=level['name'],level_id=level['id'],target=selected,beam_occurrences=len(effective),duplicate_active_beams=len(actual_pairs)!=len(set(actual_pairs))))
     new_data=deepcopy(register['data']);new_data[KEY]=index
-    result=dict(version=VERSION,registered_levels=block['capture_registered_levels'],script_sources=source_hash(),project_id=pid,shop_id=SHOP,user_id=uid,block_id=bid,registry_id=register['id'],registry_revision=register['revision'],before_fingerprint=digest(geometry),backup_registry=register,new_registry_data=new_data,summary=summary,masked=masked,verification=verification,conflicts=sorted(set(conflicts)),ready=not conflicts and len(summary)==60)
+    result=dict(version=VERSION,unique_master_references=15,applicable_occurrences=len(summary),warnings=warnings,registered_levels=block['capture_registered_levels'],script_sources=source_hash(),project_id=pid,shop_id=SHOP,user_id=uid,block_id=bid,registry_id=register['id'],registry_revision=register['revision'],before_fingerprint=digest(geometry),backup_registry=register,backup_beam_register=dict(master_items=[item for item in original['items'] if item['kind']=='beams'],source_occurrences=raw),new_registry_data=new_data,summary=summary,masked=masked,verification=verification,conflicts=sorted(set(conflicts)),ready=not conflicts and len(summary)==60)
     result['plan_id']=digest(result)
     return result
 
 
 def report(plan):
-    return {key:plan[key] for key in ('plan_id','ready','project_id','shop_id','block_id','registered_levels','summary','masked','verification','conflicts')}
+    return {key:plan[key] for key in ('plan_id','ready','project_id','shop_id','block_id','registered_levels','unique_master_references','applicable_occurrences','warnings','summary','masked','verification','conflicts')}
 
 
 def main():
@@ -271,7 +285,7 @@ def main():
                     print(json.dumps(dict(mode='READ ONLY PREVIEW',plan_file=args.preview,**report(plan)),indent=2))
                     return
                 saved=json.loads(Path(args.execute).read_text(encoding='utf-8'))['plan']
-                need(saved['script_sources']==source_hash(), 'Script/adapters changed since preview; preview again.')
+                need(saved.get('version')==VERSION and saved['script_sources']==source_hash(), 'Script/adapters changed since preview; preview again.')
                 expected=saved['plan_id'];check=deepcopy(saved);check.pop('plan_id')
                 need(digest(check)==expected and saved['ready'], 'Preview is modified or contains unresolved conflicts.')
                 state,block,registry,_=load(conn,lock=True)
@@ -279,7 +293,7 @@ def main():
                     current=deepcopy(registry['data']);current[KEY].pop('capture_receipts',None)
                     prior=deepcopy(saved['new_registry_data']);prior[KEY].pop('capture_receipts',None)
                     need(registry['revision']==saved['registry_revision']+1 and current==prior, 'Register changed after the prior execution; preview again rather than reapply.')
-                    tx.rollback();print(json.dumps(dict(status='ALREADY APPLIED - no writes',plan_id=expected,verification=saved['verification'],total_beam_occurrences=60),indent=2));return
+                    tx.rollback();print(json.dumps(dict(status='ALREADY APPLIED - no writes',plan_id=expected,verification=saved['verification'],unique_master_references=15,total_beam_occurrences=60,unique_master_references=15),indent=2));return
                 live=make_plan(conn)
                 need(live['plan_id']==expected,'Saved measurements changed since preview. No writes; generate a new preview.')
                 PROTOCOL['identity'](conn)
@@ -295,7 +309,7 @@ def main():
                 restored=[dict(g,data=before['data'],revision=before['revision']) if g['id']==before['id'] else g for g in geometry]
                 need(digest(restored)==live['before_fingerprint'],'An unrelated geometry/cost record changed; rollback.')
                 tx.commit()
-                print(json.dumps(dict(status='COMMITTED',identity=identity,plan_id=expected,verification=live['verification'],total_beam_occurrences=60,backup_plan=args.execute,masked=live['masked'],costs='UNCHANGED - Generate not run',missing_measurements=[r for r in live['summary'] if r['missing']],unresolved_column_references=[r for r in live['summary'] if r['unresolved_column_references']]),indent=2))
+                print(json.dumps(dict(status='COMMITTED',identity=identity,plan_id=expected,verification=live['verification'],unique_master_references=15,total_beam_occurrences=60,warnings=live['warnings'],backup_plan=args.execute,masked=live['masked'],costs='UNCHANGED - Generate not run',missing_measurements=[r for r in live['summary'] if r['missing']],unresolved_column_references=[r for r in live['summary'] if r['unresolved_column_references']]),indent=2))
             finally:
                 if tx.is_active:tx.rollback()
     finally:engine.dispose()

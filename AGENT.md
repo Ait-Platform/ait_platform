@@ -10373,3 +10373,29 @@ numbers plus configured counts, without altering configuration. Unknown or
 ambiguous target associations remain blockers. Use a fresh v2 preview file; old
 plans fail the script-source fingerprint guard. Capture has not been executed;
 production level associations still require the user's read-only preview.
+
+
+### Explicit Almond beam supersession plan (21 December 2026)
+
+The user explicitly supersedes the old beam arrangement. Script v3 creates exactly
+15 authoritative active Master references, each applicable to the four individually
+verified floors with Calc Y (60 occurrences). Retire/mask every superseded beam
+occurrence without deleting source records or merging independent source IDs.
+Preserve old Master dimensions, member keys and connections; keep preimages and
+source occurrences in the protected preview backup file. Preserve non-beam Master
+items byte-for-byte in JSON comparisons and all other geometry/cost records.
+
+Reuse each field only from verified endpoints on that floor when all supplied
+values agree. Leave missing/conflicting fields blank and list provenance/warnings.
+Unverified same-label beam dimensions are not guessed. Superseded beam association
+duplicates are resolved by deactivation, not by arbitrary selection/merging.
+Unresolved column identity or level configuration still blocks the plan. Preview
+requires 15 unique active Master references, 60 occurrences and no duplicate active
+beams, with zero active beams on excluded levels. Existing inactive IDs remain
+stored and do not count as active references. Inactive source masks must skip
+missing-member validation; active invalid source associations still fail.
+
+Do not execute any existing rejected preview. Use a new v3 read-only preview after
+deployment. Old plans fail source/version guards. No capture, calculation, costing,
+migration, automated test or production repair was executed during preparation.
+Production preview and its actual associations still require user verification.

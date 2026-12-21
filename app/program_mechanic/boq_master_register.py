@@ -21,9 +21,9 @@ def apply(session,state,uid,block,level,kind,editor):
         if item['kind']!=kind:continue
         lid=str(level['id']);member=item.get('members',{}).get(lid);enabled=item.get('levels',{}).get(lid, bool(member))
         if member:
+            if not enabled:rows=[r for r in rows if r['key']!=member];continue
             row=by_key.get(member)
             if row is None:raise ValueError('Master '+item['reference']+': saved Level association is unavailable. Review the Master Register.')
-            if not enabled:rows=[r for r in rows if r['key']!=member];continue
             row.update(deepcopy(item.get('overrides',{}).get(lid,{})));row['master_id']=item['id']
             row['reference']=item.get('member_references',{}).get(lid,row['reference'])
             if kind=='strip':row['footing_intersections']=deepcopy(item.get('footing_intersections',{}).get(lid,[]))

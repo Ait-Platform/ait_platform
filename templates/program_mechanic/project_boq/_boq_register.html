@@ -5,15 +5,6 @@
     <label>Level<select name="parent_id" class="w-full rounded border p-2"><option value="">Select Level</option>{% if row_context and row_context.block_id %}{% for level in cumulative_state.nodes_by_id[row_context.block_id].levels %}<option value="{{ level.id }}" {% if level.id==row_context.level_id %}selected{% endif %}>{{ level.name }}</option>{% endfor %}{% endif %}</select></label>
     <noscript><button>Open</button></noscript>
   </form>
-  {% if request.args.get('additional') == '1' %}
-  <a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='boq_register',block_id=row_context.block_id if row_context else none,parent_id=row_context.level_id if row_context else none) }}">Close additional costs</a>
-  <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr>{% for label in ['Block','Level','Component','Item','DC','Total','Remove'] %}<th class="p-3">{{ label }}</th>{% endfor %}</tr></thead><tbody>
-  {% for component in cumulative_state.components %}{% set level=cumulative_state.nodes_by_id.get(component.parent_id) %}{% set block=cumulative_state.nodes_by_id.get(level.parent_id) if level else none %}
-  {% for activity in cumulative_state.activities_by_component.get(component.id,[]) if not row_context or component.parent_id==row_context.level_id %}
-  <tr class="border-t"><td class="p-3">{{ block.name if block else 'Unassociated' }}</td><td class="p-3">{{ level.name if level else 'Unassociated' }}</td><td class="p-3">{{ component.name }}</td><td class="p-3">{{ activity.activity_code }} / {{ activity.activity_name }}</td><td class="p-3"><a class="rounded border bg-green-100 px-3 py-2" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='activity_cost',component_id=component.id,activity_id=activity.id) }}">DC</a></td><td class="p-3 text-right">{{ state.project.currency_symbol }}{{ activity_total_display.get(activity.id,'0.00') }}</td><td class="p-3"><form data-working-remove method="POST" action="{{ url_for('mechanic_bp.project_boq_activity_delete',project_id=pid,activity_id=activity.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="text-red-800 underline">Remove</button></form></td></tr>
-  {% endfor %}{% endfor %}
-  </tbody></table></div>
-  {% else %}
   {% set scope=namespace(summary=none) %}
   {% for row in basic_register_rows if not row.unresolved and row_context and row.level.id==row_context.level_id %}{% set scope.summary=row %}{% endfor %}
   {% if scope.summary %}
@@ -21,23 +12,22 @@
     {% if floor.construction_level is defined and floor.construction_level == 0 %}{% set parts=constituent_parts[0] %}<h2 class="text-lg font-bold">Substructure</h2>
     {% elif floor.construction_level is defined and floor.construction_level > 0 %}{% set parts=constituent_parts[1] %}<h2 class="text-lg font-bold">Superstructure</h2>
     {% else %}{% set parts={} %}<p role="alert">The construction-level association requires review in Project Setup.</p>{% endif %}
-    {% if floor.construction_level is defined and floor.construction_level>0 %}<a class="inline-flex rounded border bg-blue-100 px-4 py-2" href="{{ url_for('mechanic_bp.project_boq_inherit_level',project_id=pid,block_id=scope.summary.block.id,level_id=floor.id) }}">Inherit schedules</a>{% endif %}
     <table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr><th class="p-3">Constituent Part</th><th class="p-3 text-right">Cost (R)</th></tr></thead><tbody>
-      {% for key,part in parts.items() %}<tr class="border-t"><td class="p-3"><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_basic_cost',project_id=pid,block_id=scope.summary.block.id,level_id=floor.id,part=key) }}">{{ part }}</a>{% if key in scope.summary.outdated|default([]) %}<span class="ml-2 font-semibold text-amber-900">Outdated - regenerate</span>{% endif %}</td><td class="p-3 text-right">{% if key in scope.summary.constituents %}{{ scope.summary.constituents[key] }}{% else %}&mdash;{% endif %}</td></tr>{% endfor %}
+      {% for key,part in parts.items() %}<tr class="border-t"><td class="p-3">{{ part }}{% if key in scope.summary.outdated|default([]) %}<span class="ml-2 font-semibold text-amber-900">Outdated - recost</span>{% endif %}</td><td class="p-3 text-right">{% if key in scope.summary.constituents %}{{ scope.summary.constituents[key] }}{% else %}&mdash;{% endif %}</td></tr>{% endfor %}
+      {% for key,amount in scope.summary.constituents.items() if key not in parts %}<tr class="border-t"><td class="p-3">{{ key|replace('_',' ')|title }}</td><td class="p-3 text-right">{{ amount }}</td></tr>{% endfor %}
       {% if scope.summary.unallocated %}<tr class="border-t"><td class="p-3">Existing structural balance pending reconciliation</td><td class="p-3 text-right">{{ scope.summary.unallocated }}</td></tr>{% endif %}
-      <tr class="border-t font-bold"><td class="p-3"><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_basic_cost',project_id=pid,block_id=scope.summary.block.id,level_id=floor.id) }}">Basic Cost</a></td><td class="p-3 text-right">{{ scope.summary.basic }}</td></tr>
-      <tr class="border-t"><td class="p-3"><a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=pid,shop_id=selected_shop_id,tab='boq_register',block_id=scope.summary.block.id,parent_id=floor.id,additional='1') }}">Additional Cost</a></td><td class="p-3 text-right">{{ scope.summary.additional }}</td></tr>
+      <tr class="border-t font-bold"><td class="p-3">Basic Cost</td><td class="p-3 text-right">{{ scope.summary.basic }}</td></tr>
+      <tr class="border-t"><td class="p-3">Additional Cost</td><td class="p-3 text-right">{{ scope.summary.additional }}</td></tr>
       <tr class="border-t font-bold"><td class="p-3">Level Total</td><td class="p-3 text-right">{{ scope.summary.total }}</td></tr>
     </tbody></table>
-    <p class="text-sm text-slate-600">Select a constituent to retrieve measurements and edit its cost. Unallocated existing charges remain identified.</p>
+    <p class="text-sm text-slate-600">Capture and cost within the Master Structural Register. Unallocated existing charges remain identified.</p>
   {% else %}<p>Select a Block and Level established in Project Setup.</p>{% endif %}
-  {% endif %}
-  <button type="button" id="boq-add-register-item" class="rounded bg-blue-100 border px-4 py-2">+ Item</button>
+
   {% if row_context and row_context.block_id %}<p class="font-semibold">Block total: {{ state.project.currency_symbol }}{{ cumulative_state.nodes_by_id[row_context.block_id].summary.total_cost_display }}</p>{% endif %}
   {% for row in basic_register_rows if row.unresolved %}<p role="alert">Legacy costing associations require review; their amounts remain included in the project total.</p>{% endfor %}
   <p class="font-semibold">Project grand total: {{ state.project.currency_symbol }}<span id="boq-grand-total">{{ state.summaries.project_total_cost_display }}</span></p>
 </section>
-{% include 'program_mechanic/project_boq/_row_activity.html' %}
+
 
 <script id="boq-register-tree" type="application/json">{{ register_scope_tree|tojson }}</script>
 <script src="{{ url_for('static',filename='js/boq_register_scope.js',v='block-level-parts-20261215') }}"></script>

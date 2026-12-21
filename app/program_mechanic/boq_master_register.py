@@ -32,7 +32,7 @@ def apply(session,state,uid,block,level,kind,editor):
             row.update(key='master:'+item['id'],source='master',master_id=item['id'],reference=item.get('member_references',{}).get(lid,item['reference']))
             row['schedule_quantity']=item.get('overrides',{}).get(lid,{}).get('schedule_quantity',item.get('base',{}).get('schedule_quantity','1')) if kind=='footings' else '1'
             vertical=applicable(session,state['project']['id'],uid,level['id']) or {}
-            if kind in ('columns','foundation_columns') and 'height_mm' not in item.get('overrides',{}).get(lid,{}):row.update(height_mm=vertical.get('column_height_mm',''),height_mode='level')
+            if kind in ('columns','foundation_columns') and row.get('height_mm') in ('',None) and row.get('height_mode')!='actual':row.update(height_mm=vertical.get('column_height_mm',''),height_mode='level')
             if kind=='beams':row['slab_thickness_mm']=vertical.get('slab_thickness_mm','')
             if kind in ('ground_slab','suspended_slab') and row.get('thickness_mm') in ('',None):row['thickness_mm']=vertical.get('slab_thickness_mm','')
             if kind=='strip':row['footing_intersections']=deepcopy(item.get('footing_intersections',{}).get(lid,[]))

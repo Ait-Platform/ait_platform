@@ -10466,3 +10466,12 @@ saved costs unchanged and Generate separate from measurement Save. This
 supersedes the earlier temporary row Applicable Levels capture control.
 No migrations, resets, production changes or automated tests. Syntax checks
 only; live capture/selection preservation remains outstanding.
+
+
+## Master inline Costing and consolidated BOQ (21 December 2026)
+
+Capture and cost within the Master Structural Register. Consolidate in the BOQ Register. Produce documents through Output.
+
+This supersedes the earlier Master Generate workflow. Main actions are Add | Save | Costing | Close. Costing explicitly calculates saved measurements for one selected constituent and level through the existing adapters/common rates, in an inline workspace with Edit | Save | Close. Edit changes costing rates; measurement capture stays in the register. Close restores the selected capture context. Preview never posts costs; Save uses the existing locked, revision-guarded constituent replacement allocation. Missing/partial measurements block posting, preserving existing costs. Calc exclusions and construction scope remain authoritative. Omit irrelevant zero costing lines. BOQ Register is a consolidated summary of constituent, level, block and project costs, including retained additional costs. Output remains unchanged.
+
+Source review identified the old Generate hand-off assembling placeholder GET rows for a subsequently calculated POST, and redirecting away for most constituents. The inline flow obtains revision metadata directly and explicitly calculates a preview, without scraping placeholder HTML. Master column retrieval also preserves an explicitly saved height instead of replacing it with a level default. No migrations, data resets or automated tests. Live browser, quantities and posting verification remain pending. All other HOLDs remain.

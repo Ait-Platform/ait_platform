@@ -482,7 +482,7 @@ def register_routes(bp):
         uid=int(current_user.id)
         if not db.session.execute(text('SELECT p.id FROM protrade_project_boq p JOIN mech_shops s ON s.id=p.shop_id AND s.user_id=p.user_id WHERE p.id=:pid AND p.user_id=:uid'),dict(pid=project_id,uid=uid)).scalar():abort(404)
         preview_request=request.get_json(silent=True) if request.method=='POST' else None
-        if request.method=='POST' and not (isinstance(preview_request,dict) and (preview_request.get('preview') is True or preview_request.get('preview_generate') is True)):db.session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=project_id,uid=uid)).one()
+        if request.method=='POST' and not (isinstance(preview_request,dict) and (preview_request.get('preview') is True or preview_request.get('preview_generate') is True or preview_request.get('inline_preview') is True)):db.session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=project_id,uid=uid)).one()
         state=compute_project_state(project_id,uid,session=db.session,include_output_support=False)
         try:bid=int(request.args.get('block_id',''));lid=int(request.args.get('level_id',''))
         except ValueError:abort(404)
@@ -497,8 +497,9 @@ def register_routes(bp):
         if len(matches)>1:abort(409,description='Duplicate Basic Cost association requires review.')
         old=matches[0] if matches else None;prior_basic=(old or {}).get('data',{}).get('basic_cost',{})
         settings=prior_basic.get('constituents',{}).get(part,{}) if part else prior_basic
+        inline_costing=request.args.get('workspace')=='master'
         measurement_save=isinstance(preview_request,dict) and preview_request.get('measurements_only') is True
-        rows,issues,details=([],[],[]) if measurement_save else retrieve_rows(db.session,state,uid,block,level,part,settings) if request.method=='GET' else calculate(db.session,state,uid,block,level,part)
+        rows,issues,details=([],[],[]) if measurement_save else ([],[],[]) if inline_costing and request.method=='GET' else retrieve_rows(db.session,state,uid,block,level,part,settings) if request.method=='GET' else calculate(db.session,state,uid,block,level,part)
         # Custom descriptions update the price catalogue, not measurement revisions.
         # Service capture is guarded by the existing geometry/revision checks below.
         token_basis=dict(project_id=project_id,user_id=uid,block_id=bid,level_id=lid,part=part)
@@ -515,6 +516,8 @@ def register_routes(bp):
             direct_key={'columns':'column','beams':'beam','suspended_slab':'slab'}.get(part)
             if direct_key and prior_basic.get('overrides',{}).get(direct_key):overrides[direct_key]=deepcopy(prior_basic['overrides'][direct_key])
         source_versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT(data ? 'basic_cost') ORDER BY id"),dict(pid=project_id,uid=uid,lid=lid)).mappings()}
+        if inline_costing and request.method=='GET':
+            return jsonify(calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,overrides={key:dict(rate=value['rate']) for key,value in overrides.items() if value.get('rate') not in ('',None)})
         measurements_changed=False
         if request.method=='POST':
             try:
@@ -523,7 +526,9 @@ def register_routes(bp):
                 if not isinstance(payload,dict) or payload.get('calculation_token')!=calculation_token or payload.get('sources')!=source_versions or payload.get('revision')!=(old['revision'] if old else 0):raise ValueError('Measurements or costing changed. Reopen Basic Cost before saving.')
                 overrides=payload.get('overrides',{})
                 if not isinstance(overrides,dict) or not measurement_save and set(overrides)-{r['key'] for r in rows}:raise ValueError('Invalid estimate rows.')
+                if inline_costing and any(not isinstance(value,dict) or set(value)-{'rate'} for value in overrides.values()):raise ValueError('Costing edits accept rates only; edit dimensions in the Master Register.')
                 capture=payload.get('measurement_capture')
+                if inline_costing and capture is not None:raise ValueError('Save measurements in the Master Register before costing.')
                 if capture is not None and not isinstance(capture,dict):raise ValueError('Invalid capture data. Your entered values are retained.')
                 if part in ('electrical','plumbing','finishes') and (measurement_save or capture is not None):
                     if not isinstance(capture,dict) or capture.get('operation') not in ('upsert','remove'):raise ValueError('Reopen this workspace before saving. Select Add, Edit or Remove for one item.')
@@ -594,6 +599,16 @@ def register_routes(bp):
         except (ValueError,TypeError) as exc:
             if request.method=='POST':log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
             raise
+        if inline_costing and request.method=='POST':
+            rows=[row for row in rows if parse_decimal(row.get('quantity_raw'))!=0 or row.get('partial_quantity') or row.get('excluded_work') and row.get('measurement_editor')]
+            clean={key:value for key,value in clean.items() if key in {r['key'] for r in rows}}
+            incomplete=not rows or any(incomplete_row(row) or row.get('partial_quantity') or row.get('opening_incomplete') or row.get('service_incomplete') for row in rows)
+            if payload.get('inline_preview') is True:
+                db.session.rollback()
+                return jsonify(rows=[dict(key=r['key'],description=r['description'],unit=r['unit'],quantity=display_decimal(r['quantity_raw']) if r['quantity_raw'] is not None else 'Missing measurements',rate=display_decimal(r['rate_raw']) if r['rate_raw'] not in ('',None) else 'Missing rate',rate_raw=r['rate_raw'],total=display_decimal(r['amount'])) for r in rows],total=fmt_money(total),incomplete=incomplete,issues=list(dict.fromkeys(issues)))
+            if incomplete:
+                db.session.rollback()
+                return jsonify(error='Complete the saved measurements and rates before saving costing. Existing costs have been retained.'),400
         if request.method=='POST' and part=='strip' and payload.get('preview_generate') is True:
             incomplete=any(incomplete_row(row) for row in rows)
             pending=any('unconfirmed' in note or 'cannot be deducted' in note for note in issues)

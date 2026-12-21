@@ -10334,3 +10334,27 @@ CSRF or missing dimensions without that evidence.
 Keep read-only rows, inline Edit, styling and right-aligned actions. No automated
 tests, migrations, resets, production changes or historical repairs. Syntax/lint
 and source review only; live preliminary Save/error-response verification pending.
+
+
+## Almond Block A one-off beam capture preparation (21 December 2026)
+
+Prepared scripts/almond_block_a_beams_capture.py and its manual Render commands
+in docs/almond_block_a_beams_capture.md. NOT EXECUTED. The user explicitly requests
+preview before execution and will run it manually in the authenticated service
+shell. Use only the recorded production identity and assigned DATABASE_URL.
+
+Capture the user-declared 15 pairs on the four verified storeys, Calc Y, 60
+occurrences. Reuse the existing measurement-only inventory/column aliases and
+Master JSON; keep source IDs and independent level differences. Do not merge
+independent same-label elements. Missing dimensions remain blank, and unresolved
+column registration is visible in the preview. Mask superseded applicability
+instead of deleting source records. Exclude requested pairs from Plinth/Roof.
+
+The read-only preview file contains the affected register preimage and a source/
+measurement fingerprint. Execution requires that reviewed ready plan, re-verifies
+identity, locks the project and performs one revision-guarded registry update
+with pre-commit preservation checks. Print verification and missing measurements
+after commit. Receipts make unchanged repeats non-writing. Refuse stale plans,
+ambiguous duplicate sources, identity or level-association mismatches. No
+calculations, costs, Generate, migrations, tests or production execution were
+performed during preparation. Production preview and capture remain pending.

@@ -1,8 +1,9 @@
 """Non-merging block index over permanent level-specific structural identities."""
 from copy import deepcopy
 import uuid
-from flask import abort,request,jsonify,render_template,url_for,flash,has_request_context
+from flask import abort,request,jsonify,render_template,url_for,flash,has_request_context,current_app
 from flask_login import current_user,login_required
+from werkzeug.exceptions import BadRequest
 from sqlalchemy import text
 from app.extensions import db
 from .boq_measurement_engine import STRUCTURAL_PROFILES,STRUCTURAL_EXTRA_FIELDS,number
@@ -123,8 +124,10 @@ def validate_direct(session,state,uid,block,kind,index,rows,levels):
             source=connection or row;a=source.get('a','');b=source.get('b','')
             if not a and not b and row.get('pair') and '|' in row['pair']:a,b=row['pair'].split('|')
             if not a and not b:continue  # Measured beam with no column association.
-            if a not in aliases or b not in aliases:raise ValueError(level['name']+': beam '+reference+' has an unavailable column association.')
-            a,b=aliases[a],aliases[b]
+            # Preliminary measurements may retain incomplete/unavailable endpoints.
+            # They remain explicit stored relationships, never inferred or discarded.
+            if not a or not b:continue
+            a,b=aliases.get(a,a),aliases.get(b,b)
             if a==b:raise ValueError(reference+': select two different column identities.')
             pair='|'.join(sorted((a,b)))
             if pair in pairs and pairs[pair]!=key:raise ValueError(level['name']+': beam connection '+pair+' is duplicated, including its reverse.')
@@ -133,6 +136,12 @@ def validate_direct(session,state,uid,block,kind,index,rows,levels):
 
 
 def register_routes(bp):
+    @bp.errorhandler(BadRequest)
+    def master_bad_request(error):
+        if request.endpoint!='mechanic_bp.project_boq_master_register':return error.get_response()
+        # Includes Flask-WTF rejection before the view: preserve CSRF protection.
+        return jsonify(error=error.description),400
+
     @bp.route('/mechanic/project-boq/<int:project_id>/master-register',methods=['GET','POST'],endpoint='project_boq_master_register')
     @login_required
     def workspace(project_id):
@@ -205,9 +214,9 @@ def register_routes(bp):
                         if kind!='beams' or not isinstance(connection,dict) or set(connection)-{'a','b','pair'} or any(not isinstance(value,str) or len(value)>(200 if key=='pair' else 80) for key,value in connection.items()):raise ValueError('Invalid beam column connection.')
                         item.setdefault('connections',{})[lev]=dict(a=connection.get('a','').strip(),b=connection.get('b','').strip())
                     aliases=payload.get('member_references',{})
-                    if not isinstance(aliases,dict) or any(not isinstance(value,str) or not value.strip() or len(value)>80 for lev,value in aliases.items() if lev in levels):raise ValueError('Use non-empty level references of at most 80 characters.')
+                    if not isinstance(aliases,dict) or any(not isinstance(value,str) or len(value)>80 for lev,value in aliases.items() if lev in levels):raise ValueError('Use level references of at most 80 characters.')
                     preserve_inactive(aliases,'member_references')
-                    item.setdefault('member_references',{}).update({lev:value.strip() for lev,value in aliases.items()})
+                    item.setdefault('member_references',{}).update({lev:value.strip() or ref for lev,value in aliases.items()})
                     if payload.get('retired') is True:item['retired']=True;item['levels']={lev:False for lev in set(item['levels'])|set(levels)}
                     allowed=set(STRUCTURAL_PROFILES[kind]['fields'])|set(STRUCTURAL_EXTRA_FIELDS)
                     base=payload.get('base',{})
@@ -228,7 +237,7 @@ def register_routes(bp):
                     if item['base'].get('work_status','new') not in ('new','existing','retained','alteration','altered','demolition','removed'):raise ValueError('Invalid construction classification.')
                     if item['base'].get('beam_depth_basis','') not in ('','net','overall_no_slab','overall_with_slab'):raise ValueError('Invalid beam depth basis.')
                     active=[lev for lev,v in item['levels'].items() if v and lev in levels]
-                    if not active and not previous and not item['members']:raise ValueError('Select at least one applicable level.')
+                    # Unassigned preliminary rows are retained; no level means no cost coverage.
                     for lev in active:
                         member=item['members'].get(lev);existing=by_key.get((lev,member))
                         if not existing:
@@ -314,7 +323,10 @@ def register_routes(bp):
                 write_registry(db.session,project_id,uid,bid,old,data)
                 from .boq_working_revisions import mark_outdated
                 mark_outdated(db.session,project_id,uid);db.session.commit();flash('Saved successfully','boq_saved');return jsonify(saved=True)
-            except (ValueError,TypeError,KeyError) as exc:db.session.rollback();return jsonify(error=str(exc)),400
+            except (ValueError,TypeError,KeyError) as exc:
+                db.session.rollback()
+                current_app.logger.warning('Master Register Save rejected: project=%s block=%s constituent=%s reason=%s',project_id,bid,kind,str(exc))
+                return jsonify(error=str(exc)),400
         # Group live-inherited sections only by validated root and permanent section/member IDs.
         groups={};assigned={(lev,key) for item in index['items'] if item['kind']==kind for lev,key in item.get('members',{}).items()}
         for row in rows:

@@ -10306,3 +10306,31 @@ the Dashboard destination. Keep right-aligned Edit | Remove and main actions.
 No calculations during retrieval, selection, editing or Save. No automated
 tests, migrations, resets, production writes or historical repairs. Live
 selection/filter isolation, row applicability Save and Generate checks pending.
+
+
+## Master Register reference cleanup and preliminary Save (21 December 2026)
+
+Use Reference as the heading and show the row identity once. Remove secondary
+level/connection descriptions and Column connections controls. Keep saved
+endpoint identities, per-level aliases and all relationships internally;
+reference editing remains inline and source IDs are never renamed or merged.
+
+Save accepts incomplete preliminary dimensions, unassigned rows and incomplete
+beam endpoint relationships. Unassigned rows have no level costing coverage.
+Do not require full costing dimensions or invent endpoints to save measurements.
+Preserve real duplicate/reference/source-identity checks. Blank display aliases
+reuse the automatically retrieved/generated row reference. Retain entered drafts
+on every failed Save. No quantity or costing calculation during capture/Save.
+
+The old browser branch replaced all non-JSON rejection bodies with the generic
+Save failed (HTTP 400), hiding the actual validation response. Parse server
+JSON or HTML error detail and display it as text. Master-scoped BadRequest
+responses, including CSRF rejection before the view, return the actual
+description as JSON; never bypass CSRF. Log rejected validation reasons without
+the submitted measurement payload. The specific production rejection remains
+unverified until its response/log reason is obtained; do not assert that it was
+CSRF or missing dimensions without that evidence.
+
+Keep read-only rows, inline Edit, styling and right-aligned actions. No automated
+tests, migrations, resets, production changes or historical repairs. Syntax/lint
+and source review only; live preliminary Save/error-response verification pending.

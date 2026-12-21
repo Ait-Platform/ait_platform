@@ -10444,3 +10444,25 @@ Preserve all other floor dimensions, flags, applicability and source association
 Save is measurement-only; no automatic calculations or costs. No migrations,
 resets, production data changes or automated tests. Syntax checks only; live
 selection persistence and Fourth Floor exclusion verification remain pending.
+
+
+## Simplified Master capture selectors (21 December 2026)
+
+The user selects where to work, enters measurements and saves. The system
+manages associations internally.
+
+Retain only Constituent and Level Selection in the capture header; remove the
+separate Applicable Levels selector. Select Constituent, select Level(s), Edit,
+enter dimensions, Save. Edit/Add require an explicit level selection and never
+replace or reset it. Save retains that context. One dimension input remains,
+with Varies for differing untouched values. Only explicitly edited dimensions
+and Calc flags are saved to their recorded selected destination levels.
+
+Preserve existing row applicability, source memberships, connections and other
+floors internally. Add assigns a new row to the explicitly selected levels;
+editing an excluded row does not silently enable it or create an occurrence.
+Do not derive applicability changes from filtering or opening Edit. Keep all
+saved costs unchanged and Generate separate from measurement Save. This
+supersedes the earlier temporary row Applicable Levels capture control.
+No migrations, resets, production changes or automated tests. Syntax checks
+only; live capture/selection preservation remains outstanding.

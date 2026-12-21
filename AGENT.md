@@ -10399,3 +10399,26 @@ Do not execute any existing rejected preview. Use a new v3 read-only preview aft
 deployment. Old plans fail source/version guards. No capture, calculation, costing,
 migration, automated test or production repair was executed during preparation.
 Production preview and its actual associations still require user verification.
+
+
+## One Master input per dimension (21 December 2026)
+
+One input per dimension. Capture once, retrieve everywhere.
+
+Remove per-floor dimension labels and repeated per-level input boxes from all
+Master schedules. Read-only cells show the shared saved value or Varies. Edit
+shows one control per dimension, based on the row's selected Applicable Levels.
+Differing saved values show an empty Varies placeholder; merely opening Edit,
+changing level selection or saving another field must never flatten differences.
+
+Track explicitly edited dimensions separately from saved measurements. Build
+per-level measurement overrides only on Save for the final Applicable Levels
+selection. Unchanged fields and unselected levels keep all saved dimensions,
+source IDs, connections and Calc settings. New unassigned preliminary elements
+may retain shared drafts without costing coverage; existing source rows require
+a selected destination for dimensional edits. Structured stair flight overrides
+remain saved internally, changed only when that dimension is explicitly entered.
+Footing capture reads the same current dimensional draft without saving early.
+Save failures keep drafts. Save stays measurement-only and Generate separate.
+No migrations, resets, production writes or automated tests. Syntax review only;
+live edit/level selection, varied dimensions and Save checks remain outstanding.

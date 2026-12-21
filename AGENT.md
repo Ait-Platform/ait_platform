@@ -10513,3 +10513,45 @@ a verified live recovery.
 Python/JavaScript/template syntax and source review only. No migrations, data resets or
 automated tests. Live Close/reopen, First Floor slab retrieval, rate staleness
 and save/continue verification remain pending. All other HOLDs remain.
+
+
+## One active Master workspace (21 December 2026)
+
+One active workspace, one heading, one set of action buttons.
+
+Enforce hidden workspace/action groups with a Master-scoped display:none
+!important rule, so flex utilities cannot show the inactive actions. Narrow
+both selectors to 14rem and keep actions right-aligned on the same desktop row
+below Back. The level menu opens over the register without moving that row.
+Measurement has Add | Save | Costing | Close; costing has Edit | Save | Close.
+Switch the single main heading to Item Costing - Block / Level / Constituent,
+restoring the measurement heading on Close or successful Save. Keep Saved Cost
+and the short Update required indicator. Do not repeat costing subheadings or
+long recosting narratives. Missing dimensions/rates retain a concise visible
+status and existing server posting protections.
+
+The requested actual Ground Floor / First Floor suspended-slab record trace is
+BLOCKED, not completed: the authenticated Render dashboard showed the previous
+commit live, but browser automation reported ambiguous terminal/address-bar
+focus. Automatic approval review rejected shell submission to prevent sending
+diagnostic command text to browser search. No successful production identity
+query or application-record query has been observed. Do not infer the cause of
+the R261,344.66 saved cost with absent measurements, or claim a data recovery.
+The earlier Close/selection source fixes did not establish that live root cause.
+
+Prepared scripts/boq_slab_retrieval_trace.py for the authenticated deployed
+service shell: python scripts/boq_slab_retrieval_trace.py --project-id 1 --block-id 1
+(the project/block context observed in the affected browser URL). It reads the
+canonical identity table in the protocol section above, checks configured and
+actual driver identity plus runtime identity in a read-only transaction before
+querying owned records. It reports registered level identities, Master slab
+member/mask/override associations, saved slab costs, layout dimensions, section
+records and footprints. It imports no Flask application, runs no calculators,
+rolls back and offers no write/repair mode. Never use local .env, historical
+credentials or a role substitution. Actual production output must be reviewed
+before deciding on a retrieval correction; any production repair needs approval.
+
+Syntax/source review only; no automated tests, migrations, resets, production
+data repairs, or changes to calculation/Output engines. Render connection or
+manual read-only trace and live UI verification remain outstanding. All other
+HOLDs remain.

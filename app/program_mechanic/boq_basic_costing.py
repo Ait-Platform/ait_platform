@@ -472,6 +472,17 @@ def retrieve_rows(session,state,uid,block,level,part,settings):
     return rows,list(dict.fromkeys(list(settings.get('issues',[]))+list((editor or {}).get('issues',[])))),[]
 
 
+def inline_snapshot(rows,total,issues=()):
+    """Format retained or explicitly calculated rows without invoking takeoff engines."""
+    visible=[r for r in rows if parse_decimal(r.get('quantity_raw'))!=0 or r.get('partial_quantity') or r.get('excluded_work')]
+    return dict(rows=[dict(key=r['key'],description=r['description'],unit=r['unit'],quantity=display_decimal(r.get('quantity_raw')) if r.get('quantity_raw') is not None else 'Missing measurements',rate=display_decimal(r.get('rate_raw')) if r.get('rate_raw') not in ('',None) else 'Missing rate',rate_raw=r.get('rate_raw',''),total=display_decimal(r.get('amount'))) for r in visible],total=fmt_money(Decimal(str(total))),incomplete=not visible or any(incomplete_row(r) or r.get('partial_quantity') or r.get('opening_incomplete') or r.get('service_incomplete') for r in visible),issues=list(dict.fromkeys(issues)))
+
+
+def common_rate_versions(session,pid,uid,sid):
+    from .boq_common_rates import resolve
+    return {key:dict(rate=price['rate'],source=price['source'],ambiguous=price['ambiguous']) for key,price in resolve(session,pid,uid,sid).items()}
+
+
 def register_routes(bp):
     from .boq_common_rate_routes import register_routes as register_common_rates
     register_common_rates(bp)
@@ -483,7 +494,8 @@ def register_routes(bp):
         if not db.session.execute(text('SELECT p.id FROM protrade_project_boq p JOIN mech_shops s ON s.id=p.shop_id AND s.user_id=p.user_id WHERE p.id=:pid AND p.user_id=:uid'),dict(pid=project_id,uid=uid)).scalar():abort(404)
         preview_request=request.get_json(silent=True) if request.method=='POST' else None
         if request.method=='POST' and not (isinstance(preview_request,dict) and (preview_request.get('preview') is True or preview_request.get('preview_generate') is True or preview_request.get('inline_preview') is True)):db.session.execute(text('SELECT id FROM protrade_project_boq WHERE id=:pid AND user_id=:uid FOR UPDATE'),dict(pid=project_id,uid=uid)).one()
-        state=compute_project_state(project_id,uid,session=db.session,include_output_support=False)
+        inline_costing=request.args.get('workspace')=='master'
+        state=compute_project_state(project_id,uid,session=db.session,include_output_support=False,measurements_only=inline_costing and request.method=='GET')
         try:bid=int(request.args.get('block_id',''));lid=int(request.args.get('level_id',''))
         except ValueError:abort(404)
         block=next((b for b in state['blocks'] if b['id']==bid),None);level=next((l for l in block['levels'] if l['id']==lid),None) if block else None
@@ -497,7 +509,6 @@ def register_routes(bp):
         if len(matches)>1:abort(409,description='Duplicate Basic Cost association requires review.')
         old=matches[0] if matches else None;prior_basic=(old or {}).get('data',{}).get('basic_cost',{})
         settings=prior_basic.get('constituents',{}).get(part,{}) if part else prior_basic
-        inline_costing=request.args.get('workspace')=='master'
         measurement_save=isinstance(preview_request,dict) and preview_request.get('measurements_only') is True
         rows,issues,details=([],[],[]) if measurement_save else ([],[],[]) if inline_costing and request.method=='GET' else retrieve_rows(db.session,state,uid,block,level,part,settings) if request.method=='GET' else calculate(db.session,state,uid,block,level,part)
         # Custom descriptions update the price catalogue, not measurement revisions.
@@ -516,14 +527,25 @@ def register_routes(bp):
             direct_key={'columns':'column','beams':'beam','suspended_slab':'slab'}.get(part)
             if direct_key and prior_basic.get('overrides',{}).get(direct_key):overrides[direct_key]=deepcopy(prior_basic['overrides'][direct_key])
         source_versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT(data ? 'basic_cost') ORDER BY id"),dict(pid=project_id,uid=uid,lid=lid)).mappings()}
+        rate_versions=common_rate_versions(db.session,project_id,uid,state['project']['shop_id']) if inline_costing else None
         if inline_costing and request.method=='GET':
-            return jsonify(calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,overrides={key:dict(rate=value['rate']) for key,value in overrides.items() if value.get('rate') not in ('',None)})
+            stale=bool(settings and (settings.get('requires_regeneration') or settings.get('source_revisions')!=source_versions))
+            if settings.get('common_rate_versions') is not None:
+                stale=stale or any(value!=rate_versions.get(key) for key,value in settings['common_rate_versions'].items())
+            else:
+                # Older snapshots still retain the actual common source rate per material.
+                for row in settings.get('rows',[]):
+                    material=row.get('common_material')
+                    if material in rate_versions and parse_decimal(row.get('source_rate',row.get('rate_raw')))!=parse_decimal(rate_versions[material]['rate']):stale=True
+            snapshot=inline_snapshot(settings['rows'],settings['amount_exact'],settings.get('issues',[])) if settings.get('rows') else None
+            return jsonify(calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,rate_versions=rate_versions,overrides={key:dict(rate=value['rate']) for key,value in overrides.items() if value.get('rate') not in ('',None)},saved_cost=snapshot,requires_recosting=stale)
         measurements_changed=False
         if request.method=='POST':
             try:
                 if request.content_length and request.content_length>200000:raise ValueError('Estimate is too large.')
                 payload=request.get_json()
                 if not isinstance(payload,dict) or payload.get('calculation_token')!=calculation_token or payload.get('sources')!=source_versions or payload.get('revision')!=(old['revision'] if old else 0):raise ValueError('Measurements or costing changed. Reopen Basic Cost before saving.')
+                if inline_costing and payload.get('rate_versions')!=rate_versions:raise ValueError('Common rates changed. Reopen Costing before saving.')
                 overrides=payload.get('overrides',{})
                 if not isinstance(overrides,dict) or not measurement_save and set(overrides)-{r['key'] for r in rows}:raise ValueError('Invalid estimate rows.')
                 if inline_costing and any(not isinstance(value,dict) or set(value)-{'rate'} for value in overrides.values()):raise ValueError('Costing edits accept rates only; edit dimensions in the Master Register.')
@@ -605,7 +627,7 @@ def register_routes(bp):
             incomplete=not rows or any(incomplete_row(row) or row.get('partial_quantity') or row.get('opening_incomplete') or row.get('service_incomplete') for row in rows)
             if payload.get('inline_preview') is True:
                 db.session.rollback()
-                return jsonify(rows=[dict(key=r['key'],description=r['description'],unit=r['unit'],quantity=display_decimal(r['quantity_raw']) if r['quantity_raw'] is not None else 'Missing measurements',rate=display_decimal(r['rate_raw']) if r['rate_raw'] not in ('',None) else 'Missing rate',rate_raw=r['rate_raw'],total=display_decimal(r['amount'])) for r in rows],total=fmt_money(total),incomplete=incomplete,issues=list(dict.fromkeys(issues)))
+                return jsonify(inline_snapshot(rows,total,issues))
             if incomplete:
                 db.session.rollback()
                 return jsonify(error='Complete the saved measurements and rates before saving costing. Existing costs have been retained.'),400
@@ -633,6 +655,7 @@ def register_routes(bp):
             data=deepcopy(old['data']) if old else {};prior=data.get('basic_cost')
             if prior:data.setdefault('basic_cost_history',[]).append(prior)
             entry=dict(inherit_previous=inherit_previous,component_id=cid,block_id=bid,amount_exact=str(total),rows=[{k:v for k,v in r.items() if k!='measurement_editor'} for r in rows],overrides=clean,saved_at=datetime.now(timezone.utc).isoformat(),issues=issues,source_revisions=source_versions)
+            if inline_costing:entry['common_rate_versions']={key:value for key,value in rate_versions.items() if key in {row.get('common_material') for row in rows}}
             if part=='beams':entry['beam_depth_basis']='below_slab'
             if part:
                 known=sum((Decimal(str(c.get('amount_exact') or 0)) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id'])),Decimal(0))
@@ -661,7 +684,7 @@ def register_routes(bp):
                 except (ValueError,TypeError) as exc:log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
             db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),params);db.session.commit();
             flash('Saved successfully','boq_saved')
-            return jsonify(saved=True,redirect=request.url)
+            return jsonify(saved=True,redirect=request.url,saved_cost=inline_snapshot(rows,total,issues) if inline_costing else None)
         from .boq_common_rates import resolve
         common_rates=state.get('_boq_common_prices') or resolve(db.session,project_id,uid,state['project']['shop_id'])
         editor=next((r.get('measurement_editor') for r in rows if r.get('measurement_editor')),None)

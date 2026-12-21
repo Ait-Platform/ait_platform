@@ -10475,3 +10475,41 @@ Capture and cost within the Master Structural Register. Consolidate in the BOQ R
 This supersedes the earlier Master Generate workflow. Main actions are Add | Save | Costing | Close. Costing explicitly calculates saved measurements for one selected constituent and level through the existing adapters/common rates, in an inline workspace with Edit | Save | Close. Edit changes costing rates; measurement capture stays in the register. Close restores the selected capture context. Preview never posts costs; Save uses the existing locked, revision-guarded constituent replacement allocation. Missing/partial measurements block posting, preserving existing costs. Calc exclusions and construction scope remain authoritative. Omit irrelevant zero costing lines. BOQ Register is a consolidated summary of constituent, level, block and project costs, including retained additional costs. Output remains unchanged.
 
 Source review identified the old Generate hand-off assembling placeholder GET rows for a subsequently calculated POST, and redirecting away for most constituents. The inline flow obtains revision metadata directly and explicitly calculates a preview, without scraping placeholder HTML. Master column retrieval also preserves an explicitly saved height instead of replacing it with a level default. No migrations, data resets or automated tests. Live browser, quantities and posting verification remain pending. All other HOLDs remain.
+
+
+## Master saved-cost retrieval and continue workflow (21 December 2026)
+
+Capture once, retrieve everywhere. Cost, save and continue.
+
+Both workspace action groups sit below Back on the selection row. Keep the
+constituent and level visible in costing, with their destination fixed while
+that workspace is open. Successful costing Save restores the measurement
+register immediately, retaining constituent/level and refreshing Saved Cost: R...
+from the committed snapshot. A current saved costing opens from its retained
+rows without a takeoff calculation; unchanged Save simply continues capture.
+Changed measurement revisions or relevant common-rate signatures flag recosting. Explicit
+Costing calculates only when no current snapshot is available; Save retains the
+existing guarded replacement allocation. Older snapshots compare retained source
+rates with current common rates. Rate changes between retrieval and posting
+reject Save rather than posting under stale rate metadata. Output is unchanged.
+
+Source investigation traced Master Save to the block-owned registry's
+master_structural_register items, including per-level overrides and stable
+source members. Retrieval inventories owned source geometry and applies those
+member identities/level masks; selection chooses displayed dimensions without
+rewriting associations. The confirmed Close defect was client visibility:
+measurement Close called restore(), then immediately set register.hidden=true
+and save.hidden=true. It made every constituent's rows disappear without any
+HTTP request, deletion or change to saved records. Remove that hiding step;
+Close ends inline editing while keeping the register and drafts. A second
+context defect ignored initial_level_id in the client selector; restore that
+explicit navigation level when selected_levels is absent. Persist deliberate
+selection in the page URL and carry it through Save and constituent navigation.
+No recapture, source reassociation, duplicate records or data repairs are needed
+for these visibility/context corrections. The specific live First Floor slab
+records have not been independently inspected; do not claim missing records or
+a verified live recovery.
+
+Python/JavaScript/template syntax and source review only. No migrations, data resets or
+automated tests. Live Close/reopen, First Floor slab retrieval, rate staleness
+and save/continue verification remain pending. All other HOLDs remain.

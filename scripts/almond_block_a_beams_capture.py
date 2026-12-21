@@ -293,7 +293,7 @@ def main():
                     current=deepcopy(registry['data']);current[KEY].pop('capture_receipts',None)
                     prior=deepcopy(saved['new_registry_data']);prior[KEY].pop('capture_receipts',None)
                     need(registry['revision']==saved['registry_revision']+1 and current==prior, 'Register changed after the prior execution; preview again rather than reapply.')
-                    tx.rollback();print(json.dumps(dict(status='ALREADY APPLIED - no writes',plan_id=expected,verification=saved['verification'],unique_master_references=15,total_beam_occurrences=60,unique_master_references=15),indent=2));return
+                    tx.rollback();print(json.dumps(dict(status='ALREADY APPLIED - no writes',plan_id=expected,verification=saved['verification'],unique_master_references=15,total_beam_occurrences=60),indent=2));return
                 live=make_plan(conn)
                 need(live['plan_id']==expected,'Saved measurements changed since preview. No writes; generate a new preview.')
                 PROTOCOL['identity'](conn)

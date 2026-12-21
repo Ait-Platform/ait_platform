@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import sys
@@ -24,7 +25,7 @@ PAIRS = [('C1','C2'),('C2','C5'),('C10','C6'),('C11','C12'),('C12','C15'),
          ('C8','C13'),('C4','C7'),('C7','C14'),('C5','C6'),('C6','C15')]
 FIELDS = ('length_mm', 'width_mm', 'depth_mm')
 KEY = 'master_structural_register'
-VERSION = 1
+VERSION = 2
 
 
 def need(ok, message):
@@ -90,27 +91,30 @@ def load(conn, lock=False):
     register = registers[0]
     need('basic_cost' not in register['data'], 'Measurement register unexpectedly contains costing data; stop.')
     heights = register['data']['level_heights']
-    need(heights.get('number_of_basements',0)==0 and heights.get('number_of_storeys')==4, 'Expected four storeys and no basements; level associations require review.')
     saved_levels = heights.get('levels',{});levels=[];targets={}
+    expected={'Ground Floor':{'gf','ground floor'},'First Floor':{'ff','first floor'},
+              'Second Floor':{'second floor','2nd floor'},'Third Floor':{'third floor','3rd floor'}}
     for node in nodes:
         if node['node_type']!='level' or node['parent_id']!=bid:
             continue
         entry=saved_levels.get(str(node['id']))
-        need(entry is not None, 'A Block level has no verified Project Setup association.')
+        need(entry is not None, 'Registered level '+str(node['id'])+' / '+node['name']+' has no verified Project Setup association.')
         need(entry.get('node_id',node['id'])==node['id'], 'A level identity disagrees with its Project Setup node.')
-        level=deepcopy(node);level['name']=entry.get('level_name') or node['name']
+        level=deepcopy(node);level['saved_node_name']=node['name'];level['name']=entry.get('level_name') or node['name']
         level['construction_level']=entry['level_number'];level['inactive_structure']=entry.get('inactive_structure',False)
         level['roof_level']=any(entry.get(key) is True for key in ('is_roof','roof_level','is_roof_level')) or entry.get('level_kind')=='roof' or 'roof' in level['name'].casefold()
+        name=re.sub(r'^level\s+\d+\s*[-\u2013\u2014:]\s*','',level['name'].strip().casefold())
+        role=next((role for role,names in expected.items() if name in names),None)
+        level['target_floor']=role
+        if role:
+            need(role not in targets, 'Multiple registered IDs identify '+role+'; no association will be guessed.')
+            need(not level['inactive_structure'] and not level['roof_level'] and level['construction_level']!=0,
+                 role+' / ID '+str(level['id'])+' is inactive, Plinth or Roof; review its saved association.')
+            targets[role]=level
         levels.append(level)
-        if entry['level_number'] in (1,2,3,4) and not level['inactive_structure'] and not level['roof_level']:
-            need(entry['level_number'] not in targets, 'Duplicate storey association.')
-            targets[entry['level_number']]=level
-    need(set(targets)=={1,2,3,4}, 'GF, FF, Second and Third Floor associations must all be verified; no missing levels are created.')
-    # Verify descriptive associations as well as numeric convention, without renaming.
-    expected={1:{'gf','ground floor'},2:{'ff','first floor'},3:{'second floor','2nd floor'},4:{'third floor','3rd floor'}}
-    for number,level in targets.items():
-        name=level['name'].strip().casefold()
-        need(name in expected[number] or name.startswith('level '+str(number)+' - ') and name.split(' - ',1)[1] in expected[number], 'Unexpected descriptive level association: '+level['name']+'. Review it; the script does not rename levels.')
+    catalogue=[dict(id=l['id'],saved_node_name=l['saved_node_name'],registered_name=l['name'],registered_number=l['construction_level'],target_floor=l['target_floor'],roof=l['roof_level'],inactive=l['inactive_structure']) for l in levels]
+    need(set(targets)==set(expected), 'Each of Ground Floor, First Floor, Second Floor and Third Floor must identify one registered level. Registered levels: '+serial(catalogue))
+    block['capture_registered_levels']=dict(number_of_storeys=heights.get('number_of_storeys'),number_of_basements=heights.get('number_of_basements'),levels=catalogue)
     block['levels']=sorted(levels,key=lambda n:(n['construction_level'],n['id']))
     state=dict(project=project,blocks=[block],nodes_by_id={n['id']:n for n in nodes},_capture_only=True)
     # Financial/history tables are never queried or modified. Geometry snapshots are
@@ -127,7 +131,7 @@ def make_plan(conn):
     original=deepcopy(index);items=index['items'];conflicts=[];summary=[];masked=[]
     raw=inventory(conn,state,uid,block,'beams')
     raw_by={(str(r['level_id']),r['key']):r for r in raw}
-    target_ids={str(n['id']) for n in block['levels'] if n['construction_level'] in (1,2,3,4) and not n['inactive_structure'] and not n['roof_level']}
+    target_ids={str(n['id']) for n in block['levels'] if n.get('target_floor')}
     aliases={str(level['id']):column_aliases(conn,state,uid,block,level,index) for level in block['levels']}
     namespace=uuid.uuid5(uuid.NAMESPACE_URL,'ait:almond-beams:'+str(pid)+':'+str(bid))
     def new_item(identity,reference):
@@ -232,13 +236,13 @@ def make_plan(conn):
             if len(active)!=15 or {k for k,_ in active}!=wanted or any(not i or not i.get('calc_levels',{}).get(lid) for _,i in active):conflicts.append(level['name']+': effective schedule is not exactly 15 unique Calc Y beams.')
             verification.append(dict(level=level['name'],level_id=level['id'],beam_occurrences=len(active)))
     new_data=deepcopy(register['data']);new_data[KEY]=index
-    result=dict(version=VERSION,script_sources=source_hash(),project_id=pid,shop_id=SHOP,user_id=uid,block_id=bid,registry_id=register['id'],registry_revision=register['revision'],before_fingerprint=digest(geometry),backup_registry=register,new_registry_data=new_data,summary=summary,masked=masked,verification=verification,conflicts=sorted(set(conflicts)),ready=not conflicts and len(summary)==60)
+    result=dict(version=VERSION,registered_levels=block['capture_registered_levels'],script_sources=source_hash(),project_id=pid,shop_id=SHOP,user_id=uid,block_id=bid,registry_id=register['id'],registry_revision=register['revision'],before_fingerprint=digest(geometry),backup_registry=register,new_registry_data=new_data,summary=summary,masked=masked,verification=verification,conflicts=sorted(set(conflicts)),ready=not conflicts and len(summary)==60)
     result['plan_id']=digest(result)
     return result
 
 
 def report(plan):
-    return {key:plan[key] for key in ('plan_id','ready','project_id','shop_id','block_id','summary','masked','verification','conflicts')}
+    return {key:plan[key] for key in ('plan_id','ready','project_id','shop_id','block_id','registered_levels','summary','masked','verification','conflicts')}
 
 
 def main():

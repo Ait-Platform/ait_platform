@@ -10,7 +10,7 @@ DATABASE_URL. Do not load desktop dotenv, substitute credentials, or SET ROLE.
 Read-only preview (no database writes):
 
 ```sh
-python scripts/almond_block_a_beams_capture.py --preview /tmp/almond-block-a-beams-preview.json
+python scripts/almond_block_a_beams_capture.py --preview /tmp/almond-block-a-beams-preview-v2.json
 ```
 
 The new plan file is created exclusively with owner-only permissions and contains
@@ -19,8 +19,13 @@ overwritten. Use a new filename for a fresh preview, and the same filename for i
 execution. Preserve the plan outside the ephemeral shell if a durable preimage
 backup is required. It contains measurement data; do not publish it.
 
-Review `ready`, `conflicts`, the 60 summary entries, dimensions, missing fields,
-level associations, and `masked` records. All four floors must have 15 unique
+Review `registered_levels` (all actual IDs, node names, Project Setup names and
+registered level numbers), `ready`, `conflicts`, the 60 summary entries, dimensions,
+missing fields and `masked` records. The total storey/basement counts are reported,
+not used as target-selection gates. Ground/First/Second/Third Floor must each
+identify one active, non-Plinth, non-Roof registered ID. Fourth Floor/Roof is not
+a target, even when Project Setup has five storeys. No level is renamed, created
+or reconfigured. All four floors must have 15 unique
 Calc Y occurrences. Missing measurements stay blank. Missing registered column
 references are explicitly listed; the user-declared beam endpoints remain stored
 without inventing column records. A matching text reference without verified
@@ -30,7 +35,7 @@ project/level identity stops execution. Do not bypass these checks.
 Only after reviewing a ready preview, execute manually:
 
 ```sh
-python scripts/almond_block_a_beams_capture.py --execute /tmp/almond-block-a-beams-preview.json
+python scripts/almond_block_a_beams_capture.py --execute /tmp/almond-block-a-beams-preview-v2.json
 ```
 
 Execution rechecks configured and actual production connection identity, the

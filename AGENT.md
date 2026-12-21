@@ -10358,3 +10358,18 @@ after commit. Receipts make unchanged repeats non-writing. Refuse stale plans,
 ambiguous duplicate sources, identity or level-association mismatches. No
 calculations, costs, Generate, migrations, tests or production execution were
 performed during preparation. Production preview and capture remain pending.
+
+
+### Beam capture level selection correction (21 December 2026)
+
+The user reports five registered storeys, with the fifth intended as Roof. Remove
+the one-off script's rigid four-storey/no-basement gate. Resolve Ground, First,
+Second and Third Floor individually by authoritative registered names/aliases
+and actual node IDs, checking unique ownership, Project Setup node association,
+active status and non-Plinth/non-Roof identity. Do not select targets merely
+because their level numbers are 1-4. Exclude Fourth Floor/Roof and Plinth.
+Preview reports all registered IDs, original node names, registered names and
+numbers plus configured counts, without altering configuration. Unknown or
+ambiguous target associations remain blockers. Use a fresh v2 preview file; old
+plans fail the script-source fingerprint guard. Capture has not been executed;
+production level associations still require the user's read-only preview.

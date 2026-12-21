@@ -10422,3 +10422,25 @@ Footing capture reads the same current dimensional draft without saving early.
 Save failures keep drafts. Save stays measurement-only and Generate separate.
 No migrations, resets, production writes or automated tests. Syntax review only;
 live edit/level selection, varied dimensions and Save checks remain outstanding.
+
+
+## Persistent Master Level Selection (21 December 2026)
+
+The selected level remains unchanged until the user deliberately changes it.
+
+Keep Level Selection independent of the row's Applicable Levels. Edit must never
+replace the selected floor(s) with the row's applicability. Use a separate
+Applicable Levels control for deliberate row applicability edits, shown only
+while that row is being edited. Level Selection controls displayed dimension/Calc
+values and edit destinations, not applicability. Persist explicit selection after
+Save and constituent navigation without writing it into measurement records.
+
+Dimension drafts retain their destination level IDs when entered, so switching
+levels or rows does not redirect prior edits. Calc Y/N updates only selected
+levels. N on an already excluded Fourth Floor stores the Calc flag without
+enabling applicability, adding dimensions or creating a beam occurrence. Show
+excluded rows in the selected-level context so their exclusion remains editable.
+Preserve all other floor dimensions, flags, applicability and source associations.
+Save is measurement-only; no automatic calculations or costs. No migrations,
+resets, production data changes or automated tests. Syntax checks only; live
+selection persistence and Fourth Floor exclusion verification remain pending.

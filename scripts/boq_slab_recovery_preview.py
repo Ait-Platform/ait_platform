@@ -51,11 +51,45 @@ def write_exclusive(path, value):
 
 def parse_diagnostic(path):
     raw = Path(path).read_text(encoding='utf-8-sig')
-    start = raw.find('{')
-    require(start >= 0, 'Supply the actual production diagnostic JSON/output.')
-    value, _ = json.JSONDecoder().raw_decode(raw[start:])
-    require(all(key in value for key in ('project', 'block', 'registries', 'sources', 'saved_costs')), 'Unrecognised diagnostic output.')
-    return value, hashlib.sha256(raw.encode('utf-8')).hexdigest()
+    decoder = json.JSONDecoder()
+    objects = []
+    cursor = 0
+    while True:
+        start = raw.find('{', cursor)
+        if start < 0:
+            break
+        try:
+            value, consumed = decoder.raw_decode(raw[start:])
+        except json.JSONDecodeError:
+            cursor = start + 1
+            continue
+        if isinstance(value, dict) and all(key in value for key in ('project','block','registries','sources','saved_costs')):
+            return value, hashlib.sha256(raw.encode('utf-8')).hexdigest()
+        objects.append(value)
+        cursor = start + consumed
+    masters = [value for value in objects if isinstance(value,dict) and value.get('kind')=='suspended_slab' and isinstance(value.get('id'),str)]
+    arrays = {}
+    for key in ('sources','saved_costs'):
+        match = re.search(r'"' + key + r'"\s*:\s*\[', raw)
+        require(match is not None, 'Diagnostic excerpt must include sources and saved_costs.')
+        value, _ = decoder.raw_decode(raw[match.end()-1:])
+        require(isinstance(value,list), 'Invalid diagnostic excerpt array.')
+        arrays[key] = value
+    require(masters, 'No identifiable suspended-slab masters in the supplied excerpt.')
+    return dict(format='diagnostic_excerpt', master_slabs=masters, **arrays), hashlib.sha256(raw.encode('utf-8')).hexdigest()
+
+
+def evidence_masters(evidence):
+    if evidence.get('format') == 'diagnostic_excerpt':
+        return evidence['master_slabs']
+    return [item for registry in evidence['registries'] for item in registry.get('master_slabs',[])]
+
+
+def matches_observed_master(current, observed):
+    # The excerpt omits history and registry identity. Require an exact match on every
+    # supplied capture/association field; live owner/registry identity is checked separately.
+    fields = ('id','kind','reference','retired','members','levels','base','overrides','calc_levels')
+    return all(current.get(field) == observed.get(field) for field in fields)
 
 
 def occurrence(item, lid):
@@ -71,7 +105,7 @@ def source_dimensions(member, lid, records, nodes):
         if len(layouts) != 1:
             return {}, 'Saved layout:slab does not resolve to exactly one owned source.'
         capture = layouts[0]['data']['superstructure_capture']
-        return dict(dict(area_m2=capture.get('slab_area_m2'), thickness_mm=capture.get('slab_thickness_mm')), **capture.get('slab_schedule', {})), None
+        return dict(dict(area_m2=capture.get('slab_area_m2'), thickness_mm=capture.get('slab_thickness_mm')), **(capture.get('slab_schedule') or {})), None
     parts = member.split(':')
     if len(parts) == 4 and parts[0] == 'section' and parts[1].isdigit() and parts[3].isdigit():
         matches = [r for r in owned if r['id'] == int(parts[1])]
@@ -82,7 +116,7 @@ def source_dimensions(member, lid, records, nodes):
             if len(sections) == 1 and not record.get('inherits_id'):
                 section = sections[0]
                 if int(parts[3]) < int(section.get('count', 1)):
-                    dimensions = dict(section, **section.get('structural_members', {}).get(parts[3], {}))
+                    dimensions = dict(section, **(section.get('structural_members') or {}).get(parts[3], {}))
                     if dimensions.get('thickness_mm') in (None, '') and not dimensions.get('height_reference'):
                         dimensions['thickness_mm'] = dimensions.get('height_mm')
                     return dimensions, None
@@ -107,11 +141,21 @@ def plan_recovery(report, records, evidence):
     index = original.get(KEY, {'items': []})
     proposed = deepcopy(index)
     heights = original['level_heights'].get('levels', {})
-    if evidence['project'] != project or evidence['block']['id'] != block['id']:
-        blockers.append('Diagnostic project/owner/block does not match the verified live context.')
-    signature = lambda value: sorted((row['id'], row['node_id'], row['revision']) for group in ('registries','sources','saved_costs') for row in value[group])
-    if signature(evidence) != signature(report):
-        blockers.append('Diagnostic revisions differ from the current read-only snapshot; obtain and review a fresh diagnostic.')
+    observed = evidence_masters(evidence)
+    if evidence.get('format') == 'diagnostic_excerpt':
+        result['evidence_scope'] = 'Partial supplied diagnostic; production identity, registered names and registry revision must come from this live read-only snapshot.'
+        live_rows = {row['id']:row for group in ('sources','saved_costs') for row in report[group]}
+        for group in ('sources','saved_costs'):
+            for row in evidence[group]:
+                live = live_rows.get(row['id'])
+                if row.get('parent_id') != block['id'] or live is None or any(row.get(key)!=live.get(key) for key in ('node_id','revision')):
+                    blockers.append('Diagnostic excerpt source/cost context or revision differs from the current verified snapshot: '+str(row['id']))
+    else:
+        if evidence['project'] != project or evidence['block']['id'] != block['id']:
+            blockers.append('Diagnostic project/owner/block does not match the verified live context.')
+        signature = lambda value: sorted((row['id'],row['node_id'],row['revision']) for group in ('registries','sources','saved_costs') for row in value[group])
+        if signature(evidence) != signature(report):
+            blockers.append('Diagnostic revisions differ from the current read-only snapshot; obtain and review a fresh diagnostic.')
     restorations = {}
     for floor, target in TARGETS.items():
         matches = []
@@ -136,7 +180,8 @@ def plan_recovery(report, records, evidence):
                 continue
             for version in [item] + list(reversed(item.get('association_history', []))):
                 reference = version.get('member_references', {}).get(lid, version.get('reference', item.get('reference')))
-                if normalized(reference) != 'sl1' or not occurrence(version, lid):
+                exact_observed_capture = version is item and any(matches_observed_master(item,record) and positive(record.get('overrides',{}).get(lid,{}).get('area_m2'))==target for record in observed)
+                if normalized(reference) != 'sl1' or not (occurrence(version,lid) or exact_observed_capture):
                     continue
                 source, source_error = source_dimensions(version.get('members', {}).get(lid), lid, records, nodes)
                 dims = dict(source or version.get('base', {}), **version.get('overrides', {}).get(lid, {}))
@@ -144,9 +189,12 @@ def plan_recovery(report, records, evidence):
                     candidates.append((item, version, dims, source_error))
                     break
         if len(candidates) != 1:
-            blockers.append(floor + ': SL1 area ' + str(target) + ' must match one stable, previously applicable Master ID; no label-only reactivation.')
+            blockers.append(floor + ': SL1 area ' + str(target) + ' must match one exact evidenced Master ID; no label-only reactivation.')
             continue
         item, version, dimensions, source_error = candidates[0]
+        if not any(matches_observed_master(item,record) for record in observed):
+            blockers.append(floor + ': the exact selected Master capture/association preimage differs from supplied evidence.')
+            continue
         if source_error:
             blockers.append(floor + ': ' + source_error)
             continue
@@ -181,7 +229,7 @@ def plan_recovery(report, records, evidence):
             thickness = None
             manual.append(dict(level_id=node['id'], level=floor, field='thickness_mm', reason='Conflicting existing values' if unique else 'No verified existing value', candidates=thicknesses))
         restorations.setdefault(item['id'], set()).add(lid)
-        result['targets'].append(dict(level_id=node['id'], level=floor, master_id=item['id'], reference='SL1',
+        result['targets'].append(dict(level_id=node['id'], level=floor, master_id=item['id'], reference='SL1', evidence='Exact supplied Master ID and captured dimensions, rechecked against the live owned preimage',
                                       area_m2=str(target), thickness_mm=thickness, thickness_provenance=thicknesses,
                                       was_retired=bool(item.get('retired')), original_member=current_member,
                                       proposed_member=historical_member, calc_levels=deepcopy(item.get('calc_levels', {}))))

@@ -10627,3 +10627,58 @@ and verified read-only execution. Production recovery execution remains on HOLD
 pending preview approval. No migrations, resets, automatic recosting or automated
 tests; source and syntax checks only. Live Save/isolation/Calc/cost preservation
 verification remains pending. All other HOLDs remain.
+
+
+## SL1 supplied diagnostic evidence (22 December 2026)
+
+The user has now supplied a diagnostic excerpt, superseding the earlier missing-
+evidence status. It begins mid-registry and omits the production identity header,
+project/owner context, owning registry revision and registered-level thicknesses.
+Treat it as user-supplied production evidence, not independent identity verification.
+
+Confirmed retrieval cause: suspended-slab Master
+88bd0353-dbd5-45e7-9107-079c8f0d665c / SL1 still contains area_m2=170 on level
+6 (GF) and area_m2=414 on level 9 (First Floor), but retired=true and every
+level mask is false. The captured areas are retained, while retirement/masks
+suppress their retrieval. This state matches the former global Remove/Save
+retirement path; the excerpt does not identify the initiating UI event/user.
+The Master has members={} now; this alone does not prove that source members
+were deleted. Do not invent or recreate member associations.
+
+The supplied First Floor saved-cost record 22, revision 32, retains
+amount_exact=261344.6600. Ground Floor saved-cost record 8, revision 55, has
+amount_exact=0 and null calculated/source quantities, despite old inherited
+quantity fields. That is evidence of an incomplete zero-cost snapshot; it is
+not evidence of a recoverable earlier exact charge. Preserve both saved costs
+and history as supplied, with no automatic recosting or financial repair.
+Neither local floor capture nor SL1 in this excerpt provides those floors'
+slab thickness. Other floors' 170 mm, LGF values, historical cost quantities
+and legacy 170.33 m2 areas cannot supply missing SL1 dimensions by inference.
+
+The recovery preview now accepts a complete diagnostic or the actual partial
+excerpt. For an observed retired Master, a proposal may target that exact ID
+when its supplied capture/association fields still exactly match the verified
+live owned preimage and the two declared areas. This handles preserved disabled
+capture without requiring an omitted historical applicable snapshot. It does
+not select arbitrary retired same-label rows. The excerpt's source/cost node IDs
+and revisions must also match the live snapshot, with owning registry identity,
+registered floor names and fresh full backup independently obtained read-only.
+Any mismatch remains a blocker. Existing history and unrelated fields are copied
+unchanged. There remains no repair/execution mode.
+
+The evidence-based outline changes only retired to false and levels.6 / levels.9
+to true on this one SL1 ID; preserve all area overrides, members={}, calc_levels
+(including level 6 true and the absent explicit level 9 key), other level flags,
+all other retired slabs and all costs. Registered-level thickness evidence must
+be retrieved in the verified live preview; missing/conflicting values require
+manual confirmation. Recovery execution remains on HOLD pending backed-up live
+preview approval.
+
+An exact read-back-verified copy of the supplied text and an offline JSON/Markdown
+outline were created under output/sl1_recovery_evidence_20261222 for review;
+these private evidence files are not committed. This is a backup of supplied
+evidence, NOT a current production preimage backup. The live preview tool was
+not executed and no production identity/query/write was performed in this turn.
+Only source/syntax review and processing of the actual user-supplied diagnostic
+were performed; no automated tests, migrations, resets or recosting. All HOLDs
+remain.

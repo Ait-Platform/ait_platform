@@ -10728,3 +10728,71 @@ Shared across all Master constituent registers. Source and Python/JavaScript/
 template syntax review only; no automated tests, migrations, resets, automatic
 recosting or production recovery. Live N-to-Y/reopen, field persistence, excluded-
 level independence and failure-path verification remain pending. All HOLDs remain.
+
+
+## System-managed Master construction destinations (22 December 2026)
+
+The system manages the construction hierarchy. The user captures measurements and costs items.
+
+This supersedes multi-level capture selection and the temporary selected-level
+Remove/exclusion action. Use one Level Selection dropdown. Strip foundations,
+Column footings, Foundation columns, Foundation brickwork and Ground-bearing
+slab offer only the unique active registered construction level 0 (Plinth),
+automatically selected. Ground-bearing slab has no alternative floor, All/None
+controls or exclusion prompts. Columns, Beams, external/internal Walls, retaining
+walls and Suspended slab offer active registered superstructure levels (>0).
+Other specialised constituent policies remain unchanged. Never identify Plinth
+or a storey from a hardcoded database ID, display-name guess or list position.
+A missing/ambiguous registered Plinth or unresolved hierarchy requires Project
+Setup confirmation; selection must not create or repair hierarchy records.
+
+Level Selection is retrieval only: navigate to the chosen owned registered
+level and load its source inventory without any costing/takeoff calculation.
+Show its measurement rows rather than every block row with fallback values.
+Do not change a row's membership, masks, Calc, retirement or dimensions on
+selection. Save dirty measurements before switching levels; never redirect
+existing drafts into a different selected destination. Keep the selected
+constituent/level after successful Save and costing Save/Close. The backend
+independently enforces the constituent hierarchy and the exact selected level
+against edit_levels; stale or forged capture destinations are rejected.
+
+Measurement Save persists explicit field/alias/Calc patches only, retains the
+existing read-back/commit acknowledgement, and marks retained costs outdated
+without recalculating or replacing amounts. Calc Y/N includes/excludes quantities
+from costing only and never enables/disables an association. Saved-record Remove
+and all exclusion prompts are removed; Cancel can discard a genuinely unsaved
+new draft only. Server Save rejects exclusion, retirement and unlink requests,
+preserving all historical associations and other-level data. Initial registration
+of an already saved source binds only the destination actually edited, rather
+than copying every member of an inherited cross-level display group. Validation
+runs on that destination; unrelated floors must not block a legitimate Save or
+be normalised as a side effect. Costing Save accepts cost edits only and rejects
+measurement_capture / measurements_only payloads in the Master costing workspace.
+Its existing revision/rate/completeness/duplicate protections remain in force.
+
+Source review found the picker offered all block levels, filtering only hid
+retired rows, capture validation processed unrelated levels, and initial source
+registration could submit an entire multi-level source group after one-level
+edits. Selecting a level also failed to refresh Add's disabled state. These
+shared paths are corrected. Existing saved dimensions, member IDs, relationships,
+retired records, level masks and cost snapshots are not reassigned, activated,
+removed, reset or financially repaired by this change.
+
+Foundation brickwork and external/internal walls were not exposed by the old
+concrete-only Master profile list. Master capture now reads their existing owned
+foundation sides/geometry sections through a measurement-only masonry adapter.
+Foundation brickwork height resolves the existing mean endpoint height to slab
+underside in saved units; it does not invent missing depths. Existing wall
+section/area quantity primitives and common brickwork rates provide costing,
+with Master field/Calc overlays. Unmeasured perimeter placeholders are never
+promoted into Master source identities or added as duplicate work alongside
+explicit Master walls. No alternative financial engine/storage schema is added.
+Incomplete or partial masonry costing remains blocked from replacing saved costs.
+Output and issued documents remain unchanged.
+
+Source and Python/JavaScript/template syntax review only; no automated testing,
+migrations, resets, automatic recosting, production data writes or recovery. Live
+Plinth auto-selection, per-constituent level choices, Save/reopen, masonry costing
+and other-level preservation still require verification. Historical association
+corrections and production recovery remain on HOLD pending a verified backed-up
+preview and approval. All other HOLDs remain.

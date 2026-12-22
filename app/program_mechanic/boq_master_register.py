@@ -7,7 +7,8 @@ from werkzeug.exceptions import BadRequest
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.extensions import db
-from .boq_measurement_engine import STRUCTURAL_PROFILES,STRUCTURAL_EXTRA_FIELDS,number
+from .boq_measurement_engine import STRUCTURAL_EXTRA_FIELDS,number
+from .boq_master_hierarchy import MASTER_PROFILES,PLINTH_KINDS,MASONRY_KINDS,capture_levels
 from .boq_level_heights import sources,registry,write_registry,applicable
 
 KEY='master_structural_register'
@@ -38,6 +39,10 @@ def apply(session,state,uid,block,level,kind,editor):
             if kind in ('ground_slab','suspended_slab') and row.get('thickness_mm') in ('',None):row['thickness_mm']=vertical.get('slab_thickness_mm','')
             if kind=='strip':row['footing_intersections']=deepcopy(item.get('footing_intersections',{}).get(lid,[]))
             rows.append(row)
+        if enabled and kind in ('external_walls','internal_walls'):
+            own=item.get('overrides',{}).get(lid,{})
+            if 'net_area_m2' in own:row['wall_area_mode']='direct'
+            elif row.get('net_area_m2') in ('',None) and any(key in own for key in ('length_mm','height_mm')):row['wall_area_mode']='calculated'
         if enabled:row['calc_enabled']=item.get('calc_levels',{}).get(lid,row.get('calc_enabled',True))
         if enabled and item.get('level_structures',{}).get(lid):row['staircase']=deepcopy(item['level_structures'][lid])
         if enabled and item.get('connections',{}).get(lid):
@@ -55,16 +60,20 @@ def apply(session,state,uid,block,level,kind,editor):
                 if item['reference'] not in editor['columns']:editor['columns'].append(item['reference'])
     return editor
 
-def inventory(session,state,uid,block,kind):
+def inventory(session,state,uid,block,kind,level_ids=None):
     from .boq_structural_schedules import model
     result=[];geometry={r['id']:dict(r) for r in session.execute(text('SELECT id,structural_id,inherits_id FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid'),dict(pid=state['project']['id'],uid=uid)).mappings()}
-    for level in block['levels']:
-        editor=model(session,state,uid,block,level,kind,include_master=False)
+    for level in capture_levels(block,kind):
+        if level_ids is not None and level['id'] not in level_ids:continue
+        if kind in MASONRY_KINDS:
+            from .boq_master_masonry import model as masonry_model
+            editor=masonry_model(session,state,uid,block,level,kind,include_master=False)
+        else:editor=model(session,state,uid,block,level,kind,include_master=False)
         state.setdefault('_master_known_lengths',{})[str(level['id'])]=editor.get('known_lengths',{})
         state.setdefault('_master_level_defaults',{})[str(level['id'])]=editor.get('defaults',{})
         for row in editor['rows']:
             # No generated perimeter placeholders are promoted into persistent identities.
-            if row.get('source') not in ('foundation','layout','beam','layout_slab','section'):continue
+            if row.get('source') not in ('foundation','layout','beam','layout_slab','section','masonry'):continue
             identity=None;g=geometry.get(row.get('geometry_id'))
             if row.get('section_id') and g:
                 chain=g;visited=set()
@@ -159,9 +168,14 @@ def register_routes(bp):
         state=compute_project_state(project_id,uid,session=db.session,include_output_support=False,measurements_only=True)
         bid=request.args.get('block_id',type=int);kind=request.args.get('kind','');lid=request.args.get('level_id',type=int)
         block=next((b for b in state['blocks'] if b['id']==bid),None)
-        if not block or kind and kind not in STRUCTURAL_PROFILES or request.method=='POST' and not kind:abort(404)
-        levels={str(l['id']):l for l in block['levels']};lid=lid if str(lid) in levels else None
-        old,index=stored(db.session,project_id,uid,bid);rows=inventory(db.session,state,uid,block,kind) if kind else [];by_key={(str(r['level_id']),r['key']):r for r in rows}
+        if not block or kind and kind not in MASTER_PROFILES or request.method=='POST' and not kind:abort(404)
+        levels={str(l['id']):l for l in block['levels']}
+        eligible=capture_levels(block,kind);editable={str(level['id']):level for level in eligible}
+        requested_levels=request.args.get('selected_levels')
+        if requested_levels is not None:lid=int(requested_levels) if requested_levels.isdigit() else None
+        lid=eligible[0]['id'] if kind in PLINTH_KINDS and len(eligible)==1 else lid if str(lid) in editable else None
+        selection_error=('Establish one registered Plinth Level in Project Setup.' if kind in PLINTH_KINDS else 'Establish the applicable registered levels in Project Setup.') if kind and not eligible else ''
+        old,index=stored(db.session,project_id,uid,bid);rows=inventory(db.session,state,uid,block,kind,level_ids={lid}) if kind and lid is not None else [];by_key={(str(r['level_id']),r['key']):r for r in rows}
         versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT(data ? 'basic_cost')"),dict(pid=project_id,uid=uid)).mappings()}
         if request.method=='POST':
             try:
@@ -174,21 +188,19 @@ def register_routes(bp):
                     if mid and (not previous or previous['kind']!=kind):raise ValueError('Master association is unavailable.')
                     item=deepcopy(previous) if previous else dict(id=str(uuid.uuid4()),kind=kind,members={},levels={},overrides={},base={})
                     edit_levels=payload.get('edit_levels')
-                    if not isinstance(edit_levels,list) or not edit_levels or any(not isinstance(lev,str) or lev not in levels for lev in edit_levels):raise ValueError('Reopen the Master Register and select the destination levels before saving.')
+                    if not isinstance(edit_levels,list) or not edit_levels or any(not isinstance(lev,str) or lev not in editable for lev in edit_levels) or set(edit_levels)!={str(lid)}:raise ValueError('Reopen the Master Register and select the destination levels before saving.')
                     edit_levels=set(edit_levels)
                     if previous and previous.get('retired'):raise ValueError('This master is retired. Recovery requires a separately approved preview; ordinary Save cannot reactivate it.')
-                    if payload.get('retired') not in (None,False):raise ValueError('Ordinary Save cannot retire a master. Use explicit selected-level exclusion.')
+                    if payload.get('retired') not in (None,False):raise ValueError('Measurement Save cannot retire a master. Use Calc Y/N for costing inclusion.')
                     if payload.get('unlink'):raise ValueError('Save cannot remove source member identities.')
-                    excluded=payload.get('exclude_levels',[])
-                    if not isinstance(excluded,list) or any(lev not in edit_levels for lev in excluded):raise ValueError('Exclude only explicitly selected levels.')
-                    if excluded and payload.get('operation')!='exclude_levels':raise ValueError('Level exclusion requires an explicit Remove action.')
-                    if payload.get('operation') not in (None,'exclude_levels'):raise ValueError('Invalid Master Save operation.')
+                    if payload.get('exclude_levels') or payload.get('operation'):raise ValueError('Measurement Save cannot exclude levels. Use Calc Y/N for costing inclusion.')
                     requested=payload.get('levels',{});members=payload.get('members',{});overrides=payload.get('overrides',{})
                     if not all(isinstance(v,dict) for v in (requested,members,overrides)):raise ValueError('Invalid registered-level data.')
                     def preserve_inactive(values,field):
                         prior=(previous or {}).get(field,{})
                         if any(lev not in prior or value!=prior[lev] for lev,value in values.items() if lev not in levels):raise ValueError('Change selections only for active registered levels; older associations are retained.')
                     preserve_inactive(requested,'levels');preserve_inactive(members,'members');preserve_inactive(overrides,'overrides')
+                    if not previous and (set(members)-edit_levels or any(lev not in edit_levels and value for lev,value in requested.items())):raise ValueError('New capture may use only its explicitly selected registered destination.')
                     def preserve_other_levels(values,field):
                         prior=(previous or {}).get(field,{})
                         if previous and any(value!=prior.get(lev) for lev,value in values.items() if lev not in edit_levels):raise ValueError('Save cannot alter unselected level '+field+'.')
@@ -205,14 +217,13 @@ def register_routes(bp):
                     for lev,value in requested.items():
                         if previous and lev not in edit_levels:continue
                         if not isinstance(value,bool):raise ValueError('Use Y or N for level applicability.')
-                        if not previous and value is False and item['members'].get(lev) and lev not in excluded:raise ValueError('Disabling a source occurrence requires an explicit selected-level Remove action.')
+                        if not previous and value is False and item['members'].get(lev):raise ValueError('Measurement Save cannot disable a source occurrence.')
                         prior=item['levels'].get(lev,bool(item['members'].get(lev)))
-                        if previous and value!=prior and not (lev in excluded and value is False):raise ValueError('Ordinary Save preserves existing level associations.')
+                        if previous and value!=prior:raise ValueError('Ordinary Save preserves existing level associations.')
                         item['levels'][lev]=value
-                    for lev in excluded:item['levels'][lev]=False
                     ref=str(payload.get('reference') or item.get('reference') or '').strip()
                     if not ref:
-                        used={r['reference'] for r in rows}|{i['reference'] for i in index['items']};prefix=STRUCTURAL_PROFILES[kind]['prefix'];n=1
+                        used={r['reference'] for r in rows}|{i['reference'] for i in index['items']};prefix=MASTER_PROFILES[kind]['prefix'];n=1
                         while prefix+str(n) in used:n+=1
                         ref=prefix+str(n)
                     if len(ref)>80:raise ValueError('Reference must be at most 80 characters.')
@@ -241,7 +252,7 @@ def register_routes(bp):
                     if not isinstance(aliases,dict) or any(not isinstance(value,str) or len(value)>80 for lev,value in aliases.items() if lev in levels):raise ValueError('Use level references of at most 80 characters.')
                     preserve_inactive(aliases,'member_references');preserve_other_levels(aliases,'member_references')
                     item.setdefault('member_references',{}).update({lev:value.strip() or ref for lev,value in aliases.items() if not previous or lev in edit_levels})
-                    allowed=set(STRUCTURAL_PROFILES[kind]['fields'])|set(STRUCTURAL_EXTRA_FIELDS)
+                    allowed=set(MASTER_PROFILES[kind]['fields'])|set(STRUCTURAL_EXTRA_FIELDS)
                     base=payload.get('base',{})
                     if not isinstance(base,dict):raise ValueError('Invalid shared dimensions.')
                     if previous and base and base!=previous.get('base',{}):raise ValueError('Save dimensional changes as selected-level overrides; shared source dimensions are preserved.')
@@ -257,10 +268,10 @@ def register_routes(bp):
                         from .boq_staircase_quantities import normalise
                         item['base']['staircase']=normalise(item['base']['staircase'])
                     if not previous and not item['members']:
-                        item['base'].setdefault('work_status','new');item['base'].setdefault('operation','add');item['base'].setdefault('formwork_mode',STRUCTURAL_PROFILES[kind]['form'])
+                        item['base'].setdefault('work_status','new');item['base'].setdefault('operation','add');item['base'].setdefault('formwork_mode',MASTER_PROFILES[kind]['form'])
                     if item['base'].get('work_status','new') not in ('new','existing','retained','alteration','altered','demolition','removed'):raise ValueError('Invalid construction classification.')
                     if item['base'].get('beam_depth_basis','') not in ('','net','overall_no_slab','overall_with_slab'):raise ValueError('Invalid beam depth basis.')
-                    active=[lev for lev,v in item['levels'].items() if v and lev in levels]
+                    active=[lev for lev,v in item['levels'].items() if v and lev in edit_levels]
                     # Unassigned preliminary rows are retained; no level means no cost coverage.
                     for lev in active:
                         member=item['members'].get(lev);existing=by_key.get((lev,member))
@@ -350,7 +361,7 @@ def register_routes(bp):
                 if not changed:
                     revision=verify_persisted_registry(db.session,project_id,uid,bid,old['id'],index)
                     db.session.rollback();flash('No changes to save.','info');return jsonify(saved=True,persisted=True,changed=False,revision=revision)
-                if any(entry.get('direct_register') for entry in updates):validate_direct(db.session,state,uid,block,kind,index,rows,levels)
+                if any(entry.get('direct_register') for entry in updates):validate_direct(db.session,state,uid,block,kind,index,rows,{str(lid):editable[str(lid)]})
                 data=deepcopy(old['data']);data[KEY]=index
                 write_registry(db.session,project_id,uid,bid,old,data)
                 from .boq_working_revisions import mark_outdated
@@ -373,7 +384,7 @@ def register_routes(bp):
             if (str(row['level_id']),row['key']) in assigned:continue
             identity=row['verified_identity'] or str(row['level_id'])+':'+row['key'];groups.setdefault(identity,[]).append(row)
         from .boq_structural_schedules import model
-        aliases={str(level['id']):column_aliases(db.session,state,uid,block,level,index) for level in block['levels']} if kind=='beams' else {}
+        aliases={str(level['id']):column_aliases(db.session,state,uid,block,level,index) for level in eligible if level['id']==lid} if kind=='beams' else {}
         columns=sorted({ref for values in aliases.values() for ref in values if not ref.startswith('@column:')})
-        footing_rows=[dict(row,level_id=level['id']) for level in block['levels'] for row in model(db.session,state,uid,block,level,'footings')['rows']] if kind=='strip' else []
-        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,profile=STRUCTURAL_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=list(levels.values()),rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=STRUCTURAL_PROFILES,extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)
+        footing_rows=[dict(row,level_id=level['id']) for level in eligible if level['id']==lid for row in model(db.session,state,uid,block,level,'footings')['rows']] if kind=='strip' else []
+        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,profile=MASTER_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=eligible,selection_error=selection_error,auto_level=kind in PLINTH_KINDS,rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=MASTER_PROFILES,extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)

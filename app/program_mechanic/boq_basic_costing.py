@@ -72,6 +72,12 @@ def register_summary(state):
 
 
 def calculate(session,state,uid,block,level,constituent=None):
+    if constituent=='foundation_brickwork':
+        from .boq_master_register import stored
+        _,index=stored(session,state['project']['id'],uid,block['id'])
+        if any(item['kind']==constituent for item in index['items']):
+            from .boq_master_masonry import calculate as masonry_calculate
+            return masonry_calculate(session,state,uid,block,level,constituent)
     if constituent in ('electrical','plumbing','finishes'):
         from .boq_service_schedules import calculate as service_calculate
         return service_calculate(session,state,uid,block,level,constituent)
@@ -505,6 +511,10 @@ def register_routes(bp):
         part=request.args.get('part')
         part_names=dict(SCHEDULE_PARTS,**PARTS[0 if level.get('construction_level')==0 else 1])
         if part and part not in part_names:abort(404)
+        if inline_costing:
+            from .boq_master_hierarchy import capture_levels
+            if lid not in {node['id'] for node in capture_levels(block,part)}:abort(400,description='Select an applicable registered construction level for this constituent.')
+            if isinstance(preview_request,dict) and (preview_request.get('measurements_only') or preview_request.get('measurement_capture') is not None):raise ValueError('Costing Save accepts cost edits only. Save measurements in the Master Register.')
         records=saved_records(db.session,project_id,uid);matches=[r for r in records if r['node_id']==lid]
         if len(matches)>1:abort(409,description='Duplicate Basic Cost association requires review.')
         old=matches[0] if matches else None;prior_basic=(old or {}).get('data',{}).get('basic_cost',{})

@@ -19,7 +19,7 @@ def apply(session,state,uid,block,level,kind,editor):
     record,index=stored(session,state['project']['id'],uid,block['id']);rows=editor['rows'];by_key={r['key']:r for r in rows};active=[]
     for item in index['items']:
         if item['kind']!=kind:continue
-        lid=str(level['id']);member=item.get('members',{}).get(lid);enabled=item.get('levels',{}).get(lid, bool(member))
+        lid=str(level['id']);member=item.get('members',{}).get(lid);enabled=not item.get('retired',False) and item.get('levels',{}).get(lid, bool(member))
         if member:
             if not enabled:rows=[r for r in rows if r['key']!=member];continue
             row=by_key.get(member)
@@ -86,7 +86,7 @@ def column_aliases(session,state,uid,block,level,index=None):
     for item in index['items']:
         if item['kind']!=kind:continue
         member=item.get('members',{}).get(lid)
-        if not item.get('levels',{}).get(lid,bool(member)):continue
+        if item.get('retired') or not item.get('levels',{}).get(lid,bool(member)):continue
         canonical=lookup.get(member,{}).get('reference') or '@column:'+item['id']
         display=item.get('member_references',{}).get(lid,lookup.get(member,{}).get('reference',item['reference']))
         if display in aliases and aliases[display]!=canonical:raise ValueError('Column reference '+display+' conflicts with a different saved column.')
@@ -104,10 +104,10 @@ def validate_direct(session,state,uid,block,kind,index,rows,levels):
         for row in rows:
             if str(row['level_id'])!=lev:continue
             owner=owners.get(row['key'])
-            if owner and not owner.get('levels',{}).get(lev,True):continue
+            if owner and (owner.get('retired') or not owner.get('levels',{}).get(lev,True)):continue
             effective.append((owner,row,row['key']))
         for item in index['items']:
-            if item['kind']==kind and item.get('levels',{}).get(lev) and not item.get('members',{}).get(lev):effective.append((item,item.get('base',{}),'master:'+item['id']))
+            if item['kind']==kind and not item.get('retired') and item.get('levels',{}).get(lev) and not item.get('members',{}).get(lev):effective.append((item,item.get('base',{}),'master:'+item['id']))
         aliases=column_aliases(session,state,uid,block,level,index) if kind=='beams' else {}
         for owner,row,key in effective:
             reference=owner.get('member_references',{}).get(lev,row.get('reference',owner['reference'])) if owner else row['reference']
@@ -132,7 +132,6 @@ def validate_direct(session,state,uid,block,kind,index,rows,levels):
             pair='|'.join(sorted((a,b)))
             if pair in pairs and pairs[pair]!=key:raise ValueError(level['name']+': beam connection '+pair+' is duplicated, including its reverse.')
             pairs[pair]=key
-            if owner and connection:owner['connections'][lev]=dict(a=a,b=b,pair=pair)
 
 
 def register_routes(bp):
@@ -166,26 +165,43 @@ def register_routes(bp):
                     mid=payload.get('id');previous=next((i for i in index['items'] if i['id']==mid),None)
                     if mid and (not previous or previous['kind']!=kind):raise ValueError('Master association is unavailable.')
                     item=deepcopy(previous) if previous else dict(id=str(uuid.uuid4()),kind=kind,members={},levels={},overrides={},base={})
+                    edit_levels=payload.get('edit_levels')
+                    if not isinstance(edit_levels,list) or not edit_levels or any(not isinstance(lev,str) or lev not in levels for lev in edit_levels):raise ValueError('Reopen the Master Register and select the destination levels before saving.')
+                    edit_levels=set(edit_levels)
+                    if previous and previous.get('retired'):raise ValueError('This master is retired. Recovery requires a separately approved preview; ordinary Save cannot reactivate it.')
+                    if payload.get('retired') not in (None,False):raise ValueError('Ordinary Save cannot retire a master. Use explicit selected-level exclusion.')
+                    if payload.get('unlink'):raise ValueError('Save cannot remove source member identities.')
+                    excluded=payload.get('exclude_levels',[])
+                    if not isinstance(excluded,list) or any(lev not in edit_levels for lev in excluded):raise ValueError('Exclude only explicitly selected levels.')
+                    if excluded and payload.get('operation')!='exclude_levels':raise ValueError('Level exclusion requires an explicit Remove action.')
+                    if payload.get('operation') not in (None,'exclude_levels'):raise ValueError('Invalid Master Save operation.')
                     requested=payload.get('levels',{});members=payload.get('members',{});overrides=payload.get('overrides',{})
                     if not all(isinstance(v,dict) for v in (requested,members,overrides)):raise ValueError('Invalid registered-level data.')
                     def preserve_inactive(values,field):
                         prior=(previous or {}).get(field,{})
                         if any(lev not in prior or value!=prior[lev] for lev,value in values.items() if lev not in levels):raise ValueError('Change selections only for active registered levels; older associations are retained.')
                     preserve_inactive(requested,'levels');preserve_inactive(members,'members');preserve_inactive(overrides,'overrides')
+                    def preserve_other_levels(values,field):
+                        prior=(previous or {}).get(field,{})
+                        if previous and any(value!=prior.get(lev) for lev,value in values.items() if lev not in edit_levels):raise ValueError('Save cannot alter unselected level '+field+'.')
+                    for field,values in (('levels',requested),('members',members),('overrides',overrides)):preserve_other_levels(values,field)
                     assigned={(lev,key) for other in index['items'] if other['id']!=item['id'] and other['kind']==kind for lev,key in other.get('members',{}).items()}
                     for lev,key in members.items():
+                        if previous and lev not in edit_levels:continue
+                        if previous and item['members'].get(lev)!=key:raise ValueError('Keep all existing source member identities on Save.')
                         if lev not in levels or not key:continue
                         if (lev,key) not in by_key or (lev,key) in assigned:raise ValueError('A selected occurrence is unavailable or already associated.')
                         if item.get('members',{}).get(lev) not in (None,key):raise ValueError('Keep existing member identities. Create a separate master for a different occurrence.')
                         item['members'][lev]=key
-                    # Omitted existing members/levels are preserved; N is an applicability mask only.
+                    # A captured snapshot or selection filter is never authority to change applicability.
                     for lev,value in requested.items():
+                        if previous and lev not in edit_levels:continue
                         if not isinstance(value,bool):raise ValueError('Use Y or N for level applicability.')
+                        if not previous and value is False and item['members'].get(lev) and lev not in excluded:raise ValueError('Disabling a source occurrence requires an explicit selected-level Remove action.')
+                        prior=item['levels'].get(lev,bool(item['members'].get(lev)))
+                        if previous and value!=prior and not (lev in excluded and value is False):raise ValueError('Ordinary Save preserves existing level associations.')
                         item['levels'][lev]=value
-                    unlink=payload.get('unlink',[])
-                    if not isinstance(unlink,list) or set(unlink)-set(levels):raise ValueError('Select a registered level to unlink.')
-                    for lev in unlink:
-                        item['members'].pop(lev,None);item['levels'][lev]=False
+                    for lev in excluded:item['levels'][lev]=False
                     ref=str(payload.get('reference') or item.get('reference') or '').strip()
                     if not ref:
                         used={r['reference'] for r in rows}|{i['reference'] for i in index['items']};prefix=STRUCTURAL_PROFILES[kind]['prefix'];n=1
@@ -196,43 +212,43 @@ def register_routes(bp):
                     item['reference']=ref
                     calc=payload.get('calc_levels',{})
                     if not isinstance(calc,dict) or any(type(value) is not bool for value in calc.values()):raise ValueError('Select Y or N for Calc.')
-                    preserve_inactive(calc,'calc_levels')
-                    item.setdefault('calc_levels',{}).update(calc)
+                    preserve_inactive(calc,'calc_levels');preserve_other_levels(calc,'calc_levels')
+                    item.setdefault('calc_levels',{}).update({lev:value for lev,value in calc.items() if not previous or lev in edit_levels})
                     structures=payload.get('level_structures',{})
                     if not isinstance(structures,dict):raise ValueError('Invalid stair level data.')
-                    preserve_inactive(structures,'level_structures')
+                    preserve_inactive(structures,'level_structures');preserve_other_levels(structures,'level_structures')
                     for lev,structure in structures.items():
-                        if lev not in levels:continue
+                        if lev not in levels or previous and lev not in edit_levels:continue
                         if kind!='stairs':raise ValueError('Stair arrangement belongs to a different constituent.')
                         from .boq_staircase_quantities import normalise
                         item.setdefault('level_structures',{})[lev]=normalise(structure)
                     connections=payload.get('connections',{})
                     if not isinstance(connections,dict):raise ValueError('Invalid beam level data.')
-                    preserve_inactive(connections,'connections')
+                    preserve_inactive(connections,'connections');preserve_other_levels(connections,'connections')
                     for lev,connection in connections.items():
-                        if lev not in levels:continue
+                        if lev not in levels or previous and lev not in edit_levels:continue
                         if kind!='beams' or not isinstance(connection,dict) or set(connection)-{'a','b','pair'} or any(not isinstance(value,str) or len(value)>(200 if key=='pair' else 80) for key,value in connection.items()):raise ValueError('Invalid beam column connection.')
                         item.setdefault('connections',{})[lev]=dict(a=connection.get('a','').strip(),b=connection.get('b','').strip())
                     aliases=payload.get('member_references',{})
                     if not isinstance(aliases,dict) or any(not isinstance(value,str) or len(value)>80 for lev,value in aliases.items() if lev in levels):raise ValueError('Use level references of at most 80 characters.')
-                    preserve_inactive(aliases,'member_references')
-                    item.setdefault('member_references',{}).update({lev:value.strip() or ref for lev,value in aliases.items()})
-                    if payload.get('retired') is True:item['retired']=True;item['levels']={lev:False for lev in set(item['levels'])|set(levels)}
+                    preserve_inactive(aliases,'member_references');preserve_other_levels(aliases,'member_references')
+                    item.setdefault('member_references',{}).update({lev:value.strip() or ref for lev,value in aliases.items() if not previous or lev in edit_levels})
                     allowed=set(STRUCTURAL_PROFILES[kind]['fields'])|set(STRUCTURAL_EXTRA_FIELDS)
                     base=payload.get('base',{})
                     if not isinstance(base,dict):raise ValueError('Invalid shared dimensions.')
-                    for field,value in base.items():
+                    if previous and base and base!=previous.get('base',{}):raise ValueError('Save dimensional changes as selected-level overrides; shared source dimensions are preserved.')
+                    for field,value in (base.items() if not previous else ()):
                         if field in allowed:item['base'][field]=str(number(value)) if number(value) is not None else ''
                         elif field=='staircase' and isinstance(value,dict):item['base'][field]=deepcopy(value)
                         elif field in ('a','b','pair','beam_depth_basis','formwork_mode','shape','work_status','operation','deduction_reference'):item['base'][field]=str(value)
                     for lev,values in overrides.items():
-                        if lev not in levels:continue
+                        if lev not in levels or previous and lev not in edit_levels:continue
                         if not isinstance(values,dict) or set(values)-allowed:raise ValueError('Use dimension overrides for registered levels.')
-                        item['overrides'][lev]={key:str(number(val)) if number(val) is not None else '' for key,val in values.items() if not (kind in ('columns','foundation_columns') and key=='height_mm' and number(val) is None)}
-                    if item['base'].get('staircase'):
+                        item['overrides'].setdefault(lev,{}).update({key:str(number(val)) if number(val) is not None else '' for key,val in values.items() if not (kind in ('columns','foundation_columns') and key=='height_mm' and number(val) is None)})
+                    if not previous and item['base'].get('staircase'):
                         from .boq_staircase_quantities import normalise
                         item['base']['staircase']=normalise(item['base']['staircase'])
-                    if not item['members']:
+                    if not previous and not item['members']:
                         item['base'].setdefault('work_status','new');item['base'].setdefault('operation','add');item['base'].setdefault('formwork_mode',STRUCTURAL_PROFILES[kind]['form'])
                     if item['base'].get('work_status','new') not in ('new','existing','retained','alteration','altered','demolition','removed'):raise ValueError('Invalid construction classification.')
                     if item['base'].get('beam_depth_basis','') not in ('','net','overall_no_slab','overall_with_slab'):raise ValueError('Invalid beam depth basis.')
@@ -264,6 +280,7 @@ def register_routes(bp):
                         from .boq_strip_intersections import normalise,validate
                         intersections=payload['footing_intersections']
                         if not isinstance(intersections,dict) or set(intersections)-set(levels):raise ValueError('Select a registered level for footing intersections.')
+                        preserve_other_levels(intersections,'footing_intersections')
                         item.setdefault('footing_intersections',{})
                         for lev,entries in intersections.items():
                             if not item['levels'].get(lev,bool(item['members'].get(lev))):raise ValueError('The strip must be applicable to this level before associating footings.')
@@ -306,6 +323,12 @@ def register_routes(bp):
                                     entry['footing_master_id']=fid
                             item['footing_intersections'][lev]=entries
                         proposed=dict(items=[i for i in index['items'] if i['id']!=item['id']]+[item]);validate(proposed,levels)
+                    if previous:
+                        if item.get('members',{})!=previous.get('members',{}):raise ValueError('Save cannot remove or replace source member identities.')
+                        for field in ('levels','overrides','calc_levels','connections','member_references','level_structures','footing_intersections'):
+                            before={lev:value for lev,value in previous.get(field,{}).items() if lev not in edit_levels}
+                            after={lev:value for lev,value in item.get(field,{}).items() if lev not in edit_levels}
+                            if before!=after:raise ValueError('Save attempted to change an unselected level; no measurements were saved.')
                     item.setdefault('association_history',[]).append({key:deepcopy(value) for key,value in previous.items() if key!='association_history'} if previous else {'created':True})
                     index['items']=[i for i in index['items'] if i['id']!=item['id']]+[item]
                     return True

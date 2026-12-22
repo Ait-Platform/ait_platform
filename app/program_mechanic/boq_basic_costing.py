@@ -637,6 +637,9 @@ def register_routes(bp):
             report_rows=[dict(description=row['description']+(' (gross where intersections are unconfirmed)' if row.get('common_material')=='concrete' and pending else ''),unit=row['unit'],quantity=display_decimal(row['quantity_raw']) if row['quantity_raw'] is not None else 'Missing measurements',rate=display_decimal(row['rate_raw']) if row['rate_raw'] not in ('',None) else 'Missing rate',total=display_decimal(row['amount'])) for row in rows if Decimal(row['amount'])!=0 or incomplete_row(row)]
             db.session.rollback()
             return jsonify(generated=True,rows=report_rows,total=fmt_money(total),incomplete=incomplete)
+        if request.method=='POST' and (not rows or any(incomplete_row(row) or row.get('partial_quantity') or row.get('opening_incomplete') or row.get('service_incomplete') for row in rows)):
+            db.session.rollback()
+            return jsonify(error='Complete the saved measurements and rates before replacing costing. Existing saved costs are unchanged.'),400
         existing=sum((Decimal(str(c.get('amount_exact') or 0)) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id']) and (not part or cost_part(c,state['nodes_by_id'])==part or part=='foundation_columns' and cost_part(c,state['nodes_by_id'])=='columns')),Decimal(0))
         if any(r.get('opening_incomplete') or r.get('service_incomplete') for r in rows):
             total=max(total,existing)

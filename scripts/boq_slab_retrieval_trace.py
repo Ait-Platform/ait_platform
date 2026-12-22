@@ -1,5 +1,6 @@
 """Identity-guarded, read-only slab source trace. No Flask startup or calculators."""
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -53,10 +54,10 @@ def trace(connection, project_id, block_id):
         data = record['data']
         identity = {key: record[key] for key in ('id','node_id','structural_id','inherits_id','revision','node_type','name','parent_id')}
         if 'level_heights' in data or 'master_structural_register' in data:
-            slabs = [pick(item, ('id','kind','reference','retired','members','levels','base','overrides','calc_levels'))
+            slabs = [pick(item, ('id','kind','reference','retired','members','levels','base','overrides','calc_levels','member_references','association_history'))
                      for item in data.get('master_structural_register', {}).get('items', [])
                      if item.get('kind') in ('suspended_slab','ground_slab')]
-            levels = {key: dict(pick(value, dimensions + ('node_id','name','level_number','registered_name','active','layout_source_node_id')), layout_snapshot=pick(value.get('layout_snapshot') or {}, dimensions)) for key,value in data.get('level_heights', {}).get('levels', {}).items()}
+            levels = {key: dict(pick(value, dimensions + ('node_id','name','level_number','registered_name','level_name','level_kind','inactive_structure','active','layout_source_node_id','measurement_source_node_id')), layout_snapshot=pick(value.get('layout_snapshot') or {}, dimensions)) for key,value in data.get('level_heights', {}).get('levels', {}).items()}
             report['registries'].append(dict(identity, has_level_heights='level_heights' in data, levels=levels, master_slabs=slabs))
         saved = data.get('basic_cost', {}).get('constituents', {}).get('suspended_slab')
         if saved:
@@ -81,11 +82,8 @@ def trace(connection, project_id, block_id):
     return report
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--project-id', type=int, required=True)
-    parser.add_argument('--block-id', type=int, required=True)
-    args = parser.parse_args()
+@contextmanager
+def verified_connection():
     expected = protocol()
     raw = os.environ.get('DATABASE_URL')
     require(bool(raw), 'Run only in the authenticated Render service shell using its assigned DATABASE_URL.')
@@ -95,7 +93,7 @@ def main():
         expected['Database hostname'], expected['Database name'], expected['Session/login user'], int(expected['Port'])),
         'Configured production identity mismatch; no application records queried.')
     options = str(url.query.get('options', '')) + ' -c default_transaction_read_only=on -c statement_timeout=15000'
-    engine = create_engine(url, poolclass=NullPool, connect_args=dict(options=options))
+    engine = create_engine(url, poolclass=NullPool, isolation_level="REPEATABLE READ", connect_args=dict(options=options))
     try:
         with engine.connect() as connection:
             try:
@@ -109,12 +107,21 @@ def main():
                     expected['Database name'], expected['Session/login user'], expected['Effective database role'],
                     expected['Active role'], expected['Schema'], int(expected['Port']), 'on'), 'Runtime identity mismatch.')
                 print('PRODUCTION_IDENTITY_VERIFIED; TRANSACTION_READ_ONLY=on', flush=True)
-                print(json.dumps(trace(connection, args.project_id, args.block_id), default=str, indent=2))
-                print('READ_ONLY_TRACE_COMPLETE; NO CALCULATIONS OR DATA CHANGES')
+                yield connection
             finally:
                 connection.rollback()
     finally:
         engine.dispose()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--project-id', type=int, required=True)
+    parser.add_argument('--block-id', type=int, required=True)
+    args = parser.parse_args()
+    with verified_connection() as connection:
+        print(json.dumps(trace(connection, args.project_id, args.block_id), default=str, indent=2))
+        print('READ_ONLY_TRACE_COMPLETE; NO CALCULATIONS OR DATA CHANGES')
 
 
 if __name__ == '__main__':

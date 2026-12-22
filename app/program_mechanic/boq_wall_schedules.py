@@ -44,7 +44,7 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         if thickness is None:missing.append('thickness')
         if missing and row.get('wall_area_mode')=='direct' and row.get('work_status') not in ('removed','existing','retained'):issues.append(row['reference']+': supply '+', '.join(missing)+'.')
     price=resolve(session,state['project']['id'],uid,state['project']['shop_id'])['brickwork']
-    line=dict(key='wall',description='Brickwork',unit='m3',quantity_raw=editor['quantity_raw'],rate_raw=price['rate'] if price['rate'] is not None else '',basis='Individual wall areas x thickness; supplied net areas are never deducted twice.',provisional=bool(issues) or price['provisional'],classification_bound=True,scoped_construction=True,common_material='brickwork',measurement_editor=editor)
+    line=dict(key='wall',description='Brickwork',unit='m3',quantity_raw=editor['quantity_raw'],rate_raw=price['rate'] if price['rate'] is not None else '',basis='Individual wall areas x thickness; supplied net areas are never deducted twice.',provisional=bool(issues) or price['provisional'],classification_bound=True,scoped_construction=True,common_material='brickwork',project_common_rate=price.get('project_rate',False),measurement_editor=editor)
     line['excluded_work']=bool(editor['rows']) and not active
     line['partial_quantity']=any(row.get('work_status','new') not in ('removed','existing','retained') and section_quantities(wall_section(row),{})['volume'] is None for row in active)
     return [line],list(dict.fromkeys(issues)),details

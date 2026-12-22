@@ -51,7 +51,8 @@ def resolve(session,pid,uid,sid):
         options.append(dict(source_key='boq:'+str(row['id']),code=row['code'],description=row['description'],unit=row['unit'],trade=row['trade'],parent_activity_code=row.get('activity_code'),effective_rate=str(rate),rate_mode='combined' if combined is not None else 'split',combined_rate=str(combined) if combined is not None else None,material_rate=str(mr) if mr is not None else None,labour_rate=str(lr) if lr is not None else None))
     saved=records(session,pid,uid)
     if len(saved)>1:raise ValueError('Multiple common-rate associations require review.')
-    mapping=saved[0]['data']['basic_rates'].get('sources',{}) if saved else {};result={}
+    settings=saved[0]['data']['basic_rates'] if saved else {}
+    mapping=settings.get('sources',{});prices=settings.get('prices',{});result={}
     for key,spec in MATERIALS.items():
         choices=[dict(p) for p in options if (material(p.get('description'))==key or p['source_key']==mapping.get(key)) and unit(p.get('unit'))==spec['unit'] and p.get('effective_rate') is not None and str(p.get('source_key','')).startswith('boq:')]
         exact=[p for p in choices if str(p.get('description') or '').strip().casefold()==spec['name'].casefold()]
@@ -69,5 +70,6 @@ def resolve(session,pid,uid,sid):
         candidates=exact or [p for p in choices if str(p.get('description') or '').strip().casefold() in aliases[key]]
         if not candidates and len({Decimal(str(p['effective_rate'])) for p in choices})==1:candidates=choices
         if selected is None and len({Decimal(str(p['effective_rate'])) for p in candidates})==1 and candidates:selected=candidates[0]
-        result[key]=dict(spec,key=key,choices=choices,source=selected['source_key'] if selected else '',rate=str(selected['effective_rate']) if selected else spec['fallback'],provisional=selected is None,ambiguous=selected is None and bool(choices))
+        captured=prices.get(key)
+        result[key]=dict(spec,key=key,choices=choices,source=mapping.get(key,'') if captured is not None else selected['source_key'] if selected else '',rate=str(captured) if captured is not None else str(selected['effective_rate']) if selected else spec['fallback'],provisional=captured is None and selected is None,ambiguous=captured is None and selected is None and bool(choices),project_rate=captured is not None)
     return result

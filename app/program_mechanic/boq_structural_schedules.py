@@ -256,8 +256,11 @@ def calculate(session,state,uid,block,level,kind,editor=None):
         price=common[material]
         if price['ambiguous']:issues.append(name+': select the applicable common Unified Price List source; multiple rates are available.')
         if price['rate'] is None and quantity not in (None,Decimal(0)):issues.append(name+': rate is missing from the common price source; capture it once in Common rates or enter an individual override.')
-        row=dict(key=key,description=name,unit=unit,quantity_raw=str(quantity) if quantity is not None else None,rate_raw=price['rate'] or '',common_material=material,basis='Measured structural schedule; provisional engineering allowances and unresolved spatial overlaps',provisional=True,partial_quantity=material in missing)
+        row=dict(key=key,description=name,unit=unit,quantity_raw=str(quantity) if quantity is not None else None,rate_raw=price['rate'] or '',common_material=material,project_common_rate=price.get('project_rate',False),basis='Measured structural schedule; provisional engineering allowances and unresolved spatial overlaps',provisional=True,partial_quantity=material in missing)
         if material=='steel' and editor['specified_steel'] and not scope_bound:row['specified_source']=True
+        if material=='steel' and (kind!='ground_slab' or totals['steel'] not in (None,Decimal(0))) and cost_elements and not editor['specified_steel'] and all(construction_classification(element)=='new' and number(element.get('specified_steel_kg')) is None for element in cost_elements):
+            allowances={number(element.get('reinforcement_kg_m3')) for element in cost_elements}
+            row.update(allowance_editable=True,allowance_concrete_key=concrete_key,allowance_volume=str(totals['concrete']) if totals['concrete'] is not None else None,steel_allowance=str(next(iter(allowances))) if len(allowances)==1 and None not in allowances else None)
         if scope_bound or calc_bound or material in ('demolition','removal'):row['classification_bound']=True
         if scope_bound:row['scoped_construction']=True
         row['schedule_quantities']=True

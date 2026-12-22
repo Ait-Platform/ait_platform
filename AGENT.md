@@ -10796,3 +10796,52 @@ Plinth auto-selection, per-constituent level choices, Save/reopen, masonry costi
 and other-level preservation still require verification. Historical association
 corrections and production recovery remain on HOLD pending a verified backed-up
 preview and approval. All other HOLDs remain.
+
+
+## Common prices and individual costing allowances (22 December 2026)
+
+Common material prices, individual constituent allowances.
+
+Master Item Costing retains its Description | Unit | Quantity | Rate | Total
+layout and Edit | Save | Close controls. Edit exposes the provisional reinforcement
+allowance beside its description in kg/m3. Quantity, amount and total update from
+the selected constituent's Calc-included net concrete volume. Costing Save stores
+the allowance in that existing level/constituent's Basic Cost overrides only;
+it never changes source dimensions, per-element allowances, another constituent
+or another level. Engineer-specified source quantities and saved quantity overrides
+are protected. Mixed saved allowances show Varies until deliberately replaced;
+an unchanged allowance never replaces the original measured steel total.
+Reinforcement allowances remain provisional estimates subject to engineering
+specifications. Incomplete/partial measurement guards remain in force.
+
+Reuse boq_common_rates.resolve, the existing owned basic_rates association and
+common-rate endpoint. Existing Unified Price List source selection and fallback
+prices remain unchanged until deliberately edited. New confirmed prices are
+stored in basic_rates.prices alongside its sources, scoped to the project;
+never rewrite shared shop UPL rows to achieve a project-only edit. There is one
+confirmed project rate for each material, including concrete, steel, formwork,
+brickwork and mesh. Additional established common material categories remain.
+Changing a Rate in inline Edit explicitly confirms the project-wide effect
+before sending the authenticated/CSRF-protected rate request. Reject stale
+expected prices and require confirmed=true on the server. Cancel preserves the
+previous rate. No additional menu or workspace is introduced.
+
+The common-rate endpoint no longer recalculates saved costs. It changes the
+confirmed common prices and marks affected saved constituents Update required,
+retaining rows, quantities, amounts, allowances, timestamps and histories.
+An explicit item costing preview/Save uses the confirmed price; old item rate
+overrides do not supersede a deliberately changed common price. Unchanged legacy
+prices and overrides remain retrievable. Common price registry revisions are
+excluded from measurement revision comparison; affected materials have their
+own rate-version checks. Common-rate changes do not modify another project,
+additional costs, measurements or issued Output documents. Costing edits preserve
+other saved override fields unless deliberately changed through their own flow.
+
+Source review found the old common-rate endpoint rewrote shop UPL prices and
+recalculated saved amounts, while inline Edit only submitted local rate overrides
+and did not expose reinforcement allowances. These paths now use confirmed
+project prices and scoped provisional allowances. Syntax/source review only;
+no automated tests, migrations, resets, production access or recovery. Live rate
+confirmation/cancellation, cross-item Update required, allowance Save/reopen and
+other-level preservation require verification after deployment. Production
+recovery and all other HOLDs remain in force.

@@ -10682,3 +10682,49 @@ not executed and no production identity/query/write was performed in this turn.
 Only source/syntax review and processing of the actual user-supplied diagnostic
 were performed; no automated tests, migrations, resets or recosting. All HOLDs
 remain.
+
+
+## Master Save acknowledgement and independent Calc retrieval (22 December 2026)
+
+Prioritise fixing Save before any production recovery. Recovery execution remains
+on HOLD; this change performs no recovery or production data repair.
+
+Source trace: the browser records a Calc change as a Boolean in calc_levels for
+each explicitly selected level, includes those destinations in edit_levels, and
+serialises only calcDirty keys. Server staging validates Boolean values and
+merges those flags independently of applicability. The register previously
+rendered Calc as false whenever levels[level] was false, before consulting the
+explicit saved calc_levels value. This made a persisted N-to-Y edit appear lost
+after retrieval. Explicit saved Calc now takes precedence in register display.
+An excluded occurrence is labelled separately; setting Calc Y does not enable
+that level, reactivate a retired record or restore recovery-held associations.
+No live request or production transaction was executed to reproduce this issue;
+these findings are from the shared browser/server Save and retrieval paths.
+
+Reference aliases now have their own per-level dirty set and editing an existing
+reference no longer mutates its shared master label in memory. Alias patches
+include only destinations where Reference was actually entered. Area, Thickness
+and other dimension drafts retain their entry-time level IDs and are materialised
+into selected-level override patches. Stair structures are submitted only for
+levels with dimensional drafts, rather than being silently normalised during
+Calc/reference-only edits. Explicit blank column-height overrides are persisted
+as entered instead of being silently discarded. Preserve all other level maps,
+members, source records, relationships and saved cost values.
+
+After the guarded registry UPDATE, Save reads back the complete owned registry
+from PostgreSQL and compares it with the staged measurement index inside the
+transaction. Any discrepancy rejects/rolls back the request. Only after that
+read-back and successful commit may the server flash Saved successfully and
+return saved=true, persisted=true with the registry revision. The browser requires
+both acknowledgements before accepting Save and reloading the retained selected
+constituent/level. An unchanged submission reads back existing stored values and
+reports No changes to save, rather than falsely claiming a new write. Empty
+submissions are rejected. SQLAlchemy/database failures return an unconfirmed-save
+error with drafts retained, without logging submitted measurements or claiming
+rollback proves an uncertain commit did not occur. Measurement Save still only
+marks cost metadata outdated and never recalculates or replaces financial values.
+
+Shared across all Master constituent registers. Source and Python/JavaScript/
+template syntax review only; no automated tests, migrations, resets, automatic
+recosting or production recovery. Live N-to-Y/reopen, field persistence, excluded-
+level independence and failure-path verification remain pending. All HOLDs remain.

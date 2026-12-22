@@ -5,6 +5,7 @@ from flask import abort,request,jsonify,render_template,url_for,flash,has_reques
 from flask_login import current_user,login_required
 from werkzeug.exceptions import BadRequest
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from app.extensions import db
 from .boq_measurement_engine import STRUCTURAL_PROFILES,STRUCTURAL_EXTRA_FIELDS,number
 from .boq_level_heights import sources,registry,write_registry,applicable
@@ -134,6 +135,13 @@ def validate_direct(session,state,uid,block,kind,index,rows,levels):
             pairs[pair]=key
 
 
+def verify_persisted_registry(session,pid,uid,bid,gid,expected):
+    """Confirm the complete staged registry, including selected-level edits, from PostgreSQL."""
+    row=session.execute(text("SELECT data->'master_structural_register' AS saved_index,revision FROM protrade_boq_geometry WHERE id=:gid AND project_id=:pid AND user_id=:uid AND node_id=:bid"),dict(gid=gid,pid=pid,uid=uid,bid=bid)).mappings().one_or_none()
+    if row is None or row['saved_index']!=expected:raise ValueError('The database did not confirm the submitted measurements. Nothing has been confirmed saved; your edits are retained.')
+    return row['revision']
+
+
 def register_routes(bp):
     @bp.errorhandler(BadRequest)
     def master_bad_request(error):
@@ -244,7 +252,7 @@ def register_routes(bp):
                     for lev,values in overrides.items():
                         if lev not in levels or previous and lev not in edit_levels:continue
                         if not isinstance(values,dict) or set(values)-allowed:raise ValueError('Use dimension overrides for registered levels.')
-                        item['overrides'].setdefault(lev,{}).update({key:str(number(val)) if number(val) is not None else '' for key,val in values.items() if not (kind in ('columns','foundation_columns') and key=='height_mm' and number(val) is None)})
+                        item['overrides'].setdefault(lev,{}).update({key:str(number(val)) if number(val) is not None else '' for key,val in values.items()})
                     if not previous and item['base'].get('staircase'):
                         from .boq_staircase_quantities import normalise
                         item['base']['staircase']=normalise(item['base']['staircase'])
@@ -334,22 +342,31 @@ def register_routes(bp):
                     return True
 
                 updates=payload.get('items') if 'items' in payload else [payload]
-                if not isinstance(updates,list) or len(updates)>1000 or any(not isinstance(entry,dict) for entry in updates):raise ValueError('Use up to 1000 register rows per Save.')
+                if not isinstance(updates,list) or not updates or len(updates)>1000 or any(not isinstance(entry,dict) for entry in updates):raise ValueError('Use up to 1000 register rows per Save.')
                 changed=False
                 for entry in updates:
                     try:changed=stage(entry) or changed
                     except (ValueError,TypeError,KeyError) as exc:raise ValueError(str(entry.get('reference') or 'Register row')+': '+str(exc)) from exc
                 if not changed:
-                    db.session.rollback();flash('Saved successfully','boq_saved');return jsonify(saved=True)
+                    revision=verify_persisted_registry(db.session,project_id,uid,bid,old['id'],index)
+                    db.session.rollback();flash('No changes to save.','info');return jsonify(saved=True,persisted=True,changed=False,revision=revision)
                 if any(entry.get('direct_register') for entry in updates):validate_direct(db.session,state,uid,block,kind,index,rows,levels)
                 data=deepcopy(old['data']);data[KEY]=index
                 write_registry(db.session,project_id,uid,bid,old,data)
                 from .boq_working_revisions import mark_outdated
-                mark_outdated(db.session,project_id,uid);db.session.commit();flash('Saved successfully','boq_saved');return jsonify(saved=True)
+                mark_outdated(db.session,project_id,uid)
+                revision=verify_persisted_registry(db.session,project_id,uid,bid,old['id'],index)
+                db.session.commit()
+                flash('Saved successfully','boq_saved')
+                return jsonify(saved=True,persisted=True,changed=True,revision=revision)
             except (ValueError,TypeError,KeyError) as exc:
                 db.session.rollback()
                 current_app.logger.warning('Master Register Save rejected: project=%s block=%s constituent=%s reason=%s',project_id,bid,kind,str(exc))
                 return jsonify(error=str(exc)),400
+            except SQLAlchemyError as exc:
+                db.session.rollback()
+                current_app.logger.error('Master Register persistence not confirmed: project=%s block=%s constituent=%s exception=%s',project_id,bid,kind,type(exc).__name__)
+                return jsonify(error='Saving was not confirmed by the database. Your edits are retained; reopen the register before retrying.'),503
         # Group live-inherited sections only by validated root and permanent section/member IDs.
         groups={};assigned={(lev,key) for item in index['items'] if item['kind']==kind for lev,key in item.get('members',{}).items()}
         for row in rows:

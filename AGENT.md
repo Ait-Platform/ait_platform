@@ -10845,3 +10845,51 @@ no automated tests, migrations, resets, production access or recovery. Live rate
 confirmation/cancellation, cross-item Update required, allowance Save/reopen and
 other-level preservation require verification after deployment. Production
 recovery and all other HOLDs remain in force.
+
+
+## Individual Item Costing rates (22 December 2026)
+
+Standard rates are the starting point. Saved rates belong to the individual costing.
+
+This supersedes the previous instruction to apply Item Costing rate edits across
+the project. Master Item Costing has Rates | Edit | Save | Close. Rates toggles a
+compact Material | Unit | Rate table in the same inline workspace, containing
+only materials relevant to the selected Block, Level and Constituent. There is
+no project-wide rate request or confirmation in this workflow. Existing common
+rate resolution supplies starting prices for new costing only. Existing saved
+row rates are retrieved and pinned into that individual costing's overrides,
+including legacy snapshots whose prices were not explicit overrides. Neither a
+new standard price nor an old project-price flag overrides those saved prices.
+Different saved rates for the same material show Varies until deliberately edited.
+
+Edit exposes provisional reinforcement kg/m3 and applicable net quantity
+Deduct parameters alongside the existing five-column costing table. Deductions
+are costing inputs only; they never change captured dimensions, source records,
+Calc settings, member identities or level associations. Do not expose deductions
+for excluded work, scoped alterations, engineer-specified quantities or schedule-
+owned totals. Source completeness/partial quantity guards remain. Reinforcement
+allowances remain provisional and subject to engineering specifications.
+
+Rates, allowances and deductions update the draft through the existing Decimal
+cost evaluator's read-only inline preview. Preserve input focus, reject stale
+preview responses, disable Save while previews/invalid inputs are pending, and
+ignore responses after Close. Preview rolls back and never writes costs or
+measurements. Net concrete changes update dependent provisional reinforcement;
+individual material rate changes update the selected costing's amounts and total.
+
+Save validates the owned selected destination, measurements and saved-cost
+revision, then stores quantities, local rates, allowances, deduction overrides
+and total together in that level's existing constituent allocation. It replaces
+the corresponding BOQ cost, preserves other constituents/levels/blocks and all
+legacy override fields, and performs no common-price write, other-item recosting
+or financial reconciliation. Standard price changes alone do not require an
+individual saved costing to be repriced. Close returns to the measurement
+register with the selected constituent/level retained; uncommitted costing drafts
+have no persistence side effects. Existing common-price administration is not
+invoked by Item Costing. Preserve existing project standard records and costs.
+
+Source and Python/JavaScript/template syntax review only; no automated tests,
+migrations, resets, production repairs or recovery. Live relevant-rate filtering,
+new-versus-saved rate retrieval, parameter preview, Save/reopen and isolation
+across blocks/levels/constituents remain to be verified after deployment. All
+other HOLDs, including production recovery, remain in force.

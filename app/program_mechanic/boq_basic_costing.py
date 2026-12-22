@@ -284,15 +284,15 @@ def evaluate_rows(rows,overrides,issues):
         # Slab quantities belong to individual elements, not an old aggregate snapshot.
         # Keep legacy overrides archived in settings; retain applicable rate overrides.
         if row.get('schedule_quantities'):entry={key:value for key,value in entry.items() if key in ('rate','deduction','specified_quantity') or key=='steel_allowance' and row.get('allowance_editable')}
-        if row.get('project_common_rate'):entry={key:value for key,value in entry.items() if key!='rate'}
+        if row.get('project_common_rate') and not row.get('individual_costing'):entry={key:value for key,value in entry.items() if key!='rate'}
         if row.get('classification_bound'):
             for key,raw in entry.items():
-                if key=='rate' or key=='steel_allowance' and row.get('allowance_editable') or key not in ('quantity','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity') or raw in ('',None):continue
+                if key=='rate' or key=='steel_allowance' and row.get('allowance_editable') or key=='deduction' and row.get('individual_costing') and inline_deduction_editable(row) or key not in ('quantity','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity') or raw in ('',None):continue
                 value=parse_decimal(raw)
                 if value is None or value>Decimal('1e12'):raise ValueError('Use finite non-negative inputs within 1e12.')
                 inactive[key]=str(value)
-            if not row.get('measurement_editor',{}).get('wall_schedule') and any(value not in ('',None) for key,value in entry.items() if key!='rate' and not (key=='steel_allowance' and row.get('allowance_editable'))):issues.append('Construction classification uses the specified element work scope; previous full-construction quantity overrides are inactive. Rates are retained.')
-            entry={key:value for key,value in entry.items() if key=='rate' or key=='steel_allowance' and row.get('allowance_editable')}
+            if not row.get('measurement_editor',{}).get('wall_schedule') and any(value not in ('',None) for key,value in entry.items() if key!='rate' and not (key=='steel_allowance' and row.get('allowance_editable')) and not (key=='deduction' and row.get('individual_costing') and inline_deduction_editable(row))):issues.append('Construction classification uses the specified element work scope; previous full-construction quantity overrides are inactive. Rates are retained.')
+            entry={key:value for key,value in entry.items() if key=='rate' or key=='steel_allowance' and row.get('allowance_editable') or key=='deduction' and row.get('individual_costing') and inline_deduction_editable(row)}
         for field in ('quantity','rate','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity'):
             raw=entry.get(field,'')
             if raw in ('',None):continue
@@ -484,15 +484,28 @@ def retrieve_rows(session,state,uid,block,level,part,settings):
     return rows,list(dict.fromkeys(list(settings.get('issues',[]))+list((editor or {}).get('issues',[])))),[]
 
 
+def inline_deduction_editable(row,overrides=None):
+    protected=overrides if overrides is not None else row.get('overrides',{})
+    return bool(not any(protected.get(key) not in ('',None) for key in ('quantity','specified_quantity')) and row.get('common_material') in ('concrete','steel','formwork','brickwork','mesh') and not any(row.get(key) for key in ('excluded_work','specified_source','schedule_total','scoped_construction')) and row.get('quantity_raw') is not None)
+
+
+def individual_overrides(settings):
+    """Actual saved prices belong to this costing, including legacy non-override prices."""
+    overrides=deepcopy(settings.get('overrides',{}))
+    for row in settings.get('rows',[]):
+        if row.get('rate_raw') not in ('',None):overrides.setdefault(row['key'],{})['rate']=str(row['rate_raw'])
+    return overrides
+
+
 def inline_snapshot(rows,total,issues=()):
     """Format retained rows and their saved allowance without invoking takeoff engines."""
-    visible=[r for r in rows if parse_decimal(r.get('quantity_raw'))!=0 or r.get('partial_quantity') or r.get('excluded_work') or r.get('allowance_editable')]
+    visible=[r for r in rows if parse_decimal(r.get('quantity_raw'))!=0 or r.get('partial_quantity') or r.get('excluded_work') or r.get('allowance_editable') or r.get('overrides')]
     result=[]
     for row in visible:
         override=row.get('overrides',{})
         editable=bool(row.get('allowance_editable') and not row.get('specified_source') and not any(override.get(key) not in ('',None) for key in ('quantity','specified_quantity')))
         allowance=override.get('steel_allowance',row.get('steel_allowance'))
-        result.append(dict(key=row['key'],description=row['description'],unit=row['unit'],quantity=display_decimal(row.get('quantity_raw')) if row.get('quantity_raw') is not None else 'Missing measurements',quantity_raw=row.get('quantity_raw'),rate=display_decimal(row.get('rate_raw')) if row.get('rate_raw') not in ('',None) else 'Missing rate',rate_raw=row.get('rate_raw',''),total=display_decimal(row.get('amount')),common_material=row.get('common_material'),allowance_editable=editable,steel_allowance=allowance,allowance_volume=row.get('allowance_volume')))
+        result.append(dict(key=row['key'],description=row['description'],unit=row['unit'],quantity=display_decimal(row.get('quantity_raw')) if row.get('quantity_raw') is not None else 'Missing measurements',quantity_raw=row.get('quantity_raw'),rate=display_decimal(row.get('rate_raw')) if row.get('rate_raw') not in ('',None) else 'Missing rate',rate_raw=row.get('rate_raw',''),total=display_decimal(row.get('amount')),common_material=row.get('common_material'),allowance_editable=editable,steel_allowance=allowance,allowance_volume=row.get('allowance_volume'),deduction_editable=inline_deduction_editable(row),deduction=override.get('deduction','0'),rate_editable=bool(row.get('common_material') and not row.get('schedule_total'))))
     return dict(rows=result,total=fmt_money(Decimal(str(total))),incomplete=not visible or any(incomplete_row(r) or r.get('partial_quantity') or r.get('opening_incomplete') or r.get('service_incomplete') for r in visible),issues=list(dict.fromkeys(issues)))
 
 
@@ -550,40 +563,38 @@ def register_routes(bp):
             if direct_key and prior_basic.get('overrides',{}).get(direct_key):overrides[direct_key]=deepcopy(prior_basic['overrides'][direct_key])
         source_versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT(data ? 'basic_cost') AND NOT(data ? 'basic_rates') ORDER BY id"),dict(pid=project_id,uid=uid,lid=lid)).mappings()}
         rate_versions=common_rate_versions(db.session,project_id,uid,state['project']['shop_id'])
+        if inline_costing:overrides=individual_overrides(settings) if settings else overrides
         if inline_costing and request.method=='GET':
             from .boq_common_rates import records as rate_records
             rate_ids={str(record['id']) for record in rate_records(db.session,project_id,uid)}
             saved_sources={key:value for key,value in settings.get('source_revisions',{}).items() if key not in rate_ids}
             stale=bool(settings and (settings.get('requires_regeneration') or saved_sources!=source_versions))
-            if settings.get('common_rate_versions') is not None:
-                stale=stale or any(dict(value,project_rate=value.get('project_rate',False))!=rate_versions.get(key) for key,value in settings['common_rate_versions'].items())
-            else:
-                # Older snapshots still retain the actual common source rate per material.
-                for row in settings.get('rows',[]):
-                    material=row.get('common_material')
-                    if material in rate_versions and parse_decimal(row.get('source_rate',row.get('rate_raw')))!=parse_decimal(rate_versions[material]['rate']):stale=True
             snapshot=inline_snapshot(settings['rows'],settings['amount_exact'],settings.get('issues',[])) if settings.get('rows') else None
-            return jsonify(calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,rate_versions=rate_versions,overrides=overrides,common_rates_url=url_for('mechanic_bp.project_boq_common_rates',project_id=project_id,block_id=bid,level_id=lid,part=part),saved_cost=snapshot,requires_recosting=stale)
+            return jsonify(calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,rate_versions=rate_versions,overrides=overrides,saved_cost=snapshot,requires_recosting=stale)
         measurements_changed=False
         if request.method=='POST':
             try:
                 if request.content_length and request.content_length>200000:raise ValueError('Estimate is too large.')
                 payload=request.get_json()
                 if not isinstance(payload,dict) or payload.get('calculation_token')!=calculation_token or payload.get('sources')!=source_versions or payload.get('revision')!=(old['revision'] if old else 0):raise ValueError('Measurements or costing changed. Reopen Basic Cost before saving.')
-                if inline_costing and payload.get('rate_versions')!=rate_versions:raise ValueError('Common rates changed. Reopen Costing before saving.')
                 overrides=payload.get('overrides',{})
                 if not isinstance(overrides,dict):raise ValueError('Invalid estimate rows.')
                 if inline_costing:
                     unknown=set(overrides)-{row['key'] for row in rows}
-                    if any(value!=settings.get('overrides',{}).get(key) for key,value in overrides.items() if key in unknown):raise ValueError('Invalid estimate rows.')
+                    if any(value!=individual_overrides(settings).get(key) for key,value in overrides.items() if key in unknown):raise ValueError('Invalid estimate rows.')
                     overrides={key:value for key,value in overrides.items() if key not in unknown}
                 elif not measurement_save and set(overrides)-{row['key'] for row in rows}:raise ValueError('Invalid estimate rows.')
                 if inline_costing:
-                    calculated={row['key']:row for row in rows};saved_overrides=settings.get('overrides',{})
+                    calculated={row['key']:row for row in rows};saved_overrides=individual_overrides(settings)
                     for key,value in overrides.items():
                         if not isinstance(value,dict):raise ValueError('Invalid costing edits.')
                         prior=saved_overrides.get(key,{})
-                        if any(raw!=prior.get(field) for field,raw in value.items() if field!='steel_allowance'):raise ValueError('Confirm monetary changes as common project rates; edit dimensions in the Master Register.')
+                        if any(raw!=prior.get(field) for field,raw in value.items() if field not in ('rate','steel_allowance','deduction')):raise ValueError('Edit measurements in the Master Register. Costing accepts individual rates and applicable quantity parameters only.')
+                        row=calculated[key]
+                        if value.get('rate')!=prior.get('rate') and (not row.get('common_material') or row.get('schedule_total')):raise ValueError('This rate belongs to its existing schedule.')
+                        if value.get('deduction')!=prior.get('deduction') and not inline_deduction_editable(row,prior):raise ValueError('This costing quantity is protected by its source scope or engineering specification.')
+                        for field in ('rate','deduction'):
+                            if field in value and value[field]!=prior.get(field) and (parse_decimal(value[field]) is None or parse_decimal(value[field])>Decimal('1e12')):raise ValueError('Enter finite non-negative costing values within 1e12.')
                         if value.get('steel_allowance')!=prior.get('steel_allowance') and (not calculated[key].get('allowance_editable') or any(prior.get(field) not in ('',None) for field in ('quantity','specified_quantity'))):raise ValueError('Engineering quantities must be preserved. This reinforcement allowance cannot be edited.')
                         if 'steel_allowance' in value and value['steel_allowance']!=prior.get('steel_allowance') and (parse_decimal(value['steel_allowance']) is None or parse_decimal(value['steel_allowance'])>Decimal('1e12')):raise ValueError('Enter a finite non-negative reinforcement allowance within 1e12.')
                     # Preserve legacy inputs unless an allowed field was deliberately changed.
@@ -659,14 +670,15 @@ def register_routes(bp):
         if request.method=='POST':
             for row in rows:
                 price=rate_versions.get(row.get('common_material'),{})
-                if price.get('project_rate'):row.update(rate_raw=price['rate'],project_common_rate=True)
+                if inline_costing:row['individual_costing']=True
+                elif price.get('project_rate'):row.update(rate_raw=price['rate'],project_common_rate=True)
         try:
             clean,total=evaluate_rows(rows,overrides,issues) if request.method=='POST' else (overrides,Decimal(settings.get('amount_exact') or 0))
         except (ValueError,TypeError) as exc:
             if request.method=='POST':log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
             raise
         if inline_costing and request.method=='POST':
-            rows=[row for row in rows if parse_decimal(row.get('quantity_raw'))!=0 or row.get('partial_quantity') or row.get('excluded_work') and row.get('measurement_editor') or row.get('allowance_editable')]
+            rows=[row for row in rows if parse_decimal(row.get('quantity_raw'))!=0 or row.get('partial_quantity') or row.get('excluded_work') and row.get('measurement_editor') or row.get('allowance_editable') or clean.get(row['key'])]
             # Retain archived/unchanged overrides, including zero or obsolete row keys.
             clean=dict(deepcopy(settings.get('overrides',{})),**{key:dict(settings.get('overrides',{}).get(key,{}),**value) for key,value in clean.items()})
             incomplete=not rows or any(incomplete_row(row) or row.get('partial_quantity') or row.get('opening_incomplete') or row.get('service_incomplete') for row in rows)
@@ -703,7 +715,7 @@ def register_routes(bp):
             data=deepcopy(old['data']) if old else {};prior=data.get('basic_cost')
             if prior:data.setdefault('basic_cost_history',[]).append(prior)
             entry=dict(inherit_previous=inherit_previous,component_id=cid,block_id=bid,amount_exact=str(total),rows=[{k:v for k,v in r.items() if k!='measurement_editor'} for r in rows],overrides=clean,saved_at=datetime.now(timezone.utc).isoformat(),issues=issues,source_revisions=source_versions)
-            if inline_costing:entry['common_rate_versions']={key:value for key,value in rate_versions.items() if key in {row.get('common_material') for row in rows}}
+            if inline_costing:entry['individual_rates']=True;entry['common_rate_versions']={key:value for key,value in rate_versions.items() if key in {row.get('common_material') for row in rows}}
             if part=='beams':entry['beam_depth_basis']='below_slab'
             if part:
                 known=sum((Decimal(str(c.get('amount_exact') or 0)) for c in state['cost_items'] if c.get('level_id')==lid and not c.get('basic_cost') and structural(c,state['nodes_by_id'])),Decimal(0))
@@ -745,4 +757,4 @@ def register_routes(bp):
             dependents=set(db.session.execute(text('SELECT DISTINCT inherits_id FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND inherits_id=ANY(:ids) AND node_id<>:lid'),dict(pid=project_id,uid=uid,ids=source_ids,lid=lid)).scalars()) if source_ids else set()
             editor['dependent_keys']=[key for key,gid in sources_by_key.items() if gid in dependents]
             editor.update(cost_rows=[dict(key=r['key'],material=r.get('common_material'),specified_source=bool(r.get('specified_source'))) for r in rows],fields=editor['fields'] if editor.get('schedule') else fields_for(editor['kind']),labels=dict(editor.get('labels',{}),**{'area_m2':'Area (m2)','quantity':'Quantity','depth_mm':'Overall depth (mm)' if editor['kind']=='beams' else 'Depth below slab top (mm)','depth_start_mm':'Start depth (mm)','depth_end_mm':'End depth (mm)','column_quantity':'Columns'}),independent=bool((local or {}).get('data',{}).get('superstructure_capture',{}).get('inheritance_disabled')))
-        return render_template('program_mechanic/project_boq/basic_cost.html',display_decimal=display_decimal,state=state,block=block,level=level,rows=rows,details=details,issues=list(dict.fromkeys(issues)),existing_total=str(existing),calculated_total=str(total),calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,measurement_editor=editor,regeneration_required=bool(settings.get('requires_regeneration') or settings.get('source_revisions')!=source_versions and (settings or editor and editor.get('rows'))),inherit_previous=inherit_previous,common_expected={key:dict(rate=p['rate'],source=p['source']) for key,p in common_rates.items()},common_rates=common_rates,common_rates_url=url_for('mechanic_bp.project_boq_common_rates',project_id=project_id,block_id=bid,level_id=lid,part=part),constituent_name=part_names.get(part),back_url=back,save_url=request.url,template=FOUNDATION_TEMPLATE if level.get('construction_level')==0 else STOREY_TEMPLATE,setup_url=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='project_setup',setup_view='measurements',block_id=bid,measurement_node_id=lid))
+        return render_template('program_mechanic/project_boq/basic_cost.html',display_decimal=display_decimal,state=state,block=block,level=level,rows=rows,details=details,issues=list(dict.fromkeys(issues)),existing_total=str(existing),calculated_total=str(total),calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,measurement_editor=editor,regeneration_required=bool(settings.get('requires_regeneration') or settings.get('source_revisions')!=source_versions and (settings or editor and editor.get('rows'))),inherit_previous=inherit_previous,common_expected={key:dict(rate=p['rate'],source=p['source']) for key,p in common_rates.items()},common_rates=common_rates,constituent_name=part_names.get(part),back_url=back,save_url=request.url,template=FOUNDATION_TEMPLATE if level.get('construction_level')==0 else STOREY_TEMPLATE,setup_url=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='project_setup',setup_view='measurements',block_id=bid,measurement_node_id=lid))

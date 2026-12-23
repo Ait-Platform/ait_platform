@@ -1,4 +1,24 @@
 <section id="boq-working-register" class="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+{% if composite_costing|default(false) %}
+  {% for block in cumulative_state.blocks %}
+  <section class="space-y-3"><h2 class="text-lg font-bold">{{ block.name }}</h2>
+    <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr>{% for heading in ['Level','Basic Cost (R)','Additional Cost (R)','Level Total (R)','Constituent prices'] %}<th class="p-3">{{ heading }}</th>{% endfor %}</tr></thead><tbody>
+    {% for row in basic_register_rows if not row.unresolved and row.block.id==block.id %}
+      <tr class="border-t"><td class="p-3">{{ row.level.name }}</td><td class="p-3 text-right">{{ row.basic }}</td><td class="p-3 text-right">{{ row.additional }}</td><td class="p-3 text-right font-bold">{{ row.total }}</td><td class="p-3">
+        <details><summary class="cursor-pointer">Saved constituent prices</summary><table class="w-full mt-2"><thead><tr><th class="p-2">Constituent</th><th class="p-2 text-right">Price (R)</th></tr></thead><tbody>
+        {% for key,amount in row.constituents.items() %}<tr><td class="p-2">{{ constituent_parts[0 if row.level.construction_level|default(-1)==0 else 1].get(key,key|replace('_',' ')|title) }}{% if key in row.outdated|default([]) %}<span class="ml-2 text-amber-900">Update required</span>{% endif %}</td><td class="p-2 text-right">{{ amount }}</td></tr>{% else %}<tr><td class="p-2" colspan="2">No saved constituent prices.</td></tr>{% endfor %}
+        {% if row.unallocated %}<tr><td class="p-2">Existing structural balance</td><td class="p-2 text-right">{{ row.unallocated }}</td></tr>{% endif %}
+        </tbody></table></details>
+      </td></tr>
+    {% endfor %}
+    {% for component in block.summary.direct_components %}<tr class="border-t"><td class="p-3">{{ component.name }} (Block charge)</td><td class="p-3 text-right" colspan="3">{{ component.total_cost_display }}</td><td></td></tr>{% endfor %}
+    </tbody><tfoot><tr class="border-t font-bold"><td class="p-3">Block Total</td><td class="p-3 text-right" colspan="3">{{ block.summary.total_cost_display }}</td><td></td></tr></tfoot></table></div>
+  </section>
+  {% endfor %}
+  {% for row in basic_register_rows if row.unresolved %}<p class="text-sm">Charges without a level association: {{ cumulative_state.project.currency_symbol }}{{ row.total }}. Already included in block/project totals; this is not an additional charge.</p>{% endfor %}
+  <p class="text-lg font-bold">Project Grand Total: {{ cumulative_state.project.currency_symbol }}<span id="boq-grand-total">{{ cumulative_state.summaries.project_total_cost_display }}</span></p>
+{% else %}
+
   <form method="GET" action="{{ url_for('mechanic_bp.project_boq_hub') }}" id="boq-register-scope" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
     <input type="hidden" name="project_id" value="{{ pid }}"><input type="hidden" name="shop_id" value="{{ selected_shop_id }}"><input type="hidden" name="tab" value="boq_register">
     <label>Block<select name="block_id" class="w-full rounded border p-2"><option value="">Select Block</option>{% for block in cumulative_state.blocks %}<option value="{{ block.id }}" {% if row_context and block.id==row_context.block_id %}selected{% endif %}>{{ block.name }}</option>{% endfor %}</select></label>
@@ -26,8 +46,12 @@
   {% if row_context and row_context.block_id %}<p class="font-semibold">Block total: {{ state.project.currency_symbol }}{{ cumulative_state.nodes_by_id[row_context.block_id].summary.total_cost_display }}</p>{% endif %}
   {% for row in basic_register_rows if row.unresolved %}<p role="alert">Legacy costing associations require review; their amounts remain included in the project total.</p>{% endfor %}
   <p class="font-semibold">Project grand total: {{ state.project.currency_symbol }}<span id="boq-grand-total">{{ state.summaries.project_total_cost_display }}</span></p>
+{% endif %}
 </section>
 
 
+{% if not composite_costing|default(false) %}
 <script id="boq-register-tree" type="application/json">{{ register_scope_tree|tojson }}</script>
 <script src="{{ url_for('static',filename='js/boq_register_scope.js',v='block-level-parts-20261215') }}"></script>
+
+{% endif %}

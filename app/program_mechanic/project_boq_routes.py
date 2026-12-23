@@ -477,12 +477,21 @@ def register_project_boq_routes(bp) -> None:
 
         from .boq_basic_costing import register_summary,PARTS
         basic_register_rows=register_summary(state) if state else []
+        composite_costing=bool(state and active_tab in ('','boq_register') and request.args.get('composite')=='1')
+        composite_master_url=None
+        if composite_costing:
+            master_bid=_int_arg('master_block_id')
+            if request.args.get('master_block_id') not in (None,'') and master_bid is None:abort(404)
+            master_block=next((block for block in state['blocks'] if block['id']==master_bid),None) if master_bid is not None else next(iter(state['blocks']),None)
+            if master_bid is not None and master_block is None:abort(404)
+            composite_master_url=url_for('mechanic_bp.project_boq_master_register',project_id=project_id,block_id=master_block['id'],parent_menu='dashboard') if master_block else url_for('mechanic_bp.mechanic_dashboard',shop_id=selected_shop_id)
+
         from .boq_strip_costing import context as strip_context
         strip_data=strip_context(db.session,project_id,uid,selected_component,scoped_activity,view_state.get('cost_items_by_component',{}).get(selected_component['id'],[]) if selected_component else []) if active_tab=='activity_cost' and scoped_activity else dict(strip_costing=None)
         return render_template(
             "program_mechanic/project_boq/hub.html",
             **strip_data,
-            basic_register_rows=basic_register_rows,constituent_parts=PARTS,
+            basic_register_rows=basic_register_rows,constituent_parts=PARTS,composite_costing=composite_costing,composite_master_url=composite_master_url,
             schema_ready=True,
             projects=project_register_rows,
             shop_projects=shop_projects,

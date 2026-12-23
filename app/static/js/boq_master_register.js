@@ -11,7 +11,7 @@
  try{const at=Number(sessionStorage.getItem(feedbackKey));sessionStorage.removeItem(feedbackKey);if(at&&Date.now()-at<15000)savedMessage();}catch(_ignored){}
  host.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches('input')){event.preventDefault();event.stopPropagation();}},true);
  function dirty(){return entries.some(entry=>entry.dirty);}
- function state(){add.disabled=busy||!model.kind||!selectedLevels(null).length;save.disabled=busy||(!dirty()&&!editingEntry);generate.disabled=busy||dirty()||!model.kind||!selectedLevels(null).length;generate.title=dirty()?'Save measurements before costing from saved records.':'';}
+ function state(){add.disabled=busy||!model.kind||!selectedLevels(null).length;save.disabled=busy||(!dirty()&&!editingEntry);generate.disabled=busy||dirty()||!model.kind||!selectedLevels(null).length;generate.title=dirty()?'Save measurements before pricing from saved records.':'';}
  function changed(entry){entry.dirty=true;error.hidden=true;state();}
  function levels(entry){return model.levels.filter(level=>entry.item.levels[lid(level)]||entry.item.members[lid(level)]||Object.keys(entry.item.overrides[lid(level)]||{}).length);}
  function source(entry,level){const id=lid(level),member=entry.item.members[id];return member?rawRows.get(id+':'+member)||{}:model.level_defaults?.[id]||{};}
@@ -110,12 +110,12 @@
 
  function finishCosting(){if(costContext)clearTimeout(costContext.previewTimer);restore();ratesPane.hidden=true;document.getElementById('master-item-rate-rows').replaceChildren();costRates.setAttribute('aria-expanded','false');error.hidden=true;costContext=null;}
  generate.addEventListener('click',async()=>{
-  if(busy||dirty())return;const url=selectedCostUrl();if(!url){fail('Select one Level for Costing.');return;}
-  busy=true;state();constituent.disabled=true;topLevels.details.disabled=true;const token=window.BOQProcessing?.begin('Retrieving costing... Please wait.');
+  if(busy||dirty())return;const url=selectedCostUrl();if(!url){fail('Select one Level for Pricing.');return;}
+  busy=true;state();constituent.disabled=true;topLevels.details.disabled=true;const token=window.BOQProcessing?.begin('Retrieving pricing... Please wait.');
   try{const payload=await costRequest(url);costContext={url,payload,overrides:structuredClone(payload.overrides),unchangedSaved:Boolean(payload.saved_cost&&!payload.requires_recosting)};showSavedCost(payload);
    if(costContext.unchangedSaved){showCost(payload.saved_cost);}
    else{showCost(await costRequest(url,costPayload(true)));}
-   generation.hidden=false;register.hidden=true;document.getElementById('master-register-empty').hidden=true;measureActions.hidden=true;costActions.hidden=false;topLevels.details.disabled=true;heading.textContent='Item Costing \u2014 '+model.block_name+' / '+selectedLevels(null)[0].name+' / '+model.profile.name;error.hidden=true;
+   generation.hidden=false;register.hidden=true;document.getElementById('master-register-empty').hidden=true;measureActions.hidden=true;costActions.hidden=false;topLevels.details.disabled=true;heading.textContent='Item Pricing \u2014 '+model.block_name+' / '+selectedLevels(null)[0].name+' / '+model.profile.name;error.hidden=true;
   }catch(failure){costContext=null;constituent.disabled=false;topLevels.details.disabled=model.auto_level||!model.levels.length;fail(failure.message);}finally{window.BOQProcessing?.end(token);busy=false;state();}
  });
  costEdit.addEventListener('click',async()=>{if(busy||!costContext||costContext.pending||!validCostInputs())return;busy=true;costEdit.disabled=true;costSave.disabled=true;try{showCost(await costRequest(costContext.url,costPayload(true)));}catch(failure){fail(failure.message);costEdit.disabled=false;costSave.disabled=true;}finally{busy=false;if(costContext)renderCostEditors();state();}});

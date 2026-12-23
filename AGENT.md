@@ -11060,3 +11060,55 @@ unavailable in this session. No automated tests, migrations, resets, automatic
 corrections, recosting or production data access. Live row Edit/Save, hidden-data
 preservation and cumulative elevation display remain to be verified after
 deployment. Production recovery and all existing HOLDs remain in force.
+
+
+## Individual Pricing and Composite Costing (23 December 2026)
+
+Pricing establishes individual item costs. Costing consolidates the entire project.
+
+Master Structural Register has Costing | Back together at the top right, including
+its shared measurement tiles. The measurement actions are Add | Save | Pricing |
+Close. Pricing is the existing inline constituent-costing workspace, renamed
+Item Pricing - [Block] / [Level] / [Constituent], retaining Rates | Edit | Save |
+Close, local rates, quantity/allowance editing, preview and guarded explicit Save.
+Keep its existing endpoint, IDs and evaluator integrations; this is not another
+price engine or storage mechanism. Item Pricing Close still restores the selected
+measurement register. Master Back still returns to the ProTrade Dashboard.
+
+Header Costing opens the existing project BOQ Register route with its composite
+presentation flag. Show the complete project's registered Blocks and Levels,
+saved constituent prices, Basic Cost, Additional Cost, Level Totals, Block Totals
+and Project Grand Total. Constituent breakdowns retrieve basic_constituents from
+saved Basic Cost snapshots, retaining existing structural balances and outdated
+indicators. Reuse register_summary and the original cumulative project state's
+level/block/project summaries. Do not use a selected constituent or remembered
+Block/Level picker to restrict this whole-project presentation. The ordinary
+Block/Level BOQ Register remains available to existing callers. Output, Project
+Setup and Cost Analysis continue to use their established navigation and routines.
+Composite Costing Back validates the originating Block against the owned project
+and returns to that Block's clean Master Structural Register; never accept an
+arbitrary external return URL.
+
+Saved-price and double-counting verification here is source review: saved_records
+reads the existing owned basic_cost JSON, state_lines rejects duplicate Level
+associations and contributes only saved Basic Cost minus already covered structural
+charges. register_summary separates that reconciled Basic Cost from Additional
+Cost and exposes the saved constituent allocations as a breakdown. The composite
+view displays those allocations without adding them again to Basic Cost, Level,
+Block or Project totals. Block-level charges are displayed from existing direct
+component summaries and already included in the established Block/Project totals.
+Charges without Level associations remain identified as already included, not
+extra charges. Project Grand Total comes from cumulative_state's existing summary,
+never from summing formatted display strings or constituent breakdown rows.
+
+Composite navigation performs no geometry, measurement, hierarchy, rate or cost
+writes and invokes no constituent recost/save operation. No new calculations,
+financial snapshots, duplicate register records, migrations or reconciliations
+are introduced. Existing saved prices, Additional Costs, structural relationships
+and Output documents remain unchanged.
+
+Python and template syntax checks plus JavaScript source review only; the
+JavaScript runtime/parser is unavailable in this session. No automated testing,
+migrations, resets, automatic recosting, production database access or recovery.
+Live saved-price retrieval, totals reconciliation, Costing/Back navigation and
+Output verification remain pending after deployment. All existing HOLDs remain.

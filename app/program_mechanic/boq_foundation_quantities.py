@@ -50,6 +50,8 @@ def slab_depths(capture,side,start,end):
     def depth(raw,ref):
         override=value(side.get('point_depth_overrides',{}).get(str(ref).upper()))
         if override is not None:return override
+        shared=value(side.get('shared_point_depths',{}).get(str(ref).upper()))
+        if shared is not None:return shared
         amount=value(raw)
         if amount is None:return None
         if side.get('depth_reference')=='slab_top':return amount

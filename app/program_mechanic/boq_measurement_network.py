@@ -23,7 +23,10 @@ def endpoints(side,capture):
 @decimal_quantities
 def catalogue(records):
     from .boq_foundation_capture import endpoint_depths
-    points={};segments={};duplicates=[]
+    points={};segments={};duplicates=[];authoritative={}
+    for record in records:
+        for ref,entry in record['data']['foundation_capture'].get('measurement_points',{}).items():
+            if entry.get('shared_authoritative'):authoritative.setdefault(ref.upper(),set()).add(value(entry.get('depth_mm')))
     def observe(ref,depth):
         entry=points.setdefault(ref,dict(depths=set(),observed=set(),missing=False))
         if depth is not None:entry['observed'].add(depth)
@@ -31,7 +34,8 @@ def catalogue(records):
         else:entry['depths'].add(depth)
     for record in records:
         capture=record['data']['foundation_capture'];scale=factor(capture.get('unit'))
-        for ref,entry in capture.get('measurement_points',{}).items():observe(ref.upper(),value(entry.get('depth_mm')))
+        for ref,entry in capture.get('measurement_points',{}).items():
+            if ref.upper() not in authoritative:observe(ref.upper(),value(entry.get('depth_mm')))
         for side in capture.get('sides',[]):
             pair=endpoints(side,capture)
             if not pair:continue
@@ -39,9 +43,12 @@ def catalogue(records):
             if key in segments:duplicates.append((record['id'],side.get('id'),side['reference']))
             else:segments[key]=(record['id'],side.get('id'))
             depths=slab_depths(capture,side,*endpoint_depths(capture,side))
-            for ref,depth in zip(pair,depths):observe(ref,depth*1000/scale if depth is not None and scale else None)
+            for ref,depth in zip(pair,depths):
+                if ref not in authoritative:observe(ref,depth*1000/scale if depth is not None and scale else None)
+    for ref,depths in authoritative.items():
+        for depth in depths:observe(ref,depth)
     return dict(points={ref:dict(depth_mm=format(next(iter(entry['depths'])),'f') if len(entry['depths'])==1 and not entry['missing'] else None,
-        conflict=len(entry['depths'])>1 or entry['missing'],observations=[format(d,'f') for d in sorted(entry['observed'])]) for ref,entry in sorted(points.items())},segments=segments,duplicates=duplicates)
+        authoritative=ref in authoritative,conflict=len(entry['depths'])>1 or entry['missing'],observations=[format(d,'f') for d in sorted(entry['observed'])]) for ref,entry in sorted(points.items())},segments=segments,duplicates=duplicates)
 
 
 @decimal_quantities
@@ -51,7 +58,7 @@ def hydrate(records):
         capture=record['data']['foundation_capture'];scale=factor(capture.get('unit'))
         for group in capture.get('columns',[]):
             ref=group.get('shared_depth_reference')
-            if ref:
+            if ref and not group.get('depth_override') and group.get('depth_mode')!='manual':
                 shared=network['points'].get(ref,{})
                 depth=value(shared.get('depth_mm')) if not shared.get('conflict') else None
                 group.update(depth=format(depth*scale/1000,'f') if depth is not None and scale else '',depth_reference='slab_top')
@@ -60,7 +67,9 @@ def hydrate(records):
             if not pair:continue
             for field,ref in zip(('display_depth_start','display_depth_end'),pair):
                 shared=network['points'][ref];depth=value(shared['depth_mm'])
-                side[field]=format(depth*scale/1000,'f') if depth is not None and scale else ''
+                if shared.get('authoritative') and depth is not None and scale:side.setdefault('shared_point_depths',{})[ref]=format(depth*scale/1000,'f')
+                own=value(side.get('point_depth_overrides',{}).get(ref));shown=own if own is not None else depth*scale/1000 if depth is not None and scale else None
+                side[field]=format(shown,'f') if shown is not None else ''
             side['point_conflict']=any(network['points'][ref]['conflict'] for ref in pair)
             side['network_duplicate']=(record['id'],side.get('id'),side['reference']) in network['duplicates']
     return network

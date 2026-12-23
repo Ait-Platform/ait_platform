@@ -10893,3 +10893,78 @@ migrations, resets, production repairs or recovery. Live relevant-rate filtering
 new-versus-saved rate retrieval, parameter preview, Save/reopen and isolation
 across blocks/levels/constituents remain to be verified after deployment. All
 other HOLDs, including production recovery, remain in force.
+
+
+## Master shared measurements and explicit costing saves (23 December 2026)
+
+Capture once, retrieve everywhere.
+Save measurements separately from costing.
+Calculate while editing; persist only on Save.
+
+Master Constituent includes Storey Heights and Foundation Depths. These are
+measurement-only registers with Add | Edit | Save | Close and no Costing action.
+Storey Heights retrieves the existing registered level_heights entries, their
+floor-to-floor heights and slab thicknesses, and displays height to slab underside
+as height minus slab thickness. Add completes measurements on an existing level;
+it never creates, retires, renames or reassociates construction levels. Save
+patches one existing level's dimensions/history, preserving every other field,
+level, hierarchy identity and individual constituent override. Missing or
+ambiguous associations require Project Setup review, not an automatic repair.
+
+Foundation Depths retrieves the existing Plinth foundation measurement network
+and canonical measurement_points, displaying depths in mm below the top of the
+ground-bearing slab. New reference points use that same existing capture store;
+never create a second register or a replacement for a retired capture. Duplicate
+references are rejected. Save updates one canonical point and its history only;
+no foundation runs, member IDs, source dimensions or level associations are
+rewritten. A deliberately saved canonical point is marked authoritative for
+future retrieval, with converted shared depths supplied transiently to dependent
+runs. Explicit side point_depth_overrides and manual/member depth/height overrides
+remain in force. Multiple conflicting historical depth observations remain blocked
+pending a verified recovery preview and approval; no indiscriminate resolution.
+
+Shared height/depth Save verifies source revisions (and registered node signatures
+for heights), reads back the updated owned record before acknowledging persistence,
+and commits only measurement changes. A deliberately saved shared slab thickness
+is retrieved in the foundation capture's existing units where no individual slab
+override applies. Existing floor-height/slab-thickness override flags remain
+respected. Shared source revisions are retrieved when a constituent is next
+costed; no shared Save posts, replaces, reprices, marks up or automatically
+recalculates saved financial rows. Historical association corrections and
+production recovery remain on HOLD.
+
+Item Costing no longer displays Deduct controls. Edit exposes applicable direct
+net quantities, including zero, while retaining individual Rates and provisional
+reinforcement allowances. Direct net_quantity is distinct from original source
+and calculated quantities and legacy deduction inputs. It replaces the final net
+quantity once; retained deductions are never subtracted from that override again.
+Concrete net changes update dependent provisional steel using its allowance.
+Deliberately changing a steel allowance clears that row's direct-net override
+and reactivates its volume dependency; the null reset is retained in saved
+settings. Engineering-source/scoped/excluded/schedule-owned and incomplete source
+guards remain; missing measurements must not be converted to valid zero costs.
+Existing deductions and all other archived overrides are preserved internally.
+
+Numeric input only changes drafts and requests rollback-only costing previews.
+Preview updates existing value nodes, not the active input, preserving focus and
+Edit mode. Enter in numeric/text measurement inputs cannot submit forms or Save.
+The strip intersection field no longer opens its editor in response to typing a
+digit or changing a number; use its explicit editor interaction. Measurement and
+costing endpoints require their explicit Save intent, and only the corresponding
+Save click sends that intent. Shared Save is also click-only. No input/change
+handler posts persistent costs or measurements. Reject stale previews and ignore
+responses after Close. Costing Save still replaces only the owned Block/Level/
+Constituent allocation; individual rates and all other costs remain unchanged.
+
+Use one Saved successfully status inside the active tile directly below action
+buttons, dismissed after four seconds. Measurement reloads carry a short-lived
+same-tab acknowledgement; costing and shared Save show it directly. Suppress the
+old persistent global boq_saved flash in these Master views and do not append a
+second confirmation to Saved Cost. Keep any necessary Update required indicator
+only beside Saved Cost, not duplicated in the costing status area.
+
+Source and Python/JavaScript/template syntax review only; no automated testing,
+migrations, resets, production access, data repairs or recovery. Live shared
+retrieval, override retention, direct-zero costing, allowance dependencies,
+no-double-deduction, focus/Edit retention, explicit Save and timed confirmations
+remain to be verified after deployment. All other HOLDs remain in force.

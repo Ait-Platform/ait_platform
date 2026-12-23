@@ -283,17 +283,17 @@ def evaluate_rows(rows,overrides,issues):
         if row.get('schedule_total'):entry={}  # Individual opening schedule rates own this sum.
         # Slab quantities belong to individual elements, not an old aggregate snapshot.
         # Keep legacy overrides archived in settings; retain applicable rate overrides.
-        if row.get('schedule_quantities'):entry={key:value for key,value in entry.items() if key in ('rate','deduction','specified_quantity') or key=='steel_allowance' and row.get('allowance_editable')}
+        if row.get('schedule_quantities'):entry={key:value for key,value in entry.items() if key in ('rate','deduction','specified_quantity') or key=='net_quantity' and row.get('individual_costing') or key=='steel_allowance' and row.get('allowance_editable')}
         if row.get('project_common_rate') and not row.get('individual_costing'):entry={key:value for key,value in entry.items() if key!='rate'}
         if row.get('classification_bound'):
             for key,raw in entry.items():
-                if key=='rate' or key=='steel_allowance' and row.get('allowance_editable') or key=='deduction' and row.get('individual_costing') and inline_deduction_editable(row) or key not in ('quantity','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity') or raw in ('',None):continue
+                if key=='rate' or key=='net_quantity' and row.get('individual_costing') or key=='steel_allowance' and row.get('allowance_editable') or key=='deduction' and row.get('individual_costing') and inline_deduction_editable(row) or key not in ('quantity','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity') or raw in ('',None):continue
                 value=parse_decimal(raw)
                 if value is None or value>Decimal('1e12'):raise ValueError('Use finite non-negative inputs within 1e12.')
                 inactive[key]=str(value)
-            if not row.get('measurement_editor',{}).get('wall_schedule') and any(value not in ('',None) for key,value in entry.items() if key!='rate' and not (key=='steel_allowance' and row.get('allowance_editable')) and not (key=='deduction' and row.get('individual_costing') and inline_deduction_editable(row))):issues.append('Construction classification uses the specified element work scope; previous full-construction quantity overrides are inactive. Rates are retained.')
-            entry={key:value for key,value in entry.items() if key=='rate' or key=='steel_allowance' and row.get('allowance_editable') or key=='deduction' and row.get('individual_costing') and inline_deduction_editable(row)}
-        for field in ('quantity','rate','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity'):
+            if not row.get('measurement_editor',{}).get('wall_schedule') and any(value not in ('',None) for key,value in entry.items() if key!='rate' and not (key=='net_quantity' and row.get('individual_costing')) and not (key=='steel_allowance' and row.get('allowance_editable')) and not (key=='deduction' and row.get('individual_costing') and inline_deduction_editable(row))):issues.append('Construction classification uses the specified element work scope; previous full-construction quantity overrides are inactive. Rates are retained.')
+            entry={key:value for key,value in entry.items() if key=='rate' or key=='net_quantity' and row.get('individual_costing') or key=='steel_allowance' and row.get('allowance_editable') or key=='deduction' and row.get('individual_costing') and inline_deduction_editable(row)}
+        for field in ('quantity','net_quantity','rate','deduction','count','length_mm','width_mm','height_mm','steel_allowance','specified_quantity'):
             raw=entry.get(field,'')
             if raw in ('',None):continue
             value=parse_decimal(raw)
@@ -317,11 +317,12 @@ def evaluate_rows(rows,overrides,issues):
                 quantity=length*(width+2*depth)*count/Decimal('1000000') if all(v is not None for v in (length,width,depth,count)) else None
             elif row.get('formwork_formula'):
                 height=parse_decimal(dims.get('height_mm'));quantity=quantity*height/1000 if quantity is not None and height is not None else None
-        if row.get('allowance_editable') and 'steel_allowance' in override:
-            volume=evaluated_quantities.get(row['allowance_concrete_key'])
-            quantity=volume*Decimal(override['steel_allowance']) if volume is not None else None
-            concrete_row=next((candidate for candidate in rows if candidate['key']==row['allowance_concrete_key']),{})
-            row.update(partial_quantity=bool(concrete_row.get('partial_quantity') or volume is None),steel_allowance=override['steel_allowance'],allowance_volume=str(volume) if volume is not None else None,basis='Provisional reinforcement allowance; subject to engineering specifications',provisional=True)
+        concrete_row=next((candidate for candidate in rows if candidate['key']==row.get('allowance_concrete_key')),{})
+        concrete_edited='net_quantity' in concrete_row.get('overrides',{})
+        if row.get('allowance_editable') and ('steel_allowance' in override or concrete_edited):
+            volume=evaluated_quantities.get(row['allowance_concrete_key']);allowance=parse_decimal(override.get('steel_allowance',row.get('steel_allowance')))
+            quantity=volume*allowance if volume is not None and allowance is not None else None
+            row.update(partial_quantity=bool(concrete_row.get('partial_quantity') or volume is None),steel_allowance=str(allowance) if allowance is not None else None,allowance_volume=str(volume) if volume is not None else None,basis='Provisional reinforcement allowance; subject to engineering specifications',provisional=True)
         if row.get('specified_source'):quantity=parse_decimal(row['source_quantity']);row['basis']='Specified source bar schedule'
         if dependency and 'quantity' in override:row['basis']='Revised reinforcement quantity (overrides allowance)'
         if 'specified_quantity' in override:
@@ -330,8 +331,11 @@ def evaluate_rows(rows,overrides,issues):
         evaluated_dimensions[row['key']]=dims
         deduction=parse_decimal(override.get('deduction')) or Decimal(0)
         if row.get('excluded_work'):deduction=Decimal(0)
-        if quantity is not None and deduction>quantity:raise ValueError('A deduction cannot exceed its gross quantity.')
-        net=quantity-deduction if quantity is not None else None;amount=net*rate if net is not None and rate is not None else Decimal(0)
+        if quantity is not None and deduction>quantity and not (row.get('individual_costing') and 'net_quantity' in override):raise ValueError('A deduction cannot exceed its gross quantity.')
+        calculated=quantity-deduction if quantity is not None else None
+        net=parse_decimal(override['net_quantity']) if row.get('individual_costing') and 'net_quantity' in override else calculated
+        row['calculated_quantity_raw']=str(calculated) if calculated is not None else None
+        amount=net*rate if net is not None and rate is not None else Decimal(0)
         if row.get('schedule_total') and row.get('schedule_amount') is not None:amount=Decimal(row['schedule_amount'])
         if abs(amount)>Decimal('1e18'):raise ValueError('Calculated amount exceeds the estimate limit.')
         row.update(quantity_raw=str(net) if net is not None else None,rate_raw=str(rate) if rate is not None else '',amount=str(amount),overrides=override,provisional=row['provisional'] or bool(override) or net is None or rate is None)
@@ -505,7 +509,7 @@ def inline_snapshot(rows,total,issues=()):
         override=row.get('overrides',{})
         editable=bool(row.get('allowance_editable') and not row.get('specified_source') and not any(override.get(key) not in ('',None) for key in ('quantity','specified_quantity')))
         allowance=override.get('steel_allowance',row.get('steel_allowance'))
-        result.append(dict(key=row['key'],description=row['description'],unit=row['unit'],quantity=display_decimal(row.get('quantity_raw')) if row.get('quantity_raw') is not None else 'Missing measurements',quantity_raw=row.get('quantity_raw'),rate=display_decimal(row.get('rate_raw')) if row.get('rate_raw') not in ('',None) else 'Missing rate',rate_raw=row.get('rate_raw',''),total=display_decimal(row.get('amount')),common_material=row.get('common_material'),allowance_editable=editable,steel_allowance=allowance,allowance_volume=row.get('allowance_volume'),deduction_editable=inline_deduction_editable(row),deduction=override.get('deduction','0'),rate_editable=bool(row.get('common_material') and not row.get('schedule_total'))))
+        result.append(dict(key=row['key'],description=row['description'],unit=row['unit'],quantity=display_decimal(row.get('quantity_raw')) if row.get('quantity_raw') is not None else 'Missing measurements',quantity_raw=row.get('quantity_raw'),rate=display_decimal(row.get('rate_raw')) if row.get('rate_raw') not in ('',None) else 'Missing rate',rate_raw=row.get('rate_raw',''),total=display_decimal(row.get('amount')),common_material=row.get('common_material'),allowance_editable=editable,steel_allowance=allowance,allowance_volume=row.get('allowance_volume'),quantity_editable=inline_deduction_editable(row),calculated_quantity_raw=row.get('calculated_quantity_raw',row.get('quantity_raw')),rate_editable=bool(row.get('common_material') and not row.get('schedule_total'))))
     return dict(rows=result,total=fmt_money(Decimal(str(total))),incomplete=not visible or any(incomplete_row(r) or r.get('partial_quantity') or r.get('opening_incomplete') or r.get('service_incomplete') for r in visible),issues=list(dict.fromkeys(issues)))
 
 
@@ -577,6 +581,7 @@ def register_routes(bp):
                 if request.content_length and request.content_length>200000:raise ValueError('Estimate is too large.')
                 payload=request.get_json()
                 if not isinstance(payload,dict) or payload.get('calculation_token')!=calculation_token or payload.get('sources')!=source_versions or payload.get('revision')!=(old['revision'] if old else 0):raise ValueError('Measurements or costing changed. Reopen Basic Cost before saving.')
+                if inline_costing and payload.get('inline_preview') is not True and payload.get('save_costing') is not True:raise ValueError('Use the Costing Save button to persist the edited costing.')
                 overrides=payload.get('overrides',{})
                 if not isinstance(overrides,dict):raise ValueError('Invalid estimate rows.')
                 if inline_costing:
@@ -589,14 +594,15 @@ def register_routes(bp):
                     for key,value in overrides.items():
                         if not isinstance(value,dict):raise ValueError('Invalid costing edits.')
                         prior=saved_overrides.get(key,{})
-                        if any(raw!=prior.get(field) for field,raw in value.items() if field not in ('rate','steel_allowance','deduction')):raise ValueError('Edit measurements in the Master Register. Costing accepts individual rates and applicable quantity parameters only.')
+                        if any(raw!=prior.get(field) for field,raw in value.items() if field not in ('rate','steel_allowance','net_quantity')):raise ValueError('Edit measurements in the Master Register. Costing accepts individual rates and applicable quantity parameters only.')
                         row=calculated[key]
                         if value.get('rate')!=prior.get('rate') and (not row.get('common_material') or row.get('schedule_total')):raise ValueError('This rate belongs to its existing schedule.')
-                        if value.get('deduction')!=prior.get('deduction') and not inline_deduction_editable(row,prior):raise ValueError('This costing quantity is protected by its source scope or engineering specification.')
-                        for field in ('rate','deduction'):
-                            if field in value and value[field]!=prior.get(field) and (parse_decimal(value[field]) is None or parse_decimal(value[field])>Decimal('1e12')):raise ValueError('Enter finite non-negative costing values within 1e12.')
+                        if value.get('net_quantity')!=prior.get('net_quantity') and value.get('net_quantity') is not None and not inline_deduction_editable(row,prior):raise ValueError('This costing quantity is protected by its source scope or engineering specification.')
+                        for field in ('rate','net_quantity'):
+                            if field in value and value[field] is not None and value[field]!=prior.get(field) and (parse_decimal(value[field]) is None or parse_decimal(value[field])>Decimal('1e12')):raise ValueError('Enter finite non-negative costing values within 1e12.')
                         if value.get('steel_allowance')!=prior.get('steel_allowance') and (not calculated[key].get('allowance_editable') or any(prior.get(field) not in ('',None) for field in ('quantity','specified_quantity'))):raise ValueError('Engineering quantities must be preserved. This reinforcement allowance cannot be edited.')
                         if 'steel_allowance' in value and value['steel_allowance']!=prior.get('steel_allowance') and (parse_decimal(value['steel_allowance']) is None or parse_decimal(value['steel_allowance'])>Decimal('1e12')):raise ValueError('Enter a finite non-negative reinforcement allowance within 1e12.')
+                        if 'net_quantity' in value and value['net_quantity'] is None and prior.get('net_quantity') is not None and (not row.get('allowance_editable') or value.get('steel_allowance') in ('',None)):raise ValueError('Enter a direct net quantity, including zero, or edit the reinforcement allowance.')
                     # Preserve legacy inputs unless an allowed field was deliberately changed.
                     overrides={key:dict(saved_overrides.get(key,{}),**overrides.get(key,{})) for key in calculated}
 
@@ -681,6 +687,8 @@ def register_routes(bp):
             rows=[row for row in rows if parse_decimal(row.get('quantity_raw'))!=0 or row.get('partial_quantity') or row.get('excluded_work') and row.get('measurement_editor') or row.get('allowance_editable') or clean.get(row['key'])]
             # Retain archived/unchanged overrides, including zero or obsolete row keys.
             clean=dict(deepcopy(settings.get('overrides',{})),**{key:dict(settings.get('overrides',{}).get(key,{}),**value) for key,value in clean.items()})
+            for key,value in overrides.items():
+                if 'net_quantity' in value and value['net_quantity'] is None:clean.setdefault(key,{})['net_quantity']=None
             incomplete=not rows or any(incomplete_row(row) or row.get('partial_quantity') or row.get('opening_incomplete') or row.get('service_incomplete') for row in rows)
             if payload.get('inline_preview') is True:
                 db.session.rollback()
@@ -743,7 +751,7 @@ def register_routes(bp):
                         if any(r.get('finish_kind') for r in finish_editor['rows']):retain_calculated(db.session,current,uid,block,level,'finishes')
                 except (ValueError,TypeError) as exc:log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
             db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),params);db.session.commit();
-            flash('Saved successfully','boq_saved')
+            if not inline_costing:flash('Saved successfully','boq_saved')
             return jsonify(saved=True,redirect=request.url,saved_cost=inline_snapshot(rows,total,issues) if inline_costing else None)
         from .boq_common_rates import resolve
         common_rates=state.get('_boq_common_prices') or resolve(db.session,project_id,uid,state['project']['shop_id'])

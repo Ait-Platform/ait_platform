@@ -155,6 +155,14 @@ def context(session, state, uid, block_id=None, node_id=None, measurements_only=
     sources = footprints(session,state['project']['id'],uid,level['id']) if ready and level else []
     from .boq_measurement_network import hydrate
     hydrate(saved)
+    from .boq_level_heights import applicable
+    from .boq_foundation_quantities import factor
+    vertical=applicable(session,state['project']['id'],uid,level['id']) if level else None
+    if vertical and vertical.get('shared_measurements_saved'):
+        thickness=number(vertical.get('slab_thickness_mm'),'Shared slab thickness')
+        for record in saved:
+            cap=record['data'][KEY];scale=factor(cap.get('unit'))
+            if thickness and scale and not cap.get('slab_thickness_override'):cap['slab_thickness']=format(Decimal(thickness)*scale/1000,'f')
     by_id={source['id']:source for source in sources}
     for record in saved:
         capture=record['data'][KEY]

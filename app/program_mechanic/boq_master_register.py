@@ -1,7 +1,7 @@
 """Non-merging block index over permanent level-specific structural identities."""
 from copy import deepcopy
 import uuid
-from flask import abort,request,jsonify,render_template,url_for,flash,has_request_context,current_app
+from flask import abort,request,jsonify,render_template,url_for,has_request_context,current_app
 from flask_login import current_user,login_required
 from werkzeug.exceptions import BadRequest
 from sqlalchemy import text
@@ -168,6 +168,8 @@ def register_routes(bp):
         state=compute_project_state(project_id,uid,session=db.session,include_output_support=False,measurements_only=True)
         bid=request.args.get('block_id',type=int);kind=request.args.get('kind','');lid=request.args.get('level_id',type=int)
         block=next((b for b in state['blocks'] if b['id']==bid),None)
+        from .boq_master_shared import SHARED_PROFILES,workspace as shared_workspace
+        if block and kind in SHARED_PROFILES:return shared_workspace(state,uid,block,kind)
         if not block or kind and kind not in MASTER_PROFILES or request.method=='POST' and not kind:abort(404)
         levels={str(l['id']):l for l in block['levels']}
         eligible=capture_levels(block,kind);editable={str(level['id']):level for level in eligible}
@@ -181,6 +183,7 @@ def register_routes(bp):
             try:
                 if request.content_length and request.content_length>200000:raise ValueError('Master capture is too large.')
                 payload=request.get_json();
+                if not isinstance(payload,dict) or payload.get('save_measurements') is not True:raise ValueError('Use the Measurement Save button to persist edited measurements.')
                 if not isinstance(payload,dict) or payload.get('versions')!=versions:raise ValueError('Measurements changed. Reload the Master Register; entered values are retained.')
                 if not old:raise ValueError('Establish the Block Register in Project Setup first.')
                 def stage(payload):
@@ -360,7 +363,7 @@ def register_routes(bp):
                     except (ValueError,TypeError,KeyError) as exc:raise ValueError(str(entry.get('reference') or 'Register row')+': '+str(exc)) from exc
                 if not changed:
                     revision=verify_persisted_registry(db.session,project_id,uid,bid,old['id'],index)
-                    db.session.rollback();flash('No changes to save.','info');return jsonify(saved=True,persisted=True,changed=False,revision=revision)
+                    db.session.rollback();return jsonify(saved=True,persisted=True,changed=False,revision=revision)
                 if any(entry.get('direct_register') for entry in updates):validate_direct(db.session,state,uid,block,kind,index,rows,{str(lid):editable[str(lid)]})
                 data=deepcopy(old['data']);data[KEY]=index
                 write_registry(db.session,project_id,uid,bid,old,data)
@@ -368,7 +371,6 @@ def register_routes(bp):
                 mark_outdated(db.session,project_id,uid)
                 revision=verify_persisted_registry(db.session,project_id,uid,bid,old['id'],index)
                 db.session.commit()
-                flash('Saved successfully','boq_saved')
                 return jsonify(saved=True,persisted=True,changed=True,revision=revision)
             except (ValueError,TypeError,KeyError) as exc:
                 db.session.rollback()
@@ -387,4 +389,4 @@ def register_routes(bp):
         aliases={str(level['id']):column_aliases(db.session,state,uid,block,level,index) for level in eligible if level['id']==lid} if kind=='beams' else {}
         columns=sorted({ref for values in aliases.values() for ref in values if not ref.startswith('@column:')})
         footing_rows=[dict(row,level_id=level['id']) for level in eligible if level['id']==lid for row in model(db.session,state,uid,block,level,'footings')['rows']] if kind=='strip' else []
-        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,profile=MASTER_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=eligible,selection_error=selection_error,auto_level=kind in PLINTH_KINDS,rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=MASTER_PROFILES,extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)
+        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,profile=MASTER_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=eligible,selection_error=selection_error,auto_level=kind in PLINTH_KINDS,rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=dict(MASTER_PROFILES,**SHARED_PROFILES),extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)

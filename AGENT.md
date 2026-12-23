@@ -11028,3 +11028,35 @@ migrations, resets, automatic recosting, production access or recovery. Live Add
 Save, existing-ID/dimension preservation, constituent level availability, datum/
 roof presentation, width and each Close/Back transition remain to be verified
 after deployment. Production recovery and all other HOLDs remain in force.
+
+
+## Minimal Storey Heights register (23 December 2026)
+
+Capture only what is necessary. Calculate everything else internally.
+
+Storey Heights displays only Level | Floor-to-floor (mm) | Slab thickness (mm) |
+Top elevation (mm) | Action. Remove its Select/radio column, Registered levels
+label, explanatory datum/roof prose and top Edit button. Its top-right actions
+are Add | Save | Close. Put an explicit Edit button beside every existing level,
+including Plinth and Fourth Floor. Edit opens just that row's applicable measured
+fields inline; top Save saves that row independently. Complete or close the
+active draft before editing a different row. New-storey Add/Save continues through
+the established append-only Project Setup mechanism. Foundation Depths retains
+its separate existing selection and editing workflow.
+
+Top elevation remains calculated cumulatively with Plinth at datum zero; missing
+upstream heights remain unknown. Plinth has no floor-to-floor height. Typing
+recalculates display values while preserving focus; it never submits or persists.
+Keep underside calculations and existing parapet, lift enclosure and stairwell
+enclosure measurements internally, without showing their columns or resetting
+their values. Storey Save sends only the row identity/new-storey intent, name and
+the two visible measured fields; omitted hidden measurements remain untouched
+in the existing saved JSON record. Do not silently correct Fourth Floor or any
+other existing dimensions, override flags, level IDs or relationships. Preserve
+all costs; this UI simplification performs no costing or recovery.
+
+Template syntax and JavaScript source review only; the JavaScript parser was
+unavailable in this session. No automated tests, migrations, resets, automatic
+corrections, recosting or production data access. Live row Edit/Save, hidden-data
+preservation and cumulative elevation display remain to be verified after
+deployment. Production recovery and all existing HOLDs remain in force.

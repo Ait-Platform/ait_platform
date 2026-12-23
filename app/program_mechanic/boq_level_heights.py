@@ -184,13 +184,17 @@ def write_registry(session,pid,uid,bid,old,data):
     else:session.execute(text("INSERT INTO protrade_boq_geometry(project_id,user_id,node_id,structural_id,label,data) VALUES(:pid,:uid,:bid,CAST(:sid AS uuid),'Shared Level Heights',CAST(:data AS jsonb))"),params)
 
 
-def configure_storeys(session,pid,uid,bid,count,basements=0,level_names=None):
+def configure_storeys(session,pid,uid,bid,count,basements=0,level_names=None,append_only=False):
     count=integer(count,'Number of Storeys',minimum=1,maximum=199)
     basements=integer(basements,'Basements',minimum=0,maximum=count)
     current=context(session,pid,uid,bid,basements_override=basements,storeys_override=count)
     if current['error']:raise ValueError(current['error'])
     raw=sources(session,pid,uid,bid);old=registry(raw,bid);data=deepcopy(old['data']) if old else {};previous=data.get(KEY,{})
     mapped,foundation_ids,errors=verified_associations(raw,current['node_signature'],previous,basements)
+    if append_only:
+        prior_count=previous.get('number_of_storeys')
+        if previous.get('convention_version')!=2 or not isinstance(prior_count,int) or count!=prior_count+1 or basements!=previous.get('number_of_basements',0):raise ValueError('Append one storey to the established Project Setup structure.')
+        if any(n not in mapped for n in range(prior_count+1)) or any(n>prior_count for n in mapped) or any(str(lid) not in previous.get('levels',{}) for lid in mapped.values()):raise ValueError('Retained or unresolved levels require Project Setup review; no level was reactivated or reassociated.')
     def has_geometry(lid):
         return session.execute(text('SELECT EXISTS(SELECT 1 FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:lid)'),dict(pid=pid,uid=uid,lid=lid)).scalar()
     if any(n>count and (has_geometry(lid) or any(node['node_type']=='component' and node['parent_id']==lid for node in current['node_signature']) or any(row.get('level_id')==lid for row in raw) or any(previous.get('levels',{}).get(str(lid),{}).get(field) for field in ('floor_height_mm','slab_thickness_mm'))) for n,lid in mapped.items()):raise ValueError('The reduced storey count excludes saved measurements or populated levels. Existing levels were preserved.')
@@ -198,6 +202,7 @@ def configure_storeys(session,pid,uid,bid,count,basements=0,level_names=None):
         if int(key) not in mapped.values() and (has_geometry(int(key)) or any(node['node_type']=='component' and node['parent_id']==int(key) for node in current['node_signature']) or entry.get('floor_height_mm') or entry.get('slab_thickness_mm')):raise ValueError('Changing basements would remove a populated level association. Its records were preserved.')
     capture=deepcopy(previous);capture.update(convention_version=2,structure_version=3,number_of_storeys=count,number_of_basements=basements,levels=deepcopy(previous.get('levels',{})))
     for key,entry in capture['levels'].items():
+        if append_only:continue
         kind,index=physical_role(entry,previous)
         entry.update(level_kind=kind,basement_index=index if kind=='basement' else 0,storey_index=index if kind=='storey' else 0,inactive_structure=not any(lid==int(key) and n<=count for n,lid in mapped.items()))
     if previous and previous.get('convention_version')!=2:capture.setdefault('convention_history',[]).append(deepcopy(previous))
@@ -206,6 +211,8 @@ def configure_storeys(session,pid,uid,bid,count,basements=0,level_names=None):
     for n in range(max(count,max(mapped,default=0))+1):
         lid=mapped.get(n)
         if n>count and not lid:continue
+        if append_only and lid:
+            generated[n]=deepcopy(previous['levels'][str(lid)]);continue
         if not lid:
             name=convention(n,basements)['default_name']
             lid=session.execute(text("""INSERT INTO protrade_project_node(project_id,user_id,parent_id,node_type,name,sort_order)

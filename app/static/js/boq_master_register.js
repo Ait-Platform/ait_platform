@@ -82,7 +82,7 @@
  const heading=document.getElementById('master-heading'),measurementHeading=heading.textContent;
  const measureActions=document.getElementById('master-measure-actions'),costActions=document.getElementById('master-cost-actions'),savedCost=document.getElementById('master-saved-cost');
  function restore(){heading.textContent=measurementHeading;generation.hidden=true;const report=document.getElementById('strip-generated-report');if(report)report.hidden=true;if(window.BOQStripReport)window.BOQStripReport.active=false;register.hidden=false;measureActions.hidden=false;costActions.hidden=true;constituent.disabled=false;topLevels.details.disabled=model.auto_level||!model.levels.length;applyFilter();state();}
- close.addEventListener('click',()=>{if(busy)return;endEdit();restore();error.hidden=true;});
+ close.addEventListener('click',()=>{if(busy)return;const destination=new URL(location.href);for(const key of ['kind','level_id','selected_levels'])destination.searchParams.delete(key);location.assign(destination);});
  let costContext=null,costRows=[],savedLookup=0;
  const costRates=document.getElementById('master-cost-rates'),ratesPane=document.getElementById('master-item-rates');
  const costSave=document.getElementById('master-cost-save'),costEdit=document.getElementById('master-cost-edit'),costStatus=document.getElementById('master-cost-status');
@@ -139,7 +139,7 @@
  const initial=model.auto_level&&model.levels.length===1?[lid(model.levels[0])]:eligible.length===1?eligible:[];
  filterLevels=Object.fromEntries(model.levels.map(level=>[lid(level),initial.includes(lid(level))]));filterApplied=true;topLevels.set(filterLevels);for(const entry of entries)rerender(entry);applyFilter();
 
- state();refreshSavedCost();
+ state();if(model.kind)refreshSavedCost();else{register.hidden=true;savedCost.hidden=true;measureActions.hidden=true;document.getElementById('master-register-empty').hidden=true;}
  function levelPicker(initial,changed){
   const select=document.createElement('select');select.id='master-level';select.className='block w-full rounded border border-green-200 bg-white p-2 text-sm';
   if(!model.auto_level||!model.levels.length){const option=text('option','Select Level');option.value='';select.append(option);}

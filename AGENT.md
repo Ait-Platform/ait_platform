@@ -10968,3 +10968,63 @@ migrations, resets, production access, data repairs or recovery. Live shared
 retrieval, override retention, direct-zero costing, allowance dependencies,
 no-double-deduction, focus/Edit retention, explicit Save and timed confirmations
 remain to be verified after deployment. All other HOLDs remain in force.
+
+
+## Storey Add, datum and Close navigation (23 December 2026)
+
+Close closes the active workspace. Back returns to the parent page.
+
+This supersedes the earlier restriction that Storey Heights Add only completes
+measurements on an existing level. Add now prepares a new storey draft; explicit
+Save creates exactly one appended level through Project Setup's existing
+configure_storeys mechanism. Its append_only option requires an established,
+verified structure, unchanged basements, a count increase of exactly one and
+complete existing saved level associations. Do not reactivate retained levels,
+fill historical association gaps, rename or reassign existing nodes. Existing
+level entries are passed through unchanged, and Save checks both their full
+measurement dictionaries and prior node signatures before committing. Invalid
+new dimensions, duplicate names and stale sources roll back the whole append.
+No migration, extra level store or alternative hierarchy-creation mechanism is
+introduced. Subsequent constituent retrieval uses the same updated hierarchy,
+so a new storey is available to applicable superstructure constituents without
+changing their existing measurements, Calc settings or saved costs.
+
+Storey Heights overrides both outer and inner layout width constraints to match
+the Master Structural Register. Use HTML entities/JavaScript Unicode escapes for
+punctuation; do not display literal question marks as separators or missing-value
+markers. Normal datum guidance is neutral text. Genuine structure-review blockers
+remain visible as neutral actionable notices and still block unsafe writes;
+validation/save errors alone use the red alert area.
+
+Ground-bearing slab top is the display datum, 0 mm. Plinth has no floor-to-floor
+height or underside height; foundation depths are captured separately. Top
+elevation is calculated, never stored as a replacement for measured dimensions.
+For superstructure storeys it is the cumulative upper slab top from datum; for
+basements, the nearest basement storey's upper slab top is datum and successively
+lower tops subtract the intervening basement heights. Missing upstream heights
+leave dependent elevations unknown rather than inventing zero. These calculations
+only update displayed values while editing and never rebase saved geometry.
+
+Roof parapet_height_mm, lift_enclosure_height_mm and stairwell_enclosure_height_mm
+are separate optional measurements in each existing level's shared JSON entry,
+labelled as distinct heights above that level's slab. Do not combine them into a
+floor-to-floor height, slab thickness or cumulative structural top elevation.
+Existing dimensions/override flags are retained when only a roof parameter is
+edited. Existing blank measurements stay blank until explicitly supplied. Saving
+a genuinely changed floor/slab measurement retains the existing shared retrieval
+and individual-override protections. No automatic costing or financial updates.
+
+Item Costing Close restores its measurement register, retaining Constituent and
+Level. Measurement Register Close clears the active constituent/level and returns
+to a clean Master Structural Register for the same Block; that clean view shows
+selection controls without a leftover measurement table, Saved Cost or action
+bar. Storey Heights and Foundation Depths Close always leave the active workspace
+and return to that clean Master, including when an unsaved draft was open. Drafts
+are not saved by Close. Back on all these tiles returns to the ProTrade Dashboard.
+Close and Back have separate destinations and never invoke costing Save.
+
+Source and Python/JavaScript/template syntax review only; no automated testing,
+migrations, resets, automatic recosting, production access or recovery. Live Add/
+Save, existing-ID/dimension preservation, constituent level availability, datum/
+roof presentation, width and each Close/Back transition remain to be verified
+after deployment. Production recovery and all other HOLDs remain in force.

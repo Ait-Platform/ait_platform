@@ -51,14 +51,21 @@ def handle(property_id):
     proposal_hash=sha256(json.dumps(clauses,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
     selection=dict(user=current_user.id,property=property_id,draft=str(draft['id']),version=draft['version'],source=digest,proposal=proposal_hash)
     signer=URLSafeTimedSerializer(current_app.secret_key,salt='pm-almond-sc-register-import-v1')
+    current_app.logger.info('SC import request action=%s property=%s draft=%s version=%s source_sha256=%s proposal_sha256=%s',action,property_id,draft['id'],draft['version'],digest,proposal_hash)
     if action=='preview':
         from .lease_supplementary_conditions import legacy_entries
         db.session.rollback()
-        return jsonify(token=signer.dumps(selection),clauses=clauses,existing=draft['items'].get('_supplementary_conditions',{}).get('clauses',[]),legacy=legacy_entries(draft['items']),version=draft['version'],filename=filename,warnings=['Review detected headings, numbering, reading order, tables and images against the source before replacement.']+(['PDF extraction is not OCR. Verify all extracted wording against the original PDF.'] if extension=='.pdf' else []))
+        return jsonify(draft_id=str(draft['id']),token=signer.dumps(selection),clauses=clauses,existing=draft['items'].get('_supplementary_conditions',{}).get('clauses',[]),legacy=legacy_entries(draft['items']),version=draft['version'],filename=filename,warnings=['Review detected headings, numbering, reading order, tables and images against the source before replacement.']+(['PDF extraction is not OCR. Verify all extracted wording against the original PDF.'] if extension=='.pdf' else []))
     if request.form.get('confirmed')!='yes':abort(400,description='Confirm the reviewed replacement before saving.')
     try:verified=signer.loads(request.form.get('token',''),max_age=900)
     except BadSignature:abort(409,description='The import preview expired. Preview the source again.')
     if verified!=selection:abort(409,description='Source, lease, version or extracted content changed. Preview again.')
+    return publish(prop,draft,clauses,filename,extension,mime,payload,digest,proposal_hash)
+
+
+def publish(prop,draft,clauses,filename,extension,mime,payload,digest,proposal_hash):
+    """One selected-row persistence path for register and historical MAR014 imports."""
+    property_id=prop['id'];editable(prop,draft)
     if len(draft['items'].get('_sc_import_versions',[]))>=100:abort(409,description='SC import history limit reached. Preserve existing versions before further imports.')
     identifier=uuid.uuid4();key=storage.key_for(property_id,draft['id'],identifier,extension)
     try:storage.upload(key,payload,mime)
@@ -77,5 +84,10 @@ def handle(property_id):
     stored=db.session.execute(text('SELECT items FROM bil_lease_draft WHERE id=:d AND property_id=:p AND manager_id=:u'),dict(d=draft['id'],p=property_id,u=current_user.id)).scalar_one()
     if stored!=items:abort(409,description='SC persistence could not be confirmed.')
     db.session.commit()
-    flash('Special Conditions imported successfully.','success')
-    return jsonify(saved=True,url=url_for('billing_bp.lease_capture_section',property_id=property_id,draft_id=draft['id'],section_key='additional'),message='Special Conditions imported successfully.')
+    # A new transaction must see the committed replacement on the same selected row.
+    persisted=db.session.execute(text('SELECT items,version FROM bil_lease_draft WHERE id=:d AND property_id=:p AND manager_id=:u'),dict(d=draft['id'],p=property_id,u=current_user.id)).mappings().one()
+    if persisted['items'].get('_supplementary_conditions')!=items['_supplementary_conditions'] or persisted['items'].get('_sc_import_current')!=items['_sc_import_current']:
+        abort(409,description='The committed SC replacement could not be verified. Reload the selected lease before retrying.')
+    current_app.logger.info('SC import committed property=%s draft=%s version=%s source_document=%s proposal_sha256=%s clauses=%s',property_id,draft['id'],persisted['version'],identifier,proposal_hash,len(clauses))
+    flash('Imported successfully','success')
+    return jsonify(saved=True,draft_id=str(draft['id']),version=persisted['version'],proposal_sha256=proposal_hash,url=url_for('billing_bp.lease_capture_section',property_id=property_id,draft_id=draft['id'],section_key='additional'),message='Imported successfully')

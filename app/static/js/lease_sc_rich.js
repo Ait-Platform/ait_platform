@@ -35,5 +35,10 @@
     });
     return patches;
   }
-  window.PMSCRich={draw,plain};
+  function title(clause,index) {
+    const number=String(clause.number || 'SC-'+String(index).padStart(2,'0')),heading=String(clause.heading || '');
+    const prefix=heading.trimStart().slice(0,number.length);const boundary=heading.trimStart().slice(number.length,number.length+1);
+    return prefix.toLowerCase()===number.toLowerCase() && (!boundary || /[\s.:;\-\u2013\u2014]/.test(boundary)) ? heading : number+(heading?' \u2014 ':'')+heading;
+  }
+  window.PMSCRich={draw,plain,title};
 })();

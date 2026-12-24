@@ -183,7 +183,7 @@
 <script type="application/json" id="capture-property-units">{{ property_units|tojson }}</script>
 {% endif %}
 {% if section_key=='additional' and sc_import_available %}{% include 'program_billing/lease_sc_register_import.html' %}{% endif %}
-<script src="{{ url_for('static',filename='js/lease_sc_rich.js',v='20261224') }}" defer></script>
+<script src="{{ url_for('static',filename='js/lease_sc_rich.js',v='20261224-save-receipt') }}" defer></script>
 <script type="application/json" id="capture-tenants">{{ tenant_choices|tojson }}</script><script type="application/json" id="capture-banks">{{ bank_choices|tojson }}</script><script src="{{ url_for('static',filename='js/lease_capture.js',v='20261224-sc-import') }}" defer></script>
 </div></div>
 {% endblock %}

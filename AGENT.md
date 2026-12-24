@@ -11302,3 +11302,47 @@ no automated tests, application execution, migrations, resets, data deletion or
 production record changes. Live layout/PDF pagination remain unverified. Commit,
 push to origin/main and the resulting Render deployment are authorised. ProTrade
 and all other HOLDs remain unchanged.
+
+
+## PM MAR014 SC import persistence investigation (24 December 2026)
+
+Source trace establishes two distinct import paths. The register importer updates
+bil_lease_draft.items on the selected existing ID. The historical Output Word
+importer instead created a new continuation draft and copied the old filed-PDF
+selector, updating only structured clauses. That path could leave the original
+selected lease unchanged and cause its continuation to display the previous PDF.
+This is a verified code defect; it is not yet verified as the cause of the user's
+specific production attempt. Do not claim the live failure is proved from code.
+
+Both MAR014 import entry points now publish through the same selected-row update,
+source attachment/history, active-import selector and commit/read-back path. No
+MAR014 continuation is inserted. Preserve other properties' established workflows.
+Show Imported successfully only after commit and a fresh-transaction read confirms
+the replacement and source on the same draft ID. Return its ID/version in the
+receipt; the register client checks these against the selected lease and refuses
+unexpected redirects. Preview also identifies its target draft/version. Log only
+scoped provenance IDs/hashes, never contractual wording or financial particulars.
+Existing Data Capture, View Lease, Full Lease and Output all read the saved
+_supplementary_conditions and honor its active import over preserved filed PDFs.
+
+Heading formatting must not prepend an SC number already present in the saved
+heading. Share this rule across import preview, HTML/PDF and Word output; never
+delete or rewrite clause text, subclauses, tables or images to hide duplication.
+No automatic import, record transfer, historical recovery or data repair occurs.
+
+Production evidence remains required: this workspace's DATABASE_URL is not the
+verified PostgreSQL service and no connected Render shell is available. No actual
+production records, request logs or revised source document were inspected. Use
+scripts/pm_almond_sc_trace.py in the authenticated deployed Render shell with
+--draft-id from the selected MAR014 URL and --expected-commit matching the full
+deployed SHA. It independently checks the existing protocol identity before any
+application query, runs a read-only repeatable-read transaction and rolls back.
+It reports scoped draft IDs/versions, SC hashes/counts, old continuation ancestry,
+active SC selectors and attachment provenance, without clause wording or repairs.
+Do not run it against another database or weaken identity checks to get results.
+
+Only Python/Jinja syntax and source/diff review are performed locally; no automated
+tests, application execution, migrations, resets or production changes. Refresh,
+sign-out/return and browser import/PDF verification remain pending verified access
+and the actual failure evidence. Commit/push and resulting Render deployment are
+authorised. ProTrade, production recovery and all other HOLDs remain unchanged.

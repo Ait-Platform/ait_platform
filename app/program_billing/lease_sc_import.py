@@ -150,6 +150,11 @@ def handle(prop,draft):
     locked=snapshot.draft_row(prop['id'],draft['id'],True)
     editable(locked)
     if locked['version']!=draft['version']:abort(409,description='The draft changed. Compare again before confirming.')
+    if prop['id']==26:
+        from .lease_sc_register_import import target,publish
+        if target(prop['id'],locked):
+            proposal_hash=sha256(json.dumps(changes,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+            return publish(prop,locked,changes,filename,'.docx',mime,payload,digest,proposal_hash)
     registration=uuid.uuid5(uuid.NAMESPACE_URL,'ait-sc-import:'+json.dumps(chosen,sort_keys=True))
     existing=db.session.execute(text('SELECT id,version FROM bil_lease_draft WHERE property_id=:p AND manager_id=:u AND registration_token=:r'),{'p':prop['id'],'u':current_user.id,'r':registration}).mappings().first()
     if existing:return jsonify(saved=True,draft_id=str(existing['id']),version=existing['version'],url=url_for('billing_bp.lease_history',property_id=prop['id'],draft_id=existing['id']))

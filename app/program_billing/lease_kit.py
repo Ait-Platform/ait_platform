@@ -292,7 +292,7 @@ def preview_context(property_id):
     from .lease_certificate_view import context
     prop,draft,items,owners,tenants=context(property_id,allow_blank=False)
     from .lease_document_format import legal_text,legal_heading,display_name,internal_reference
-    from .lease_sc_blocks import legal_blocks
+    from .lease_sc_blocks import legal_blocks,clause_title
     prop=dict(prop);prop['name']=display_name(prop)
     selected=request.args.get('component','cover')
     if selected not in dict(COMPONENTS):abort(404)
@@ -328,7 +328,7 @@ def preview_context(property_id):
     pdf_args=dict(arguments,component=selected)
     if selected in ('core','lease'):pdf_args.update(core_cache)
     core_pdf_args=dict(arguments,component='core',**core_cache)
-    return dict(title='View Lease',property=prop,legal_blocks=legal_blocks,legal_text=legal_text,legal_heading=legal_heading,signature_lessors=lessors,signature_lessees=lessees,party_blocks=party_blocks,signing_rows=signing_rows,signature_rows=signature_sections(signing_rows,active_lessor),
+    return dict(title='View Lease',property=prop,legal_blocks=legal_blocks,sc_title=clause_title,legal_text=legal_text,legal_heading=legal_heading,signature_lessors=lessors,signature_lessees=lessees,party_blocks=party_blocks,signing_rows=signing_rows,signature_rows=signature_sections(signing_rows,active_lessor),
         lessor_representative=active_lessor,
         representative_confirmation_required=rep_confirm_required,
         core_master=resolved_core,

@@ -6,6 +6,7 @@
 <div class="capture-dialog-actions justify-end"><button type="submit" id="sc-import-preview">Preview</button><button type="button" id="sc-import-close">Close</button></div>
 <p id="sc-import-status" role="status" style="white-space:pre-wrap"></p>
 <section id="sc-import-review" hidden>
+<p class="text-sm">Selected lease: {{ lease_draft.id }} · Version {{ lease_draft.version }}</p>
 <p>Review the original document and every detected clause before replacing the saved Special Conditions. Other lease sections and financial records are unchanged.</p>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px;margin-top:12px">
 <section><h3 class="font-semibold">Original source</h3><a id="sc-import-source" target="_blank" rel="noopener">Open selected source</a><iframe id="sc-import-source-pdf" title="Original SC PDF" style="width:100%;height:420px" hidden></iframe><h3 class="font-semibold mt-4">Existing Special Conditions</h3><div id="sc-import-existing"></div></section>
@@ -14,4 +15,4 @@
 <label style="display:block;margin-top:16px"><input type="checkbox" id="sc-import-confirmed"> Replace the existing Special Conditions in this selected MAR014 lease with the reviewed clauses.</label>
 <div class="capture-dialog-actions justify-end"><button type="button" id="sc-import-confirm" disabled>Replace Special Conditions</button></div>
 </section></form></dialog>
-<script src="{{ url_for('static',filename='js/lease_sc_register_import.js',v='20261224') }}" defer></script>
+<script src="{{ url_for('static',filename='js/lease_sc_register_import.js',v='20261224-save-receipt') }}" defer></script>

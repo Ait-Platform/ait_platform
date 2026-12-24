@@ -74,3 +74,12 @@ def edit_blocks(original,raw):
                     ancestor['source_modified']=True
         except (KeyError,TypeError,IndexError):raise ValueError('The saved clause structure changed. Reopen the clause.') from None
     return result
+
+
+def clause_title(clause,index):
+    """Format one heading; never rewrite stored clause text or content blocks."""
+    number=str(clause.get('number') if clause.get('number') is not None else 'SC-%02d'%index)
+    heading=str(clause.get('heading') or '')
+    if not number:return heading
+    if re.match(r'^\s*'+re.escape(number)+r'(?=$|[\s.:;\-\u2013\u2014])',heading,re.I):return heading
+    return number+(' \u2014 ' if heading else '')+heading

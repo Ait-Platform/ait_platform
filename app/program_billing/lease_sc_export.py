@@ -76,12 +76,13 @@ def build_word(prop,draft,exported_at):
     paragraph('Draft version: '+str(draft['version']))
     paragraph('Export date: '+exported_at.isoformat(timespec='seconds')+' (Africa/Johannesburg)')
     if items.get('_supplementary_conditions',{}).get('mode')=='none':paragraph('Saved Special Conditions selection: None. Retained saved clauses follow, if present.')
+    from .lease_sc_blocks import clause_title
     from .lease_sc_word_blocks import WordBlocks
     writer=WordBlocks()
     legacy=False
     for row_index,(number,heading,content,older) in enumerate(rows):
         if older and not legacy:paragraph('Other saved condition particulars',True,'26');legacy=True
-        paragraph(number+(' — ' if number and heading else '')+heading,True)
+        paragraph(clause_title({'number':number,'heading':heading},row_index+1),True)
         blocks=items.get('_supplementary_conditions',{}).get('clauses',[])[row_index].get('blocks') if not older else None
         if blocks:writer.blocks(body,blocks)
         else:paragraph(content)

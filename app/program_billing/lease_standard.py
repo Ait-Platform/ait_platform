@@ -279,6 +279,7 @@ def build_document(items,state,source,payload):
                 '\nAuthority: '+(authority.get('evidence','') if confirmed else '[AUTHORITY NOT CONFIRMED]')))
         sc_writer=None
         if items.get('_sc_import_current'):
+            from .lease_sc_blocks import clause_title
             from .lease_sc_word_blocks import WordBlocks
             from xml.etree import ElementTree as StdET
             sc_writer=WordBlocks({entry.filename:archive.read(entry.filename) for entry in archive.infolist()})
@@ -286,8 +287,8 @@ def build_document(items,state,source,payload):
             sc_writer.paragraph(sc_body,'Special Conditions')
             saved=items.get('_supplementary_conditions',{})
             if saved.get('mode')=='add':
-                for clause in saved.get('clauses',[]):
-                    sc_writer.paragraph(sc_body,str(clause.get('number',''))+' — '+clause.get('heading',''))
+                for index,clause in enumerate(saved.get('clauses',[]),1):
+                    sc_writer.paragraph(sc_body,clause_title(clause,index))
                     if clause.get('blocks'):sc_writer.blocks(sc_body,clause['blocks'])
                     else:sc_writer.paragraph(sc_body,clause.get('text',''))
             front.extend(ET.fromstring(StdET.tostring(child)) for child in sc_body)

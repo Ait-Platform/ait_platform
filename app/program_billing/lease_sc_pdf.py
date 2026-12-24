@@ -33,6 +33,40 @@ def retrieve(prop,draft,identifier=None):
     except Exception:abort(503,description='The private SC PDF could not be retrieved and verified. No generated substitute was used.')
 
 
+
+def imported_source_pdf(prop,draft):
+    """Reuse an unchanged imported PDF; individual clause edits remain authoritative."""
+    from hashlib import sha256
+    marker=draft['items'].get('_sc_import_current')
+    saved=draft['items'].get('_supplementary_conditions',{})
+    if not isinstance(marker,dict) or saved.get('mode')!='add':return None
+    snapshot.authorised_property(prop['id'])
+    try:identifier=uuid.UUID(marker['document_id'])
+    except (KeyError,ValueError,TypeError):raise ValueError('Current SC source identity is invalid.') from None
+    scope=dict(id=identifier,draft=draft['id'],p=prop['id'],u=current_user.id)
+    row=db.session.execute(text("""SELECT * FROM bil_lease_document WHERE id=:id AND draft_id=:draft
+        AND property_id=:p AND manager_id=:u AND item_key='history-special_conditions_import'
+        AND state='available' AND verified_at IS NOT NULL"""),scope).mappings().first()
+    if row is None or row['sha256']!=marker.get('source_sha256'):
+        raise ValueError('Current SC source metadata could not be verified.')
+    if row['mime_type']!='application/pdf':return None
+    # Select only provenance scalars. Never hydrate previous_conditions/image snapshots.
+    proposals=db.session.execute(text("""SELECT entry->>'proposal_sha256' FROM bil_lease_draft d
+        CROSS JOIN LATERAL jsonb_array_elements(COALESCE(d.items->'_sc_import_versions','[]'::jsonb)) entry
+        WHERE d.id=:draft AND d.property_id=:p AND d.manager_id=:u
+        AND entry->>'document_id'=CAST(:id AS text)
+        AND entry->>'source_sha256'=:sha"""),dict(scope,sha=row['sha256'])).scalars().all()
+    if not proposals or len(set(proposals))!=1 or not proposals[0]:return None
+    digest=sha256()
+    for chunk in json.JSONEncoder(ensure_ascii=False,sort_keys=True).iterencode(saved.get('clauses',[])):
+        digest.update(chunk.encode())
+    if digest.hexdigest()!=proposals[0]:return None
+    try:payload=storage.retrieve(row)
+    except Exception:raise ValueError('The verified imported SC PDF is unavailable. Existing saved data is unchanged.') from None
+    if not payload.startswith(b'%PDF-'):raise ValueError('The imported SC source is not a PDF.')
+    return payload
+
+
 def failure_reason(error):
     """Expose actionable codes without credentials, SQL parameters or private URLs."""
     import re

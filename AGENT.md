@@ -11482,3 +11482,120 @@ recapture or production data writes were performed. Actual rendering, memory/
 latency, pagination and exact-email live verification remain pending. Update,
 commit/push to origin/main and resulting Render deployment are authorised.
 ProTrade, production recovery and all other HOLDs remain unchanged.
+
+
+## PM confirmed 512 MiB PDF OOM: isolated stages and immediate diagnostics (24 December 2026)
+
+Production Render OOM above the 512 MB plan limit after 91aa838a is explicitly
+confirmed by the user. This supersedes the preceding unclassified-restart status.
+The exact allocation operation is not yet established: the user reports no prior
+Lease PDF begin/end/failed entries before termination. Do not claim a measured
+production peak or name a precise operation without an emitted trace.
+
+Source review identifies remaining overlap in 91aa838a: rendering and merging
+were interleaved inside an open cumulative MuPDF document; subsequent WeasyPrint
+renders coexisted with that tree and native heaps remained in the web worker.
+The slot was acquired after heavy lease context loading; four request threads
+could hydrate SC history before contending for it. PDF context loaded historical
+_sc_import_versions snapshots although only current conditions were needed.
+These are concrete memory-amplifying paths, not a measured attribution of OOM.
+
+Acquire the lease-only nonblocking, thread/OS guard before PDF Open/Email context
+loading. Permit same-thread nested use for compatibility calls, while preventing
+parallel rendering across Gunicorn threads/workers. PDF-only SELECT projection
+omits _sc_import_versions before transfer/deserialization, not from saved JSON;
+it is restricted to the read-only PDF/Email endpoints and must never feed Save.
+Default Almond draft selection reads only selected-party identity data. Preserve
+all draft IDs, level/party associations, source history, current SC and finances.
+
+Prepare all components sequentially as private temporary files before merging.
+Run each HTML render in a fresh short-lived Python process, without Flask/wsgi or
+database startup. Only one child runs at a time. Renderer, native font/image and
+allocator heaps disappear on process exit. Save images by bounded base64 chunks;
+pass file references, not binary document objects. Preserve WeasyPrint stylesheet
+origin/order, original image bytes, SC wording/formatting and active-source rules.
+Use separate fresh native processes for merge, pagination and PDF validation;
+merge one source file at a time, retaining the required Cover -> Certificate ->
+Core -> SC/annexures -> Signatures order. Number in place Page N of T, including
+Cover, release each page's text/native cache before continuing, and preserve
+protected SC wording, graphics, links and fields. Annexure rendering is isolated
+too. The web worker does not load WeasyPrint or merged/native document trees.
+
+Use live Linux cgroup/working-set headroom and a child allocation guard within
+the confirmed 512 MiB ceiling. Stop an isolated child before exhausting service
+memory, report controlled failure, and preserve valid artifacts. Child-only
+address-space growth limits follow renderer import; parent monitoring samples
+RSS/peak and container memory while the stage runs. Kill orphan renderers if the
+Gunicorn parent exits. Internal bounded work windows remain below the unchanged
+120-second service timeout; do not raise that timeout or change the subscription.
+Actual fit/success under 512 MB remains a live verification requirement.
+
+The missing-diagnostic code gap is that checkpoints used app.logger.info while
+the app factory/wsgi do not enable INFO or wire a dedicated PDF INFO handler;
+Flask/root defaults can filter them before any flush. New request diagnostics
+report the effective logger level. PDF checkpoints now bypass logger levels and
+queues via synchronous writes to stderr plus explicit flush. Child checkpoints
+also flush/fsync a private progress journal before each operation. Records are
+immediately tagged LEASE_PDF / LEASE_PDF_CHILD and include parent/child/run/stage,
+RSS, peak RSS, container usage and active operation, never source wording or
+recipient/credential values. Checkpoints distinguish imports, CSS/HTML parsing,
+HTML layout, PDF writing, image verification/dimensions, each component merge,
+and each page's text extraction/redaction/stamping and final save. Nested stage
+tracking returns to the active parent after image callbacks, preserving the first
+failing operation. Peak/exit summaries are emitted even on controlled termination.
+
+Validation happens before publication. Generated files are immutable and named
+by input key plus PDF checksum; publish with a no-overwrite hard link, then swap
+only the manifest pointer atomically. A failed render, resource stop, validation
+or pointer update cannot overwrite the previous valid PDF/manifest. Do not prune
+valid artifacts before successful publication. Only subsequent expired derived
+cache/scratch housekeeping is allowed; never delete source uploads or saved data.
+Open PDF and Email continue to verify/reuse the same validated artifact; do not
+serve a stale artifact for changed lease inputs or regenerate Email attachments.
+
+Verification is Python syntax and source/diff review only. No app startup, child
+execution, PDF generation, memory benchmark, email, automated tests, migrations,
+resets, reimports, production queries or production writes were performed. The
+precise production allocation and successful end-to-end generation remain pending
+the new immediately flushed trace and live verification. Commit/push to
+origin/main and resulting Render deployment are authorised. ProTrade, production
+recovery and all other HOLDs remain unchanged.
+
+
+## PM reuse existing PDFs before rendering (24 December 2026)
+
+Trace the conversion path before attributing OOM to Word conversion. Historical
+commit e226b55c removed on-demand Word certificate conversion from the legacy
+Certificate PDF endpoint in favour of the shared HTML Lease Kit renderer.
+Commit a4870f54 added direct retrieval of filed Special Conditions PDFs. Neither
+commit by itself proves the production OOM operation. Current Full Lease does
+not call lease_certificate_render/Word/LibreOffice: Core comes from its verified
+stored PDF; cover, certificate and signatures use HTML rendering. Native Word
+conversion remains in explicit Core authoring/staged-preview operations, outside
+Full Lease Open/Email. Do not invoke it while assembling an existing lease.
+
+The remaining unnecessary path was active imported SC: its saved structured
+clauses were HTML-rendered even when the original uploaded source was already a
+PDF. Reuse that original only after verifying selected property/draft/manager,
+active source document, availability, verification marker, storage scope, size
+and checksum, and equality of current clauses with the recorded import proposal
+hash. Select only provenance scalars from import history; never load historical
+clause/image snapshots into a PDF request. If clauses have changed, render the
+current saved clauses rather than substitute stale original wording. DOCX import
+also uses saved clauses; no reimport or repeated native Word conversion occurs.
+No historical metadata, source file or lease record is rewritten by retrieval.
+
+Assemble Cover -> Certificate -> existing Core PDF -> current SC -> Signatures,
+with existing applicable annexures and one continuous page numbering pass. The
+original PDFs remain unchanged. Repeated Open reuses the matching validated
+artifact; Email attaches that exact artifact and never initiates conversion.
+Changed inputs require a new artifact; failed generation cannot replace the
+previous valid file. Immediate source-reuse/render-choice checkpoints distinguish
+this path from HTML layout, merge and pagination. Preserve subscription and the
+existing service timeout. Precise production OOM attribution and successful live
+512 MiB generation remain pending emitted diagnostics and live verification.
+
+Authorised verification: Python syntax and diff/source review only. No renderer,
+app, automated tests, production queries/writes, migrations, resets, reimports or
+recapture. Commit/push to origin/main and resulting Render deployment authorised.
+All existing HOLDs, including ProTrade and production recovery, remain in force.

@@ -288,9 +288,9 @@ def component_states(items):
     return states
 
 
-def preview_context(property_id):
+def preview_context(property_id,pdf=False):
     from .lease_certificate_view import context
-    prop,draft,items,owners,tenants=context(property_id,allow_blank=False)
+    prop,draft,items,owners,tenants=context(property_id,allow_blank=False,pdf=pdf)
     from .lease_document_format import legal_text,legal_heading,display_name,internal_reference
     from .lease_sc_blocks import legal_blocks,clause_title
     prop=dict(prop);prop['name']=display_name(prop)

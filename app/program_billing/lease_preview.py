@@ -8,6 +8,7 @@ from app.program_billing.routes import billing_bp
 from app.program_billing import lease_snapshot as snapshot
 from app.program_billing.lease_management import render_pm_template
 from app.program_billing.lease_merge import W
+from .lease_pdf_runtime import bounded_pdf_request
 
 
 def paragraph_text(paragraph):
@@ -272,6 +273,7 @@ def property_units_endpoint(property_id):
 
 @billing_bp.get('/billing/leases/property/<int:property_id>/kit.pdf',endpoint='lease_kit_pdf')
 @snapshot.endpoint
+@bounded_pdf_request
 def kit_pdf(property_id):
     from flask import current_app,send_file
     from werkzeug.exceptions import HTTPException
@@ -279,7 +281,7 @@ def kit_pdf(property_id):
     from .lease_pdf_runtime import stage
     from .lease_pdf_artifact import get
     probe=dict(property={'id':property_id},lease_draft={'id':request.args.get('draft_id','')},selected_component=request.args.get('component','cover'))
-    with stage(probe,'context'):context=preview_context(property_id)
+    with stage(probe,'context'):context=preview_context(property_id,pdf=True)
     context['_pdf_run_id']=probe['_pdf_run_id']
     component=context['selected_component']
     if not context['states'][component]['available']:
@@ -326,6 +328,7 @@ def kit_email_selection(context,payload=None,artifact=None):
 
 @billing_bp.post('/billing/leases/property/<int:property_id>/kit/email',endpoint='lease_kit_email')
 @snapshot.endpoint
+@bounded_pdf_request
 def kit_email(property_id):
     from hashlib import sha256
     from flask import current_app,jsonify
@@ -335,7 +338,7 @@ def kit_email(property_id):
     from .lease_pdf_runtime import stage
     from .lease_pdf_artifact import opened
     probe=dict(property={'id':property_id},lease_draft={'id':request.args.get('draft_id','')},selected_component=request.args.get('component','cover'))
-    with stage(probe,'email.context'):context=preview_context(property_id)
+    with stage(probe,'email.context'):context=preview_context(property_id,pdf=True)
     context['_pdf_run_id']=probe['_pdf_run_id']
     component=context['selected_component']
     if not context['states'][component]['available']:

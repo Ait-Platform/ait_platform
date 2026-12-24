@@ -7,7 +7,7 @@ from pathlib import Path
 from flask import current_app
 from flask_login import current_user
 from werkzeug.exceptions import Conflict,ServiceUnavailable
-from .lease_pdf_runtime import generation_slot,stage
+from .lease_pdf_runtime import generation_slot,stage,run_worker
 
 TTL=1800
 MAX_PDF_BYTES=64*1024*1024
@@ -39,7 +39,7 @@ def root():
 def renderer_revision():
     source=Path(__file__).parent;templates=Path(current_app.root_path).parent/'templates/program_billing';css=Path(current_app.root_path)/'static/css'
     digest=sha256()
-    files=[Path(__file__),source/'lease_kit_pdf.py',source/'lease_sc_blocks.py',source/'lease_kit.py']+sorted(templates.glob('lease_*.html'))+[css/'lease_kit.css',css/'lease_certificate.css']
+    files=[Path(__file__),source/'lease_kit_pdf.py',source/'lease_sc_blocks.py',source/'lease_sc_pdf.py',source/'lease_kit.py',source/'lease_pdf_worker.py',source/'lease_pdf_runtime.py']+sorted(templates.glob('lease_*.html'))+[css/'lease_kit.css',css/'lease_certificate.css']
     for path in files:digest.update(path.name.encode());digest.update(path.read_bytes())
     return digest.hexdigest()
 
@@ -65,17 +65,21 @@ def file_hash(path):
 
 def lookup(key):
     if not re.fullmatch('[0-9a-f]{64}',key):return None
-    folder=root();path=folder/(key+'.pdf');manifest=folder/(key+'.json')
+    folder=root();manifest=folder/(key+'.json')
     try:
-        if path.is_symlink() or manifest.is_symlink() or manifest.stat().st_size>128*1024:return None
+        if manifest.is_symlink() or manifest.stat().st_size>128*1024:return None
         value=json.loads(manifest.read_text(encoding='utf-8'))
+        filename=value.get('filename',key+'.pdf')
+        if not re.fullmatch(re.escape(key)+r'(?:-[0-9a-f]{64})?\.pdf',filename):return None
+        path=folder/filename
+        if path.is_symlink():return None
         size=path.stat().st_size
         if value.get('key')!=key or time.time()-max(value['created'],path.stat().st_mtime)>TTL or not 0<size<=MAX_PDF_BYTES or size!=value['size'] or file_hash(path)!=value['sha256']:return None
         return Artifact(path,key,value['sha256'],size,value['pages'],value.get('sections',[]))
     except (OSError,ValueError,KeyError,TypeError):return None
 
 
-def prune(folder):
+def prune(folder,protect_key=None):
     """Only expired derived files in this private cache; never saved leases/R2/history."""
     now=time.time();used=0
     for path in folder.iterdir():
@@ -85,9 +89,12 @@ def prune(folder):
                 if time.time()-path.stat().st_mtime>TTL+60 and path.resolve().parent==folder.resolve():shutil.rmtree(path)
             except OSError:pass
             continue
-        if not re.fullmatch(r'[0-9a-f]{64}\.(?:pdf|json)',path.name) or path.is_symlink():continue
+        if not re.fullmatch(r'[0-9a-f]{64}(?:-[0-9a-f]{64})?\.(?:pdf|json)',path.name) or path.is_symlink():continue
         try:
             info=path.stat()
+            if protect_key and path.name.startswith(protect_key):
+                if path.suffix=='.pdf':used+=info.st_size
+                continue
             if now-info.st_mtime>TTL+60:path.unlink(missing_ok=True)
             elif path.suffix=='.pdf':used+=info.st_size
         except OSError:pass
@@ -99,36 +106,44 @@ def get(context,component):
     cached=lookup(key)
     if cached:
         # Opening a PDF keeps its exact bytes available for the full email-token window.
-        cached.path.touch();cached.path.with_suffix('.json').touch()
+        cached.path.touch();(root()/(cached.key+'.json')).touch()
         context['_full_lease_sections']=cached.sections;current_app.logger.info('Lease PDF cache hit key=%s component=%s bytes=%s',key,component,cached.size)
         return cached
     with generation_slot():
         cached=lookup(key)
         if cached:
-            cached.path.touch();cached.path.with_suffix('.json').touch()
+            cached.path.touch();(root()/(cached.key+'.json')).touch()
             context['_full_lease_sections']=cached.sections;return cached
-        folder=root();used=prune(folder)
+        folder=root()
+        # Do not prune any valid PDF before a replacement has completed successfully.
+        used=sum(path.stat().st_size for path in folder.glob('*.pdf') if not path.is_symlink() and time.time()-path.stat().st_mtime<=TTL+60)
         with tempfile.TemporaryDirectory(prefix='render-',dir=folder) as scratch:
             target=Path(scratch)/'review.pdf'
             from .lease_kit_pdf import render_pdf
             with stage(context,'generate',input_key=key):render_pdf(component,context,target,Path(scratch))
-            import fitz
-            with stage(context,'validate'):
+            checked=run_worker(context,'validate',dict(kind='inspect',source=str(target)),Path(scratch))
+            with stage(context,'validate.receipt'):
                 size=target.stat().st_size
-                if not 0<size<=MAX_PDF_BYTES:raise ValueError('Generated PDF exceeds the supported size.')
-                with fitz.open(target) as document:
-                    if document.needs_pass or not document.is_pdf or document.page_count<1:raise ValueError('Invalid generated PDF.')
-                    pages=document.page_count
+                if not 0<size<=MAX_PDF_BYTES or size!=checked['size']:raise ValueError('Generated PDF exceeds the supported size or changed during validation.')
+                pages=checked['pages'];digest=file_hash(target)
+                if digest!=checked['sha256']:raise ValueError('Generated PDF checksum changed after validation.')
                 if component=='lease':
                     sections=context.get('_full_lease_sections',[])
                     if [row['source'] for row in sections]!=['cover','certificate','core','special_conditions','signature'] or sections[0]['start']!=1 or sections[-1]['end']!=pages or any(a['end']+1!=b['start'] for a,b in zip(sections,sections[1:])):raise ValueError('The complete lease sequence could not be verified.')
-                digest=file_hash(target)
             if used+size>MAX_CACHE_BYTES:raise ServiceUnavailable(description='Private PDF cache is at capacity; retry after earlier review files expire.')
-            value=dict(key=key,created=time.time(),sha256=digest,size=size,pages=pages,sections=context.get('_full_lease_sections',[]))
+            filename=key+'-'+digest+'.pdf'
+            value=dict(key=key,filename=filename,created=time.time(),sha256=digest,size=size,pages=pages,sections=context.get('_full_lease_sections',[]))
             manifest=Path(scratch)/'review.json';manifest.write_text(json.dumps(value),encoding='utf-8');target.chmod(0o600);manifest.chmod(0o600)
             with stage(context,'publish',pages=pages,bytes=size):
-                os.replace(target,folder/(key+'.pdf'));os.replace(manifest,folder/(key+'.json'))
-        return Artifact(folder/(key+'.pdf'),key,digest,size,pages,value['sections'])
+                destination=folder/filename
+                try:os.link(target,destination)
+                except FileExistsError:
+                    if destination.is_symlink() or file_hash(destination)!=digest:raise ValueError('Existing generated PDF differs; no valid PDF was overwritten.')
+                # The pointer changes atomically only after the immutable file is validated.
+                os.replace(manifest,folder/(key+'.json'))
+        try:prune(folder,protect_key=key)
+        except OSError:pass  # Housekeeping must not invalidate successful publication.
+        return Artifact(folder/filename,key,digest,size,pages,value['sections'])
 
 
 def opened(context,selection):

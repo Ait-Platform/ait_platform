@@ -17,17 +17,17 @@ COMPONENT_LIMITATION=('Separate approved Core Terms and Signing components are n
     'complete assembly is pending those approved components.')
 
 
-def context(property_id,allow_blank=True):
+def context(property_id,allow_blank=True,pdf=False):
     prop=snapshot.authorised_property(property_id,request.method=='POST')
     draft=None
     if request.values.get('draft_id'):
         snapshot.require_particulars_schema()
-        draft=snapshot.draft_row(property_id,request.values['draft_id'],request.method=='POST')
+        draft=snapshot.draft_row(property_id,request.values['draft_id'],request.method=='POST',pdf=pdf)
     elif request.method=='GET' and request.args.get('blank')!='1' and str(property_id)=='26':
         from .almond_context import preferred_draft_id
         preferred=preferred_draft_id(db.session,property_id,current_user.id)
         if preferred:
-            snapshot.require_particulars_schema();draft=snapshot.draft_row(property_id,preferred)
+            snapshot.require_particulars_schema();draft=snapshot.draft_row(property_id,preferred,pdf=pdf)
     blank=(allow_blank and request.method=='GET' and request.args.get('blank')=='1') or draft is None
     items={} if blank else deepcopy(draft['items'])
     owners=[];tenants=[]

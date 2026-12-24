@@ -103,164 +103,101 @@ def stable_review_pdf(payload):
 
 
 def html_pdf(component,context,target=None,scratch=None):
+    """Prepare one component; renderer/native heaps live only in its child process."""
     from flask import current_app
     from jinja2 import ChoiceLoader,FileSystemLoader
-    import tempfile,base64
+    from .lease_sc_blocks import legal_blocks
+    from .lease_pdf_runtime import run_worker,stage
+    import base64,tempfile
+    if scratch is None:
+        with tempfile.TemporaryDirectory(prefix='ait-lease-component-') as folder:
+            path=Path(folder)/'component.pdf';html_pdf(component,context,path,Path(folder))
+            if target is not None:Path(target).write_bytes(path.read_bytes());return None
+            return path.read_bytes()
+    scratch=Path(scratch);images={};identifiers={};image_folder=scratch/(component+'-images');image_folder.mkdir(mode=0o700,exist_ok=True)
+    def image_reference(block):
+        mime=block.get('mime');data=block.get('data','')
+        if mime not in ('image/png','image/jpeg') or len(data)>24*1024*1024 or not re.fullmatch(r'[A-Za-z0-9+/=\r\n]+',data):raise ValueError('Invalid saved SC image.')
+        identity=(mime,data)
+        if identity not in identifiers:
+            number=len(identifiers)+1;path=image_folder/(str(number)+('.png' if mime=='image/png' else '.jpg'))
+            with stage(context,component+'.image_decode',image=number):
+                # Decode in aligned chunks; do not create a full second copy of every saved image.
+                normalized=data.replace('\r','').replace('\n','')
+                with path.open('wb') as stream:
+                    for offset in range(0,len(normalized),65536):stream.write(base64.b64decode(normalized[offset:offset+65536],validate=True))
+                path.chmod(0o600)
+            url=path.as_uri() if sys.platform=='win32' else 'https://ait-lease-images.invalid/'+str(number)
+            identifiers[identity]=url;images[url]=dict(path=str(path),mime=mime)
+        return identifiers[identity]
     env=current_app.jinja_env.overlay(loader=ChoiceLoader([current_app.jinja_env.loader,FileSystemLoader(str(Path(current_app.root_path).parent/'templates'))]))
-    template=env.get_template('program_billing/lease_kit_pdf.html')
-    arguments=dict(context,pdf_component=component,review_notice=REVIEW)
-    images={};identifiers={};fetched=set();failures=[]
-    if sys.platform!='win32':
-        from .lease_sc_blocks import legal_blocks
-        def image_reference(block):
-            mime=block.get('mime');data=block.get('data','')
-            if mime not in ('image/png','image/jpeg') or len(data)>24*1024*1024 or not re.fullmatch(r'[A-Za-z0-9+/=\r\n]+',data):raise ValueError('Invalid saved SC image.')
-            identity=(mime,data)
-            if identity not in identifiers:
-                url='https://ait-lease-images.invalid/'+str(len(identifiers)+1)
-                identifiers[identity]=url;images[url]=block
-            return identifiers[identity]
-        arguments['legal_blocks']=lambda values:legal_blocks(values,image_reference)
-    html=template.render(**arguments)
-    names=('lease_kit.css','lease_certificate.css') if component=='certificate' else ('lease_kit.css',)
-    css='\n'.join((Path(current_app.root_path)/'static/css'/name).read_text(encoding='utf-8') for name in names)
-    if sys.platform=='win32':
-        from app.utils.pdf_render import html_to_pdf_bytes
-        fallback_css='@media print { #approved-certificate .certificate-page footer { display:block !important; position:static !important; margin-top:6mm; text-align:right; } }'
-        html=html.replace('<style>','<style>'+css+'\n'+fallback_css+'\n',1)
-        payload=html_to_pdf_bytes(html)
-        if target is None:return stable_review_pdf(payload)
-        Path(target).write_bytes(payload);return None
-    from weasyprint import HTML,CSS
-    def no_resources(url):
-        # Only saved images registered by this render can resolve; no network/file access.
-        block=images.get(url)
-        if block is None:
-            failures.append('unregistered resource');raise ValueError('External PDF resources are disabled')
-        try:
-            data=base64.b64decode(block['data'].replace('\r','').replace('\n',''),validate=True)
-            from PIL import Image
-            with Image.open(BytesIO(data)) as picture:
-                if picture.format not in ('PNG','JPEG') or picture.width*picture.height>20000000:raise ValueError('Unsupported saved image.')
-                picture.verify()
-        except Exception:
-            failures.append('invalid saved image');raise
-        fetched.add(url)
-        return {'string':data,'mime_type':block['mime']}
-    with tempfile.TemporaryDirectory(prefix='lease-images-',dir=scratch) as cache:
-        result=HTML(string=html,url_fetcher=no_resources).write_pdf(target=target,stylesheets=[CSS(string=css)],cache=cache)
-    if failures or fetched!=set(images):raise ValueError('Saved SC images could not all be rendered; no partial PDF was published.')
-    return stable_review_pdf(result) if target is None else None
+    arguments=dict(context,pdf_component=component,review_notice=REVIEW,legal_blocks=lambda values:legal_blocks(values,image_reference))
+    with stage(context,component+'.prepare_html'):
+        html=env.get_template('program_billing/lease_kit_pdf.html').render(**arguments)
+        names=('lease_kit.css','lease_certificate.css') if component=='certificate' else ('lease_kit.css',)
+        css='\n'.join((Path(current_app.root_path)/'static/css'/name).read_text(encoding='utf-8') for name in names)
+        if sys.platform=='win32':
+            css+='\n@media print { #approved-certificate .certificate-page footer { display:block !important; position:static !important; margin-top:6mm; text-align:right; } }'
+            html=html.replace('<style>','<style>'+css+'\n',1)
+        stylesheet=scratch/(component+'.css');stylesheet.write_text(css,encoding='utf-8');stylesheet.chmod(0o600)
+        source=scratch/(component+'.html');source.write_text(html,encoding='utf-8');source.chmod(0o600)
+    task=dict(kind='html',html=str(source),stylesheets=[str(stylesheet)],target=str(target),images=images,image_cache=str(scratch/(component+'-image-cache')),windows_options={'encoding':'UTF-8','enable-local-file-access':None,'print-media-type':None,'quiet':None,'orientation':'Portrait','margin-top':'10mm','margin-right':'14mm','margin-bottom':'10mm','margin-left':'14mm'})
+    del html,arguments,identifiers
+    run_worker(context,component+'.render',task,scratch)
+    return None
 
 
 def compiled_presentation(payload,cover_pages,target=None,sections=None):
-    """Clean only administrative text in an assembled copy, then paginate once.
-
-    Source objects remain untouched. Graphics/images are excluded from redaction;
-    a new footer band keeps pagination clear of uploaded content and maps.
-    """
-    import fitz
-    owned=not isinstance(payload,fitz.Document)
-    document=fitz.open(stream=payload,filetype='pdf') if owned else payload
-    for index,page in enumerate(document):
-        if page.rotation:page.remove_rotation()
-        textpage=page.get_textpage(flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)
-        raw_blocks=page.get_text('dict',textpage=textpage)['blocks']
-        protected=any(section['source']=='special_conditions' and section['start']<=index+1<=section['end'] for section in (sections or []))
-        replacements=[]
-        introduction="For the owner's final review. This Core forms part of the AIT Lease Kit and uses the Lease Certificate for the agreed particulars. Read it with the separate final-review decision register. It is not approved for signature or issue."
-        if not protected:
-            for block in raw_blocks:
-                lines=block.get('lines',[])
-                value=' '.join(''.join(span['text'] for span in line['spans']).strip() for line in lines)
-                if ' '.join(value.split())==introduction:
-                    box=fitz.Rect(block['bbox']);page.add_redact_annot(box,fill=None,cross_out=False)
-                    replacements.append((box,'This Core forms part of the AIT Lease Kit and uses the Lease Certificate for the agreed particulars.',lines[0]['spans'][0]['size']))
-            # Exact non-contractual preface labels in the approved review source.
-            for phrase in ("For the owner's final review.",
-                    'Read it with the separate final-review decision register.',
-                    'It is not approved for signature or issue.'):
-                for box in page.search_for(phrase,textpage=textpage):page.add_redact_annot(box,fill=None,cross_out=False)
-        for block in raw_blocks:
-            for line in block.get('lines',[]):
-                value=''.join(span['text'] for span in line['spans']).strip()
-                box=fitz.Rect(line['bbox'])
-                margin=box.y1<65 or box.y0>page.rect.height-65
-                administrative=bool(re.fullmatch(r'DRAFT(?:\s*[-—|]\s*FOR REVIEW ONLY(?:\s*[-—|]\s*NOT FOR SIGNATURE OR ISSUANCE)?)?',value,re.I))
-                administrative=administrative or value=='Final review draft'
-                if not protected and value=='AIT Residential Core Lease Agreement':
-                    for word in page.get_text('words',textpage=textpage):
-                        if word[4]=='AIT' and fitz.Rect(word[:4]).intersects(box):page.add_redact_annot(fitz.Rect(word[:4]),fill=None,cross_out=False)
-                administrative=administrative or bool(re.fullmatch(r'Powered by AIT(?: Standard Lease| \| PROPERTY MANAGEMENT)?',value,re.I))
-                administrative=administrative or bool(re.fullmatch(r'(?:Draft (?:ID|reference|version)|Internal (?:reference|draft ID)|Development label)\s*[:#]\s*.+',value,re.I))
-                administrative=administrative or (margin and bool(re.fullmatch(r'AIT Residential Core \| FINAL REVIEW',value,re.I)))
-                pagination=margin and bool(re.fullmatch(r'(?:(?:Final review\s*\|\s*)?Page\s+\d+(?:\s*(?:of|/)\s*\d+)?|\d+\s*(?:of|/)\s*\d+)',value,re.I))
-                pagination=pagination or (box.y0>page.rect.height-35 and box.x0>page.rect.width*.25 and bool(re.fullmatch(r'\d+',value)))
-                if (administrative and not protected) or pagination:page.add_redact_annot(box,fill=None,cross_out=False)
-        page.apply_redactions(images=0,graphics=0,text=0)
-        for box,value,size in replacements:page.insert_textbox(box,value,fontname='helv',fontsize=size)
-        # Extend the bottom in PDF coordinates; the top/content origin is unchanged.
-        # Retain the existing page objects, links and resources instead of copying them again.
-        crop=page.cropbox;media=page.mediabox;bottom=media.y1-crop.y1-28
-        page.set_mediabox(fitz.Rect(media.x0,min(media.y0,bottom),media.x1,media.y1))
-        page.set_cropbox(fitz.Rect(crop.x0,crop.y0,crop.x1,crop.y1+28))
-        width,height=page.rect.width,page.rect.height
-        if index==0:page.insert_text((36,height-11),'Powered by AIT',fontsize=9,fontname='helv',color=(.2,.2,.2))
-        label='Page '+str(index+1)+' of '+str(len(document))
-        text_width=fitz.get_text_length(label,fontname='helv',fontsize=9)
-        page.insert_text(((width-text_width)/2,height-11),label,fontsize=9,fontname='helv',color=(.2,.2,.2))
-        del textpage,raw_blocks
-    metadata=document.metadata;metadata.update(title='Agreement of Lease',creationDate='',modDate='')
-    document.set_metadata(metadata)
-    try:
-        if target is not None:document.save(target,garbage=2,deflate=True,no_new_id=True);return None
-        return document.tobytes(garbage=2,deflate=True,no_new_id=True)
-    finally:
-        if owned:document.close()
-
+    """Compatibility entry; the HTTP pipeline paginates in an isolated worker."""
+    from .lease_pdf_worker import paginate_document
+    return paginate_document(payload,cover_pages,target,sections)
 
 
 def render_pdf(component,context,target,scratch):
-    """Render one component at a time and assemble one native PDF resource tree."""
-    import fitz
+    """Complete and close all component renders before opening the merge process."""
     from .lease_core_master import core_for,read_object
-    from .lease_pdf_runtime import stage
-    draft=context.get('lease_draft');items=draft['items'] if draft else {}
+    from .lease_pdf_runtime import run_worker,stage
+    draft=context.get('lease_draft');items=draft['items'] if draft else {};scratch=Path(scratch)
     filed=bool(items.get('_sc_pdf_current') and not items.get('_sc_import_current'))
-    def core_payload():
-        resolved=context.get('core_master')
-        return read_object(resolved,'pdf') if isinstance(resolved,dict) and resolved.get('storage_key') else core_for(draft)
-    def part(key,path):
-        with stage(context,key+'.render'):
-            if key=='core':Path(path).write_bytes(core_payload())
-            elif key=='special_conditions' and filed:
-                from .lease_sc_pdf import retrieve
-                payload,_=retrieve(context['property'],draft);Path(path).write_bytes(payload)
-            else:html_pdf(key,context,target=path,scratch=scratch)
     if component in ('lease','special_conditions') and not filed and context['states']['special_conditions'].get('legacy_conditions'):raise ValueError('Legacy Supplementary Conditions require review before assembly')
-    if component!='lease':part(component,target);return
-    sections=[];outlines=[]
-    with fitz.open() as document:
-        for key in ('cover','certificate','core','special_conditions','signature'):
-            path=Path(scratch)/(key+'.pdf');part(key,path)
-            with stage(context,key+'.merge'):
-                with fitz.open(path) as source:
-                    if source.needs_pass or not source.is_pdf or source.page_count<1:raise ValueError('Invalid lease component PDF.')
-                    start=document.page_count+1
-                    expected_pages=source.page_count
-                    document.insert_pdf(source)
-                    if document.page_count!=start-1+expected_pages:raise ValueError('A lease component was not completely merged.')
-                    outlines.append([1,dict(cover='Cover',certificate='Certificate',core='Core Lease',special_conditions='Special Conditions',signature='Signatures')[key],start])
-                    outlines.extend([level+1,title,page+start-1 if page>0 else -1] for level,title,page in source.get_toc())
-                sections.append(dict(source=key,start=start,end=document.page_count))
-            if key=='special_conditions' and not filed and items.get('_map_annexures'):
-                from .lease_map_annexure import compiled
-                for payload in compiled(context):
-                    with stage(context,'annexure.merge'):
-                        with fitz.open(stream=payload,filetype='pdf') as source:document.insert_pdf(source)
-                sections[-1]['end']=document.page_count
-        document.set_toc(outlines);context['_full_lease_sections']=sections
-        with stage(context,'paginate',pages=document.page_count):compiled_presentation(document,0,target=target,sections=sections)
+    keys=('cover','certificate','core','special_conditions','signature') if component=='lease' else (component,)
+    labels=dict(cover='Cover',certificate='Certificate',core='Core Lease',special_conditions='Special Conditions',signature='Signatures');parts=[]
+    for key in keys:
+        path=scratch/(key+'.pdf') if component=='lease' else Path(target)
+        if key=='core':
+            with stage(context,'core.retrieve'):
+                resolved=context.get('core_master')
+                payload=read_object(resolved,'pdf') if isinstance(resolved,dict) and resolved.get('storage_key') else core_for(draft)
+                path.write_bytes(payload);del payload
+        elif key=='special_conditions' and filed:
+            with stage(context,'special_conditions.retrieve'):
+                from .lease_sc_pdf import retrieve
+                payload,_=retrieve(context['property'],draft);path.write_bytes(payload);del payload
+        elif key=='special_conditions' and items.get('_sc_import_current'):
+            with stage(context,'special_conditions.source_pdf'):
+                from .lease_sc_pdf import imported_source_pdf
+                payload=imported_source_pdf(context['property'],draft)
+                reused=payload is not None
+                if reused:path.write_bytes(payload)
+                del payload
+            with stage(context,'special_conditions.reuse_pdf' if reused else 'special_conditions.render_saved_edits'):
+                if not reused:html_pdf(key,context,target=path,scratch=scratch)
+        else:html_pdf(key,context,target=path,scratch=scratch)
+        parts.append(dict(component=key,path=str(path),label=labels[key]))
+        if key=='special_conditions' and not filed and items.get('_map_annexures'):
+            from .lease_map_annexure import source
+            if component=='lease':
+                for number,entry in enumerate(items['_map_annexures'],1):
+                    with stage(context,'annexure.retrieve',annexure=number):payload,mime,_=source(context,entry)
+                    original=scratch/('annexure-'+str(number)+'.source');original.write_bytes(payload);del payload
+                    annexure=scratch/('annexure-'+str(number)+'.pdf')
+                    run_worker(context,'annexure.render',dict(kind='annexure',source=str(original),mime=mime,property_label=context.get('premises_name') or context['property'].get('name',''),cover=str(scratch/('annexure-'+str(number)+'-cover.pdf')),target=str(annexure)),scratch)
+                    parts.append(dict(component='special_conditions',path=str(annexure),label='Map Annexure',annexure=True))
+    if component!='lease':return
+    assembled=scratch/'assembled.pdf'
+    result=run_worker(context,'merge',dict(kind='merge',parts=parts,target=str(assembled)),scratch)
+    context['_full_lease_sections']=result['sections']
+    run_worker(context,'paginate',dict(kind='paginate',source=str(assembled),target=str(target),sections=result['sections']),scratch)
 
 
 def build_pdf(component,context):

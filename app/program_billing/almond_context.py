@@ -23,7 +23,7 @@ def preferred_draft_id(session,property_id,manager_id):
     matching=[row for row in tenants if 'marelise' in row['name'].casefold() and not archived(row.get('notes'))]
     if len(matching)!=1:return None
     from .lease_certificate import selected_tenants
-    drafts=session.execute(text("""SELECT d.id,d.items FROM bil_lease_draft d JOIN bil_property p ON p.id=d.property_id AND p.manager_id=d.manager_id
+    drafts=session.execute(text("""SELECT d.id,jsonb_build_object('_parties',COALESCE(d.items->'_parties','{}'::jsonb)) AS items FROM bil_lease_draft d JOIN bil_property p ON p.id=d.property_id AND p.manager_id=d.manager_id
         WHERE d.property_id=:p AND d.manager_id=:u AND p.is_archived=false
         AND d.status='draft' ORDER BY d.updated_at DESC,d.id DESC"""),dict(p=property_id,u=manager_id)).mappings()
     for draft in drafts:

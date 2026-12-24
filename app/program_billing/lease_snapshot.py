@@ -70,10 +70,14 @@ def require_schema():
     reason=readiness()
     if reason:abort(503,description=reason)
 
-def draft_row(property_id,draft_id,lock=False):
+def draft_row(property_id,draft_id,lock=False,pdf=False):
     try:identifier=uuid.UUID(str(draft_id))
     except (ValueError,TypeError):abort(404)
-    row=db.session.execute(text('''SELECT d.* FROM bil_lease_draft d JOIN bil_property p ON p.id=d.property_id
+    projection='d.*'
+    if pdf:
+        if request.endpoint not in ('billing_bp.lease_kit_pdf','billing_bp.lease_kit_email'):abort(405)
+        projection="d.id,d.property_id,d.manager_id,d.registration_token,d.status,d.source_version,d.items-'_sc_import_versions' AS items,d.version,d.created_at,d.updated_at"
+    row=db.session.execute(text('SELECT '+projection+''' FROM bil_lease_draft d JOIN bil_property p ON p.id=d.property_id
         WHERE d.id=:d AND d.property_id=:p AND d.manager_id=:u AND p.manager_id=:u AND p.is_archived=false
         '''+('FOR UPDATE OF d' if lock else '')),{'d':identifier,'p':property_id,'u':current_user.id}).mappings().first()
     if row is None:abort(404)

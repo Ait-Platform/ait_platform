@@ -5,6 +5,13 @@
 <nav id="lease-kit-selectors" aria-label="View Lease documents" class="mt-5">
 {% for component in components %}<a href="{{ component.url }}" data-component="{{ component.key }}" {% if selected_component==component.key %}aria-current="page"{% endif %} class="kit-document-choice">{{ component.label }}</a>{% endfor %}
 </nav>
+{% if lease_draft %}
+<nav id="lease-workflow-actions" aria-label="Lease document workflow actions" class="mt-3 flex flex-wrap items-center justify-end gap-2">
+  <a href="{{ url_for('billing_bp.lease_addendum', property_id=property.id, draft_id=lease_draft.id) }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Addendum</a>
+  <a href="{{ url_for('billing_bp.lease_history', property_id=property.id, draft_id=lease_draft.id) }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Output</a>
+  <a href="{{ url_for('billing_bp.lease_signed_copy', property_id=property.id, draft_id=lease_draft.id) }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Signed Copy</a>
+</nav>
+{% endif %}
 {% if representative_confirmation_required|default(false) %}
 <div id="lease-rep-confirm-notice" role="alert" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Property ownership has changed. Please confirm or update the appointed Lessor representative in <strong>Data Capture &rarr; Parties &rarr; Show Lessors &rarr; Edit Representative</strong> before issuing or signing.</div>
 {% endif %}
@@ -16,13 +23,7 @@
 </section>
 {% endfor %}
 </div>
-{% if lease_draft %}
-<nav id="lease-workflow-actions" aria-label="Lease document workflow actions" class="mt-6 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4">
-  <a href="{{ url_for('billing_bp.lease_addendum', property_id=property.id, draft_id=lease_draft.id) }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Addendum</a>
-  <a href="{{ url_for('billing_bp.lease_history', property_id=property.id, draft_id=lease_draft.id) }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Output</a>
-  <a href="{{ url_for('billing_bp.lease_signed_copy', property_id=property.id, draft_id=lease_draft.id) }}" class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-100">Signed Copy</a>
-</nav>
-{% endif %}
+
 {% if selected_component in ['core','lease'] or (selected_component=='special_conditions' and states['special_conditions'].get('state')=='filed_pdf') %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="{{ url_for('static',filename='js/lease_kit.js',v='20261203-core-master-sync') }}" defer></script>

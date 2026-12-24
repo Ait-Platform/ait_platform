@@ -37,9 +37,13 @@ def certificate_layout(lessors, lessees):
         for token in TOKEN.findall(row[1]))]
     sections[1]['rows']=[sections[1]['rows'][0],['Unit','[LEASED_PORTION_DESCRIPTION]']]
     sections[2]['rows']=[['Commencement','[COMMENCEMENT_DATE]'],
-        ['Duration / expiry','[DURATION_MONTHS] | [EXPIRY_DATE]'],
+        ['Duration (months)','[DURATION_MONTHS]'],
+        ['Expiry Date','[EXPIRY_DATE]'],
         ['Renewal notice','[RENEWAL_NOTICE_DATE]']]
     sections[3]['rows']=[row for row in sections[3]['rows'] if row[0] in ('Monthly rental','Security deposit')]
+    sections[4]['rows']=[['Bank','[BANK_NAME]'],['Branch','[BRANCH_NAME]'],
+        ['Branch Code','[BRANCH_CODE]'],['Account Type','[ACCOUNT_TYPE]'],
+        ['Account holder','[ACCOUNT_HOLDER]'],['Account number','[ACCOUNT_NUMBER]']]
     # Additional conditions belong only to their independently saved SC document.
     # Retain six section positions so the approved two-page breaks remain unchanged.
     sections[5]['rows']=[]

@@ -11281,3 +11281,24 @@ deletions or resets were run. Python/Jinja syntax and source/diff review only;
 JavaScript execution and live Word/PDF import/rendering remain unverified. The
 revised reviewed document will be supplied later. Commit/push and the resulting
 Render deployment are authorised. ProTrade and all unrelated HOLDs remain.
+
+
+## PM Lease Certificate rows and View Lease actions (24 December 2026)
+
+The shared current Certificate presentation separates Bank, Branch, Branch Code
+and Account Type into individual rows, retaining Account holder and Account
+number as separate rows. Remove the redundant combined Selected account display.
+Separate Duration (months) and Expiry Date; use the existing normalized duration
+in months without changing stored periods, dates or calculations. View Lease,
+Full Lease and generated Certificate PDFs use the same presentation schema.
+
+Place Addendum | Output | Signed Copy in a second, right-aligned menu row directly
+below the View Lease document selectors, above document content. Remove their
+former placement below the document. Preserve selected draft/property links and
+existing actions, Special Conditions, Core Lease, Certificate data and finances.
+
+This is a presentation-only change. Python/Jinja syntax and diff checks only;
+no automated tests, application execution, migrations, resets, data deletion or
+production record changes. Live layout/PDF pagination remain unverified. Commit,
+push to origin/main and the resulting Render deployment are authorised. ProTrade
+and all other HOLDs remain unchanged.

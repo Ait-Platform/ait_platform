@@ -280,7 +280,7 @@ def component_states(items):
         states['special_conditions'].update(available=False,printable=False,omitted=False,
             state='legacy_review_required',legacy_conditions=legacy,
             reason='Saved legacy Supplementary Conditions require review before PDF assembly. No conditions have been discarded or rewritten. Affected sources: '+', '.join(entry['source'] for entry in legacy))
-    if items.get('_sc_pdf_current'):states['special_conditions']={'available':True,'printable':True,'state':'filed_pdf','reason':'Current confirmed SC PDF'}
+    if items.get('_sc_pdf_current') and not items.get('_sc_import_current'):states['special_conditions']={'available':True,'printable':True,'state':'filed_pdf','reason':'Current confirmed SC PDF'}
     complete=all(states[key]['available'] for key in ORDER)
     states['lease']={'available':complete,'printable':complete,'state':'draft' if complete else 'unavailable',
                      'reason':'The complete lease is unavailable until Cover, Certificate, Core, Special Conditions and Signature are all independently available.'}

@@ -57,7 +57,7 @@ def entries(items, core):
     for row in core['entries']:
         add('core', row['reference'], row['title'], 'Core Master version '+str(core['core_version'])+'; heading revision '+str(core.get('revision', 0)))
     sc=items.get('_supplementary_conditions', {})
-    clauses=sc.get('clauses', []) if sc.get('mode')!='none' or items.get('_sc_pdf_current') else []
+    clauses=sc.get('clauses', []) if sc.get('mode')!='none' or (items.get('_sc_pdf_current') and not items.get('_sc_import_current')) else []
     for number, row in enumerate(clauses,1):
         add('special_conditions', row.get('number') or 'SC-%02d'%number, row.get('heading'), 'Data Capture heading; not verified against an uploaded SC PDF')
     for row in legacy_entries(items):
@@ -77,7 +77,7 @@ def load(prop, draft, extractor=None, *, with_pdf=False, prepared=None, actor_id
         if saved.get('schema') == SCHEMA and saved.get('input_version') == version:
             return saved, None
         notices = ['Heading references only; no original contractual wording is stored in this index.']
-        if draft['items'].get('_sc_pdf_current'):
+        if draft['items'].get('_sc_pdf_current') and not draft['items'].get('_sc_import_current'):
             notices.append('SC headings come from Data Capture and are not verified against the current uploaded PDF. Correct headings in Special Conditions if necessary.')
         saved = dict(schema=SCHEMA, input_version=version, source_sha256=version,
             source_version=version, entries=entries(draft['items'], core), notices=notices,

@@ -11241,3 +11241,43 @@ remain pending verified production access. This is an access blocker, not a new
 request for cleanup approval. Only the preview status/runbook and this instruction
 record changed; no application selection/filtering or financial code was changed.
 Python syntax/source review only; no automated tests or migrations were run.
+
+
+## PM Almond Special Conditions import facility (24 December 2026)
+
+Capture once, retrieve everywhere. Import SC sits beside + Add SC and Close in
+the Special Conditions register. This facility is restricted on every request to
+the authenticated manager, Almond property 26 and the explicitly selected saved
+MAR014 / Marelise lease. Preserve its draft ID, tenant/debtor identity, all owners,
+Core Lease, Certificate and financial records. No new lease/debtor is created.
+Signed/finalised leases stay read-only; existing issuance and signature holds apply.
+
+Accept Word DOCX and searchable PDF through the existing bounded private upload
+validator. Resolve explicit SC headings and numbering, Word automatic lists and
+subclauses into shared paragraph/table/image blocks. Preserve wording, merged Word
+table structure and embedded images; preserve unedited PDF tables as source image
+crops alongside extracted cells. Individual clause editing changes text leaves
+without removing images or table structure. Merged PDF tables require source
+revision to change their contents. Reject scanned PDFs needing OCR, unresolved
+annotations/tracked changes, unsupported drawings/fields or ambiguous content
+rather than silently dropping wording or graphics. Review the extracted preview
+against the original source; PDF reading order and heading detection need review.
+
+Preview performs no source upload or database persistence. Replacement requires
+an explicit checkbox and button, a short-lived server-signed preview bound to
+manager/property/draft/version/source/content and unchanged lease version. Reuse
+the existing particulars schema guard, private immutable R2 upload/read-back and
+row/version locks. Update only the selected draft SC JSON and source attachment;
+retain prior structured conditions, source references and filed PDFs in history.
+Do not delete legacy SC fields. An explicit active-import selector supersedes old
+SC sources consistently in View Lease, Full Lease, Word/PDF Output and clause
+indexes, avoiding duplicated headings. Later deliberate PDF filing can supersede
+the active import while retaining its history. Embedded PDF-rendering resources
+allow only validated PNG/JPEG data; network and local-file requests stay blocked.
+
+Implementation only: no current document was imported or previewed, no application
+or production records were accessed, and no migrations, automated tests, data
+deletions or resets were run. Python/Jinja syntax and source/diff review only;
+JavaScript execution and live Word/PDF import/rendering remain unverified. The
+revised reviewed document will be supplied later. Commit/push and the resulting
+Render deployment are authorised. ProTrade and all unrelated HOLDs remain.

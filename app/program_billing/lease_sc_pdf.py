@@ -87,6 +87,7 @@ def handle(prop,draft):
         abort(503,description=f'Private PDF storage failed: {failure_reason(error)}. The current PDF is unchanged.')
     items=deepcopy(locked['items']);versions=list(items.get('_sc_pdf_versions',[]))
     entry={'id':str(identifier),'draft_id':str(draft['id']),'version':1+max((e['version'] for e in versions),default=0),'filename':filename,'sha256':digest,'uploaded_at':datetime.now(timezone.utc).isoformat(),'uploaded_by':int(current_user.id)}
+    items.pop('_sc_import_current',None)  # An explicit later PDF filing supersedes the active import, retaining its history.
     versions.append(entry);items['_sc_pdf_versions']=versions;items['_sc_pdf_current']=entry['id']
     if '_ait_standard' in items:items['_ait_standard']['status']='draft'
     try:

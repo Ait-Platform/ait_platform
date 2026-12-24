@@ -375,3 +375,16 @@ def sc_filed_pdf(property_id,document_id):
     snapshot.require_particulars_schema();draft=snapshot.draft_row(property_id,request.args['draft_id'])
     from .lease_sc_pdf import file_response
     return file_response(prop,draft,document_id)
+
+
+@billing_bp.post('/billing/leases/property/<int:property_id>/special-conditions/import',endpoint='lease_sc_register_import')
+@snapshot.endpoint
+def sc_register_import(property_id):
+    from .lease_sc_register_import import handle
+    from flask import jsonify
+    from werkzeug.exceptions import HTTPException
+    from app.extensions import db
+    try:return handle(property_id)
+    except HTTPException as error:
+        db.session.rollback()
+        return jsonify(error=error.description),error.code

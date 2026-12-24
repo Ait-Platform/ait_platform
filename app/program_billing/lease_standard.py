@@ -173,6 +173,9 @@ def certificate_rows(items):
 
 
 def special_conditions(items):
+    if items.get('_sc_import_current'):
+        saved=items.get('_supplementary_conditions',{})
+        return '\n'.join(str(c.get('number',''))+' — '+c.get('heading','')+'\n'+c.get('text','') for c in saved.get('clauses',[])) if saved.get('mode')=='add' else ''
     values=[items.get('sc-'+str(i).zfill(2),{}).get('value','') for i in range(1,11)]
     values += [str(c.get('number',''))+' | '+c.get('text','') for c in items.get('_additional_clauses',[]) if isinstance(c,dict)]
     return '\n'.join(value for value in values if value.strip())
@@ -274,14 +277,29 @@ def build_document(items,state,source,payload):
             front.append(paragraph(party['name']+' representative: '+(party['representative'] or '[REPRESENTATIVE NAME]')+
                 '\nID: '+(party['identity_number'] or '[REPRESENTATIVE ID]')+'\nCapacity: '+(party['capacity'] or '[CAPACITY]')+
                 '\nAuthority: '+(authority.get('evidence','') if confirmed else '[AUTHORITY NOT CONFIRMED]')))
-        front.extend([paragraph('Special Conditions','Heading1'),paragraph(special_conditions(items) or 'No additional conditions recorded.'),
-            paragraph('Clause Applicability Schedule','Heading1'),paragraph('All source clauses apply. No exclusions are approved.'),
+        sc_writer=None
+        if items.get('_sc_import_current'):
+            from .lease_sc_word_blocks import WordBlocks
+            from xml.etree import ElementTree as StdET
+            sc_writer=WordBlocks({entry.filename:archive.read(entry.filename) for entry in archive.infolist()})
+            sc_body=StdET.Element('{'+W+'}body')
+            sc_writer.paragraph(sc_body,'Special Conditions')
+            saved=items.get('_supplementary_conditions',{})
+            if saved.get('mode')=='add':
+                for clause in saved.get('clauses',[]):
+                    sc_writer.paragraph(sc_body,str(clause.get('number',''))+' — '+clause.get('heading',''))
+                    if clause.get('blocks'):sc_writer.blocks(sc_body,clause['blocks'])
+                    else:sc_writer.paragraph(sc_body,clause.get('text',''))
+            front.extend(ET.fromstring(StdET.tostring(child)) for child in sc_body)
+        else:front.extend([paragraph('Special Conditions','Heading1'),paragraph(special_conditions(items) or 'No additional conditions recorded.')])
+        front.extend([paragraph('Clause Applicability Schedule','Heading1'),paragraph('All source clauses apply. No exclusions are approved.'),
             paragraph('AIT Core Terms and Conditions','Heading1'),paragraph('Development reference only: operative core terms have not been separately approved. Original reference wording is retained unchanged.')])
         for index,node in enumerate(front):body.insert(index,node)
         stream=BytesIO()
         with ZipFile(stream,'w') as target:
-            for entry in archive.infolist():
-                target.writestr(entry,ET.tostring(root,encoding='utf-8',xml_declaration=True) if entry.filename=='word/document.xml' else archive.read(entry.filename))
+            parts=sc_writer.package() if sc_writer else {entry.filename:archive.read(entry.filename) for entry in archive.infolist()}
+            parts['word/document.xml']=ET.tostring(root,encoding='utf-8',xml_declaration=True)
+            for name,data in parts.items():target.writestr(name,data)
     values=certificate_values(items)
     supplied={token:value for token,value in values.items() if isinstance(value,str) and value.strip().strip('_') and not TOKEN.search(value)}
     template=stream.getvalue()

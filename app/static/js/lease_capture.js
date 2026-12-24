@@ -261,8 +261,10 @@
     const add = document.getElementById('sc-add');
     const readOnly = scEditor.dataset.frozen === '1';
     const clauses = JSON.parse(document.getElementById('sc-saved-clauses').textContent);
-    let editing = -1, entryInitial = '';
-    const entryState = () => JSON.stringify([heading.value,custom.value,body.value]);
+    let editing = -1, entryInitial = '', richBlocks=null, richPatches=[];
+    const rich=document.getElementById('sc-rich-text');
+    document.getElementById('sc-import')?.addEventListener('pm-sc-import-opening',event=>{if(dirty() || !entry.hidden){event.preventDefault();document.getElementById('sc-table-status').textContent='Save or cancel the open clause before importing.';}});
+    const entryState = () => JSON.stringify([heading.value,custom.value,body.value,richPatches]);
     scEntryDirty = () => !entry.hidden && entryState() !== entryInitial;
     function closeEntry() { entry.hidden = true;entry.disabled = true;status.textContent = ''; }
     function openEntry(index) {
@@ -272,8 +274,11 @@
       heading.value = clause ? clause.heading_type : '';
       custom.value = clause && clause.heading_type === 'Custom' ? clause.heading : '';
       body.value = clause ? clause.text : '';
+      richBlocks=clause?.blocks ? JSON.parse(JSON.stringify(clause.blocks)) : null;richPatches=clause?.block_edits ? JSON.parse(JSON.stringify(clause.block_edits)) : [];
+      rich.replaceChildren();rich.hidden=!richBlocks;body.hidden=!!richBlocks;
+      if(richBlocks)window.PMSCRich.draw(rich,richBlocks,true,()=>{body.value=window.PMSCRich.plain(richBlocks);},richPatches);
       document.getElementById('sc-custom-wrap').hidden = heading.value !== 'Custom';
-      document.getElementById('sc-entry-number').textContent = 'SC-' + String(index < 0 ? clauses.length + 1 : index + 1).padStart(2,'0');
+      document.getElementById('sc-entry-number').textContent = clause?.number || 'SC-' + String(index < 0 ? clauses.length + 1 : index + 1).padStart(2,'0');
       entry.hidden = false;entry.disabled = false;status.textContent = '';
       entryInitial = entryState();heading.focus();
     }
@@ -285,9 +290,9 @@
       }
       clauses.forEach((clause,index) => {
         const row = rows.insertRow();
-        row.insertCell().textContent = 'SC-' + String(index + 1).padStart(2,'0');
+        row.insertCell().textContent = clause.number || 'SC-' + String(index + 1).padStart(2,'0');
         const titleCell = row.insertCell();titleCell.className = 'sc-clause-heading';
-        titleCell.textContent = (clause.heading || clause.heading_type).toUpperCase();
+        titleCell.textContent = clause.imported ? clause.heading : (clause.heading || clause.heading_type).toUpperCase();
         const button = document.createElement('button');button.type = 'button';button.textContent = 'Edit';button.className = 'sc-edit';button.disabled = readOnly;
         button.addEventListener('click',() => openEntry(index));row.insertCell().append(button);
       });
@@ -296,7 +301,7 @@
     function stageClauses() {
       list.replaceChildren();count.value = String(clauses.length);
       clauses.forEach((clause,index) => {
-        Object.entries({sc_heading_type:clause.heading_type,sc_custom_heading:clause.heading_type === 'Custom' ? clause.heading : '',sc_text:clause.text}).forEach(([key,value]) => {
+        Object.entries({sc_heading_type:clause.heading_type,sc_custom_heading:clause.heading_type === 'Custom' ? clause.heading : '',sc_text:clause.text,sc_block_edits:JSON.stringify(clause.block_edits || [])}).forEach(([key,value]) => {
           const input = document.createElement('input');input.type = 'hidden';input.name = key + '_' + (index + 1);input.value = value;list.append(input);
         });
       });
@@ -322,9 +327,10 @@
         status.textContent = 'Choose a clause heading.';return;
       }
       const title = heading.value === 'Custom' ? custom.value.trim() : heading.value;
-      const text = body.value.trim();
-      if (!title || !text) { status.textContent = 'Enter a clause heading and clause text.';return; }
-      const clause = {heading_type:heading.value,heading:title,text:text};
+      const text = richBlocks ? body.value : body.value.trim();
+      if (!title || (!text && !richBlocks)) { status.textContent = 'Enter a clause heading and clause text.';return; }
+      const clause = {...(clauses[editing] || {}),heading_type:heading.value,heading:title,text:text};
+      if(richBlocks){clause.blocks=richBlocks;clause.block_edits=richPatches;}
       const proposed = clauses.slice();
       if (editing < 0) proposed.push(clause);else proposed[editing] = clause;
       clauses.splice(0,clauses.length,...proposed);mode.value = 'add';

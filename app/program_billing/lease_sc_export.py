@@ -32,6 +32,7 @@ def saved_clauses(items):
         number=clause.get('number')
         number='SC-%02d' % index if number is None else str(number)
         rows.append((number,text(clause.get('heading')),text(clause.get('text')),False))
+    if items.get('_sc_import_current'):return rows if saved.get('mode')!='none' else []
     for key in sorted(key for key in items if re.fullmatch(r'sc-\d+',key)):
         value=items[key]
         if isinstance(value,dict):
@@ -75,22 +76,14 @@ def build_word(prop,draft,exported_at):
     paragraph('Draft version: '+str(draft['version']))
     paragraph('Export date: '+exported_at.isoformat(timespec='seconds')+' (Africa/Johannesburg)')
     if items.get('_supplementary_conditions',{}).get('mode')=='none':paragraph('Saved Special Conditions selection: None. Retained saved clauses follow, if present.')
+    from .lease_sc_word_blocks import WordBlocks
+    writer=WordBlocks()
     legacy=False
     for row_index,(number,heading,content,older) in enumerate(rows):
         if older and not legacy:paragraph('Other saved condition particulars',True,'26');legacy=True
         paragraph(number+(' — ' if number and heading else '')+heading,True)
         blocks=items.get('_supplementary_conditions',{}).get('clauses',[])[row_index].get('blocks') if not older else None
-        if blocks:
-            for block in blocks:
-                if block['kind']=='paragraph':paragraph(block['text'])
-                elif block['kind']=='table':
-                    table=ET.SubElement(body,'{'+W+'}tbl');props=ET.SubElement(table,'{'+W+'}tblPr');borders=ET.SubElement(props,'{'+W+'}tblBorders')
-                    for edge in ('top','left','bottom','right','insideH','insideV'):ET.SubElement(borders,'{'+W+'}'+edge,{'{'+W+'}val':'single','{'+W+'}sz':'4'})
-                    for row_number,values in enumerate(block['rows']):
-                        tr=ET.SubElement(table,'{'+W+'}tr')
-                        if row_number==0:ET.SubElement(ET.SubElement(tr,'{'+W+'}trPr'),'{'+W+'}tblHeader')
-                        for value in values:paragraph(value,bold=row_number==0,parent=ET.SubElement(tr,'{'+W+'}tc'))
-                else:raise ValueError('Unsupported saved clause block.')
+        if blocks:writer.blocks(body,blocks)
         else:paragraph(content)
     if not rows:paragraph('No saved Special Conditions.')
     sect=ET.SubElement(body,'{'+W+'}sectPr')
@@ -98,8 +91,14 @@ def build_word(prop,draft,exported_at):
     ET.SubElement(sect,'{'+W+'}pgMar',{ '{'+W+'}'+key:'1134' for key in ('top','right','bottom','left')})
     output=BytesIO()
     with ZipFile(output,'w',ZIP_DEFLATED) as archive:
-        archive.writestr('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        content_types='<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
         archive.writestr('_rels/.rels','<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        # Register media types alongside the existing document content type.
+        writer.types=ET.fromstring(content_types)
+        for extension,mime in (('png','image/png'),('jpg','image/jpeg')):
+            if any(name.endswith('.'+extension) for name in writer.parts):ET.SubElement(writer.types,'{http://schemas.openxmlformats.org/package/2006/content-types}Default',Extension=extension,ContentType=mime)
+        for name,data in writer.package().items():
+            archive.writestr(name,data)
         archive.writestr('word/document.xml',ET.tostring(document,encoding='utf-8',xml_declaration=True))
     return output.getvalue()
 

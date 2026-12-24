@@ -14,11 +14,19 @@ def editor(items, posted=None):
         result['mode'] = posted.get('sc_mode', '')
         try: count = int(posted.get('sc_count', '0'))
         except ValueError: count = 0
-        result['clauses'] = [
-            {'heading_type': posted.get('sc_heading_type_' + str(index), ''),
-             'heading': posted.get('sc_custom_heading_' + str(index), ''),
-             'text': posted.get('sc_text_' + str(index), '')}
-            for index in range(1, min(len(posted) // 3, max(0, count)) + 1)]
+        originals=deepcopy(result['clauses']);result['clauses']=[]
+        for index in range(1,min(len(posted)//3,max(0,count))+1):
+            clause=deepcopy(originals[index-1]) if index<=len(originals) else {}
+            kind=posted.get('sc_heading_type_'+str(index),'')
+            clause.update(heading_type=kind,heading=posted.get('sc_custom_heading_'+str(index),'') if kind=='Custom' else kind,text=posted.get('sc_text_'+str(index),''))
+            if clause.get('blocks'):
+                try:
+                    import json
+                    from .lease_sc_blocks import edit_blocks
+                    raw=posted.get('sc_block_edits_'+str(index),'[]')
+                    clause['blocks']=edit_blocks(clause['blocks'],raw);clause['block_edits']=json.loads(raw)
+                except ValueError:pass  # Preserve the authoritative structure on malformed edits.
+            result['clauses'].append(clause)
     return result
 
 
@@ -39,18 +47,29 @@ def submitted(posted, items):
     for index in range(1, count + 1):
         kind = posted.get('sc_heading_type_' + str(index), '').strip()
         custom = posted.get('sc_custom_heading_' + str(index), '').strip()
-        body = posted.get('sc_text_' + str(index), '').strip()
+        raw_body = posted.get('sc_text_' + str(index), '')
+        body = raw_body.strip()
         if kind not in HEADINGS or len(custom) > 200 or '\x00' in custom + body:
             raise ValueError('SC-%02d: enter a valid heading and clause text.' % index)
         heading = custom if kind == 'Custom' else kind
-        if mode == 'add' and (not heading or not body):
-            raise ValueError('SC-%02d: supply a clause heading and clause text, or remove the clause.' % index)
-        clause={'heading_type': kind, 'heading': heading, 'text': body}
         originals=items.get(KEY,{}).get('clauses',[])
         original=originals[index-1] if index<=len(originals) else {}
-        if original.get('blocks') and posted.get('sc_text_'+str(index),'')==original.get('text'):
-            clause.update(text=original['text'],blocks=deepcopy(original['blocks']))
-            if (posted.get('sc_custom_heading_'+str(index),'') if kind=='Custom' else kind)==original.get('heading'):clause['heading']=original['heading']
+        clause={'heading_type':kind,'heading':heading,'text':body}
+        if original.get('blocks'):
+            from .lease_sc_blocks import edit_blocks,plain_text
+            raw=posted.get('sc_block_edits_'+str(index),'[]')
+            blocks=edit_blocks(original['blocks'],raw)
+            if plain_text(blocks)!=raw_body:
+                raise ValueError('Reopen SC-%02d and edit its text within the saved clause structure.' % index)
+            clause=deepcopy(original)
+            clause.update(heading_type=kind,heading=heading,text=raw_body,blocks=blocks)
+        if mode=='add' and (not heading or not (body or clause.get('blocks'))):
+            raise ValueError('SC-%02d: supply a clause heading and content.' % index)
+        if items.get('_sc_import_current') and not clause.get('number'):
+            import re
+            used={str(row.get('number','')) for row in originals+clauses}
+            n=max([int(value) for value in (re.sub(r'[^0-9]','',number) for number in used) if value] or [0])+1
+            clause['number']='SC-%02d'%n
         clauses.append(clause)
     # None omits output while retaining clauses so toggling does not discard saved work.
     return {'schema_version': 1, 'mode': mode, 'clauses': clauses}
@@ -64,7 +83,7 @@ def preview(items):
         return {'available': True, 'printable': False, 'state': 'none', 'omitted': True,
                 'clauses': [], 'reason': 'No supplementary conditions are required.'}
     clauses = deepcopy(saved.get('clauses', []))
-    complete = bool(clauses) and all(isinstance(row,dict) and row.get('heading') and row.get('text') for row in clauses)
+    complete = bool(clauses) and all(isinstance(row,dict) and row.get('heading') and (row.get('text') or row.get('blocks')) for row in clauses)
     return {'available': complete, 'printable': complete, 'state': 'draft', 'clauses': clauses,
             'reason': 'Complete the supplementary clause headings and text before previewing.'}
 
@@ -72,6 +91,7 @@ def preview(items):
 def legacy_entries(items):
     """Read-only inventory; never guess whether old terms were superseded by the editor."""
     import json,re
+    if items.get('_sc_import_current') and items.get(KEY,{}).get('mode') in ('add','none'):return []
     entries=[]
     def add(key,value):
         if value is None or value == '' or value == [] or value == {}:return

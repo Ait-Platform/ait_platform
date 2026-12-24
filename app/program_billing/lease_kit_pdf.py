@@ -125,9 +125,12 @@ def html_pdf(component, context):
         return stable_review_pdf(html_to_pdf_bytes(html))
     from weasyprint import HTML, CSS
     styles = [CSS(string=css)]
-    # Reject network/local resource requests from rendered content. All content is escaped text.
+    # SC imports may contain validated embedded PNG/JPEG images; network/file access stays disabled.
     def no_resources(url):
-        raise ValueError('External PDF resources are disabled')
+        import base64
+        match=re.fullmatch(r'data:(image/(?:png|jpeg));base64,([A-Za-z0-9+/=\r\n]+)',url)
+        if not match or len(match[2])>24*1024*1024:raise ValueError('External PDF resources are disabled')
+        return {'string':base64.b64decode(match[2],validate=True),'mime_type':match[1]}
     return stable_review_pdf(HTML(string=html, url_fetcher=no_resources).write_pdf(stylesheets=styles))
 
 
@@ -190,7 +193,7 @@ def compiled_presentation(payload,cover_pages):
 
 def build_pdf(component, context):
     from .lease_core_master import core_for, read_object
-    draft=context.get('lease_draft');filed=bool(draft and draft['items'].get('_sc_pdf_current'));sc_pdf=None
+    draft=context.get('lease_draft');filed=bool(draft and draft['items'].get('_sc_pdf_current') and not draft['items'].get('_sc_import_current'));sc_pdf=None
     resolved_core = context.get('core_master')
     def _core_payload():
         if isinstance(resolved_core, dict) and resolved_core.get('storage_key'):

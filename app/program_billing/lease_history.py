@@ -428,7 +428,7 @@ def clause_catalog(items):
         parsed.close()
         for reference,description,wording in entries:add('core',reference,description,wording,'Approved nine-page Core / SHA-256 '+lease_kit_pdf.CORE_SHA256)
     except (OSError,ValueError):notices.append('Approved Core clauses are unavailable; no substitute has been used.')
-    if items.get('_sc_pdf_current'):
+    if items.get('_sc_pdf_current') and not items.get('_sc_import_current'):
         notices.append('Current SC is an uploaded PDF. Automatic clause extraction is not assumed reliable. Open the current PDF, then supply the exact provision reference and original wording below; these entries are labelled user-supplied.')
     else:
         state=items.get('_supplementary_conditions',{})
@@ -466,7 +466,7 @@ def clause_register_state(draft,identifier=None):
     key,source_items,label=clause_lease(draft,identifier)
     catalog,notices=clause_catalog(source_items) if source_items is not None else ([],['The selected original has no saved particulars snapshot. No later draft provisions have been substituted. Existing documents and history remain available.'])
     saved=deepcopy(draft['items'].get('_addendum_clause_registers',{}).get(key,{'schema_version':1,'selected':[],'manual':[]}))
-    pdf_id=(source_items or {}).get('_sc_pdf_current')
+    pdf_id=(source_items or {}).get('_sc_pdf_current') if not (source_items or {}).get('_sc_import_current') else None
     for entry in saved.get('manual',[]):
         if entry.get('pdf_id')==pdf_id:catalog.append(entry)
     by_id={entry['id']:entry for entry in catalog}

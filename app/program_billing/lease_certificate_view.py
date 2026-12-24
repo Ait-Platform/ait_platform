@@ -501,6 +501,10 @@ def edit(property_id,section_key):
                 or debtor_codes.get(tid,'') or row.get('debtor_code',''))
         t_ref=row.get('tenant_reference') or next((t.get('tenant_reference','') for t in tenants if str(t['id'])==tid),'')
         tenant_ref_entries.append({'name':row.get('legal_name',''),'debtor_code':d_code,'reference':t_ref})
+    sc_import_available=False
+    if section_key=='additional' and property_id==26 and draft and not frozen:
+        from .lease_sc_register_import import target
+        sc_import_available=target(property_id,draft)
     return render_pm_template('program_billing/lease_capture_section.html',title=definition[1],property=prop,
         lease_draft=draft,section_key=section_key,section=section,errors=errors,frozen=frozen,
         property_units=premises_units,selected_unit_id=selected_unit_id,premises_portion_value=premises_portion_value,
@@ -509,7 +513,7 @@ def edit(property_id,section_key):
         party_rows=party_rows,lessee_groups=lessee_groups,lessee_template=lessee_template,
         lessee_types=lessee_types,
         lessee_details=lessee_details,sc_headings=supplementary.HEADINGS,legacy_additional=legacy_additional,
-        sc_editor=supplementary.editor(saved,request.form if errors and section_key=='additional' else None),legacy_sc=legacy_sc,
+        sc_import_available=sc_import_available,sc_editor=supplementary.editor(saved,request.form if errors and section_key=='additional' else None),legacy_sc=legacy_sc,
         lessor_count=lessor_count,lessee_count=lessee_count,tenant_choices=tenant_choices,
         bank_reason=bank_reason,linked_accounts=linked,
         selected_bank=selected_bank,historical_financial=historical_financial,

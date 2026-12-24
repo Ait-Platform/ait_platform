@@ -21,15 +21,15 @@ def image_uri(block):
     return 'data:'+block['mime']+';base64,'+block['data']
 
 
-def legal_blocks(blocks):
+def legal_blocks(blocks,image_resolver=None):
     from .lease_document_format import legal_text
     result=[]
     for block in blocks:
         if block['kind']=='paragraph':result.append('<div style="white-space:pre-wrap">'+(str(escape(block['text'])).replace('\n','<br>') if block.get('literal') else str(legal_text(block['text'])))+'</div>')
-        elif block['kind']=='image':result.append('<img alt="" style="max-width:100%;max-height:240mm;height:auto;display:block" src="'+image_uri(block)+'">')
+        elif block['kind']=='image':result.append('<img alt="" style="max-width:100%;max-height:240mm;height:auto;display:block" src="'+(image_resolver(block) if image_resolver else image_uri(block))+'">')
         elif block['kind']=='table':
             if block.get('source_image') and not block.get('source_modified'):
-                result.append(str(legal_blocks([block['source_image']])));continue
+                result.append(str(legal_blocks([block['source_image']],image_resolver)));continue
             table=['<table class="legal-utility-table"><tbody>']
             for index,row in enumerate(block['rows']):
                 table.append('<tr>')
@@ -38,7 +38,7 @@ def legal_blocks(blocks):
                     if isinstance(cell,dict):
                         colspan=int(cell.get('colspan',1));rowspan=int(cell.get('rowspan',1))
                         if not 1<=colspan<=100 or not 1<=rowspan<=500:raise ValueError('Invalid saved SC table span.')
-                        table.append('<'+tag+' colspan="'+str(colspan)+'" rowspan="'+str(rowspan)+'">'+str(legal_blocks(cell['blocks']))+'</'+tag+'>')
+                        table.append('<'+tag+' colspan="'+str(colspan)+'" rowspan="'+str(rowspan)+'">'+str(legal_blocks(cell['blocks'],image_resolver))+'</'+tag+'>')
                     else:table.append('<'+tag+'>'+str(escape(cell)).replace('\n','<br>')+'</'+tag+'>')
                 table.append('</tr>')
             table.append('</tbody></table>');result.append(''.join(table))

@@ -11405,3 +11405,80 @@ production attempt still needs the identity-verified provenance trace recorded
 above; do not claim its root cause was established from unavailable records.
 Commit/push to origin/main and resulting Render deployment are authorised.
 ProTrade, production recovery and all other HOLDs remain unchanged.
+
+
+## PM Full Lease PDF resource use and exact email artifact (24 December 2026)
+
+Investigate kit.pdf?component=lease without changing captured lease data or
+requiring SC reimport. Source inspection confirms resource amplification: each
+HTML component was rewritten through pypdf, cloned again into a full PdfWriter,
+serialized and reopened by MuPDF, then copied into a second complete document
+for numbering. SC base64 images were duplicated into HTML; Email regenerated the
+whole lease independently. The synchronous heading-index fingerprint also copied
+historical SC snapshots into a large serialized string. These are verified code
+paths, not proof of a particular production worker's exit reason.
+
+Render components sequentially into private scratch files using the existing
+renderer. Use WeasyPrint 66's disk image cache and request-local image references,
+not large inline base64 copies. Resolve only registered saved PNG/JPEG images,
+validate them, and fail rather than publish a PDF missing registered images.
+Never fetch arbitrary URLs/local files, downsample/rewrite saved images, or alter
+SC JSON/source attachments. Native MuPDF insertion retains component content,
+resources, links, fields and source outline references in this exact sequence:
+Cover -> Certificate -> Core Lease -> Special Conditions -> Signatures, with
+existing map annexures retained at the SC boundary. Preserve active imported SC
+precedence over older filed PDFs. Number the assembled document Page N of T,
+including Cover, by extending each page's bottom crop/media bounds without a
+second full page/resource tree; original source files remain unchanged.
+
+Use the separate lease-only nonblocking thread/OS generation slot, following the
+existing PM capacity-guard pattern without modifying METSOA or other programmes.
+A busy service returns controlled 503/Retry-After instead of queueing concurrent
+memory-heavy renders. Do not increase Gunicorn/Render timeouts or worker counts.
+Keep temporary image caches, scratch files and derived review PDFs outside web
+and repository roots with private ownership/permissions. The derived review cache
+is short lived (30 minutes), bounded (64 MiB/file, 256 MiB/cache), validated before
+atomic publication and keyed to authenticated user, property, selected draft/
+version, actual rendered particulars/SC, Core identity and renderer revision.
+Only expired derived cache files and abandoned scratch directories are pruned;
+never delete stored leases, source uploads, financial records or R2 history.
+No database schema or saved-lease migration is involved.
+
+Open PDF/download and the viewer serve the validated cached file. Its signed
+email token binds user/property/draft/component/input key and PDF checksum.
+Email reauthorises the current context and reads exactly that file, verifying its
+checksum; it never rebuilds a replacement attachment. Changed, missing or expired
+artifacts require reopening the PDF. Opening a cached PDF renews its short-lived
+retention so its full email-token window remains usable. Preserve the established
+shared mail sender
+and existing issuance/signature policy. Compatibility build_pdf callers use the
+same artifact. Keep heading-index functionality on its existing Index/Retry Index
+path; PDF Open/Email no longer synchronously rebuild or persist that index before
+delivery. Stream its fingerprint and exclude historical import snapshots that do
+not affect the current lease. Protect SC/annexure page ranges from administrative
+preface/text cleanup; only identifiable old pagination is removed there.
+
+Safe stage logs include run/PID, component, elapsed time, RSS/peak memory, cgroup
+memory/oom counters where available and exception type/stack locations, without
+contract wording, email addresses or credential/provider exception text. Stages
+cover context loading, fingerprinting, component rendering/merging, pagination,
+validation/publication and email artifact lookup. Correlate the last begin/end stage
+with Render WORKER TIMEOUT, SIGKILL/OOM or traceback/worker-exit logs to identify
+the actual incident; a 502 alone does not distinguish these causes. Production
+log excerpt supplied by the user shows History returning 200 at 13:16:27 UTC
+on 24 December, followed by an instance restart and Gunicorn starting with one
+worker, four threads and timeout 120. It contains no failing kit.pdf request, OOM
+marker, WORKER TIMEOUT, merge traceback or worker-exit reason. It confirms the
+restart, not that PDF generation or OOM caused it; deployment/platform restarts
+are not excluded. Leave the existing 120-second timeout unchanged. A verified
+Render shell remains unavailable; the configured DATABASE_URL was not the verified
+PostgreSQL service. No production records, source documents or saved PDFs were
+inspected. Do not claim OOM/timeout/merge
+failure was observed or that live generation succeeded without that evidence.
+
+Verification: Python syntax and source/diff checks only. No app execution, PDF
+rendering/merging, email delivery, automated tests, migrations, resets, reimport,
+recapture or production data writes were performed. Actual rendering, memory/
+latency, pagination and exact-email live verification remain pending. Update,
+commit/push to origin/main and resulting Render deployment are authorised.
+ProTrade, production recovery and all other HOLDs remain unchanged.

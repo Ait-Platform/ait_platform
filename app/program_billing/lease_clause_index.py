@@ -14,7 +14,7 @@ SCHEMA = 3
 def inputs(prop, draft):
     from .lease_core_master import pinned, headings
     core = headings(pinned(draft))
-    items = {key: value for key, value in draft['items'].items() if key != '_lease_history'}
+    items = {key: value for key, value in draft['items'].items() if key not in ('_lease_history','_sc_import_versions')}
     directory = Path(__file__).parent
     revision = [(name, sha256((directory / name).read_bytes()).hexdigest())
         for name in ('lease_certificate_form.py', 'lease_certificate_layout.json', 'lease_signing.py', 'lease_clause_index.py', 'lease_kit.py', 'lease_kit_pdf.py')]
@@ -22,7 +22,9 @@ def inputs(prop, draft):
     revision.extend((path.name,sha256(path.read_bytes()).hexdigest()) for path in sorted(templates.glob('lease_*document.html')))
     value = dict(property_name=prop.get('name'),property_address=prop.get('address'),schema=SCHEMA, property_id=prop['id'], draft_id=str(draft['id']),
         items=items, core_headings=core, renderer=revision)
-    version = sha256(json.dumps(value, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
+    fingerprint=sha256()
+    for chunk in json.JSONEncoder(sort_keys=True,default=str,ensure_ascii=False).iterencode(value):fingerprint.update(chunk.encode())
+    version=fingerprint.hexdigest()
     return core, version
 
 

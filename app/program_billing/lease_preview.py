@@ -274,21 +274,24 @@ def property_units_endpoint(property_id):
 @snapshot.endpoint
 def kit_pdf(property_id):
     from flask import current_app,send_file
+    from werkzeug.exceptions import HTTPException
     from .lease_kit import preview_context
-    from .lease_kit_pdf import build_pdf
-    context=preview_context(property_id)
+    from .lease_pdf_runtime import stage
+    from .lease_pdf_artifact import get
+    probe=dict(property={'id':property_id},lease_draft={'id':request.args.get('draft_id','')},selected_component=request.args.get('component','cover'))
+    with stage(probe,'context'):context=preview_context(property_id)
+    context['_pdf_run_id']=probe['_pdf_run_id']
     component=context['selected_component']
     if not context['states'][component]['available']:
         abort(409,description=context['states'][component].get('reason','Document unavailable.'))
     try:
-        payload=build_pdf(component,context)
-        if component=='lease':
-            from .lease_clause_index import assembled
-            assembled(context)
+        artifact=get(context,component)
+        # Heading Index/Retry Index retain their explicit path; PDF delivery does not write or rebuild it.
+    except HTTPException:raise
     except Exception as error:
         current_app.logger.warning('Lease Kit review PDF failed component=%s error=%s',component,type(error).__name__)
         abort(503,description='The review PDF could not be generated. No lease data or issuance status was changed.')
-    response=send_file(BytesIO(payload),mimetype='application/pdf',as_attachment=request.args.get('download')=='1',
+    response=send_file(artifact.path,mimetype='application/pdf',as_attachment=request.args.get('download')=='1',
         download_name='AIT-Lease-'+component+'-REVIEW.pdf',conditional=False,etag=False,max_age=0)
     response.headers['Cache-Control']='private, no-store, no-cache, must-revalidate, max-age=0'
     response.headers['Pragma']='no-cache'
@@ -299,7 +302,9 @@ def kit_pdf(property_id):
         response.headers['X-Core-Master-SHA256']=str(context.get('core_master_sha256',''))[:12]
         response.headers['X-Core-Master-Mode']='historical' if context.get('core_master_is_historical') else 'current'
     if context['lease_draft']:
-        response.headers['X-Lease-PDF-Token']=kit_email_signer().dumps(kit_email_selection(context,payload))
+        response.headers['X-Lease-PDF-Token']=kit_email_signer().dumps(kit_email_selection(context,artifact=artifact))
+    response.headers['X-Lease-PDF-SHA256']=artifact.sha256
+    response.headers['X-Lease-PDF-Pages']=str(artifact.pages)
     response.headers['Content-Security-Policy']="frame-ancestors 'self'"
     response.headers['Referrer-Policy']='no-referrer'
     return response
@@ -311,23 +316,27 @@ def kit_email_signer():
     return URLSafeTimedSerializer(current_app.secret_key, salt='lease-kit-review-email')
 
 
-def kit_email_selection(context, payload):
+def kit_email_selection(context,payload=None,artifact=None):
     from hashlib import sha256
     from flask_login import current_user
-    return {'property_id': context['property']['id'], 'draft_id': str(context['lease_draft']['id']),
-            'version': context['lease_draft'].get('version'), 'component': context['selected_component'],
-            'user_id': str(current_user.id), 'sha256': sha256(payload).hexdigest()}
+    result={'property_id':context['property']['id'],'draft_id':str(context['lease_draft']['id']),'version':context['lease_draft'].get('version'),'component':context['selected_component'],'user_id':str(current_user.id),'sha256':artifact.sha256 if artifact else sha256(payload).hexdigest()}
+    if artifact:result['artifact_key']=artifact.key
+    return result
 
 
 @billing_bp.post('/billing/leases/property/<int:property_id>/kit/email',endpoint='lease_kit_email')
 @snapshot.endpoint
 def kit_email(property_id):
+    from hashlib import sha256
     from flask import current_app,jsonify
     from itsdangerous import BadSignature,SignatureExpired
     from email_validator import validate_email,EmailNotValidError
     from .lease_kit import preview_context
-    from .lease_kit_pdf import build_pdf
-    context=preview_context(property_id)
+    from .lease_pdf_runtime import stage
+    from .lease_pdf_artifact import opened
+    probe=dict(property={'id':property_id},lease_draft={'id':request.args.get('draft_id','')},selected_component=request.args.get('component','cover'))
+    with stage(probe,'email.context'):context=preview_context(property_id)
+    context['_pdf_run_id']=probe['_pdf_run_id']
     component=context['selected_component']
     if not context['states'][component]['available']:
         abort(409,description='The selected review PDF is unavailable.')
@@ -338,16 +347,11 @@ def kit_email(property_id):
     except EmailNotValidError:abort(400,description='Enter a valid recipient email address.')
     message=request.form.get('message','').strip()
     if len(message)>5000:abort(400,description='Keep the message within 5000 characters.')
-    try:
-        payload=build_pdf(component,context)
-        if component=='lease':
-            from .lease_clause_index import assembled
-            assembled(context)
-    except Exception as error:
-        current_app.logger.warning('Lease Kit email PDF failed error=%s',type(error).__name__)
-        abort(503,description='The review PDF could not be generated. No email was sent.')
-    if selection!=kit_email_selection(context,payload):
-        abort(409,description='The document changed. Reload the PDF before emailing.')
+    if not isinstance(selection,dict):abort(400,description='Reopen the PDF before emailing.')
+    with stage(context,'email.artifact'):
+        artifact=opened(context,selection)
+        payload=artifact.path.read_bytes()
+        if sha256(payload).hexdigest()!=artifact.sha256:abort(409,description='The opened PDF could not be verified; no email was sent.')
     from app.utils.mailer import send_standard_report_email
     try:
         accepted=send_standard_report_email(to_email=recipient,subject='AIT Lease Kit - '+context['selected_label']+' - REVIEW ONLY',

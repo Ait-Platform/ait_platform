@@ -11192,3 +11192,52 @@ pending the verified service connection and diagnostic output. Python/template
 syntax and source review only; JavaScript runtime/parser unavailable. No automated
 tests, migrations, production writes or deletion were performed. All other HOLDs
 remain, including production deletion until the exact preview/IDs are approved.
+
+
+## PM Almond MAR012 conditional removal authorisation (24 December 2026)
+
+The user confirms the owner ID correction is working. Preserve those corrected
+owner details and all three owner identities/assignments; no further owner repair
+is requested. Almond property_id=26 has one current tenant, Marelise: retain
+MAR014 and remove the redundant MAR012 test lease/account after verified review.
+ProTrade remains on HOLD; no migrations, automated testing or unrelated changes.
+
+This supersedes the previous requirement for a separate preview approval before
+any cleanup. The scoped MAR012 cleanup is now authorised if production identity
+is verified, affected records are securely backed up and dependencies are clear.
+Preserve genuine financial transactions, deposits, municipal accounts, readings
+and reconciliations; reassociate a genuine record with MAR014 only where its
+ownership/purpose is verified. Check retained postings and source/transaction
+references to prevent duplicate charges. Matching names, dates or amounts alone
+are insufficient financial mapping evidence. Stop and report ambiguous financial
+associations before any deletion. Never use a blind tenant-delete/cascade route,
+transfer unknown balances or delete genuine records to force a clean result.
+No additional approval is needed for a fully verified, unambiguous scoped cleanup.
+
+Reuse scripts/pm_almond_cleanup_preview.py for the identity-verified read-only
+snapshot and backed-up dependency report. Its status now distinguishes the user's
+conditional cleanup authorisation from the outstanding verification/dependency
+review; it remains preview-only and does not issue writes or deletion SQL. A
+listed financial dependency requires review, rather than proving that the record
+is ambiguous or that the user has not authorised preservation/reassociation.
+Keep all verified identity parameters in the existing production protocol section.
+
+After the actual cleanup, verify Lease Data Capture, View Lease, Ledger, SOA and
+METSOA retrieve MAR014 as Almond's sole current tenant, with its existing tenant/
+lease/draft IDs and permanent debtor code preserved. Verify existing MAR014 edits
+do not create another lease or code. Do not create production test records. Until
+cleanup is verified, do not hide MAR012 or alias its financial history to pretend
+it has been removed. Existing identity-preserving edit guards remain unchanged.
+
+Execution status in this session: BLOCKED BEFORE PRODUCTION RECORD INSPECTION.
+The configured connection was not the verified PostgreSQL service and no
+authenticated Render shell was available. No connected Render/database tool was
+exposed; the directory lists Render as not installed, and browser/desktop tools
+could not initialise their runtime. No production identity was successfully
+verified, no application records were queried, and no backup, dependency review,
+financial reassociation or deletion was executed. No financial ambiguity is
+claimed to have been found. Actual cleanup and live MAR014-only/edit verification
+remain pending verified production access. This is an access blocker, not a new
+request for cleanup approval. Only the preview status/runbook and this instruction
+record changed; no application selection/filtering or financial code was changed.
+Python syntax/source review only; no automated tests or migrations were run.

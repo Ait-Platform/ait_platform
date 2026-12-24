@@ -97,7 +97,7 @@ def preview(conn):
         if isinstance(value,dict):return any((key in ('tenant_id','debtor_id') and str(item)==str(tenant_id)) or references(item,tenant_id,code) for key,item in value.items())
         if isinstance(value,list):return any(references(item,tenant_id,code) for item in value)
         return isinstance(value,str) and value==code
-    candidates={};blockers=[]
+    candidates={};blockers=[];dependency_review=[]
     for code,rows in accounts.items():
         tenant=rows[0];tid=tenant['id'];leases=[row for row in snapshot.get('bil_lease',[]) if row.get('tenant_id')==tid]
         drafts=[row for row in snapshot.get('bil_lease_draft',[]) if references(row.get('items'),tid,code)]
@@ -121,7 +121,7 @@ def preview(conn):
             if not changed:break
         candidates[code]=dict(tenant_id=tid,lease_ids=[row['id'] for row in leases],draft_ids=[row['id'] for row in drafts],direct_dependency_ids={table:ids for table,ids in dependencies.items() if ids},transitive_dependencies={table:dict(count=len(rows),ids=[row.get('id') for row in rows]) for table,rows in related.items() if rows})
     for table,entry in candidates['MAR012']['transitive_dependencies'].items():
-        if table not in ('bil_tenant','bil_lease','bil_tenant_identity','bil_lease_draft'):blockers.append(dict(table=table,record_count=entry['count'],reason='Review and preserve all genuine linked data; no move or delete authorised'))
+        if table not in ('bil_tenant','bil_lease','bil_tenant_identity','bil_lease_draft'):dependency_review.append(dict(table=table,record_count=entry['count'],reason='Verify genuine MAR014 ownership and duplicate-charge references before any reassociation. Ambiguity stops deletion.'))
     if outside:blockers.append(dict(reason='Dependencies outside property/manager scope require review',details=outside))
     today=conn.scalar(sa.text('SELECT CURRENT_DATE'))
     active_owner_ids={row['owner_id'] for row in assignments if (row.get('effective_from') is None or row['effective_from']<=today) and (row.get('effective_to') is None or row['effective_to']>today) and not any(other.get('supersedes_id')==row['id'] for other in assignments)}
@@ -136,7 +136,7 @@ def preview(conn):
             for party in items.get('_contracting_lessors',{}).get('identities',[]):
                 if str(party.get('owner_id'))==str(owner['id']):values.append(dict(source='bil_lease_draft:'+str(draft['id']),value=party.get('identity_number'),name=party.get('name')))
         observations[str(owner['id'])]=values
-    report=dict(owner_identity_observations=observations,property_id=PROPERTY_ID,property_name=prop[0]['name'],manager_id=manager,accounts=candidates,active_owner_count=len(active_owner_ids),owners=[dict(owner_id=row['id'],type=row.get('identity_type'),name=row.get('display_name'),identity_number=row.get('identity_number'),created_by=row.get('created_by')) for row in owners],row_counts={table:len(rows) for table,rows in snapshot.items()},foreign_keys=fks,blockers=blockers,deletion_status='HOLD - review and explicit approval required',proposed_action='Review only the exact MAR012 lease/draft IDs. Retain MAR014 and all genuine financial/utility records. No debtor merge, alias or deletion is executed.',limitations='Scoped relational/database snapshot; original PDF/R2 bytes are not fetched or altered. JSON references and undeclared financial links require review before any cleanup.')
+    report=dict(owner_identity_observations=observations,property_id=PROPERTY_ID,property_name=prop[0]['name'],manager_id=manager,accounts=candidates,active_owner_count=len(active_owner_ids),owners=[dict(owner_id=row['id'],type=row.get('identity_type'),name=row.get('display_name'),identity_number=row.get('identity_number'),created_by=row.get('created_by')) for row in owners],row_counts={table:len(rows) for table,rows in snapshot.items()},foreign_keys=fks,blockers=blockers,dependency_review=dependency_review,deletion_status='CONDITIONALLY AUTHORISED - identity, backup and unambiguous financial review required; this tool never deletes',proposed_action='Scoped MAR012 removal is authorised only after verified identity, completed backup and dependency review. Retain MAR014; preserve and reassociate genuine records only where verified, preventing duplicate charges. Stop on ambiguity. This preview executes no moves or deletion.',limitations='Scoped relational/database snapshot; original PDF/R2 bytes are not fetched or altered. JSON references and undeclared financial links require review before any cleanup.')
     return dict(identity_scope=scope,property=prop[0],tables=snapshot),report
 
 
@@ -166,7 +166,7 @@ def main():
     report_digest=exclusive(destination/'cleanup-preview.json',report)
     exclusive(destination/'manifest.json',dict(files={'almond-scoped-backup.json':digest,'cleanup-preview.json':report_digest},deletion_executed=False))
     print('PRODUCTION_IDENTITY_VERIFIED; READ_ONLY_SNAPSHOT_COMPLETE')
-    print('PRIVATE_PREVIEW_DIRECTORY='+str(destination));print('BACKUP_SHA256='+digest);print('DELETION_STATUS=HOLD; NO PRODUCTION WRITES OR AUTOMATED TESTS')
+    print('PRIVATE_PREVIEW_DIRECTORY='+str(destination));print('BACKUP_SHA256='+digest);print('DELETION_STATUS=PENDING_VERIFIED_DEPENDENCY_REVIEW; NO PRODUCTION WRITES OR AUTOMATED TESTS')
 
 
 if __name__=='__main__':

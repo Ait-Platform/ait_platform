@@ -1,16 +1,21 @@
 # Almond owner identity and MAR012 cleanup review
 
 Scope: Property Management only, property_id=26 (Almond / historical Almond House).
-ProTrade remains on HOLD. No migration, automated testing, deletion, financial
-transfer, debtor merge or document regeneration is authorised by this document.
+ProTrade remains on HOLD. The user conditionally authorised scoped MAR012
+removal on 24 December 2026 after production identity verification, completed
+backup and unambiguous dependency review. Retain MAR014. Verified genuine
+financial associations may be preserved/reassociated with MAR014 without duplicate
+charges; stop before deletion if any association is ambiguous. This preview tool
+has no write/deletion mode. No migrations, automated testing or unrelated changes.
 
 ## Evidence status
 
 Source review completed. Production records have **not** been accessed in this
 session: the available DATABASE_URL was not an assigned PostgreSQL connection
 matching the verified production protocol. No live personal ID, tenant/lease ID,
-dependency count or backup is claimed verified. The production cause of the
-company registration number remains pending the identity-verified report below.
+dependency count or backup is claimed verified. The user has confirmed the
+owner ID correction working; do not reopen or alter those corrected owner details.
+That is user-reported functional verification, not an independent database audit.
 Do not infer that an owner or lease record is missing or replace it speculatively.
 
 The existing owner list reads bil_owner_identity.identity_number directly; its
@@ -79,20 +84,42 @@ manual review; the tool does not certify deletion safety automatically.
 
 1. Verify the production identity, property name/id and manager in the preview.
 2. Verify all three registered owners, Sunjithlall Nanhoo's actual identity type,
-   current saved ID and all older identity observations. Record the actual root
-   cause; do not choose a conflicting/missing ID by inference.
+   current saved ID and assignment IDs as preservation checks. The user confirmed
+   the ID correction working; do not perform any further owner repair.
 3. Verify MAR012 and MAR014 tenant IDs, each bil_lease/draft ID, property/unit scope,
    statuses and related documents. MAR014 and its debtor code are to be retained.
 4. Review every dependency, including genuine charges, payments, deposits,
    municipal accounts, meters/readings, reconciliations, allocations and audit trails.
-   Any genuine or ambiguous data blocks deletion until an explicit preservation
-   plan is reviewed. Never use the broad existing tenant delete route or cascade
-   deletion to resolve this duplicate.
+   Every genuine record must be preserved. Reassociate it with MAR014 only when
+   its identity, property/unit, period, source reference and financial purpose are
+   verified. Compare against existing MAR014 postings before moving anything;
+   matching amounts/dates alone do not establish duplicate charges. Stop before
+   deletion and report unresolved associations or duplicate-risk questions. Never
+   use the broad tenant delete route or cascade deletion to resolve this duplicate.
 5. Review undeclared JSON/text references and historical/issued documents, preserve
-   all genuine records and verify backups. No financial relocation is authorised.
-6. Obtain approval for the **exact IDs and cleanup plan** before a separate execution
-   step is prepared. Production deletion remains on HOLD. This task supplies no
-   executable deletion SQL or cleanup execution route.
+   all genuine records and verify backups. Only verified in-scope financial
+   reassociations are authorised; never infer ownership from matching amounts.
+6. The user's conditional authorisation is sufficient when every check is clear;
+   no additional approval is required for an unambiguous scoped cleanup. Record
+   exact IDs, backup hashes, preservation/mapping decisions, duplicate checks and
+   before/after invariants. Stop and report ambiguity before deletion. The preview
+   tool itself still performs no writes and supplies no guessed deletion SQL.
+7. After cleanup, verify MAR014 is the only current Almond tenant retrieved by
+   Lease Data Capture, View Lease, Ledger, SOA and METSOA. Preserve its debtor code,
+   tenant/lease IDs, genuine financial/utility records and all three owners. Confirm
+   the existing edit path preserves those IDs; do not create test production data.
 
 Live source/data verification and a production-backed preview remain pending until
 the verified Render shell diagnostic runs and its output is reviewed.
+
+
+## Access check on the removal instruction
+
+Direct connection configuration did not match the verified production PostgreSQL
+service, and this was not an authenticated Render shell. Tool discovery found no
+connected Render/database tool. The Render connector is not installed; browser/
+desktop access also failed because its runtime is unavailable. No production
+application query, backup, dependency inspection, reassociation or deletion ran.
+No financial association has therefore been declared either clear or ambiguous.
+The blocker is production access, not missing cleanup authorisation. Do not hide
+MAR012 in the UI or redirect its finances to simulate a completed removal.

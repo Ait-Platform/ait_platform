@@ -175,19 +175,25 @@ def compiled_presentation(payload,cover_pages):
                 if administrative or pagination:page.add_redact_annot(box,fill=None,cross_out=False)
         page.apply_redactions(images=0,graphics=0,text=0)
         for box,value,size in replacements:page.insert_textbox(box,value,fontname='helv',fontsize=size)
-        # Extend below the original media box; original content coordinates stay fixed.
-        crop=page.cropbox;media=page.mediabox
-        page.set_mediabox(fitz.Rect(media.x0,media.y0-28,media.x1,media.y1))
-        if crop.x0 or crop.y0 or crop.width!=media.width or crop.height!=media.height:
-            page.set_cropbox(fitz.Rect(crop.x0,crop.y0,crop.x1,crop.y1+28))
-        if index<cover_pages:
-            if index==0:page.insert_text((36,page.rect.height-11),'Powered by AIT',fontsize=9,fontname='helv',color=(.2,.2,.2))
-        else:
-            label='Page '+str(index-cover_pages+1)
-            width=fitz.get_text_length(label,fontname='helv',fontsize=9)
-            page.insert_text(((page.rect.width-width)/2,page.rect.height-11),label,fontsize=9,fontname='helv',color=(.2,.2,.2))
-    document.set_metadata({'title':'Agreement of Lease'})
-    output=document.tobytes(garbage=4,deflate=True,no_new_id=True);document.close()
+    # Copy each assembled page at its original size into a page with a new bottom band.
+    # Original media/crop coordinates and all component/source objects remain untouched.
+    numbered=fitz.open();pending_links=[]
+    for index,page in enumerate(document):
+        width,height=page.rect.width,page.rect.height
+        output_page=numbered.new_page(width=width,height=height+28)
+        if page.get_contents():output_page.show_pdf_page(fitz.Rect(0,0,width,height),document,index)
+        for link in page.get_links():
+            link={key:value for key,value in link.items() if key not in ('xref','id')}
+            pending_links.append((index,link))
+        if index==0:output_page.insert_text((36,height+17),'Powered by AIT',fontsize=9,fontname='helv',color=(.2,.2,.2))
+        label='Page '+str(index+1)+' of '+str(len(document))
+        text_width=fitz.get_text_length(label,fontname='helv',fontsize=9)
+        output_page.insert_text(((width-text_width)/2,height+17),label,fontsize=9,fontname='helv',color=(.2,.2,.2))
+    for page_index,link in pending_links:numbered[page_index].insert_link(link)
+    outlines=document.get_toc()
+    if outlines:numbered.set_toc(outlines)
+    numbered.set_metadata({'title':'Agreement of Lease'})
+    output=numbered.tobytes(garbage=4,deflate=True,no_new_id=True);numbered.close();document.close()
     return output
 
 

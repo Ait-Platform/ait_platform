@@ -41,13 +41,13 @@ def entries(items, core):
     seen = set()
     labels = dict(certificate='Certificate', core='Core Lease',
         special_conditions='Special Conditions', signature='Signatures')
-    def add(source, reference, title, provenance):
+    def add(source, reference, title, provenance,instance=None):
         reference = str(reference or '').strip()
         title = str(title or '').strip()
-        if not reference or (source, reference) in seen:
+        if not reference or (source, reference,instance) in seen:
             raise ValueError('Missing or duplicate clause heading reference: '+reference)
-        seen.add((source, reference))
-        result.append(dict(id=source+':'+sha256(reference.encode()).hexdigest()[:24],
+        seen.add((source, reference,instance))
+        result.append(dict(id=source+':'+sha256((reference if instance is None else reference+'|'+str(instance)).encode()).hexdigest()[:24],
             source=source, source_label=labels[source], reference=reference, title=title,
             provenance=provenance))
     for section in form.certificate_layout(*form.counts(items)):
@@ -59,6 +59,10 @@ def entries(items, core):
     sc=items.get('_supplementary_conditions', {})
     clauses=sc.get('clauses', []) if sc.get('mode')!='none' or (items.get('_sc_pdf_current') and not items.get('_sc_import_current')) else []
     for number, row in enumerate(clauses,1):
+        if row.get('source_layout'):
+            reference=row.get('reference') or row.get('heading')
+            if reference:add('special_conditions',reference,row.get('heading'),'Original imported source heading/reference',instance=number)
+            continue  # Unheaded/unreferenced body content remains in the lease, not the heading-only index.
         add('special_conditions', row.get('number') or 'SC-%02d'%number, row.get('heading'), 'Data Capture heading; not verified against an uploaded SC PDF')
     for row in legacy_entries(items):
         add('special_conditions', row['source'], row.get('label', ''), 'Legacy Data Capture heading; not verified against PDF')

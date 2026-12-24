@@ -175,7 +175,8 @@ def certificate_rows(items):
 def special_conditions(items):
     if items.get('_sc_import_current'):
         saved=items.get('_supplementary_conditions',{})
-        return '\n'.join(str(c.get('number',''))+' — '+c.get('heading','')+'\n'+c.get('text','') for c in saved.get('clauses',[])) if saved.get('mode')=='add' else ''
+        from .lease_sc_blocks import clause_title
+        return '\n'.join('\n'.join(value for value in (clause_title(c,index),c.get('text','')) if value) for index,c in enumerate(saved.get('clauses',[]),1)) if saved.get('mode')=='add' else ''
     values=[items.get('sc-'+str(i).zfill(2),{}).get('value','') for i in range(1,11)]
     values += [str(c.get('number',''))+' | '+c.get('text','') for c in items.get('_additional_clauses',[]) if isinstance(c,dict)]
     return '\n'.join(value for value in values if value.strip())
@@ -284,11 +285,13 @@ def build_document(items,state,source,payload):
             from xml.etree import ElementTree as StdET
             sc_writer=WordBlocks({entry.filename:archive.read(entry.filename) for entry in archive.infolist()})
             sc_body=StdET.Element('{'+W+'}body')
-            sc_writer.paragraph(sc_body,'Special Conditions')
             saved=items.get('_supplementary_conditions',{})
+            source_clauses=saved.get('clauses',[])
+            if not source_clauses or not source_clauses[0].get('source_layout'):sc_writer.paragraph(sc_body,source_clauses[0].get('document_title','Special Conditions') if source_clauses else 'Special Conditions')
             if saved.get('mode')=='add':
                 for index,clause in enumerate(saved.get('clauses',[]),1):
-                    sc_writer.paragraph(sc_body,clause_title(clause,index))
+                    title=clause_title(clause,index)
+                    if title:sc_writer.paragraph(sc_body,title)
                     if clause.get('blocks'):sc_writer.blocks(sc_body,clause['blocks'])
                     else:sc_writer.paragraph(sc_body,clause.get('text',''))
             front.extend(ET.fromstring(StdET.tostring(child)) for child in sc_body)

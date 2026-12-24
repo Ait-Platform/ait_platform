@@ -3,7 +3,7 @@ from copy import deepcopy
 from datetime import datetime,timezone
 from hashlib import sha256
 import json,uuid
-from flask import abort,current_app,jsonify,request,url_for,flash
+from flask import abort,current_app,jsonify,request,url_for,session
 from flask_login import current_user
 from itsdangerous import URLSafeTimedSerializer,BadSignature
 from sqlalchemy import text
@@ -43,7 +43,8 @@ def handle(property_id):
             from werkzeug.datastructures import FileStorage
             from io import BytesIO
             storage.validate_master(FileStorage(stream=BytesIO(payload),filename=filename))
-        clauses=clauses_from(word_blocks(payload) if extension=='.docx' else pdf_blocks(payload))
+        warnings=[]
+        clauses=clauses_from(word_blocks(payload,warnings) if extension=='.docx' else pdf_blocks(payload,warnings))
     except ValueError as error:abort(400,description=str(error))
     except Exception as error:
         current_app.logger.warning('SC source extraction rejected property=%s error=%s',property_id,type(error).__name__)
@@ -55,7 +56,7 @@ def handle(property_id):
     if action=='preview':
         from .lease_supplementary_conditions import legacy_entries
         db.session.rollback()
-        return jsonify(draft_id=str(draft['id']),token=signer.dumps(selection),clauses=clauses,existing=draft['items'].get('_supplementary_conditions',{}).get('clauses',[]),legacy=legacy_entries(draft['items']),version=draft['version'],filename=filename,warnings=['Review detected headings, numbering, reading order, tables and images against the source before replacement.']+(['PDF extraction is not OCR. Verify all extracted wording against the original PDF.'] if extension=='.pdf' else []))
+        return jsonify(draft_id=str(draft['id']),token=signer.dumps(selection),clauses=clauses,existing=draft['items'].get('_supplementary_conditions',{}).get('clauses',[]),legacy=legacy_entries(draft['items']),version=draft['version'],filename=filename,warnings=warnings)
     if request.form.get('confirmed')!='yes':abort(400,description='Confirm the reviewed replacement before saving.')
     try:verified=signer.loads(request.form.get('token',''),max_age=900)
     except BadSignature:abort(409,description='The import preview expired. Preview the source again.')
@@ -89,5 +90,5 @@ def publish(prop,draft,clauses,filename,extension,mime,payload,digest,proposal_h
     if persisted['items'].get('_supplementary_conditions')!=items['_supplementary_conditions'] or persisted['items'].get('_sc_import_current')!=items['_sc_import_current']:
         abort(409,description='The committed SC replacement could not be verified. Reload the selected lease before retrying.')
     current_app.logger.info('SC import committed property=%s draft=%s version=%s source_document=%s proposal_sha256=%s clauses=%s',property_id,draft['id'],persisted['version'],identifier,proposal_hash,len(clauses))
-    flash('Imported successfully','success')
+    session['pm_sc_import_success']=dict(property_id=property_id,draft_id=str(draft['id']),document_id=str(identifier))
     return jsonify(saved=True,draft_id=str(draft['id']),version=persisted['version'],proposal_sha256=proposal_hash,url=url_for('billing_bp.lease_capture_section',property_id=property_id,draft_id=draft['id'],section_key='additional'),message='Imported successfully')

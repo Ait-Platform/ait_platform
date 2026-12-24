@@ -1,5 +1,7 @@
 (function () {
   'use strict';
+  const importSaved=document.getElementById('sc-import-saved');
+  if(importSaved)setTimeout(()=>{importSaved.hidden=true;},8000);
   const form = document.getElementById('certificate-form');
   if (!form) return;
   const ignored = new Set(['csrf_token','version','registration_token','capture_return','capture_return_section','capture_return_party','lessor_count','lessee_count']);
@@ -274,11 +276,12 @@
       heading.value = clause ? clause.heading_type : '';
       custom.value = clause && clause.heading_type === 'Custom' ? clause.heading : '';
       body.value = clause ? clause.text : '';
+      if(clause?.imported)custom.removeAttribute('maxlength');else custom.maxLength=200;
       richBlocks=clause?.blocks ? JSON.parse(JSON.stringify(clause.blocks)) : null;richPatches=clause?.block_edits ? JSON.parse(JSON.stringify(clause.block_edits)) : [];
       rich.replaceChildren();rich.hidden=!richBlocks;body.hidden=!!richBlocks;
       if(richBlocks)window.PMSCRich.draw(rich,richBlocks,true,()=>{body.value=window.PMSCRich.plain(richBlocks);},richPatches);
       document.getElementById('sc-custom-wrap').hidden = heading.value !== 'Custom';
-      document.getElementById('sc-entry-number').textContent = clause?.number || 'SC-' + String(index < 0 ? clauses.length + 1 : index + 1).padStart(2,'0');
+      document.getElementById('sc-entry-number').textContent = clause?.imported ? (clause.reference || clause.number || 'Imported entry') : clause?.number || 'SC-' + String(index < 0 ? clauses.length + 1 : index + 1).padStart(2,'0');
       entry.hidden = false;entry.disabled = false;status.textContent = '';
       entryInitial = entryState();heading.focus();
     }
@@ -290,9 +293,9 @@
       }
       clauses.forEach((clause,index) => {
         const row = rows.insertRow();
-        row.insertCell().textContent = clause.number || 'SC-' + String(index + 1).padStart(2,'0');
+        row.insertCell().textContent = clause.imported ? (clause.reference || clause.number || '\u2014') : clause.number || 'SC-' + String(index + 1).padStart(2,'0');
         const titleCell = row.insertCell();titleCell.className = 'sc-clause-heading';
-        titleCell.textContent = clause.imported ? clause.heading : (clause.heading || clause.heading_type).toUpperCase();
+        titleCell.textContent = clause.imported ? (clause.heading || (clause.text || '').slice(0,120) || 'Table / image') : (clause.heading || clause.heading_type).toUpperCase();
         const button = document.createElement('button');button.type = 'button';button.textContent = 'Edit';button.className = 'sc-edit';button.disabled = readOnly;
         button.addEventListener('click',() => openEntry(index));row.insertCell().append(button);
       });
@@ -326,9 +329,10 @@
       if (!heading.value) {
         status.textContent = 'Choose a clause heading.';return;
       }
-      const title = heading.value === 'Custom' ? custom.value.trim() : heading.value;
+      const title = heading.value === 'Custom' ? (clauses[editing]?.imported ? custom.value : custom.value.trim()) : heading.value;
       const text = richBlocks ? body.value : body.value.trim();
-      if (!title || (!text && !richBlocks)) { status.textContent = 'Enter a clause heading and clause text.';return; }
+      const imported=!!clauses[editing]?.imported;
+      if ((!imported && !title) || (!text && !richBlocks && !title)) { status.textContent = 'Enter a clause heading and clause text.';return; }
       const clause = {...(clauses[editing] || {}),heading_type:heading.value,heading:title,text:text};
       if(richBlocks){clause.blocks=richBlocks;clause.block_edits=richPatches;}
       const proposed = clauses.slice();

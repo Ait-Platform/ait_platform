@@ -1,7 +1,7 @@
 """Scoped approved-certificate preview integration. Imported by lease_preview routes."""
 from copy import deepcopy
 from io import BytesIO
-from flask import abort,request,url_for,current_app,send_file,redirect,flash,jsonify
+from flask import abort,request,url_for,current_app,send_file,redirect,flash,jsonify,session
 from datetime import datetime,timezone
 import uuid,re
 from flask_login import current_user
@@ -501,6 +501,11 @@ def edit(property_id,section_key):
                 or debtor_codes.get(tid,'') or row.get('debtor_code',''))
         t_ref=row.get('tenant_reference') or next((t.get('tenant_reference','') for t in tenants if str(t['id'])==tid),'')
         tenant_ref_entries.append({'name':row.get('legal_name',''),'debtor_code':d_code,'reference':t_ref})
+    sc_import_success=False
+    receipt=session.get('pm_sc_import_success')
+    if section_key=='additional' and draft and receipt and receipt.get('property_id')==property_id and receipt.get('draft_id')==str(draft['id']):
+        session.pop('pm_sc_import_success',None)
+        sc_import_success=receipt.get('document_id')==saved.get('_sc_import_current',{}).get('document_id')
     sc_import_available=False
     if section_key=='additional' and property_id==26 and draft and not frozen:
         from .lease_sc_register_import import target
@@ -513,7 +518,7 @@ def edit(property_id,section_key):
         party_rows=party_rows,lessee_groups=lessee_groups,lessee_template=lessee_template,
         lessee_types=lessee_types,
         lessee_details=lessee_details,sc_headings=supplementary.HEADINGS,legacy_additional=legacy_additional,
-        sc_import_available=sc_import_available,sc_editor=supplementary.editor(saved,request.form if errors and section_key=='additional' else None),legacy_sc=legacy_sc,
+        sc_import_success=sc_import_success,sc_import_available=sc_import_available,sc_editor=supplementary.editor(saved,request.form if errors and section_key=='additional' else None),legacy_sc=legacy_sc,
         lessor_count=lessor_count,lessee_count=lessee_count,tenant_choices=tenant_choices,
         bank_reason=bank_reason,linked_accounts=linked,
         selected_bank=selected_bank,historical_financial=historical_financial,

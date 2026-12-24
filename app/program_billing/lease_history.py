@@ -434,6 +434,11 @@ def clause_catalog(items):
         state=items.get('_supplementary_conditions',{})
         if state.get('mode')!='none':
             for index,entry in enumerate(state.get('clauses',[]),1):
+                if entry.get('source_layout'):
+                    reference=entry.get('reference') or entry.get('heading') or ''
+                    add('special_conditions',reference,entry.get('heading',''),entry.get('text',''),'Original imported Special Conditions entry')
+                    catalog[-1]['id']='special_conditions:'+sha256((str(index)+'|'+reference).encode()).hexdigest()[:24]
+                    continue
                 add('special_conditions',entry.get('number') or 'SC-%02d'%index,entry.get('heading',''),entry.get('text',''),'Saved Special Conditions clause')
             for entry in legacy_entries(items):
                 add('special_conditions',entry['source'],entry.get('label','Saved Special Condition'),entry['text'],'Saved legacy Special Condition')

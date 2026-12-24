@@ -11346,3 +11346,62 @@ tests, application execution, migrations, resets or production changes. Refresh,
 sign-out/return and browser import/PDF verification remain pending verified access
 and the actual failure evidence. Commit/push and resulting Render deployment are
 authorised. ProTrade, production recovery and all other HOLDs remain unchanged.
+
+
+## PM source-adaptive SC import and continuous lease pagination (24 December 2026)
+
+The importer must adapt to the document, not the document to the importer.
+Choose File -> Preview -> Replace & Save is the complete workflow. The deliberate
+Replace & Save click supplies confirmation for the signed, version-bound preview;
+there is no additional checkbox. Preserve the selected Almond MAR014 draft ID,
+manager/property isolation, existing source history and all non-SC/financial data.
+Replace the active structured SC, never append conditions or create another lease.
+No Almond document is to be imported on the user's behalf.
+
+Confirmed source-code failures: the extractor rejected routine header/footer text,
+required prescribed SC headings and content after a first heading, and limited
+imported headings to 200 characters. The editor and availability checks likewise
+required a heading plus body, making unheaded or heading-only source entries
+unusable. The parser/editor now accept these source-native structures. Preserve
+original wording, sequence and displayed numbering; do not manufacture SC numbers
+or headings. Existing manual Add SC rules remain separate. Shared HTML/PDF/Word
+and heading indexes honor original source titles/references. Collapse only exact
+repeated heading labels, retaining original heading blocks/source bytes; never
+deduplicate repeated contractual obligations or rewrite clause wording.
+
+Ignore routine Word running text/PAGE fields and identifiable repeated PDF margin
+headers/footers and page counters. Preserve embedded margin graphics. Cached Word
+field results, ordinary automatic list restarts, text boxes and legacy embedded
+images/table merges are read without requiring document reformatting. Preserve
+substantive tables and images, including PDF vector regions/labels as source
+images. Merged PDF table cell editing and vector-image text editing limitations
+must be reported in preview, along with ambiguous columns/text-box reading order.
+Hyperlink wording is preserved; non-retained import link destinations are flagged.
+Never silently omit substantive content: report and stop for unsupported notes,
+unresolved revisions, OLE/charts/SmartArt, unmappable symbol/graphic elements,
+unavailable images, substantive running text that cannot be placed safely, PDF
+annotations/forms/attachments or scanned-only sources needing OCR. Bounds and
+private-file validation remain. No OCR or replacement wording is generated.
+
+The same committed SC JSON remains authoritative for Data Capture, View Lease,
+Full Lease and Output; preserve existing active-import precedence over old filed
+PDFs. After commit and fresh-transaction verification, set a scoped one-time
+success receipt. The matching selected SC tile displays Imported successfully
+below its buttons and dismisses it; no duplicate global success toast or preview
+success claim. Refresh/login retrieval uses database values, not browser memory.
+
+Confirmed pagination defect: the assembly excluded the cover and restarted its
+counter after cover_pages. Number every page of the assembled lease Page N of T,
+from Cover through Certificate, Core, SC/annexures and Signatures. Use a separate
+bottom band on assembled copies, retain source page content sizes and links/
+outline destinations, and leave original component files and saved documents
+untouched. Viewing Full Lease and its Output PDF use this same numbering pass.
+
+Verification is Python/Jinja syntax and source/diff review only. No automated
+tests, app execution, document import, migrations, resets or production writes
+were performed. Browser/JavaScript execution, actual source extraction, PDF
+rendering and production refresh/sign-in checks remain unverified. The specific
+production attempt still needs the identity-verified provenance trace recorded
+above; do not claim its root cause was established from unavailable records.
+Commit/push to origin/main and resulting Render deployment are authorised.
+ProTrade, production recovery and all other HOLDs remain unchanged.

@@ -4,10 +4,10 @@
   const node = (tag,text) => { const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el; };
   function picture(block) {
     if (!['image/png','image/jpeg'].includes(block.mime) || !/^[A-Za-z0-9+/=\r\n]+$/.test(block.data || '')) throw new Error('Invalid SC image');
-    const img=node('img');img.src='data:'+block.mime+';base64,'+block.data;img.alt='';img.style.cssText='max-width:100%;height:auto;display:block';return img;
+    const img=node('img');img.src='data:'+block.mime+';base64,'+block.data;img.alt=block.alt_text || '';img.style.cssText='max-width:100%;height:auto;display:block';return img;
   }
   function plain(blocks) {
-    return blocks.filter(b=>b.kind!=='image').map(b=>b.kind==='paragraph'?b.text:b.rows.map(row=>row.map(cell=>typeof cell==='string'?cell:plain(cell.blocks)).join('\t')).join('\n')).join('\n');
+    return blocks.filter(b=>b.kind!=='image' || b.alt_text).map(b=>b.kind==='image'?b.alt_text:b.kind==='paragraph'?b.text:b.rows.map(row=>row.map(cell=>typeof cell==='string'?cell:plain(cell.blocks)).join('\t')).join('\n')).join('\n');
   }
   function draw(container,blocks,editable=false,onchange=()=>{},patches=[],path=[]) {
     blocks.forEach((block,index)=>{
@@ -36,7 +36,8 @@
     return patches;
   }
   function title(clause,index) {
-    const number=String(clause.number || 'SC-'+String(index).padStart(2,'0')),heading=String(clause.heading || '');
+    const number=String(clause.number ?? 'SC-'+String(index).padStart(2,'0')),heading=String(clause.heading || '');
+    if(!number)return heading;
     const prefix=heading.trimStart().slice(0,number.length);const boundary=heading.trimStart().slice(number.length,number.length+1);
     return prefix.toLowerCase()===number.toLowerCase() && (!boundary || /[\s.:;\-\u2013\u2014]/.test(boundary)) ? heading : number+(heading?' \u2014 ':'')+heading;
   }

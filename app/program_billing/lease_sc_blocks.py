@@ -10,7 +10,9 @@ def plain_text(blocks):
     for block in blocks:
         if block['kind']=='paragraph':result.append(block['text'])
         elif block['kind']=='table':result.append('\n'.join('\t'.join(plain_text(cell['blocks']) if isinstance(cell,dict) else cell for cell in row) for row in block['rows']))
-        elif block['kind']!='image':raise ValueError('Unsupported saved clause block.')
+        elif block['kind']=='image':
+            if block.get('alt_text'):result.append(block['alt_text'])
+        else:raise ValueError('Unsupported saved clause block.')
     return '\n'.join(result)
 
 

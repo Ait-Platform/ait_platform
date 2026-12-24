@@ -66,7 +66,10 @@ def build_word(prop,draft,exported_at):
             if part=='\t':ET.SubElement(r,'{'+W+'}tab')
             elif part in ('\n','\r','\r\n'):ET.SubElement(r,'{'+W+'}br')
             elif part:ET.SubElement(r,'{'+W+'}t',{'{http://www.w3.org/XML/1998/namespace}space':'preserve'}).text=part
-    paragraph('Special Conditions',True,'32')
+    source_clauses=items.get('_supplementary_conditions',{}).get('clauses',[])
+    title=source_clauses[0].get('document_title','Special Conditions') if source_clauses and items.get('_sc_import_current') else 'Special Conditions'
+    if source_clauses and source_clauses[0].get('source_layout'):title=''
+    if title:paragraph(title,True,'32')
     paragraph('Property: '+text(prop.get('name'))+' (ID '+str(prop['id'])+')')
     parties=items.get('_parties',{});tenants=parties.get('lessees') if 'lessees' in parties else [parties.get('lessee',{})]
     if isinstance(tenants,list):
@@ -82,7 +85,8 @@ def build_word(prop,draft,exported_at):
     legacy=False
     for row_index,(number,heading,content,older) in enumerate(rows):
         if older and not legacy:paragraph('Other saved condition particulars',True,'26');legacy=True
-        paragraph(clause_title({'number':number,'heading':heading},row_index+1),True)
+        title=clause_title({'number':number,'heading':heading},row_index+1)
+        if title:paragraph(title,True)
         blocks=items.get('_supplementary_conditions',{}).get('clauses',[])[row_index].get('blocks') if not older else None
         if blocks:writer.blocks(body,blocks)
         else:paragraph(content)

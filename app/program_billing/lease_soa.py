@@ -73,4 +73,5 @@ def tenants_for(property_id, manager_id=None):
         entry['unit_description']=unit_info.get('unit_description','')
         entry['unit_label']=unit_info.get('unit_label','')
         result.append(entry)
-    return result
+    from .almond_context import preferred_rows
+    return preferred_rows(db.session,property_id,owner,result)

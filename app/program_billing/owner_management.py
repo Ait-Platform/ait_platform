@@ -185,6 +185,21 @@ def owner_assign(property_id):
     return jsonify(owners=result,property_id=property_id)
 
 
+def owner_identity_state(owner):
+    return {field:owner.get(field) or '' for field in FIELDS}
+
+
+@billing_bp.get('/billing/property-owner/owners/<int:owner_id>',endpoint='owner_detail')
+@guarded
+def owner_detail(owner_id):
+    property_id=request.args.get('property_id',type=int)
+    if property_id!=26:abort(404)
+    assignment_id=request.args.get('assignment_id',type=int)
+    owner=next((row for row in owner_rows(property_id,include_inactive=True) if row['owner_id']==owner_id and (assignment_id is None or row['assignment_id']==assignment_id)),None)
+    if owner is None:abort(404)
+    return jsonify(owner=owner,expected_identity=owner_identity_state(owner))
+
+
 @billing_bp.patch('/billing/property-owner/owners/<int:owner_id>',endpoint='owner_edit')
 @guarded
 def owner_edit(owner_id):
@@ -201,7 +216,16 @@ def owner_edit(owner_id):
     elif property_id is not None:
         if type(property_id) is not int or property_id<=0:abort(400)
         lock_property(property_id)
+    if property_id==26:
+        if db.session.execute(text('SELECT id FROM bil_owner_identity WHERE id=:o AND created_by=:u FOR UPDATE'),dict(o=owner_id,u=current_user.id)).scalar_one_or_none() is None:abort(404)
+        before=next((row for row in owner_rows(property_id,include_inactive=True) if row['owner_id']==owner_id and row['created_by']==current_user.id),None)
+        if before is None:abort(404)
+        if payload.get('expected_identity')!=owner_identity_state(before):abort(409,description='Owner details changed. Reopen this registered owner before saving; no ownership was replaced.')
     values=fields(payload);values.update(o=owner_id,u=current_user.id)
+    if property_id==26 and not values['identity_number']:abort(400,description='Enter the saved personal ID for an individual, or registration number for a company/trust.')
+    if property_id==26 and values['type']=='individual':
+        import re
+        if re.fullmatch(r'\d{4}/\d{6}/\d{2}',values['identity_number']):abort(400,description="A company registration number cannot be saved as this individual owner's personal ID.")
     updated=db.session.execute(text("""UPDATE bil_owner_identity SET identity_type=:type,display_name=:name,identity_number=NULLIF(:identity_number,''),email=:email,phone=:phone,residential_address=:residential_address,postal_address=:postal_address
         WHERE id=:o AND created_by=:u RETURNING id"""),values).scalar_one_or_none()
     if updated is None:abort(404)
@@ -217,12 +241,16 @@ def owner_edit(owner_id):
     affected_properties=set()
     if property_id is not None:
         affected_properties.add(int(property_id))
-    for row in db.session.execute(text('''SELECT DISTINCT a.property_id
-        FROM bil_property_ownership a JOIN bil_property p ON p.id=a.property_id
-        WHERE a.owner_id=:o AND p.manager_id=:u AND NOT p.is_archived'''),{'o':owner_id,'u':current_user.id}):
-        affected_properties.add(int(row[0]))
+    if property_id!=26:
+        for row in db.session.execute(text('''SELECT DISTINCT a.property_id
+            FROM bil_property_ownership a JOIN bil_property p ON p.id=a.property_id
+            WHERE a.owner_id=:o AND p.manager_id=:u AND NOT p.is_archived'''),{'o':owner_id,'u':current_user.id}):
+            affected_properties.add(int(row[0]))
     for pid in sorted(affected_properties):
         sync_unfinalised_leases_for_property(pid,owner_rows(pid),session=db.session,manager_id=current_user.id)
+    if property_id==26:
+        confirmed=next((row for row in owner_rows(property_id,include_inactive=True) if row['owner_id']==owner_id),None)
+        if confirmed is None or owner_identity_state(confirmed)!={key:values[key] for key in FIELDS}:abort(409,description='Owner persistence was not confirmed. Reopen this owner before retrying.')
     db.session.commit()
     flash("Owner changes saved.","success")
     return jsonify(owner_id=updated, message="Owner changes saved.")

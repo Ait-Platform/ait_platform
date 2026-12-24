@@ -98,7 +98,7 @@
   </div>
   <p class="mt-2 text-sm text-slate-600">Appoint or edit the representative signing for the Lessor(s) on this lease. Registered owners and Lessee(s) details are not altered.</p>
   <p id="lessor-rep-error" role="alert" class="mt-2 text-sm text-red-700" hidden></p>
-  <form id="lessor-representative-form" method="post" action="{{ url_for('billing_bp.lease_capture_section',property_id=property.id,section_key='parties',draft_id=lease_draft.id if lease_draft else None) }}" class="mt-4">
+  <form id="lessor-representative-form" data-owner-property-id="{{ property.id }}" method="post" action="{{ url_for('billing_bp.lease_capture_section',property_id=property.id,section_key='parties',draft_id=lease_draft.id if lease_draft else None) }}" class="mt-4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="save_lessor_representative">
     <input type="hidden" name="draft_id" value="{{ lease_draft.id if lease_draft else '' }}">
@@ -110,7 +110,7 @@
       <select id="lessor-rep-owner-select" name="lessor_owner_id">
         <option value="">Other / Manual Representative</option>
         {% for owner in owner_information %}
-        <option value="{{ owner.owner_id }}" data-name="{{ owner.name }}" data-identity="{{ owner.identity_number or '' }}" {% if lessor_representative and lessor_representative.owner_id is not none and lessor_representative.owner_id|string == owner.owner_id|string %}selected{% endif %}>{{ owner.name }}{% if owner.identity_number %} &middot; {{ owner.identity_number }}{% endif %}</option>
+        <option value="{{ owner.owner_id }}" {% if property.id==26 and owner.type!='individual' %}disabled{% endif %} data-name="{{ owner.name }}" data-identity="{{ owner.identity_number or '' }}" {% if lessor_representative and lessor_representative.owner_id is not none and lessor_representative.owner_id|string == owner.owner_id|string %}selected{% endif %}>{{ owner.name }}{% if owner.identity_number %} &middot; {{ owner.identity_number }}{% endif %}</option>
         {% endfor %}
       </select>
     </label>

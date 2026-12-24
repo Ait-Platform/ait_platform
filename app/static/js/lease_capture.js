@@ -538,8 +538,15 @@
       });
     }
 
+    function refreshRegisteredOwner(){
+      if(Number(lessorRepForm.dataset.ownerPropertyId)!==26||!ownerSelect||ownerSelect.tagName!=='SELECT')return;
+      const option=ownerSelect.selectedOptions[0],registered=Boolean(option&&option.value&&!option.disabled);
+      if(registered){if(nameInput)nameInput.value=option.dataset.name||'';if(idInput)idInput.value=option.dataset.identity||'';}
+      if(nameInput)nameInput.readOnly=registered;if(idInput)idInput.readOnly=registered;
+    }
+    ownerSelect?.addEventListener('change',refreshRegisteredOwner);
     editLessorRepBtn.addEventListener('click', () => {
-      restoreLessorRepFields();
+      restoreLessorRepFields();refreshRegisteredOwner();
       lessorRepModal.showModal();
       if (nameInput) nameInput.focus();
     });

@@ -11112,3 +11112,83 @@ JavaScript runtime/parser is unavailable in this session. No automated testing,
 migrations, resets, automatic recosting, production database access or recovery.
 Live saved-price retrieval, totals reconciliation, Costing/Back navigation and
 Output verification remain pending after deployment. All existing HOLDs remain.
+
+
+## PM Almond owners and redundant lease review (24 December 2026)
+
+Capture once, retrieve everywhere.
+
+This authorisation is Property Management only: Almond property_id=26, including
+its historical Almond House display name. ProTrade remains on HOLD. Preserve all
+three registered owners, their stable identity/assignment IDs and every genuine
+charge, payment, deposit, municipal account, meter reading, reconciliation and
+historical document. No migrations, automated testing or unrelated changes.
+Production deletion remains on HOLD pending review of a verified backed-up preview.
+
+Property & Owner reads the registered identity from bil_owner_identity; do not
+replace it with the legacy property/company registration number or infer a missing
+personal ID. For Almond, reopen an owner from a fresh manager/property/assignment-
+authorised read, compare the submitted expected identity before editing, and read
+back persisted fields before success. Personal ID/passport and company/trust
+registration fields have distinct labels. A recognised company registration
+format cannot be saved as an individual's personal ID. Keep creator/manager
+identity-write restrictions and assignment isolation. A creator mismatch remains
+read-only rather than granting cross-manager identity editing. An Almond edit
+synchronises only its unfinalised draft owner snapshots; preserve signed/finalised
+leases. It does not remove or replace the other two owners.
+
+Appointing a registered individual as Almond's representative retrieves the fresh
+saved full legal name and personal ID under a shared row lock; stale browser text
+does not override the registered identity. A company/trust identity is not itself
+a natural-person representative. Correct missing/company-format personal IDs in
+Property & Owner first, or explicitly capture a manual representative. Successful
+confirmation clears the ownership-change representative warning against the full
+current owner set. This does not assert legal signing capacity or modify the
+registered owners. No identity values are hardcoded or fabricated.
+
+Almond/Marelise MAR014 is the preferred existing lease/debtor. Reuse its newest
+associated owned editable draft when no draft was explicitly requested, and order
+it first in the common property tenant source used by Ledger/SOA/METSOA. Validate
+the property manager, property identity, saved debtor code and lessee association.
+Explicit historical MAR012 selections remain available pending cleanup review;
+never alias its finances to MAR014, silently merge accounts or hide genuine data.
+Other properties/managers retain their existing selection behaviour. Blank/new
+lease flows and explicitly requested authorised drafts remain explicit.
+
+When editing an existing Almond lease, preserve its original authorised tenant ID
+and saved permanent code even if identity particulars change or financial links
+exist. Reject identity collisions, missing property linkage and missing codes;
+never insert a replacement debtor as an edit fallback. Complete first-time new
+capture still uses existing registration rules. Existing MAR012/MAR014 records
+are neither deleted, archived nor reassociated by these source fixes.
+
+Source findings: the registered owner query reads the current identity directly,
+the representative endpoint accepted stale nonblank submitted name/ID fields,
+and existing-lease identity edits could create another debtor when the original
+had external/financial links. The actual production reason for Sunjithlall
+Nanhoo's company-number display is NOT yet established. The current environment
+has no assigned PostgreSQL connection matching the verified production protocol;
+no production application records, personal IDs or dependencies were queried.
+Do not claim that production identities, account IDs or backups were verified.
+
+Use scripts/pm_almond_cleanup_preview.py and the runbook
+[Almond owner and cleanup preview](docs/pm_almond_owner_and_cleanup_preview.md)
+from the authenticated deployed Render shell. It reads verified identity parameters
+from the existing protocol section above, validates configured and actual driver/
+session identities before any application read, uses repeatable-read READ ONLY,
+and rolls back. It must not start the application or invoke migrations. Verify
+property 26/name/manager and the real MAR012/MAR014 records, then create a private
+scoped relational backup, hash manifest and review-only cleanup report. Include
+current/older owner identity observations and the declared/composite-FK dependency
+graph, property JSON/audit stores and all financial/utility dependencies. Preserve
+outside-scope rows and flag them rather than sweeping them into cleanup. Store
+backups outside repository/web roots, never commit personal/financial snapshots.
+Original PDF/R2 bytes are not fetched or altered; undeclared references and backup
+coverage still require review. There is no production deletion mode, deletion SQL,
+financial transfer or repair execution in this task.
+
+Actual backed-up production preview and actual root-cause verification remain
+pending the verified service connection and diagnostic output. Python/template
+syntax and source review only; JavaScript runtime/parser unavailable. No automated
+tests, migrations, production writes or deletion were performed. All other HOLDs
+remain, including production deletion until the exact preview/IDs are approved.

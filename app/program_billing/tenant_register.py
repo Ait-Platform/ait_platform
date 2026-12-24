@@ -218,6 +218,17 @@ def register_or_reuse_from_lease(property_id, lessee_row, *, original_tenant_id=
           AND lower(replace(identity_number,' ',''))=lower(replace(:identity_number,' ',''))
         FOR UPDATE"""),dict(u=current_user.id,party_type=formatted['party_type'],identity_number=formatted['identity_number'])).mappings().first()
 
+    from .almond_context import is_almond
+    almond=is_almond(db.session,property_id,current_user.id)
+    if almond and draft_id is not None and original_tenant_id is None and existing is None:abort(409,description='Select the saved debtor when editing this existing lease; a new debtor code was not created.')
+    if almond and original_tenant_id is not None:
+        from .lease_soa import tenants_for
+        if not str(original_tenant_id).isdigit() or not any(str(row['id'])==str(original_tenant_id) for row in tenants_for(property_id)):abort(409,description='The saved debtor is not linked to this property. Select the existing authorised lease; no debtor was created.')
+        original=db.session.execute(text("SELECT id,property_id,email,phone,to_jsonb(t)->>'customer_code' AS customer_code FROM bil_tenant t WHERE id=:id AND manager_id=:u FOR UPDATE"),dict(id=int(original_tenant_id),u=current_user.id)).mappings().one_or_none()
+        if not original or not original['customer_code']:abort(409,description='The saved permanent debtor code requires review; no new code was allocated.')
+        if existing is not None and existing['id']!=original['id']:abort(409,description='These particulars match a different debtor. Existing accounts were preserved; select the correct saved debtor explicitly.')
+        db.session.execute(text('UPDATE bil_tenant SET party_type=:kind,identity_number=:identity WHERE id=:id AND manager_id=:u'),dict(kind=formatted['party_type'],identity=formatted['identity_number'],id=original['id'],u=current_user.id))
+        existing=original
     if existing is not None:
         tenant_id=int(existing['id'])
         db.session.execute(text("""UPDATE bil_tenant
@@ -278,6 +289,7 @@ def register_or_reuse_from_lease(property_id, lessee_row, *, original_tenant_id=
     assigned_code=db.session.execute(text("SELECT to_jsonb(t)->>'customer_code' FROM bil_tenant t WHERE id=:t AND manager_id=:u"),
         {'t':tenant_id,'u':current_user.id}).scalar()
     from .tenant_reference import display_debtor_code
+    if almond and original_tenant_id is not None and assigned_code!=original['customer_code']:abort(409,description='The existing permanent debtor code was not preserved. No lease update was confirmed.')
     code=display_debtor_code(tenant_id,formatted['legal_name'],assigned_code)
     return {'tenant_id':tenant_id,'tenant_reference':ref,'debtor_code':code}
 

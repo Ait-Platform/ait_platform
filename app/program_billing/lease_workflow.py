@@ -45,6 +45,10 @@ def selected_context(property_id, lock=False):
     draft = None
     if not reason and request.values.get('draft_id'):
         draft = snapshot.draft_row(property_id, request.values['draft_id'], lock)
+    elif not reason and request.method=='GET' and request.args.get('blank')!='1' and str(property_id)=='26':
+        from .almond_context import preferred_draft_id
+        preferred=preferred_draft_id(db.session,property_id,current_user.id)
+        if preferred:draft=snapshot.draft_row(property_id,preferred,lock)
     return prop, reason, draft
 
 

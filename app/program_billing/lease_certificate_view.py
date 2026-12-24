@@ -23,6 +23,11 @@ def context(property_id,allow_blank=True):
     if request.values.get('draft_id'):
         snapshot.require_particulars_schema()
         draft=snapshot.draft_row(property_id,request.values['draft_id'],request.method=='POST')
+    elif request.method=='GET' and request.args.get('blank')!='1' and str(property_id)=='26':
+        from .almond_context import preferred_draft_id
+        preferred=preferred_draft_id(db.session,property_id,current_user.id)
+        if preferred:
+            snapshot.require_particulars_schema();draft=snapshot.draft_row(property_id,preferred)
     blank=(allow_blank and request.method=='GET' and request.args.get('blank')=='1') or draft is None
     items={} if blank else deepcopy(draft['items'])
     owners=[];tenants=[]
@@ -123,6 +128,19 @@ def edit(property_id,section_key):
                 owner_id=matched_owner['owner_id']
                 if not raw_name:raw_name=(matched_owner.get('name') or '').strip()
                 if not raw_id:raw_id=(matched_owner.get('identity_number') or '').strip()
+                if property_id==26:
+                    from sqlalchemy import text
+                    fresh=db.session.execute(text('''SELECT o.identity_type AS type,o.display_name AS name,o.identity_number
+                        FROM bil_owner_identity o JOIN bil_property_ownership a ON a.owner_id=o.id
+                        JOIN bil_property p ON p.id=a.property_id WHERE o.id=:o AND p.id=:p AND p.manager_id=:u
+                        AND (a.effective_from IS NULL OR a.effective_from<=CURRENT_DATE) AND (a.effective_to IS NULL OR a.effective_to>CURRENT_DATE)
+                        AND NOT EXISTS(SELECT 1 FROM bil_property_ownership newer WHERE newer.supersedes_id=a.id) FOR SHARE OF o'''),dict(o=owner_id,p=property_id,u=current_user.id)).mappings().one_or_none()
+                    if fresh is None or fresh['type']!='individual':raise ValueError('Select an individual registered owner as the personal representative, or enter representative details manually.')
+                    raw_name=(fresh['name'] or '').strip();raw_id=(fresh['identity_number'] or '').strip()
+                    owners=[dict(owner,name=fresh['name'],identity_number=fresh['identity_number'],type=fresh['type']) if owner['owner_id']==owner_id else owner for owner in owners]
+                    if not raw_name or not raw_id:raise ValueError("Save this registered owner's full name and personal ID in Property & Owner first.")
+                    if re.fullmatch(r'\d{4}/\d{6}/\d{2}',raw_id):raise ValueError('Correct the saved personal ID in Property & Owner before appointing this individual; a company registration number was found.')
+
             for label,val,limit in (('Representative name',raw_name,200),('Representative ID number',raw_id,80),('Representative capacity',raw_cap,200)):
                 if len(val)>limit or '\x00' in val or certificate.TOKEN.search(val):
                     raise ValueError(f'{label} is invalid or too long.')
@@ -135,7 +153,7 @@ def edit(property_id,section_key):
             lessor_entry.pop('representative_confirmation_required',None)
             if raw_name or raw_id:
                 lessor_entry.update(
-                    signatory_name=human(raw_name),
+                    signatory_name=raw_name if property_id==26 and owner_id is not None else human(raw_name),
                     signatory_identity_number=raw_id,
                     signatory_capacity=raw_cap,
                     identity_source='bil_owner' if owner_id is not None else 'lease_particulars',

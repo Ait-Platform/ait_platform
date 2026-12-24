@@ -103,7 +103,10 @@ def snapshot_context(property_id):
             {'p':property_id,'u':current_user.id}).mappings().all()
         requested=request.args.get('draft_id')
         if requested:draft=draft_row(property_id,requested)
-        elif drafts:draft=draft_row(property_id,drafts[0]['id'])
+        elif drafts:
+            from .almond_context import preferred_draft_id
+            preferred=preferred_draft_id(db.session,property_id,current_user.id)
+            draft=draft_row(property_id,preferred or drafts[0]['id'])
     files=documents(draft)
     entries=[]
     for item in CATALOG['items']:

@@ -47,13 +47,15 @@
   const another = document.getElementById('owner-add-preview');
   const existing = document.getElementById('owner-existing-selection');
   const message = document.getElementById('owner-preview-message');
-  let selectedProperty = null, editUrl = null, mode = 'new', saving = false, editable = true, assignmentOnly = false;
+  let selectedProperty = null, editUrl = null, mode = 'new', saving = false, editable = true, assignmentOnly = false, expectedIdentity = null, ownerLoad = 0;
   function syncShortNameToggle() {
     const hasShort = Boolean(shortNameInput.value.trim());
     useSoaShortName.disabled = assignmentOnly || !hasShort;
     if (!hasShort) useSoaShortName.checked = false;
   }
   shortNameInput.addEventListener('input', syncShortNameToggle);
+  function identityLabel(){const label=dialog.querySelector('label[for=owner-identity_number]'),kind=document.getElementById('owner-kind').value;label.textContent=Number(selectedProperty)!==26||!kind?'ID / registration number':kind==='individual'?'Personal ID / passport number':'Company / trust registration number';}
+  document.getElementById('owner-kind').addEventListener('change',identityLabel);
   function syncPostal() {
     postal.readOnly = samePostal.checked;
     if (samePostal.checked) postal.value = residential.value;
@@ -81,15 +83,16 @@
     if (!response.ok) throw new Error(result.error || 'Owner operation failed.');
     return result;
   }
-  function openEdit(button) {
+  async function openEdit(button) {
     if (saving) return;
-    const owner = JSON.parse(button.dataset.ownerEdit);
+    const load=++ownerLoad;let owner = JSON.parse(button.dataset.ownerEdit);expectedIdentity=null;editable=false;save.disabled=true;another.disabled=true;
+    if(Number(button.dataset.ownerPropertyId)===26){try{const url=new URL(button.dataset.ownerEditUrl,location.href);url.searchParams.set('property_id','26');url.searchParams.set('assignment_id',owner.assignment_id);const fresh=await api(url,'GET');if(load!==ownerLoad)return;owner=fresh.owner;expectedIdentity=fresh.expected_identity;}catch(error){if(load!==ownerLoad)return;message.textContent=error.message;dialog.showModal();return;}}
     resetFields(); editUrl = button.dataset.ownerEditUrl; mode = 'new';
     selectedProperty = button.dataset.ownerPropertyId || null;
     active.checked = owner.active !== false;
     dialog.dataset.assignmentId = owner.assignment_id;
     document.getElementById('owner-property-name').textContent = button.dataset.ownerPropertyName || owner.name;
-    for (const field of fields) field.value = owner[field.dataset.ownerField] ?? '';
+    for (const field of fields) field.value = owner[field.dataset.ownerField] ?? '';identityLabel();
     useSoaShortName.checked = Boolean(owner.use_short_name_on_soa);
     document.getElementById('owner-percentage').value = owner.ownership_percentage ?? '';
     document.getElementById('owner-percentage').disabled = false;
@@ -140,8 +143,8 @@
   }
   for (const button of document.querySelectorAll('[data-open-owner]')) button.addEventListener('click', () => {
     if (saving) return;
-    selectedProperty = button.dataset.propertyId; editUrl = null; mode = 'new';
-    resetFields(); save.disabled = !enabled; another.disabled = !enabled;
+    ++ownerLoad;selectedProperty = button.dataset.propertyId; editUrl = null; mode = 'new';
+    resetFields();identityLabel();save.disabled = !enabled; another.disabled = !enabled;
     document.getElementById('owner-property-name').textContent = button.dataset.propertyName;
     message.textContent = ''; selectPanel('new'); dialog.showModal(); document.getElementById('owner-kind').focus(); searchOwners();
   });
@@ -161,7 +164,7 @@
       payload = Object.fromEntries(fields.map(field => [field.dataset.ownerField,field.value.trim()]));
       payload.postal_same = samePostal.checked; payload.active = active.checked;
       payload.use_short_name_on_soa = Boolean(payload.short_name) && useSoaShortName.checked;
-      if (editUrl) {payload.property_id=Number(selectedProperty); payload.assignment_id=Number(dialog.dataset.assignmentId);}
+      if (editUrl) {payload.property_id=Number(selectedProperty); payload.assignment_id=Number(dialog.dataset.assignmentId);if(Number(selectedProperty)===26)payload.expected_identity=expectedIdentity;}
     }
     if (assignmentOnly) payload={percentage:document.getElementById('owner-percentage').value,active:active.checked};
     saving = true; save.disabled = true; another.disabled = true;

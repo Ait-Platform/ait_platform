@@ -19,6 +19,13 @@ def memory():
         value=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         result['peak_kib']=int(value/(1024 if sys.platform=='darwin' else 1))
     except (ImportError,OSError,ValueError):pass
+    try:
+        import re
+        status=Path('/proc/self/status').read_text()
+        for label,key in (('VmRSS','rss_kib'),('VmHWM','peak_kib'),('VmSize','vm_kib')):
+            match=re.search(r'^'+label+r':\s+(\d+)',status,re.M)
+            if match:result[key]=int(match[1])
+    except OSError:pass
     try:result['container_bytes']=int(Path('/sys/fs/cgroup/memory.current').read_text())
     except (OSError,ValueError):pass
     try:
@@ -114,14 +121,12 @@ def child_memory(pid):
     return result
 
 
-def working_memory():
+def container_memory():
+    """Actual cgroup charge, including reclaimable cache, and unchanged plan ceiling."""
     value=memory();ceiling=512*1024*1024
     try:ceiling=min(ceiling,int(Path('/sys/fs/cgroup/memory.max').read_text()))
     except (OSError,ValueError):pass
-    inactive=0
-    try:inactive=int(dict(line.split() for line in Path('/sys/fs/cgroup/memory.stat').read_text().splitlines()).get('inactive_file',0))
-    except (OSError,ValueError):pass
-    return value.get('container_bytes',0)-inactive,ceiling
+    return value.get('container_bytes'),ceiling
 
 
 def run_worker(context,operation,task,scratch):
@@ -148,8 +153,12 @@ def run_worker(context,operation,task,scratch):
             last_operation=first_failure or (active[-1] if active else current)
 
     with stage(context,operation):
-        working,ceiling=working_memory()
-        if working and ceiling-working<96*1024*1024:raise ServiceUnavailable(description='Insufficient free memory to start PDF generation safely. Existing PDFs remain unchanged.')
+        charged,ceiling=container_memory()
+        diagnostic('container.budget',run=context.get('_pdf_run_id'),stage=operation,
+                   container_bytes=charged,container_limit_bytes=ceiling,
+                   container_headroom_bytes=ceiling-charged if charged is not None else None,
+                   reserve_bytes=24*1024*1024)
+        if charged is not None and ceiling-charged<24*1024*1024:raise ServiceUnavailable(description='Insufficient actual container headroom to start PDF generation safely. Existing PDFs remain unchanged.')
         options=dict(stdout=subprocess.DEVNULL,stderr=None,cwd=root,env=dict(os.environ,PYTHONUNBUFFERED='1'))
         if os.name=='nt':options['creationflags']=subprocess.CREATE_NO_WINDOW|subprocess.CREATE_NEW_PROCESS_GROUP
         else:options['start_new_session']=True
@@ -157,11 +166,17 @@ def run_worker(context,operation,task,scratch):
         deadline=min(context.setdefault('_pdf_deadline',time.monotonic()+110),time.monotonic()+90);last_sample=0
         try:
             while process.poll() is None:
-                drain();now=time.monotonic();values=child_memory(process.pid);peak=max(peak,values.get('rss_kib',0));working,ceiling=working_memory()
+                drain();now=time.monotonic();values=child_memory(process.pid);peak=max(peak,values.get('rss_kib',0));charged,ceiling=container_memory()
                 if now-last_sample>=1:
                     diagnostic('sample',run=context.get('_pdf_run_id'),stage=operation,operation=last_operation,child_pid=process.pid,child=values,parent=memory());last_sample=now
                 if now>deadline:raise ServiceUnavailable(description='PDF stage exceeded its bounded processing window. Existing PDFs remain unchanged.')
-                if working and working>ceiling-24*1024*1024:raise ServiceUnavailable(description='PDF generation stopped before exhausting service memory. Existing PDFs remain unchanged.')
+                if charged is not None and charged>ceiling-24*1024*1024:
+                    diagnostic('container.rejected',run=context.get('_pdf_run_id'),stage=operation,
+                               operation=last_operation,reason='container_headroom',
+                               container_bytes=charged,container_limit_bytes=ceiling,
+                               container_headroom_bytes=ceiling-charged,reserve_bytes=24*1024*1024,
+                               child=values)
+                    raise ServiceUnavailable(description='PDF generation stopped before exhausting service memory. Existing PDFs remain unchanged.')
                 time.sleep(.1)
             drain()
             if process.returncode or not result.is_file():raise ServiceUnavailable(description='PDF stage could not finish within the available resources. Existing PDFs remain unchanged.')

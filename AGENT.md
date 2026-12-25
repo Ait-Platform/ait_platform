@@ -11599,3 +11599,56 @@ Authorised verification: Python syntax and diff/source review only. No renderer,
 app, automated tests, production queries/writes, migrations, resets, reimports or
 recapture. Commit/push to origin/main and resulting Render deployment authorised.
 All existing HOLDs, including ProTrade and production recovery, remain in force.
+
+
+## PM confirmed PDF allocation-guard regression (25 December 2026)
+
+Production diagnostics supplied by the user identify cover.render / allocation_limit,
+MemoryError, child returncode 1, memory.current 472825856 bytes, limit 536870912
+bytes, and oom/oom_kill both zero. This is the new controlled allocation failure;
+it does not establish that rendering exceeded the container limit. The earlier
+Full Lease OOM remains a separate confirmed incident.
+
+The defective calculation was growth = limit - (current - inactive_file) - 64 MiB,
+followed by rejection if growth < 24 MiB. It therefore demanded 88 MiB working-set
+headroom after renderer imports, although the parent used a different admission
+threshold and a 24 MiB running reserve. Raw supplied headroom is 64045056 bytes
+(61.08 MiB); before inactive_file credit the growth value was -3063808 bytes.
+Passing that formula would require at least 28229632 bytes of inactive_file credit.
+That scalar was not in the supplied excerpt, so do not invent its observed value
+or claim the exact intermediate budget was logged. The explicit application
+MemoryError branch is in this guard; the new diagnostics record all decision
+operands and a rejection reason before raising.
+
+The implementation also translated this physical/container-growth estimate into
+RLIMIT_AS = current VmSize + growth. RLIMIT_AS controls virtual address mappings,
+not resident allocations or aggregate container memory. Font/native mappings may
+reserve address space without equivalent resident use; an artificial address cap
+can raise MemoryError independently of the real container ceiling. Remove this
+application-imposed virtual cap; leave inherited OS limits and the Render plan
+unchanged. Record VmSize, RSS, peak RSS and aggregate container charge separately.
+Do not add parent and child RSS to memory.current, which already includes both.
+
+Use one consistent 24 MiB actual-container safety reserve for worker admission,
+child checkpoints and parent monitoring. Compare the unchanged smaller of the
+512 MiB plan ceiling and numeric cgroup limit against full memory.current; do not
+subtract inactive file cache as if its reclaim were guaranteed. At the supplied
+usage, this check admits work with 61.08 MiB remaining instead of demanding an
+additional 88 MiB budget. It does not assert that the entire document will fit.
+Keep the parent 100 ms monitor, controlled child termination before the reserve
+is consumed, child checks before/after imports and expensive operation boundaries,
+sequential short-lived workers and the nonblocking thread/OS generation guard.
+Sampling cannot guarantee protection against every instantaneous native spike;
+actual render peaks and successful live generation still require verification.
+
+Retain immediately flushed allocation budget/rejection diagnostics with headroom,
+reserve, actual container limit/usage, and distinct resident/virtual values. Retain
+existing verified PDF retrieval (including unchanged imported SC), one-component
+individual generation, file-based sequential assembly and continuous numbering.
+Failed generation must preserve valid PDFs; Email continues to use the exact
+validated artifact. No lease records, uploaded originals or saved content change.
+
+Verification: Python syntax and source/diff review only. No app/renderer execution,
+automated tests, migrations, resets, reimports, production queries/writes, timeout
+increase or subscription change. Commit/push to origin/main and resulting Render
+deployment authorised. ProTrade, production recovery and all other HOLDs remain.

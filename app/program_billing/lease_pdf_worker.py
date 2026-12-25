@@ -54,21 +54,25 @@ def phase(operation):
 
 
 def limit_memory():
-    """Bound additional allocations after library loading, without changing service limits."""
+    """Check actual container headroom; virtual mappings are not a RAM budget."""
     if sys.platform!='linux':return
-    emit('begin','allocation_limit')
-    import resource
-    value=metrics();ceiling=min(value.get('container_limit',512*MIB),512*MIB)
-    working=value.get('container_bytes',0)-value.get('inactive_file',0)
-    growth=ceiling-working-64*MIB
-    if growth<24*MIB:raise MemoryError('Insufficient PDF allocation headroom')
-    virtual=value.get('vm_kib',0)*1024
-    if virtual:
-        cap=virtual+growth;soft,hard=resource.getrlimit(resource.RLIMIT_AS)
-        if hard!=resource.RLIM_INFINITY:cap=min(cap,hard)
-        resource.setrlimit(resource.RLIMIT_AS,(cap,cap))
-        emit('budget','allocation_limit',virtual_limit_bytes=cap,additional_bytes=growth)
-    emit('end','allocation_limit')
+    with phase('allocation_limit'):
+        value=metrics();ceiling=min(value.get('container_limit',512*MIB),512*MIB)
+        current=value.get('container_bytes');reserve=24*MIB
+        # memory.current includes this child, the web worker and charged file cache.
+        # Do not subtract inactive_file: reclaimability is not guaranteed headroom.
+        # VmSize/RLIMIT_AS describe address space, not resident/container usage.
+        # Do not change inherited RLIMIT_AS or impose an artificial virtual cap.
+        headroom=ceiling-current if current is not None else None
+        emit('budget','allocation_limit',container_limit_bytes=ceiling,
+             container_headroom_bytes=headroom,reserve_bytes=reserve,
+             worker_resident_bytes=value.get('rss_kib',0)*1024,
+             worker_virtual_bytes=value.get('vm_kib',0)*1024,
+             virtual_limit_applied=False)
+        if headroom is not None and headroom<reserve:
+            emit('rejected','allocation_limit',reason='container_headroom',
+                 container_headroom_bytes=headroom,reserve_bytes=reserve)
+            raise MemoryError('Actual container headroom is below the PDF safety reserve')
 
 
 def path_in(root,value):
@@ -125,7 +129,9 @@ def html(task,root):
     cache=path_in(root,task['image_cache']);cache.mkdir(mode=0o700,exist_ok=True)
     with phase('html.styles'):styles=[CSS(filename=str(path_in(root,path)),url_fetcher=fetch) for path in task['stylesheets']]
     with phase('html.parse'):document=HTML(filename=str(source),url_fetcher=fetch)
+    limit_memory()
     with phase('html.layout'):rendered=document.render(stylesheets=styles,cache=str(cache))
+    limit_memory()
     with phase('html.write'):rendered.write_pdf(str(target))
     with phase('html.verify_output'):
         if errors or seen!=set(images):raise ValueError('Saved images could not all be rendered')
@@ -137,6 +143,7 @@ def merge(task,root):
     limit_memory();sections=[];outlines=[]
     with fitz.open() as document:
         for entry in task['parts']:
+            limit_memory()
             with phase('merge.insert.'+entry['component']):
                 with fitz.open(path_in(root,entry['path'])) as source:
                     if source.needs_pass or not source.is_pdf or source.page_count<1:raise ValueError('Invalid component')
@@ -194,6 +201,7 @@ def paginate_document(payload,cover_pages,target=None,sections=None):
     owned=not isinstance(payload,fitz.Document)
     document=fitz.open(stream=payload,filetype='pdf') if owned else payload
     for index,page in enumerate(document):
+        limit_memory()
         emit('begin','paginate.page',page=index+1)
         limit_label='paginate.page.'+str(index+1)
         emit('begin',limit_label+'.text')
@@ -277,6 +285,7 @@ def main():
     _PROGRESS.touch(mode=0o600,exist_ok=True)
     emit('begin','worker.start',kind=task['kind'])
     try:
+        limit_memory()
         if task['kind']=='html':result=html(task,root)
         elif task['kind']=='merge':result=merge(task,root)
         elif task['kind']=='annexure':result=annexure(task,root)

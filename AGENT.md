@@ -11799,3 +11799,83 @@ reimports, subscription upgrade or timeout change. Commit/push to origin/main an
 resulting Render deployment are authorised. Full Lease assembly, page numbering,
 Open/Download equality and browser live behavior await the user's Stage 2 review.
 All other HOLDs, including ProTrade and production recovery, remain unchanged.
+
+
+## PM browser lease PDFs — Stage 3 private storage and email (25 December 2026)
+
+Stage 3 is explicitly authorised: upload the completed browser Full Lease to the
+existing private document store and reuse the exact stored PDF for Open, Download
+and Email. This lifts the preceding Stage 3 HOLD for this workflow only. Stage 2
+live visual verification, A4 printing and continuous pagination remain outstanding
+and MUST NOT be described as completed. Store visual_review=pending and retain
+not-verified signature status; storage does not approve, finalise or sign a lease.
+No AI, server-side PDF rendering, merging or Word conversion enters the new path.
+
+Keep View Lease and the verified Stage 1 renderer/fingerprint revision unchanged.
+The simplified Output table remains Full Lease Agreement / Email / Open PDF /
+Download PDF; enable Email without adding another output workspace. Check durable
+storage before requesting component PDFs or local assembly, including on another
+device with an empty browser cache. Mirror the exact Stage 1 component input
+schema using its existing digest/revision/source-proof helpers; bind the ordered
+component fingerprints and existing Stage 2 policy version into the same assembly
+fingerprint as the browser. Exclude history bookkeeping/general draft version so
+storing a document or recording mail does not invalidate an unchanged PDF.
+
+Use the existing bil_lease_document table and lease-history JSON ledger with
+kind browser_full_lease (item_key history-browser_full_lease), existing immutable
+private R2 key construction, conditional upload and size/checksum read-back.
+Publish through lease_history.store with continuation=True, using a FULL locked
+draft, never the PDF-only projection. Only the new read-only metadata context may
+omit import-history snapshots. Preserve all other draft values, financial data,
+SC source records, Core selection, signed originals and previously valid PDFs.
+No schema migration, token charge or production repair is introduced.
+
+Existing source declares a 10*1024*1024-byte (10 MiB) limit in the upload adapter,
+R2 transport and bil_lease_document size check. Keep it unchanged. Bound browser
+uploads and request/file reads, report actual client PDF size when over limit,
+and refuse rather than resize/recompress content or raise the limit. No actual
+production document size or live database constraint was measured in this task.
+Validate PDF syntax/unencrypted page tree and actual page count against the
+five contiguous section ranges and authenticated component manifest. Validation
+is not rendering or proof of legal/visual accuracy. Browser-generated PDF uploads
+remain not-verified review documents, with no implicit issuance approval.
+
+Serialize same-input uploads with a scoped PostgreSQL transaction advisory lock
+on a dedicated coordination connection; it must survive existing store commits
+and release automatically on return/failure. Re-read authoritative fingerprints
+and full ownership-checked draft under coordination. Reuse existing available
+versions; never overwrite them or insert duplicate completed records for retries.
+An uncertain attempt remains pending and unavailable until immutable private bytes
+match its recorded scope, size and hash. Explicit retry may confirm only this
+feature's matching pending record. If the object is definitely absent, retry the
+same reserved key only for identical bytes; a different-byte retry may mark only
+that scoped pending attempt failed before appending a new immutable version.
+Never retire, reactivate or repair unrelated/historical records. Unknown provider
+errors preserve the pending attempt and report unconfirmed storage. No file is
+deleted. If inputs change mid-upload, preserve the saved historical version and
+require reopening Output for the new current document.
+
+Return Stored successfully only after private read-back and available/verified
+metadata have been committed and re-read. Open/Download retrieves the canonical
+stored bytes and checks their server digest/size, including when another client
+won publication. Cache only those canonical bytes for subsequent actions; do not
+retain ephemeral email tokens in IndexedDB. Scope every metadata/file access to
+authenticated manager/property/draft/current fingerprints. Earlier saved versions
+remain available through existing document-history routes without regeneration.
+
+Email uses the existing lease_history document token/form and shared
+send_standard_report_email service. The protected document token binds the stored
+record/checksum, and the existing resolver retrieves its exact private bytes;
+no renderer or replacement attachment is called. Nothing is sent on Open,
+Download, upload or selecting Email: the user must confirm Send Email. Preserve
+existing durable nonce-based duplicate-attempt protection, recipient validation,
+CSRF and truthful submission/uncertain-outcome messages. Do not claim delivery
+from provider acceptance. No actual email was sent during implementation.
+
+Verification is Python/JavaScript/Jinja syntax and source/diff review only. No
+application/PDF execution, automated tests, production queries/uploads/mail,
+migrations, resets, reimports, subscription change or timeout increase. Commit/
+push to origin/main and Render deployment are authorised. Stage 3 live storage,
+retrieval, email and cross-device checks remain pending, along with Stage 2 visual,
+A4 printing and pagination checks. Stopped memory patches, ProTrade, production
+recovery and all other HOLDs remain unchanged and outside this commit.

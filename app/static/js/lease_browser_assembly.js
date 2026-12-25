@@ -1,4 +1,4 @@
-﻿/* Output-only Stage 2. View Lease/Stage 1 are deliberately unchanged. */
+﻿/* Output-only Stage 3: every action uses the verified immutable stored PDF. */
 import {checksum,cacheKey,retain,verifiedCache} from './lease_browser_pdf_cache.js?v=stage2-20261225';
 const root=document.querySelector('[data-browser-full-lease]');
 if(root){
@@ -80,15 +80,70 @@ if(root){
     retained=(await retain(entry))&&retained;
     return {...entry,fingerprint,retained};
   }
-  async function assembleDocument(){
-    const first=await recipes(),fingerprint=await checksum(new TextEncoder().encode(JSON.stringify([VERSION,identities(first)])));
-    const key=cacheKey(first[0].scope,'lease',fingerprint);
-    if(current?.key===key){if(!unchanged(first,await recipes()))throw new Error('The lease changed. Reopen Output.');return current;}
-    const work=()=>prepared(first,key,fingerprint);
-    const artifact=navigator.locks?.request?await navigator.locks.request('ait-browser-full-lease:'+key,work):await work();
-    stopped();artifact.url=URL.createObjectURL(artifact.blob);urls.add(artifact.url);current=artifact;
+  async function api(response){
+    let value;
+    try{value=await response.json();}catch(_){throw new Error('Storage could not be confirmed. Reopen Output; earlier PDFs are unchanged.');}
+    if(!response.ok)throw new Error(value.error||'Storage could not be confirmed. Earlier PDFs are unchanged.');
+    return value;
+  }
+  async function storageState(){
+    const response=await fetch(root.dataset.storeUrl,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:abort.signal});
+    const state=await api(response);
+    if(!state.scope?.user||String(state.scope.property)!==root.dataset.property||String(state.scope.draft)!==root.dataset.draft||state.version!==VERSION||!Array.isArray(state.components)||JSON.stringify(state.components.map(pair=>pair[0]))!==JSON.stringify(ORDER))throw new Error('The lease/account or PDF policy changed. Reopen Output.');
+    const expected=await checksum(new TextEncoder().encode(JSON.stringify([VERSION,state.components])));
+    if(expected!==state.fingerprint)throw new Error('The saved component fingerprint could not be verified.');
+    return state;
+  }
+  async function store(state,artifact=null){
+    const data=new FormData();data.set('csrf_token',root.dataset.csrfToken);data.set('fingerprint',state.fingerprint);
+    if(artifact){
+      const limit=Math.min(state.max_bytes||0,10*1024*1024);
+      if(!limit||artifact.blob.size>limit)throw new Error('The completed PDF is '+(artifact.blob.size/1048576).toFixed(2)+' MiB; the existing storage limit is 10 MiB. It was not uploaded. Earlier PDFs are unchanged.');
+      data.set('pdf',artifact.blob,'AIT-Full-Lease-Agreement.pdf');data.set('sha256',artifact.sha256);
+      data.set('manifest',JSON.stringify({version:VERSION,fingerprint:state.fingerprint,components:state.components,pages:artifact.pages,sections:artifact.sections}));
+      message('Uploading and verifying the completed PDF in private storage…');
+    }else{data.set('action','confirm_pending');message('Verifying the earlier storage attempt…');}
+    return api(await fetch(root.dataset.storeUrl,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:abort.signal,body:data}));
+  }
+  async function storedArtifact(state,key){
+    const saved=state.document;
+    if(!state.stored||!saved||!Number.isInteger(saved.size)||saved.size<=0||saved.size>10*1024*1024||!/^[0-9a-f]{64}$/.test(saved.sha256)||!validSections(saved))throw new Error('Stored PDF publication could not be verified.');
+    const file=new URL(saved.file_url,location.origin),email=new URL(saved.email_url,location.origin);
+    if(file.origin!==location.origin||email.origin!==location.origin)throw new Error('Invalid stored-document origin.');
+    if(current?.key===key&&current.storedId===saved.id&&current.sha256===saved.sha256){current.emailUrl=email.href;return current;}
+    message('Retrieving the verified stored Full Lease Agreement…');
+    const response=await fetch(file,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:abort.signal});
+    if(!response.ok||!response.headers.get('Content-Type')?.includes('application/pdf')){
+      if(!response.ok)await api(response);
+      throw new Error('The stored PDF could not be retrieved. No replacement document was generated.');
+    }
+    const bytes=await response.arrayBuffer();
+    if(!validBytes(bytes)||bytes.byteLength!==saved.size||await checksum(bytes)!==saved.sha256)throw new Error('The stored PDF size or checksum did not match. No success was confirmed.');
+    stopped();
+    const artifact={key,blob:new Blob([bytes],{type:'application/pdf'}),sha256:saved.sha256,pages:saved.pages,sections:saved.sections,components:state.components,created:Date.now(),fingerprint:state.fingerprint,storedId:saved.id,emailUrl:email.href};
+    const {emailUrl,...cacheEntry}=artifact;
+    artifact.retained=await retain(cacheEntry);stopped();artifact.url=URL.createObjectURL(artifact.blob);urls.add(artifact.url);current=artifact;
     return artifact;
   }
+  async function assembleDocument(){
+    const initial=await storageState(),key=cacheKey(initial.scope,'lease',initial.fingerprint);
+    // Durable storage is checked before any component retrieval or local rendering.
+    if(initial.stored)return storedArtifact(initial,key);
+    const work=async()=>{
+      let state=await storageState();
+      if(state.fingerprint!==initial.fingerprint||!sameScope(state.scope,initial.scope))throw new Error('The lease changed. Reopen Output.');
+      if(state.pending&&!state.stored)state=await store(state);
+      if(state.stored)return storedArtifact(state,key);
+      const first=await recipes();
+      if(!sameScope(first[0].scope,state.scope)||JSON.stringify(identities(first))!==JSON.stringify(state.components))throw new Error('The component content changed. Reopen Output before storing it.');
+      const local=await prepared(first,key,state.fingerprint);
+      const stored=await store(state,local);
+      // Retrieve the canonical stored bytes even if another client won publication.
+      return storedArtifact(stored,key);
+    };
+    return navigator.locks?.request?navigator.locks.request('ait-browser-full-lease:'+key,work):work();
+  }
+
   function ensureDocument(){
     if(!inflight)inflight=assembleDocument().finally(()=>{inflight=null;});
     return inflight;
@@ -103,13 +158,16 @@ if(root){
     buttons.forEach(item=>{item.disabled=true;});message('Checking saved lease components…');
     try{
       const artifact=await ensureDocument();stopped();
-      if(button.dataset.fullAction==='open'){
+      if(button.dataset.fullAction==='email'){
+        message('Opening Email for the stored Full Lease. Nothing is sent until Send Email is clicked.');
+        window.location.assign(artifact.emailUrl);
+      }else if(button.dataset.fullAction==='open'){
         if(!preview)throw new Error('The Full Lease is ready. Allow pop-ups for Open PDF, or use Download PDF.');
         preview.location.replace(artifact.url);
-        message('Opened the assembled Full Lease Agreement ('+artifact.pages+' pages).'+(artifact.retained?'':' Browser retention is unavailable; this document remains available in this tab.'));
+        message('Opened the verified stored Full Lease Agreement ('+artifact.pages+' pages).'+(artifact.retained?'':' Browser retention is unavailable; this document remains available in this tab.'));
       }else{
         const link=document.createElement('a');link.href=artifact.url;link.download='AIT-Full-Lease-Agreement.pdf';document.body.appendChild(link);link.click();link.remove();
-        message('Download requested for the same assembled Full Lease Agreement ('+artifact.pages+' pages).'+(artifact.retained?'':' Browser retention is unavailable; this document remains available in this tab.'));
+        message('Download requested for the same verified stored Full Lease Agreement ('+artifact.pages+' pages).'+(artifact.retained?'':' Browser retention is unavailable; this document remains available in this tab.'));
       }
     }catch(error){if(preview&&!preview.closed)preview.close();message(error.message||'The Full Lease could not be prepared. Existing documents are unchanged.');}
     finally{if(!closed)buttons.forEach(item=>{item.disabled=false;});}

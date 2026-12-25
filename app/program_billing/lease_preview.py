@@ -399,3 +399,6 @@ def sc_register_import(property_id):
 
 # Stage 1 individual browser PDFs register read-only endpoints on the existing blueprint.
 from . import lease_browser_pdf  # noqa: E402,F401
+
+# Stage 3 private storage/retrieval for browser-assembled Full Lease PDFs.
+from . import lease_full_document  # noqa: E402,F401

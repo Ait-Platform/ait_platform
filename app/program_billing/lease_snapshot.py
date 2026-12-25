@@ -75,7 +75,7 @@ def draft_row(property_id,draft_id,lock=False,pdf=False):
     except (ValueError,TypeError):abort(404)
     projection='d.*'
     if pdf:
-        if request.endpoint not in ('billing_bp.lease_kit_pdf','billing_bp.lease_kit_email'):abort(405)
+        if request.endpoint not in ('billing_bp.lease_kit_pdf','billing_bp.lease_kit_email','billing_bp.lease_browser_component','billing_bp.lease_browser_recipe','billing_bp.lease_browser_source'):abort(405)
         projection="d.id,d.property_id,d.manager_id,d.registration_token,d.status,d.source_version,d.items-'_sc_import_versions' AS items,d.version,d.created_at,d.updated_at"
     row=db.session.execute(text('SELECT '+projection+''' FROM bil_lease_draft d JOIN bil_property p ON p.id=d.property_id
         WHERE d.id=:d AND d.property_id=:p AND d.manager_id=:u AND p.manager_id=:u AND p.is_archived=false

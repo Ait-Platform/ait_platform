@@ -1,0 +1,5 @@
+﻿{% extends 'program_billing/lease_workflow_base.html' %}
+{% block workspace %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/lease_kit.css') }}">
+{% include 'program_billing/lease_browser_preview.html' %}
+{% endblock %}

@@ -15,6 +15,9 @@
 {% if representative_confirmation_required|default(false) %}
 <div id="lease-rep-confirm-notice" role="alert" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Property ownership has changed. Please confirm or update the appointed Lessor representative in <strong>Data Capture &rarr; Parties &rarr; Show Lessors &rarr; Edit Representative</strong> before issuing or signing.</div>
 {% endif %}
+{% if selected_component != 'lease' and lease_draft %}
+{% include 'program_billing/lease_browser_preview.html' %}
+{% else %}
 <div id="lease-kit-content" class="lease-kit-html">
 {% for component_key in selected_documents|default([selected_component]) %}
 <section data-lease-component="{{ component_key }}" class="lease-component-section" aria-label="{{ component_labels[component_key] if component_labels is defined else component_key }}">
@@ -27,5 +30,6 @@
 {% if selected_component in ['core','lease'] or (selected_component=='special_conditions' and states['special_conditions'].get('state')=='filed_pdf') %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="{{ url_for('static',filename='js/lease_kit.js',v='20261203-core-master-sync') }}" defer></script>
+{% endif %}
 {% endif %}
 {% endblock %}

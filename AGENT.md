@@ -11652,3 +11652,76 @@ Verification: Python syntax and source/diff review only. No app/renderer executi
 automated tests, migrations, resets, reimports, production queries/writes, timeout
 increase or subscription change. Commit/push to origin/main and resulting Render
 deployment authorised. ProTrade, production recovery and all other HOLDs remain.
+
+
+## PM browser lease PDF architecture — Stage 1 only (25 December 2026)
+
+Stage 1 implementation is authorised: browser generation of individual Cover,
+Certificate, Special Conditions and Signatures using pdfmake; unchanged stored
+Core retrieval; verified reuse of unchanged uploaded SC. Stage 2 Full Lease
+assembly/continuous pagination and Stage 3 durable component/completed-document
+storage and output integration remain on HOLD until separately authorised after
+live visual review. Do not interpret Stage 1 as authority to implement either.
+No AI, native Word conversion or server PDF rendering runs in the new path.
+
+Read-only component-pdf, component-pdf.json and component-source.pdf endpoints
+reuse authenticated property/draft context and registered document semantics.
+Exclude historical import snapshots from their read-only draft projection;
+retrieve only scoped import-proposal hash scalars when needed. This projection
+must never feed measurement/lease Save. No saved rows, snapshots or source files
+are changed. Source retrieval verifies selected lease ownership, current source
+metadata, private storage scope, size and checksum. Core retains the established
+historical/current master selection and returns the existing PDF bytes unchanged.
+Do not attribute the previously unverified Core failure to a presumed cause.
+
+SC compares all saved clauses against the recorded original proposal hash.
+A second proof may ignore editor-only block edit journals/heading selector and
+no-op table-modified markers, but headings, wording, sequence, tables, images and
+layout metadata must still match the original complete proposal hash. Genuine
+edits render current saved content locally. Missing proof is an explicit review
+error, not permission to substitute stale source wording. DOCX-imported saved
+clauses render locally; no Word conversion or reimport. Preserve existing legacy
+SC review requirements rather than silently omit or rewrite their content.
+
+Vendor pinned pdfmake 0.2.20 and Liberation Sans 2.1.5 regular/bold/italic/bolditalic
+fonts under app/static/vendor/lease-pdf-stage1, with MIT/OFL license files, source
+URLs and checksum manifest. Verify npm tarball integrity before extraction.
+Liberation is the production Docker font family supplying the Arial fallback;
+embed it to avoid machine-specific fonts. Existing Jinja documents remain the
+reference for field order, approved literal statements, tables, borders, spacing,
+source-layout SC headings and signature/witness particulars. The explicit browser
+layout adapter does not rewrite contract wording. Fonts/layout/pagination fidelity
+is prepared for live visual review, not claimed pixel-identical or proven live.
+
+The browser fetches only the selected component recipe and generates it in a
+short-lived Worker. No Full Lease assembler or automatic upload is present.
+Unknown SC elements fail rather than silently disappear. Read-only recipe hashes
+are scoped to authenticated user/property/draft/component and actual relevant
+component inputs, source PDF identity and renderer/font version. They exclude the
+general draft version and unrelated components/history. Reauthorise and compare
+fingerprints after local work before presenting/downloading a result.
+
+Generate once, retrieve thereafter: retain checksummed individual PDF Blobs in a
+bounded browser IndexedDB cache, separate from directory-handle assignments.
+Re-read authenticated metadata before cache access, recheck byte hashes, keep
+user/property/draft scopes separate, and regenerate only missing/changed entries.
+Browser eviction/quota failure permits generation/download with an honest retention
+message; durable cross-device retention belongs to Stage 3. No folder rollout or
+permission prompts. Release worker, preview objects and canvas on leaving.
+
+Retain the existing Output menu, individual rows, Email actions, source-upload
+controls and document history. Individual Open PDF and View Lease selections use
+Stage 1 browser review and download. Existing legacy email/full-lease paths remain
+unchanged; they are not newly integrated browser storage/output and must not be
+represented as sending these browser review bytes. Use the existing vendored
+PDF.js runtime for local individual page preview; load only the requested page.
+No continuous Full Lease numbering or compiled document has been introduced.
+
+The stopped memory/cache-accounting and SC patches from the previous task remain
+paused, unstaged and outside this commit. Do not include them or unrelated work.
+Verification is Python/JavaScript/Jinja syntax and source/diff inspection only,
+without application startup, rendering, automated tests, production queries,
+migrations, resets, reimports or data writes. A temporary checksum-verified Node
+binary is used only with --check; do not commit the temporary tool. Commit/push
+to origin/main and resulting Render deployment are authorised for Stage 1.
+Stop after Stage 1; all other HOLDs, including ProTrade and recovery, remain.

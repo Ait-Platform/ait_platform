@@ -395,3 +395,7 @@ def sc_register_import(property_id):
     except HTTPException as error:
         db.session.rollback()
         return jsonify(error=error.description),error.code
+
+
+# Stage 1 individual browser PDFs register read-only endpoints on the existing blueprint.
+from . import lease_browser_pdf  # noqa: E402,F401

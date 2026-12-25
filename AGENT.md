@@ -11725,3 +11725,77 @@ migrations, resets, reimports or data writes. A temporary checksum-verified Node
 binary is used only with --check; do not commit the temporary tool. Commit/push
 to origin/main and resulting Render deployment are authorised for Stage 1.
 Stop after Stage 1; all other HOLDs, including ProTrade and recovery, remain.
+
+
+## PM browser lease PDFs — Stage 2 assembly and simplified Output (25 December 2026)
+
+The user confirms Stage 1 successfully verified live and authorises Stage 2 only.
+This lifts the preceding Stage 2 HOLD for browser assembly and Output Open/Download.
+Stage 3 durable storage and email integration remain on HOLD. Stop after Stage 2
+for live review. Do not change View Lease, the verified Stage 1 component renderer,
+its fingerprint calculation or individual review routes. Keep stopped memory/cache
+patches and unrelated changes unstaged and outside this commit.
+
+Output shows Full Lease Agreement only, with Open PDF and adjacent Download PDF.
+Remove the individual component/SC controls from Output; Data Capture and View
+Lease remain their existing homes. Preserve all underlying leases, source PDFs,
+Addendum/Signed Copy records, finalisation controls and document-history routes;
+no historical records are deleted or rewritten. Email remains visible but disabled
+for this new assembled artifact until Stage 3 is separately authorised. Do not
+send a different legacy server-rendered document under its new assembly identity.
+Output must not call the retired rendering path as an Open/Download fallback.
+
+Vendor pinned pdf-lib 1.17.1 with its MIT license, source URL, npm tarball integrity
+and file checksum manifest. Assemble locally in a short-lived Worker in precisely
+Cover -> Certificate -> Core Lease -> Special Conditions -> Signatures order.
+Use existing Stage 1 authenticated recipes and checksummed PDF Blobs; reuse the
+same user/property/draft/component/fingerprint keys in the existing bounded
+IndexedDB cache. Generate only changed or missing components using the unmodified
+Stage 1 worker. Core and unchanged uploaded SC are retrieved through the verified
+read-only source endpoint without conversion. No AI, server PDF rendering, Word
+conversion, upload, email send or database write occurs in this new path.
+
+Fetch component metadata sequentially to avoid multiplying server context memory.
+Assert all five components have the same authenticated user/property/draft, and
+recheck fingerprints before assembly publication and before exposing a cached
+artifact. The assembly fingerprint binds ordered component fingerprints plus a
+versioned assembly/numbering policy. Scope the final artifact to that user and
+lease. Use one in-flight promise per Output tab and an origin-wide browser Web
+Lock where supported; recheck cache after waiting. Cache eviction/quota failure
+allows an honest local download fallback, never another lease's document.
+
+Copy PDF pages directly with pdf-lib; do not rasterise, scale, reflow or rewrite
+source legal wording, fonts, images, tables or graphics. Keep original source
+objects unchanged. Validate all sources, cumulative page counts, five section
+ranges and the serialized output before retaining newly created component/final
+Blobs. Reject encrypted, interactive/signed-field or protected-signing PDFs that
+cannot safely be assembled rather than flatten or invalidate them silently.
+Preserve earlier valid cached PDFs if generation or verification fails.
+
+Continuous Page X of Y includes every page from Cover onward. Add a 28-point
+(approximately 9.9 mm) footer band outside each page's previous visible area,
+accounting for 0/90/180/270-degree rotation, cropped origins and PDF UserUnit.
+Original visible content retains its coordinates, scale and page orientation.
+Paint/stamp only in the newly added band; do not mask original legal content or
+guess that an imported footer is blank. Source footers/page labels remain intact.
+The assembled visible page extent is therefore slightly taller; it is not a
+forced A4 resize. Printer Fit may scale the taller sheet, so page geometry and
+printing remain live-review matters. Unsupported page bounds/units fail clearly.
+No extra pages are inserted. Determine Y from actual copied pages, not an assumed
+23-25 count. New numbering uses an embedded standard PDF font; existing body fonts
+are copied unchanged.
+
+Open PDF and Download PDF share the exact same assembled Blob/object URL/checksum,
+including repeated actions in the tab and verified retained retrieval. Download
+requests are not proof that a file was saved. Revoke temporary URLs/terminate
+workers on leaving; restore fresh authorised Output after browser back-cache
+navigation. No component regeneration is triggered just by switching actions.
+Durable retrieval across devices and emailing these exact stored bytes belong
+only to Stage 3 and have not been implemented.
+
+Verification: JavaScript and Jinja syntax plus source/diff review only. No app or
+PDF execution, automated tests, migrations, production queries/writes, resets,
+reimports, subscription upgrade or timeout change. Commit/push to origin/main and
+resulting Render deployment are authorised. Full Lease assembly, page numbering,
+Open/Download equality and browser live behavior await the user's Stage 2 review.
+All other HOLDs, including ProTrade and production recovery, remain unchanged.

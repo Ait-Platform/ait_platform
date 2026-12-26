@@ -1,6 +1,6 @@
 ﻿/* Output-only Stage 3: every action uses the verified immutable stored PDF. */
 import {checksum,cacheKey,retain,verifiedCache} from './lease_browser_pdf_cache.js?v=stage2-20261225';
-import {analyzePresentation} from './lease_browser_presentation.js?v=a4-pagination-v3-20261226';
+import {analyzePresentation} from './lease_browser_presentation.js?v=a4-pagination-v4-20261226';
 function preparationDialog(){
   const cards=[];let value=3,detail='Checking the saved Full Lease Agreement…';
   function add(owner){
@@ -17,11 +17,12 @@ function preparationDialog(){
   add(document);
   return {add,update(text,percent){detail=text;if(Number.isFinite(percent))value=Math.max(value,Math.min(100,percent));for(const card of cards){card.status.textContent=detail;card.progress.value=value;card.progress.setAttribute('aria-valuetext',detail);}},close(){for(const card of cards){try{card.modal.close();}catch(_){}card.modal.remove();}cards.length=0;}};
 }
-const root=document.querySelector('[data-browser-full-lease]');
-if(root){
+const workflows=new WeakMap();
+export function fullLeaseWorkflow(root){
+  if(workflows.has(root))return workflows.get(root);
   const ORDER=['cover','certificate','core','special_conditions','signature'];
-  const VERSION='pdf-lib-1.17.1-a4-pagination-v3';
-  const status=document.getElementById('lease-actions-status'),buttons=[...root.querySelectorAll('[data-full-action]')];
+  const VERSION='pdf-lib-1.17.1-a4-pagination-v4';
+  const status=document.getElementById(root.dataset.statusId||'lease-actions-status'),buttons=[...root.querySelectorAll('[data-full-action]')];
   const workers=new Set(),urls=new Set();let abort=new AbortController(),closed=false,inflight=null,current=null,preparing=null;
   const stopped=()=>{if(closed||abort.signal.aborted)throw abort.signal.reason||new Error('PDF preparation cancelled.');};
   const message=(text,percent=null)=>{if(!closed){status.textContent=text;preparing?.update(text,percent);}};
@@ -143,7 +144,7 @@ if(root){
     const bytes=await response.arrayBuffer();
     if(!validBytes(bytes)||bytes.byteLength!==saved.size||await checksum(bytes)!==saved.sha256)throw new Error('The stored PDF size or checksum did not match. No success was confirmed.');
     stopped();
-    const artifact={key,blob:new Blob([bytes],{type:'application/pdf'}),sha256:saved.sha256,pages:saved.pages,sections:saved.sections,components:state.components,created:Date.now(),fingerprint:state.fingerprint,storedId:saved.id,emailUrl:email.href};
+    const artifact={key,blob:new Blob([bytes],{type:'application/pdf'}),sha256:saved.sha256,pages:saved.pages,sections:saved.sections,components:state.components,created:Date.now(),fingerprint:state.fingerprint,storedId:saved.id,emailUrl:email.href,fileUrl:file.href};
     const {emailUrl,...cacheEntry}=artifact;
     artifact.retained=await retain(cacheEntry);stopped();artifact.url=URL.createObjectURL(artifact.blob);urls.add(artifact.url);current=artifact;
     return artifact;
@@ -171,12 +172,12 @@ if(root){
     if(!inflight)inflight=assembleDocument().finally(()=>{inflight=null;});
     return inflight;
   }
-  for(const button of buttons)button.addEventListener('click',async()=>{
-    if(inflight||preparing)return;
+  async function run(action,ready=null){
+    if(inflight||preparing)throw new Error('Full Lease preparation is already in progress.');
     abort=new AbortController();
     const watchdog=setTimeout(()=>abort.abort(new Error('Full Lease preparation did not finish. Existing PDFs are unchanged. Please retry.')),120000);
     let preview=null;
-    if(button.dataset.fullAction==='open'){
+    if(action==='open'){
       preview=window.open('about:blank','_blank');
       if(preview){preview.opener=null;preview.document.title='Full Lease Agreement';}
     }
@@ -185,20 +186,24 @@ if(root){
     try{
       const artifact=await ensureDocument();stopped();
       preparing?.update('Full Lease Agreement ready.',100);preparing?.close();preparing=null;
-      if(button.dataset.fullAction==='email'){
+      if(ready){await ready(artifact);}
+      else if(action==='email'){
         message('Opening Email for the stored Full Lease. Nothing is sent until Send Email is clicked.');
         window.location.assign(artifact.emailUrl);
-      }else if(button.dataset.fullAction==='open'){
+      }else if(action==='open'){
         if(!preview||preview.closed)throw new Error('The Full Lease is ready. Allow pop-ups for Open PDF, or use Download PDF.');
         preview.location.replace(artifact.url);
-        message('Opened the verified stored Full Lease Agreement ('+artifact.pages+' pages).'+(artifact.retained?'':' Browser retention is unavailable; this document remains available in this tab.'));
+        message('Opening the verified stored Full Lease Agreement ('+artifact.pages+' pages).'+(artifact.retained?'':' Browser retention is unavailable; this document remains available in this tab.'));
       }else{
         const link=document.createElement('a');link.href=artifact.url;link.download='AIT-Full-Lease-Agreement.pdf';document.body.appendChild(link);link.click();link.remove();
         message('Download requested for the same verified stored Full Lease Agreement ('+artifact.pages+' pages).'+(artifact.retained?'':' Browser retention is unavailable; this document remains available in this tab.'));
       }
-    }catch(error){if(preview&&!preview.closed)preview.close();message(abort.signal.reason?.message||error.message||'The Full Lease could not be prepared. Existing documents are unchanged. Please retry.');}
+    }catch(error){if(preview&&!preview.closed)preview.close();message(abort.signal.reason?.message||error.message||'The Full Lease could not be prepared. Existing documents are unchanged. Please retry.');throw error;}
     finally{clearTimeout(watchdog);preparing?.close();preparing=null;if(!closed)buttons.forEach(item=>{item.disabled=false;});}
-  });
+  }
+  for(const button of buttons)button.addEventListener('click',()=>run(button.dataset.fullAction).catch(()=>{}));
   window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   window.addEventListener('pagehide',()=>{closed=true;preparing?.close();preparing=null;abort.abort();for(const worker of workers)worker.terminate();workers.clear();for(const url of urls)URL.revokeObjectURL(url);urls.clear();});
+  const workflow={run};workflows.set(root,workflow);return workflow;
 }
+const defaultRoot=document.querySelector('[data-browser-full-lease]');if(defaultRoot)fullLeaseWorkflow(defaultRoot);

@@ -191,16 +191,35 @@ def pinned(draft):
     try:
         return current()
     except Exception as error:
-        try:
-            from flask import current_app
-            current_app.logger.warning(
-                'Core Lease Master live resolution fell back to saved draft pin draft=%s error=%s',
-                draft.get('id') if isinstance(draft, Mapping) else None,
-                type(error).__name__,
-            )
-        except Exception:
-            pass
-        return saved or legacy()
+        from flask import current_app
+        current_app.logger.warning('Current Core publication unavailable error=%s',type(error).__name__)
+        abort(503,description='The current authorised Core Lease could not be retrieved. No older Core was substituted. Retry after private storage is available.')
+
+
+def working_core_is_historical(draft):
+    """Finalisation/payment alone is not a signed or issued historical agreement."""
+    if not draft or not isinstance(draft,Mapping):return False
+    if str(draft.get('status') or 'draft').strip().lower()!='draft':return True
+    items=draft.get('items') or {}
+    docs=items.get('_lease_history',{}).get('documents',[])
+    if any(row.get('kind')=='signed_original' and row.get('state','available')=='available' for row in docs):return True
+    generations=items.get('_generations',[])+items.get('_ait_standard',{}).get('generations',[])
+    if any(row.get('signature_or_issuance_approved') is True for row in generations):return True
+    if draft.get('id') is not None:
+        from .lease_property_payments import signed
+        return signed(draft)
+    return False
+
+
+def working_core(draft):
+    """Latest published Core for the current unsigned review copy; never change saved pins."""
+    if working_core_is_historical(draft):
+        return (draft.get('items') or {}).get('_core_master') or legacy()
+    try:return current()
+    except Exception as error:
+        from flask import current_app
+        current_app.logger.warning('Working Core publication unavailable error=%s',type(error).__name__)
+        abort(503,description='The latest authorised Core Lease is unavailable. No saved older version was substituted.')
 
 
 def sync_unfinalised_drafts_core_master(master, *, session=None):

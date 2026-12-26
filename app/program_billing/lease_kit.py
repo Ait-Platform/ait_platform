@@ -25,7 +25,7 @@ def action_documents(property_id, draft_id, *, draft=None):
     """Fixed row order; each action addresses its own protected PDF, never viewer state."""
     core_params = {}
     try:
-        from .lease_core_master import pinned as pinned_core
+        from .lease_core_master import working_core as pinned_core
         core_params = _core_cache_params(pinned_core(draft))
     except Exception:
         core_params = {}
@@ -321,7 +321,7 @@ def preview_context(property_id,pdf=False):
     raw_lessor=effective_items.get('_parties',{}).get('lessor',{})
     rep_confirm_required=bool(raw_lessor.get('representative_confirmation_required')) and not frozen
     active_lessor={} if rep_confirm_required else raw_lessor
-    from .lease_core_master import pinned as pinned_core, is_historical as core_is_historical
+    from .lease_core_master import working_core as pinned_core, working_core_is_historical as core_is_historical
     resolved_core=pinned_core(draft)
     core_historical=core_is_historical(draft)
     core_cache=_core_cache_params(resolved_core)

@@ -53,7 +53,7 @@ def report(p,args):
     key=args.get('report') or CATALOG[source][0][0]
     if key not in dict(CATALOG[source]):abort(400,description='Select a report belonging to the selected source.')
     account_choices=[dict(r) for r in db.session.execute(text('SELECT id,account_number FROM bil_muni_account WHERE property_id=:p ORDER BY account_number,id'),dict(p=p)).mappings()]
-    all_choices={name:([] if name=='portfolio' else meters(p) if name in ('readings','linked_meters') else account_choices) for name in SOURCES}
+    all_choices={name:([] if name in ('portfolio','full_lease') else meters(p) if name in ('readings','linked_meters') else account_choices) for name in SOURCES}
     choices=all_choices[source];item=args.get('item_id','')
     selected=next((m for m in choices if str(m['id'])==item),None) if item else None
     if item and not selected:abort(403)
@@ -184,6 +184,9 @@ def send_email_once(address, data, pdf, token):
 
 
 def page(p):
+    if request.values.get('source')=='full_lease':
+        from .utilities_full_lease import page as lease_page
+        return lease_page(p)
     property_scope(p);args=request.form if request.method=='POST' else request.args
     error=None;status=200;verified_token=None
     try:data=report(p,args)

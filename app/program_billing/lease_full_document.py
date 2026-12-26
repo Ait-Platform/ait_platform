@@ -15,7 +15,7 @@ from . import lease_snapshot as snapshot,lease_storage as storage
 from . import lease_browser_pdf as browser
 
 ORDER=('cover','certificate','core','special_conditions','signature')
-VERSION='pdf-lib-1.17.1-a4-pagination-v3'
+VERSION='pdf-lib-1.17.1-a4-pagination-v4'
 KIND='browser_full_lease'
 HASH=re.compile(r'^[0-9a-f]{64}$')
 

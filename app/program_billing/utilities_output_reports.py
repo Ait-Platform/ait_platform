@@ -12,14 +12,15 @@ CATALOG={
  'arrangements':[('arrangement_register','Arrangement Register')],
  'linked_meters':[('linked_meters','Linked Meters')],
  'portfolio':[('property_portfolio','Property Portfolio')],
+ 'full_lease':[('full_lease','Full Lease Agreement')],
 }
-SOURCES={'readings':'Meter Readings','reconciliation':'Reconciliation','metsoa':'METSOA','accounts':'Municipal Accounts','arrangements':'Payment Arrangements','linked_meters':'Link Meters','portfolio':'Property Portfolio'}
+SOURCES={'readings':'Meter Readings','reconciliation':'Reconciliation','metsoa':'METSOA','accounts':'Municipal Accounts','arrangements':'Payment Arrangements','linked_meters':'Link Meters','portfolio':'Property Portfolio','full_lease':'Full Lease Agreement'}
 PERIOD_REPORTS={'metsoa_statement','utilities_reconciliation'}
 
 
 # Explicit paths are created on first Save Report; legacy destinations retain
 # their established source/report paths and initial-setup behaviour.
-REPORT_PATHS={'linked_meters':('Link Meters',),'property_portfolio':('Property Portfolio',)}
+REPORT_PATHS={'linked_meters':('Link Meters',),'property_portfolio':('Property Portfolio',),'full_lease':('Full Lease Agreement',)}
 
 def report_destinations():
     return [dict(code=code,title=title,source=SOURCES[source],

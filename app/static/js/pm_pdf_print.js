@@ -1,7 +1,7 @@
 /* Print only pages decoded from the selected saved PDF; never the PM webpage. */
 (() => {
   'use strict';
-  const frame=document.getElementById('folder-view-pdf'),button=document.getElementById('folder-view-print');
+  const frame=(document.getElementById('folder-view-pdf')||document.querySelector('[data-ait-pdf-frame]')),button=(document.getElementById('folder-view-print')||document.querySelector('[data-ait-pdf-print]'));
   if(!frame || !button)return;
   let active=null;
   function clear(){

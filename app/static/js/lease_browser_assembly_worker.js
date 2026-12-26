@@ -1,4 +1,4 @@
-﻿/* A4 pagination v3: preserve existing pages; use verified clear original margins. */
+﻿/* A4 pagination v4: preserve existing pages; use verified clear original margins. */
 'use strict';
 const ORDER=['cover','certificate','core','special_conditions','signature'];
 function visibleBox(page){
@@ -13,11 +13,6 @@ function inversePoint(transform,x,y){
   if(!Number.isFinite(det)||Math.abs(det)<1e-12)throw new Error('Unsupported source page transform.');
   return {x:(d*(x-e)-c*(y-f))/det,y:(-b*(x-e)+a*(y-f))/det};
 }
-function rawRectangle(transform,box){
-  const points=[[box.x,box.y],[box.x+box.width,box.y],[box.x,box.y+box.height],[box.x+box.width,box.y+box.height]].map(([x,y])=>inversePoint(transform,x,y));
-  const x=Math.min(...points.map(point=>point.x)),y=Math.min(...points.map(point=>point.y));
-  return {x,y,width:Math.max(...points.map(point=>point.x))-x,height:Math.max(...points.map(point=>point.y))-y};
-}
 function numberPage(page,font,index,total,presentation,baseline,component){
   const {PDFName,PDFNumber,degrees,rgb}=PDFLib;
   const original=visibleBox(page),rotation=((page.getRotation().angle%360)+360)%360;
@@ -28,13 +23,7 @@ function numberPage(page,font,index,total,presentation,baseline,component){
   if([dimensions,media].some(size=>Math.abs(size[0]-595.28)>1||Math.abs(size[1]-841.89)>1))throw new Error('Source pages must be standard A4. No content was resized.');
   const width=(rotation===90||rotation===270?original.height:original.width)*unit,height=(rotation===90||rotation===270?original.width:original.height)*unit;
   if(Math.abs(width-presentation.width)>0.1||Math.abs(height-presentation.height)>0.1)throw new Error('The source page geometry changed during preparation.');
-  if(component==='core'&&presentation.masks.length!==1)throw new Error('The original Core footer counter has not been verified.');
-  if(component!=='core'&&presentation.masks.length)throw new Error('Only original Core pagination can be suppressed.');
-  for(const box of presentation.masks){
-    if(![box.x,box.y,box.width,box.height].every(Number.isFinite)||box.y<height-62||box.width<=0||box.height<=0||box.x<0||box.x+box.width>width||box.y+box.height>height)throw new Error('The Core footer region is invalid.');
-    // Presentation-only suppression of the isolated administrative counter, never legal wording.
-    page.drawRectangle({...rawRectangle(presentation.transform,box),color:rgb(1,1,1),borderWidth:0});
-  }
+  if(presentation.masks.length)throw new Error('Source-page suppression is not authorised for the corrected Core policy.');
   const label='Page '+index+' of '+total,size=8/unit,textWidth=font.widthOfTextAtSize(label,size)*unit;
   if(textWidth>96)throw new Error('The global page counter exceeds its verified clear region.');
   const position=inversePoint(presentation.transform,(width-textWidth)/2,height-baseline);
@@ -46,7 +35,7 @@ self.onmessage=async event=>{
   try{
     const {parts,libraryUrl,presentation,policy}=event.data,library=new URL(libraryUrl,self.location.origin);
     if(library.origin!==self.location.origin)throw new Error('Invalid PDF library origin.');
-    if(policy!=='pdf-lib-1.17.1-a4-pagination-v3'||![24,30,36,18].includes(presentation?.baseline))throw new Error('The pagination policy changed. Reopen Output.');
+    if(policy!=='pdf-lib-1.17.1-a4-pagination-v4'||![24,30,36,18].includes(presentation?.baseline))throw new Error('The pagination policy changed. Reopen Output.');
     importScripts(library.href);
     if(!Array.isArray(parts)||JSON.stringify(parts.map(part=>part.component))!==JSON.stringify(ORDER))throw new Error('The full lease requires all five components in the approved order.');
     const {PDFDocument,StandardFonts,PDFName,PDFDict}=PDFLib;

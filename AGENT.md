@@ -12016,3 +12016,50 @@ remain for live review; do not claim them proven. Update/commit/push to origin/m
 and Render deployment authorised. Full Lease addition to Utilities Output remains
 pending. ProTrade, production recovery, stopped memory patches and all other HOLDs
 remain unchanged and outside this commit.
+
+
+## PM — current Core publication and Full Lease Utilities Output (26 December 2026)
+
+The current unsigned working lease resolves the latest authorised published Core
+PDF. Finalisation/payment alone must not force an old Core into the current review
+copy. Signed originals, issuance-approved agreements and non-draft agreements
+retain their exact historical Core pin. Preserve saved pins, source objects,
+completed PDF history and all lease particulars. A failed current-publication
+lookup must fail explicitly rather than silently substitute an older saved Core.
+Repository inspection identified finalisation-based pinning and silent registry
+fallback as stale-source paths; no production lease metadata or Admin upload was
+queried in this task, so the affected production branch/version requires live
+confirmation. No historical agreement or production data repair is authorised.
+
+Use the corrected Admin Core PDF unchanged. Supersede the previous Core counter
+detection/suppression instruction: do not extract or mask original Core counters.
+Pagination policy is pdf-lib-1.17.1-a4-pagination-v4 throughout browser, worker,
+footer proofs and authoritative stored manifest. Invalidate derived assemblies
+once while preserving historical PDFs and reusable individual components. Keep
+continuous global numbering in a verified clear original A4 footer; never cover,
+resize or rewrite legal content. Retain bounded verification, cancellation,
+preparation modal, single in-flight operation and retry after failure.
+
+Full Lease Agreement is now explicitly authorised in Utilities Output. Use the
+same browser assembly/controller, component fingerprints, canonical private
+stored PDF and existing shared Email form as Lease Output. Preview, Print,
+Download and Save Report use those canonical bytes. Do not introduce a server
+renderer, conversion path or duplicate PDF engine. Scope lease choices to the
+selected property and authenticated manager. With multiple leases, require an
+explicit valid lease selection; selection changes clear the prepared preview and
+disable its actions. Hide irrelevant account, meter and period filters.
+
+Reuse the existing isolated PDF print adapter and AITDirectories saver. Register
+Full Lease Agreement centrally as a create-on-save report destination; selection,
+retrieval and folder browsing must not create folders. Preserve stable assignment
+keys and historical files. Renew permission from the Save click, validate the
+stored PDF, and report a folder save only after the shared writer closes. A
+requested browser download or opened email form is not confirmation of a saved
+file or sent email. Failures must close preparation and permit retry.
+
+Verification is syntax and source/diff inspection only: no automated tests, app
+or PDF execution, production queries, emails, migrations, resets or reimports.
+Actual Admin version retrieval, visual pagination, browser printing, storage,
+folder saving and email remain for live verification. Commit/push and resulting
+Render deployment are authorised. No subscription/timeout changes. ProTrade,
+production recovery, stopped memory patches and all unrelated HOLDs remain.

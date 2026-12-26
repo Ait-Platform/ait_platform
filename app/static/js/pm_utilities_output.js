@@ -23,6 +23,7 @@
   }
   [first,last].forEach(input=>input.addEventListener('change',()=>{if(!first.readOnly)month.value='';}));
   source.addEventListener('change',()=>{
+    if(source.value==='full_lease'){const url=new URL(location.href);url.searchParams.set('source','full_lease');url.searchParams.set('report','full_lease');for(const key of ['item_id','by_month','date_from','date_to','recipient_id','draft_id','preview','preview_token','format'])url.searchParams.delete(key);location.assign(url);return;}
     report.replaceChildren(...(catalog[source.value] || []).map(([key,label])=>new Option(label,key)));
     const allLabel=source.value==='portfolio'?'All Managed Properties':(['readings','linked_meters'].includes(source.value)?'All Meters':'All Accounts');
     item.replaceChildren(new Option(allLabel,''));

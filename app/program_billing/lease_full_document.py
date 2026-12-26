@@ -33,7 +33,6 @@ def json_errors(function):
 def current_manifest(property_id):
     """Mirror the verified Stage 1 input schema without changing its renderer revision."""
     from .lease_kit import preview_context
-    from .lease_sc_blocks import clause_title
     if not request.values.get('draft_id'):abort(400,description='Select a saved lease first.')
     context=preview_context(property_id,pdf=True);draft=context['lease_draft']
     if not draft:abort(409,description='Select a saved lease first.')
@@ -44,19 +43,14 @@ def current_manifest(property_id):
         if not state.get('available'):abort(409,description=state.get('reason','A lease component is unavailable.'))
         source=None;data={}
         if key=='cover':data={name:context[name] for name in ('debtor_code','premises_name','premises_address','party_blocks')}
-        elif key=='certificate':data={name:context[name] for name in ('sections','signing_rows')}
+        elif key=='certificate':data=dict({name:context[name] for name in ('sections','signing_rows')},review_draft=not context['lease_finalised'])
         elif key=='signature':data={name:context[name] for name in ('debtor_code','signature_rows')}
         elif key=='core':
             core=context['core_master'];source=dict(kind='core',sha256=core.get('sha256'),version=core.get('version'))
         else:
-            source,_,reason=browser.sc_source(context)
+            source,record,reason=browser.sc_source(context)
             if reason=='unverified_source_baseline':abort(409,description='The original SC comparison baseline requires verification.')
-            if not source:
-                data=dict(omitted=bool(state.get('omitted')),title=state.get('title','SPECIAL CONDITIONS'),clauses=[])
-                for index,clause in enumerate(state.get('clauses',[]),1):
-                    saved=dict(clause);saved['display_heading']=clause_title(clause,index) if clause.get('heading') else ''
-                    data['clauses'].append(saved)
-                if state.get('legacy_conditions'):abort(409,description='Legacy SC requires review before PDF storage.')
+            if not source:data=browser.conditions_data(context,source,record,reason)
         fingerprint=browser.digest(dict(scope,component=key,data=data,source=source,renderer=browser.revision()))
         pairs.append([key,fingerprint])
     fingerprint=sha256(json.dumps([VERSION,pairs],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()

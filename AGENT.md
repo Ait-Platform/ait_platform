@@ -12063,3 +12063,61 @@ Actual Admin version retrieval, visual pagination, browser printing, storage,
 folder saving and email remain for live verification. Commit/push and resulting
 Render deployment are authorised. No subscription/timeout changes. ProTrade,
 production recovery, stopped memory patches and all unrelated HOLDs remain.
+
+
+## PM — lease disclaimer, SC graphics and reading months (26 December 2026)
+
+The Certificate browser renderer previously added the review disclaimer
+unconditionally. Include review_draft in the Certificate recipe and authoritative
+Full Lease component fingerprint. Remove that header only when the saved lease
+is finalised, issuance-approved or signed; retain it for genuine drafts and default
+to review labelling when the state is absent. Keep the equivalent legacy template
+conditional. Never alter an uploaded Core or historical PDF to remove wording.
+
+SC source selection must be shared by View Lease and browser Full Lease. A
+verified unchanged imported PDF is displayed from its original protected source,
+not reconstructed editable blocks. Preserve complete proposal/source hash checks;
+missing baseline proof is not permission to ignore edits. Word AlternateContent
+Choice/Fallback contains alternative representations of a single object: select
+one supported branch rather than traverse both image representations. For an
+unchanged verified Word import, a read-only source rendering projection resolves
+those alternatives without calling Import, changing saved clauses or replacing
+source/history. Genuine clause edits continue to render saved structured content.
+Do not deduplicate arbitrary matching images or suppress intentionally repeated
+maps. The parser defect and View-vs-assembly source mismatch are confirmed by
+source inspection; the affected production source document and its edit history
+were not inspected, so its exact duplication branch remains for live confirmation.
+
+The changed renderer/input revision invalidates derived component/full PDFs once.
+Retain prior canonical PDFs and all history. Open, Download and Email continue to
+use the same verified stored completed PDF; no server PDF rendering, Word-to-PDF
+conversion, source upload or database reimport is part of this correction.
+
+Recorded Meter Readings has independent Meter and Month filters, including All
+Months and month/year choices across the recorded/current period. Filter display
+rows only; preserve capture validation, additional/duplicate checks and consumption.
+Monthly completeness is property-wide distinct meter IDs against that property's
+applicable registered meters, never reading-row counts or another property's
+meters. Use registered status, stolen/replaced dates and replacement predecessor
+end dates where recorded; count a meter applicable during part of the month.
+Undated inactive meters are excluded. Display each month's captured/expected
+count and missing meter numbers, independently of the selected display meter.
+Do not infer unrecorded installation dates or repair meter history automatically.
+
+Billing confirmation is repository-only and read-only: PM uses the shared monthly
+token subscription engine, with Basic/Comprehensive determined per independent
+client portfolio. Defaults are 50/75 tokens per month respectively. An active
+applicable Franchise plus at least the configured qualifying client count (default
+3) enables the configured Commercial discount (default 50%) over the combined
+applicable client tariffs. Ordinary users pay full combined tariffs. Billing uses
+calendar-month anniversary cycles, exact decimal tokens, seven-day grace and
+read-only suspension; no partial or negative-wallet deduction. Live configured
+tariffs, activation and an individual subscription state were not queried or
+changed. Never present repository defaults as a verified live account charge.
+
+Verification: Python, JavaScript and Jinja syntax plus source/diff review only.
+No automated tests, app/PDF execution, production queries, billing changes,
+migrations, resets, reimports or historical file modifications. Live visual lease
+review, SC map/source verification and meter-month completeness remain unverified.
+Commit/push and Render deployment authorised. All unrelated HOLDs remain, including
+ProTrade, production recovery and the stopped memory patch files.

@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 import re
 from flask import abort,request,url_for
+from flask_login import current_user
 from . import lease_certificate as certificate,lease_certificate_form as form
 
 COMPONENTS=(('cover','Cover'),('certificate','Certificate'),('core','Core Lease'),
@@ -328,9 +329,10 @@ def preview_context(property_id,pdf=False):
     pdf_args=dict(arguments,component=selected)
     if selected in ('core','lease'):pdf_args.update(core_cache)
     core_pdf_args=dict(arguments,component='core',**core_cache)
-    return dict(title='View Lease',property=prop,legal_blocks=legal_blocks,sc_title=clause_title,legal_text=legal_text,legal_heading=legal_heading,signature_lessors=lessors,signature_lessees=lessees,party_blocks=party_blocks,signing_rows=signing_rows,signature_rows=signature_sections(signing_rows,active_lessor),
+    context=dict(title='View Lease',property=prop,legal_blocks=legal_blocks,sc_title=clause_title,legal_text=legal_text,legal_heading=legal_heading,signature_lessors=lessors,signature_lessees=lessees,party_blocks=party_blocks,signing_rows=signing_rows,signature_rows=signature_sections(signing_rows,active_lessor),
         lessor_representative=active_lessor,
         representative_confirmation_required=rep_confirm_required,
+        lease_finalised=is_lease_finalised_or_signed(draft['items']) or core_historical,
         core_master=resolved_core,
         core_master_version=resolved_core.get('version'),
         core_master_sha256=resolved_core.get('sha256',''),
@@ -351,6 +353,20 @@ def preview_context(property_id,pdf=False):
         assembly_order=ORDER,selected_documents=list(ORDER) if selected=='lease' else [selected],
         capture_url=url_for('billing_bp.lease_certificate_edit',**arguments),
         back_url=url_for('billing_bp.pm_lease_management',**arguments),unavailable=None)
+    if not pdf and selected in ('special_conditions','lease'):
+        from . import lease_browser_pdf as browser
+        source,record,reason=browser.sc_source(context)
+        if source and source['kind']=='imported_sc':
+            scope=dict(user=str(current_user.id),property=property_id,draft=str(draft['id']),component='special_conditions')
+            fingerprint=browser.digest(dict(scope,data={},source=source,renderer=browser.revision()))
+            states['special_conditions']=dict(states['special_conditions'],state='filed_pdf')
+            context['filed_sc_pdf_url']=url_for('billing_bp.lease_browser_source',property_id=property_id,
+                draft_id=draft['id'],component='special_conditions',fingerprint=fingerprint)
+        elif reason=='unchanged_word_source':
+            data=browser.conditions_data(context,source,record,reason)
+            states['special_conditions']=dict(states['special_conditions'],clauses=data['clauses'])
+    return context
+
 
 
 def view(property_id):

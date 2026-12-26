@@ -21,6 +21,7 @@
     const target=new URL(href,document.baseURI);
     if (filter) target.searchParams.set('view_item',filter.value);
     if (month) target.searchParams.set('billing_month',month.value);
+    target.searchParams.set('reading_month',document.getElementById('reading-month-filter')?.value||'');
     return target;
   }
   function remember(target) {

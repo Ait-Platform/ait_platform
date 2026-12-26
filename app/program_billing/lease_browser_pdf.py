@@ -59,14 +59,40 @@ def sc_source(context):
         AND property_id=:p AND manager_id=:u AND item_key='history-special_conditions_import'
         AND state='available' AND verified_at IS NOT NULL"""),params).mappings().first()
     if not record or record['sha256']!=marker.get('source_sha256'):abort(409,description='Current SC source metadata could not be verified.')
-    if record['mime_type']!='application/pdf':return None,None,'word_import_saved_clauses'
     baselines=db.session.execute(text("""SELECT entry->>'proposal_sha256' FROM bil_lease_draft d
         CROSS JOIN LATERAL jsonb_array_elements(COALESCE(d.items->'_sc_import_versions','[]'::jsonb)) entry
         WHERE d.id=:d AND d.property_id=:p AND d.manager_id=:u
         AND entry->>'document_id'=CAST(:id AS text) AND entry->>'source_sha256'=:sha"""),dict(params,sha=record['sha256'])).scalars().all()
     if not baselines or len(set(baselines))!=1 or not baselines[0]:return None,None,'unverified_source_baseline'
     if not unchanged_clauses(items.get('_supplementary_conditions',{}).get('clauses',[]),baselines[0]):return None,None,'saved_edits'
+    if record['mime_type']!='application/pdf':return None,record,'unchanged_word_source'
     return {'kind':'imported_sc','id':str(identifier),'sha256':record['sha256']},record,'unchanged_uploaded_pdf'
+
+
+def conditions_data(context,source,record,reason):
+    """Read-only rendering projection; saved clauses and import history stay intact."""
+    state=context['states']['special_conditions']
+    clauses=state.get('clauses',[])
+    if reason=='unchanged_word_source':
+        from .lease_storage import retrieve
+        from .lease_sc_document import word_blocks,clauses_from
+        from zipfile import ZipFile
+        payload=retrieve(record)
+        # Only the original, verified unchanged import can resolve Word alternatives.
+        # No import/save endpoint is called and genuine saved edits use saved blocks.
+        with ZipFile(BytesIO(payload)) as archive:
+            alternate=b'AlternateContent' in archive.read('word/document.xml')
+        if alternate:
+            try:clauses=clauses_from(word_blocks(payload))
+            except ValueError as error:abort(409,description='The original SC graphic alternatives require review: '+str(error))
+    from .lease_sc_blocks import clause_title
+    data=dict(omitted=bool(state.get('omitted')),title=state.get('title','SPECIAL CONDITIONS'),clauses=[])
+    for index,clause in enumerate(clauses,1):
+        saved=dict(clause);saved['display_heading']=clause_title(clause,index) if clause.get('heading') else ''
+        data['clauses'].append(saved)
+    if reason=='unchanged_word_source':data['source_sha256']=record['sha256']
+    if state.get('legacy_conditions'):abort(409,description='Legacy SC requires review before browser PDF generation.')
+    return data
 
 
 def recipe(property_id):
@@ -78,20 +104,14 @@ def recipe(property_id):
     if not state.get('available'):abort(409,description=state.get('reason','Component unavailable.'))
     data={};source=None;record=None;reason='browser_generation'
     if key=='cover':data={name:context[name] for name in ('debtor_code','premises_name','premises_address','party_blocks')}
-    elif key=='certificate':data={name:context[name] for name in ('sections','signing_rows')}
+    elif key=='certificate':data=dict({name:context[name] for name in ('sections','signing_rows')},review_draft=not context['lease_finalised'])
     elif key=='signature':data={name:context[name] for name in ('debtor_code','signature_rows')}
     elif key=='core':
         core=context['core_master'];source={'kind':'core','sha256':core.get('sha256'),'version':core.get('version')};reason='existing_core_pdf'
     else:
         source,record,reason=sc_source(context)
         if reason=='unverified_source_baseline':abort(409,description='The original SC comparison baseline is unavailable. Existing PDFs and clause edits have been preserved; source reuse requires verification.')
-        if not source:
-            from .lease_sc_blocks import clause_title
-            data={'omitted':bool(state.get('omitted')),'title':state.get('title','SPECIAL CONDITIONS'),'clauses':[]}
-            for index,clause in enumerate(state.get('clauses',[]),1):
-                saved=dict(clause);saved['display_heading']=clause_title(clause,index) if clause.get('heading') else ''
-                data['clauses'].append(saved)
-            if state.get('legacy_conditions'):abort(409,description='Legacy SC requires review before browser PDF generation.')
+        if not source:data=conditions_data(context,source,record,reason)
     scope={'user':str(current_user.id),'property':property_id,'draft':str(context['lease_draft']['id']),'component':key}
     fingerprint=digest(dict(scope,data=data,source=source,renderer=revision()))
     result=dict(scope=scope,component=key,label=context['selected_label'],fingerprint=fingerprint,data=data,source=source,reason=reason,

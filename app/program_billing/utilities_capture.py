@@ -343,6 +343,47 @@ def build_reading_preview(meter_list,rows,values,edit_id=None):
             preview['warning']=f"Warning: Current reading ({_format_reading_number(curr_val)} {unit}) is equal to the previous reading ({_format_reading_number(prev_val)} {unit}). Please verify before saving."
     return preview
 
+def reading_month_register(property_id,rows,current_month):
+    """Property-wide distinct meter completeness, independent of the display filter."""
+    registry=[dict(row) for row in db.session.execute(text("""SELECT m.id,m.meter_number,
+        to_jsonb(m)->>'status' AS status,to_jsonb(m)->>'date_stolen' AS date_stolen,
+        to_jsonb(m)->>'date_replaced' AS date_replaced,
+        to_jsonb(m)->>'replacement_for_meter_id' AS replacement_for_meter_id
+        FROM bil_meter m WHERE m.property_id=:p ORDER BY m.meter_number,m.id"""),dict(p=property_id)).mappings()]
+    def ended(meter):
+        return min((date.fromisoformat(meter[key]) for key in ('date_stolen','date_replaced') if meter.get(key)),default=None)
+    by_id={str(meter['id']):meter for meter in registry}
+    observed={row['reading_date'].strftime('%Y-%m') for row in rows}|{current_month}
+    first=date.fromisoformat(min(observed)+'-01');last=date.fromisoformat(max(observed)+'-01')
+    months=[];cursor=first
+    while cursor<=last:
+        months.append(cursor.strftime('%Y-%m'))
+        cursor=date(cursor.year+1,1,1) if cursor.month==12 else date(cursor.year,cursor.month+1,1)
+    months.reverse()
+    captured_by_month={}
+    for row in rows:captured_by_month.setdefault(row['reading_date'].strftime('%Y-%m'),set()).add(row['meter_id'])
+    summaries=[]
+    for month in months:
+        start=date.fromisoformat(month+'-01')
+        following=date(start.year+1,1,1) if start.month==12 else date(start.year,start.month+1,1)
+        applicable=[]
+        for meter in registry:
+            finish=ended(meter)
+            if finish is not None and finish<start:continue
+            if finish is None and (meter.get('status') or 'active').strip().lower()!='active':continue
+            predecessor=by_id.get(str(meter.get('replacement_for_meter_id')))
+            began=ended(predecessor) if predecessor else None
+            if began is not None and began>=following:continue
+            applicable.append(meter)
+        expected={meter['id'] for meter in applicable}
+        captured=captured_by_month.get(month,set())&expected
+        summaries.append(dict(month=month,label=start.strftime('%B %Y'),captured=len(captured),total=len(expected),
+            missing=[meter['meter_number'] for meter in applicable if meter['id'] not in captured]))
+    selected=request.values.get('reading_month','')
+    if selected and selected not in months:abort(400,description='Select an available reading month or All Months.')
+    return dict(reading_months=summaries,reading_selected_month=selected)
+
+
 def page(p,kind):
     property_scope(p)
     from .municipal_metsoa import month_context
@@ -427,7 +468,7 @@ def page(p,kind):
         def page_flashes(with_categories=False,category_filter=()):
             selected=[item for item in remaining if not category_filter or item[0] in category_filter]
             return selected if with_categories else [message for _,message in selected]
-        presentation=dict(reading_saved=saved,reading_warnings=reading_warnings,get_flashed_messages=page_flashes,reading_history_by_meter=build_reading_history(rows),reading_preview=build_reading_preview(meter_list,rows,values,edit_id=edit_id))
+        presentation=dict(reading_month_register(p,rows,utility_month),reading_saved=saved,reading_warnings=reading_warnings,get_flashed_messages=page_flashes,reading_history_by_meter=build_reading_history(rows),reading_preview=build_reading_preview(meter_list,rows,values,edit_id=edit_id))
     return render_template('program_billing/utilities_capture.html',property=prop,kind=kind,utility_month=utility_month,rows=rows,meters=meter_list,accounts=accounts,values=values,version=version,edit_id=edit_id,error=error,capture_ready=capture_ready,reading_delete=reading_delete,reading_delete_token=reading_delete_token,reading_duplicates=reading_duplicates,reading_duplicate_token=reading_duplicate_token,reading_duplicate_mode=reading_duplicate_mode,reading_replace_id=reading_replace_id,reading_period_summary=reading_period_summary,mar_bulk_notes=bulk_consumption_review(p,utility_month) if kind=='statements' else [],payment_target=payment_target,payment_history=payment_history,payment_capture_ready=payment_ready() if kind=='statements' else False,payment_request_key=values.get('request_key') or str(uuid.uuid4()),today=datetime.now(ZoneInfo('Africa/Johannesburg')).date().isoformat(),**presentation),status
 
 

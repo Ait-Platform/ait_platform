@@ -137,7 +137,7 @@ self.onmessage=async event=>{
       pageBreakBefore:(node,following,next,previous)=>node.headlineLevel===1&&following.length===0&&previous.length>0};
     if(key==='cover')doc.footer=(page,count)=>page===count?{text:'Powered by AIT Standard Lease',alignment:'right',margin:[17*MM,0,17*MM,0],fontSize:9}:null;
     if(key==='certificate'){
-      doc.header={text:'DRAFT — FOR REVIEW ONLY — NOT FOR SIGNATURE OR ISSUANCE',alignment:'center',fontSize:7,margin:[14*MM,6,14*MM,0]};
+      if(recipe.data.review_draft!==false)doc.header={text:'DRAFT — FOR REVIEW ONLY — NOT FOR SIGNATURE OR ISSUANCE',alignment:'center',fontSize:7,margin:[14*MM,6,14*MM,0]};
       doc.footer={text:'Powered by AIT | PROPERTY MANAGEMENT',alignment:'right',fontSize:8,margin:[14*MM,4,14*MM,0]};
     }
     const buffer=await new Promise((resolve,reject)=>{try{pdfMake.createPdf(doc).getBuffer(resolve);}catch(error){reject(error);}});

@@ -57,7 +57,22 @@ def word_blocks(payload,warnings=None):
     q=lambda name:'{'+W+'}'+name
     with ZipFile(BytesIO(payload)) as archive:
         read=lambda name:ET.fromstring(archive.read(name),parser=parser)
-        root=read('word/document.xml');styles={};definitions={};instances={};counters={}
+        root=read('word/document.xml')
+        # OOXML Choice and Fallback represent one object, never two graphics.
+        mc='{http://schemas.openxmlformats.org/markup-compatibility/2006}'
+        supported={W,R,A,'http://schemas.openxmlformats.org/drawingml/2006/picture',
+            'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',
+            'http://schemas.microsoft.com/office/word/2010/wordprocessingShape',
+            'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup'}
+        for alternate in list(root.iter(mc+'AlternateContent')):
+            chosen=next((node for node in alternate if node.tag==mc+'Choice' and
+                all(node.nsmap.get(prefix) in supported for prefix in node.get('Requires','').split())),None)
+            if chosen is None:chosen=alternate.find(mc+'Fallback')
+            if chosen is None:raise ValueError('A Word graphic has no supported alternative; no content was omitted.')
+            parent=alternate.getparent();position=parent.index(alternate)
+            for node in list(chosen):parent.insert(position,node);position+=1
+            parent.remove(alternate)
+        styles={};definitions={};instances={};counters={}
         if root.find('.//'+q('hyperlink')) is not None:warnings.append('Word hyperlink wording is preserved; link destinations are not retained in editable conditions. Review any substantive linked references.')
         if any(root.find('.//'+q(tag)) is not None for tag in ('del','ins','moveFrom','moveTo')):raise ValueError('Resolve tracked changes before SC import.')
         margin_before=[];margin_after=[];seen_margin_images=set()

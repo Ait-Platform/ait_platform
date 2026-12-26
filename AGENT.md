@@ -11879,3 +11879,70 @@ push to origin/main and Render deployment are authorised. Stage 3 live storage,
 retrieval, email and cross-device checks remain pending, along with Stage 2 visual,
 A4 printing and pagination checks. Stopped memory patches, ProTrade, production
 recovery and all other HOLDs remain unchanged and outside this commit.
+
+
+## PM Full Lease presentation — A4 pagination v2 (26 December 2026)
+
+The user confirms the 27-page Full Lease opens successfully. This confirms opening,
+not completion of A4 printing, legal/visual review, pagination or email-delivery
+verification. Authorised scope is the preparation modal, original Core footer
+counter suppression on the assembled copy, and global numbering in existing A4
+margins. Preserve browser generation, immutable storage, retrieval, shared email,
+all sources/history and every other HOLD. Leave View Lease and the Output table
+layout unchanged.
+
+Use the exact title Preparing the Full Lease Agreement… in a centred native
+modal/card with a labelled progress indicator and current preparation stage.
+Show it on Output and in the gesture-opened waiting preview tab so neither shows
+an unstyled top-left loading message. Close/remove automatically on readiness or
+failure; report errors in the existing tile status. Prevent duplicate actions
+while preparing, retaining the existing in-flight promise, Web Lock and scoped
+server upload lock. Native modal dismissal does not start or duplicate generation.
+No extra menus, permanent output rows or permission prompts are introduced.
+
+Replace pdf-lib-1.17.1-footer-band-v1 with
+pdf-lib-1.17.1-a4-pagination-v2 in both browser and authoritative storage manifests.
+Version the browser assets consistently. Only the assembled fingerprint changes:
+reuse unchanged Stage 1 component PDFs, create one new completed assembly, and
+retain its canonical stored bytes thereafter. Preserve prior stored v1 PDFs and
+history. Do not delete/reset caches or change the Stage 1 renderer revision.
+
+Remove the old 28-point added footer band. Do not grow MediaBox/CropBox, translate,
+scale, rasterise or crop existing legal content. Require source visible and media
+bounds to be nominal A4 (within one point for normal PDF rounding), including
+landscape orientation, cropped origins and UserUnit. Non-A4/unsupported geometry
+fails explicitly instead of silently resizing wording or graphics.
+
+Before assembly, inspect components sequentially in the browser with the existing
+PDF.js runtime. Text extraction identifies only standalone original Core footer
+pagination (Page N, Page N of M, Final review | Page N), in the bottom margin,
+matching the Core's local page index and total where supplied. Require one safely
+isolated recognised counter per Core page. Never infer bare clause numbers,
+rewrite legal phrases, or apply the rule to SC/other components. Check text boxes,
+including rotated wording, against the isolated footer and verify a clean border
+around its suppression region. Paint only this administrative footer region on
+the copied assembled Core page. This is visible presentation suppression, not
+secure content-stream redaction; original Core bytes and all legal text remain
+unchanged. No source, history file or saved component PDF is rewritten.
+
+Use small offscreen footer probes only to check placement, never as output pages.
+Process one page at a time and release PDF.js tasks/canvases. Find one common clear
+position for the new centred 8-point Page X of Y counter across all pages, preferring
+a baseline 24 points above the original bottom edge, then 30/36/18 points when
+necessary. Check the complete counter footprint against actual rendered content;
+only the authorised Core counter suppression regions may be ignored. If no common
+clear margin exists, stop with a review message rather than obscure content.
+Preserve original standard A4 dimensions and use the source viewport transform
+for precise placement on rotated/cropped pages. Copy vector pages/fonts/images;
+only browser margin analysis uses a small raster surface. Continuous numbering
+still includes Cover through Signatures and adds no pages.
+
+All this analysis runs locally on authenticated retained/source PDF bytes.
+No server-side rendering, conversion, migration, data reset, source reimport,
+automatic recosting or unrelated programme change. No production PDF was fetched,
+rendered or modified during implementation. Python/JavaScript/Jinja syntax and
+source/diff checks only; no automated tests or application/PDF execution. Commit/
+push to origin/main and Render deployment authorised. Live modal behavior, safe
+Core-counter detection, new margin placement and actual A4 printing remain to be
+reviewed. Stage 3 storage/email verification and all other outstanding checks must
+not be claimed complete. Stopped memory patches remain outside this commit.

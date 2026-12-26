@@ -11946,3 +11946,73 @@ push to origin/main and Render deployment authorised. Live modal behavior, safe
 Core-counter detection, new margin placement and actual A4 printing remain to be
 reviewed. Stage 3 storage/email verification and all other outstanding checks must
 not be claimed complete. Stopped memory patches remain outside this commit.
+
+
+## PM preparation hang — bounded cached footer proofs, pagination v3 (26 December 2026)
+
+The user reports Email/Open/Download hanging at Checking existing page margins
+following 58441466. Source comparison with working 620a8fea isolates the regression
+to the new shared analyzePresentation await before the working pdf-lib assembler.
+V2 performed four full PDF.js display-intent renders per page (at least 108 for
+27 pages) plus Core border renders, despite small canvas clipping. It awaited
+render/text/loading/cleanup promises without a phase deadline. The bounded assembly
+worker had not started, so its timeout could not release this stage or the modal.
+
+The vendored PDF.js PDFPageProxy.render selects requestAnimationFrame scheduling
+for display intent; InternalRenderTask._scheduleNext explicitly calls window.
+requestAnimationFrame. Open pre-opens/focuses the waiting tab while the analysis
+runs in the original Output tab. Browser background-tab animation-frame suspension
+can therefore leave that await pending indefinitely. Email/Download share the same
+repeated/unbounded render path, even when tab visibility differs. This is a
+source-confirmed blocking dependency and unnecessary work introduced by v2, not
+an observed server OOM or failure in storage/SMTP. No live browser stack trace was
+captured; do not claim which exact production await/page was sampled. Reference:
+https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame
+
+Restore the working browser assembly/storage/email path without restoring the
+extra footer band. Use source-verified fixed central footer positions for generated
+Stage 1 templates: 16 mm body bottom margin, right-aligned fixed branding, portrait
+A4. Do not render these components to rediscover their margins. The assembler
+checks their expected template geometry before applying the established footer
+positions. Core can never use the template shortcut.
+
+For imported Core and unchanged uploaded SC, verify footer positions once for
+that exact PDF checksum/pagination policy and cache a checksummed footer proof
+in the existing bounded user/property/draft/component IndexedDB store. Reuse that
+proof when other lease fields change but these source PDFs do not. Keep proof
+Blobs distinct from PDF component keys; no new handle store or source-file writes.
+First verification uses one clipped footer-strip render per imported page with
+intent=print. The vendored print path uses Promise scheduling instead of display
+animation frames. Sample all candidate positions and Core border checks from this
+one buffer; remove the repeated full display renders entirely. Core text extraction
+still isolates its original administrative page counter, never clause numbers or
+legal wording. Suppress that counter only on the assembled copy. Retain the A4
+page bounds and original legal content; no reflow, scaling or added band.
+
+Bound imported document loading, page/text access and footer rendering with named
+phase deadlines and cancellation. Bound cleanup so a failed decoder cannot trap
+finally. Keep an overall imported-footer verification window. Add a per-action
+browser preparation watchdog, worker abort/rejection and abortable Web Lock wait.
+An abort must reject the awaited work, not merely terminate a worker leaving its
+promise unresolved. Each retry receives a fresh AbortController; do not leave the
+page permanently tied to an aborted signal. Preserve the single in-flight action,
+centred progress modal and automatic close on ready/error. On failure show a
+meaningful tile message, close the waiting preview and re-enable actions. No
+Render/service timeout or subscription setting changes.
+
+Bump browser, worker and authoritative storage pagination policy to
+pdf-lib-1.17.1-a4-pagination-v3 and version asset URLs consistently. This invalidates
+affected derived assemblies/proofs without deleting valid stored v1/v2 PDFs or
+history. Stage 1 renderer/input fingerprints remain unchanged, so component PDFs
+are reused. Once a v3 completed PDF is verified/stored, Open/Download/Email still
+retrieve those exact canonical bytes without footer verification or regeneration.
+Unknown footer geometry fails explicitly rather than cover legal content.
+
+Verification: Python/JavaScript/Jinja syntax plus source/diff inspection only.
+No app/PDF execution, automated tests, production queries, storage writes, emails,
+migrations, resets, reimports or subscription changes. Modal retry behavior,
+background-tab preparation, footer proofs, A4 printing, pagination and live email
+remain for live review; do not claim them proven. Update/commit/push to origin/main
+and Render deployment authorised. Full Lease addition to Utilities Output remains
+pending. ProTrade, production recovery, stopped memory patches and all other HOLDs
+remain unchanged and outside this commit.

@@ -20,7 +20,7 @@
 </form>
 {% endif %}
 </div>
-<div data-browser-full-lease data-pdf-runtime="{{ url_for('static',filename='vendor/pdfjs-6.5.438/pdf.min.mjs') }}" data-pdf-worker="{{ url_for('static',filename='vendor/pdfjs-6.5.438/pdf.worker.min.mjs') }}" data-pdf-assets="{{ url_for('static',filename='vendor/pdfjs-6.5.438/') }}" data-store-url="{{ url_for('billing_bp.lease_full_document',property_id=property.id,draft_id=lease_draft.id,component='cover') }}" data-csrf-token="{{ csrf_token() }}" data-property="{{ property.id }}" data-draft="{{ lease_draft.id }}" data-recipe-url="{{ url_for('billing_bp.lease_browser_recipe',property_id=property.id,draft_id=lease_draft.id,component='cover') }}" data-worker-url="{{ url_for('static',filename='js/lease_browser_assembly_worker.js',v='a4-pagination-v2-20261226') }}" data-library-url="{{ url_for('static',filename='vendor/lease-pdf-stage2/pdf-lib-1.17.1.min.js') }}">
+<div data-browser-full-lease data-pdf-runtime="{{ url_for('static',filename='vendor/pdfjs-6.5.438/pdf.min.mjs') }}" data-pdf-worker="{{ url_for('static',filename='vendor/pdfjs-6.5.438/pdf.worker.min.mjs') }}" data-pdf-assets="{{ url_for('static',filename='vendor/pdfjs-6.5.438/') }}" data-store-url="{{ url_for('billing_bp.lease_full_document',property_id=property.id,draft_id=lease_draft.id,component='cover') }}" data-csrf-token="{{ csrf_token() }}" data-property="{{ property.id }}" data-draft="{{ lease_draft.id }}" data-recipe-url="{{ url_for('billing_bp.lease_browser_recipe',property_id=property.id,draft_id=lease_draft.id,component='cover') }}" data-worker-url="{{ url_for('static',filename='js/lease_browser_assembly_worker.js',v='a4-pagination-v3-20261226') }}" data-library-url="{{ url_for('static',filename='vendor/lease-pdf-stage2/pdf-lib-1.17.1.min.js') }}">
 <table class="w-full border-collapse text-left"><thead><tr><th scope="col">Document</th><th scope="col">Email PDF</th><th scope="col">Open PDF</th><th scope="col">Download PDF</th></tr></thead><tbody>
 <tr><th scope="row">Full Lease Agreement</th><td><button type="button" data-full-action="email" aria-label="Email Full Lease Agreement">Email</button></td><td><button type="button" data-full-action="open" aria-label="Open PDF Full Lease Agreement">Open PDF</button></td><td><button type="button" data-full-action="download" aria-label="Download PDF Full Lease Agreement">Download PDF</button></td></tr>
 </tbody></table>
@@ -28,5 +28,5 @@
 </div>
 
 </section>
-<script type="module" src="{{ url_for('static',filename='js/lease_browser_assembly.js',v='a4-pagination-v2-20261226') }}"></script>
+<script type="module" src="{{ url_for('static',filename='js/lease_browser_assembly.js',v='a4-pagination-v3-20261226') }}"></script>
 {% endblock %}

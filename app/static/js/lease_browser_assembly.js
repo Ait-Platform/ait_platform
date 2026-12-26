@@ -1,6 +1,6 @@
 ﻿/* Output-only Stage 3: every action uses the verified immutable stored PDF. */
 import {checksum,cacheKey,retain,verifiedCache} from './lease_browser_pdf_cache.js?v=stage2-20261225';
-import {analyzePresentation} from './lease_browser_presentation.js?v=a4-pagination-v2-20261226';
+import {analyzePresentation} from './lease_browser_presentation.js?v=a4-pagination-v3-20261226';
 function preparationDialog(){
   const cards=[];let value=3,detail='Checking the saved Full Lease Agreement…';
   function add(owner){
@@ -20,10 +20,10 @@ function preparationDialog(){
 const root=document.querySelector('[data-browser-full-lease]');
 if(root){
   const ORDER=['cover','certificate','core','special_conditions','signature'];
-  const VERSION='pdf-lib-1.17.1-a4-pagination-v2';
+  const VERSION='pdf-lib-1.17.1-a4-pagination-v3';
   const status=document.getElementById('lease-actions-status'),buttons=[...root.querySelectorAll('[data-full-action]')];
-  const workers=new Set(),urls=new Set(),abort=new AbortController();let closed=false,inflight=null,current=null,preparing=null;
-  const stopped=()=>{if(closed)throw new Error('PDF preparation cancelled.');};
+  const workers=new Set(),urls=new Set();let abort=new AbortController(),closed=false,inflight=null,current=null,preparing=null;
+  const stopped=()=>{if(closed||abort.signal.aborted)throw abort.signal.reason||new Error('PDF preparation cancelled.');};
   const message=(text,percent=null)=>{if(!closed){status.textContent=text;preparing?.update(text,percent);}};
   const sameScope=(a,b)=>String(a.user)===String(b.user)&&String(a.property)===String(b.property)&&String(a.draft)===String(b.draft);
   async function recipes(){
@@ -42,16 +42,21 @@ if(root){
   const identities=items=>items.map(item=>[item.component,item.fingerprint]);
   const unchanged=(before,after)=>sameScope(before[0].scope,after[0].scope)&&JSON.stringify(identities(before))===JSON.stringify(identities(after));
   function runWorker(url,payload,transfer=[]){return new Promise((resolve,reject)=>{
-    stopped();const worker=new Worker(url);workers.add(worker);
-    const finish=()=>{clearTimeout(timer);worker.terminate();workers.delete(worker);};
-    const timer=setTimeout(()=>{finish();reject(new Error('Browser PDF processing did not finish. Existing PDFs are unchanged.'));},90000);
+    stopped();const signal=abort.signal,worker=new Worker(url);workers.add(worker);let settled=false;
+    const finish=(callback,value)=>{if(settled)return;settled=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);worker.terminate();workers.delete(worker);callback(value);};
+    const cancel=()=>finish(reject,signal.reason||new Error('Browser PDF preparation was cancelled. Retry preparation.'));
+    const timer=setTimeout(()=>finish(reject,new Error('Browser PDF processing did not finish. Existing PDFs are unchanged; retry preparation.')),90000);
+    signal.addEventListener('abort',cancel,{once:true});
+    if(signal.aborted){cancel();return;}
     worker.onmessage=event=>{
+      if(settled)return;
       if(event.data.progress){message(event.data.progress,event.data.percent);return;}
-      finish();event.data.error?reject(new Error(event.data.error)):resolve(event.data);
+      event.data.error?finish(reject,new Error(event.data.error)):finish(resolve,event.data);
     };
-    worker.onerror=()=>{finish();reject(new Error('Browser PDF processing failed. No server renderer was used.'));};
-    worker.postMessage(payload,transfer);
+    worker.onerror=()=>finish(reject,new Error('Browser PDF processing failed. No server renderer was used. Retry preparation.'));
+    try{worker.postMessage(payload,transfer);}catch(error){finish(reject,error);}
   });}
+
   function validBytes(bytes){return bytes.byteLength>=5&&bytes.byteLength<=64*1024*1024&&new TextDecoder().decode(new Uint8Array(bytes,0,5))==='%PDF-';}
   function validSections(entry){
     const sections=entry.sections;
@@ -59,7 +64,7 @@ if(root){
   }
   async function obtain(recipe){
     const key=cacheKey(recipe.scope,recipe.component,recipe.fingerprint),saved=await verifiedCache(key,recipe.source?.sha256);
-    if(saved){message('Reusing '+recipe.label+'…');return {part:{component:recipe.component,label:recipe.label,bytes:saved.bytes,sha256:saved.sha256},pending:null};}
+    if(saved){message('Reusing '+recipe.label+'…');return {part:{component:recipe.component,label:recipe.label,bytes:saved.bytes,sha256:saved.sha256,scope:recipe.scope,footerMode:recipe.source?'imported':'template'},pending:null};}
     let bytes;
     if(recipe.source){
       message('Retrieving the existing '+recipe.label+' PDF…');
@@ -73,7 +78,7 @@ if(root){
     if(!validBytes(bytes))throw new Error(recipe.label+' did not produce a supported PDF.');
     const sha256=await checksum(bytes);
     if(recipe.source&&sha256!==recipe.source.sha256)throw new Error(recipe.label+' source checksum did not match.');
-    return {part:{component:recipe.component,label:recipe.label,bytes,sha256},pending:{key,blob:new Blob([bytes],{type:'application/pdf'}),sha256,created:Date.now()}};
+    return {part:{component:recipe.component,label:recipe.label,bytes,sha256,scope:recipe.scope,footerMode:recipe.source?'imported':'template'},pending:{key,blob:new Blob([bytes],{type:'application/pdf'}),sha256,created:Date.now()}};
   }
   async function prepared(first,key,fingerprint){
     stopped();
@@ -159,7 +164,7 @@ if(root){
       // Retrieve the canonical stored bytes even if another client won publication.
       return storedArtifact(stored,key);
     };
-    return navigator.locks?.request?navigator.locks.request('ait-browser-full-lease:'+key,work):work();
+    return navigator.locks?.request?navigator.locks.request('ait-browser-full-lease:'+key,{signal:abort.signal},work):work();
   }
 
   function ensureDocument(){
@@ -168,6 +173,8 @@ if(root){
   }
   for(const button of buttons)button.addEventListener('click',async()=>{
     if(inflight||preparing)return;
+    abort=new AbortController();
+    const watchdog=setTimeout(()=>abort.abort(new Error('Full Lease preparation did not finish. Existing PDFs are unchanged. Please retry.')),120000);
     let preview=null;
     if(button.dataset.fullAction==='open'){
       preview=window.open('about:blank','_blank');
@@ -189,8 +196,8 @@ if(root){
         const link=document.createElement('a');link.href=artifact.url;link.download='AIT-Full-Lease-Agreement.pdf';document.body.appendChild(link);link.click();link.remove();
         message('Download requested for the same verified stored Full Lease Agreement ('+artifact.pages+' pages).'+(artifact.retained?'':' Browser retention is unavailable; this document remains available in this tab.'));
       }
-    }catch(error){if(preview&&!preview.closed)preview.close();message(error.message||'The Full Lease could not be prepared. Existing documents are unchanged.');}
-    finally{preparing?.close();preparing=null;if(!closed)buttons.forEach(item=>{item.disabled=false;});}
+    }catch(error){if(preview&&!preview.closed)preview.close();message(abort.signal.reason?.message||error.message||'The Full Lease could not be prepared. Existing documents are unchanged. Please retry.');}
+    finally{clearTimeout(watchdog);preparing?.close();preparing=null;if(!closed)buttons.forEach(item=>{item.disabled=false;});}
   });
   window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   window.addEventListener('pagehide',()=>{closed=true;preparing?.close();preparing=null;abort.abort();for(const worker of workers)worker.terminate();workers.clear();for(const url of urls)URL.revokeObjectURL(url);urls.clear();});

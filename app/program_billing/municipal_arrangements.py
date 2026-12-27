@@ -113,7 +113,26 @@ def calendar_anniversary(anchor,months):
     return date(year,month,min(anchor.day,calendar.monthrange(year,month)[1]))
 
 
+def reference_agreement_date(reference):
+    match=re.match(r'^CA([0-9]{2})([0-9]{2})([0-9]{4})',str(reference or '').strip(),re.I)
+    if not match:return None
+    try:return date(int(match[3]),int(match[1]),int(match[2]))
+    except ValueError:return None
+
+
+def default_writeoff_percentage(kind):
+    return {'Standard Payment Arrangement':'0.00','50% Debt Write-off':'50.00'}.get(kind)
+
+
+def arrangement_expiry(row):
+    raw=captured(row).get('arrangement_end_date')
+    return date.fromisoformat(raw) if raw else instalment_due_date(row,row['instalments']-1)
+
+
 def instalment_due_date(row,index):
+    if captured(row).get('schedule_anchor_source')=='down_payment_anniversary':
+        anchor=date.fromisoformat(captured(row).get('down_payment_date') or str(row['agreement_date']))
+        return calendar_anniversary(anchor,index+1)
     first=row['first_payment_date']
     if row['frequency'] in ('weekly','fortnightly'):
         return first+timedelta(days=index*(7 if row['frequency']=='weekly' else 14))
@@ -163,7 +182,7 @@ def summary(row):
     paid=sum((r['amount'] for r in payments(row['id'])),Decimal('0.00'));total=total_payable(row)
     return dict(paid=paid,outstanding=max(Decimal('0.00'),total-paid),total_payable=total,
         final_instalment=row['original_amount']-row['instalment_amount']*(row['instalments']-1),
-        arrangement_end_date=instalment_due_date(row,row['instalments']-1),
+        arrangement_end_date=arrangement_expiry(row),
         status='Completed' if paid>=total else STATUSES[row['status']],schedule=schedule(row,paid))
 
 
@@ -181,8 +200,13 @@ def category(values,key,label,options,row=None):
 def agreement_values(values,row=None):
     if not capture_ready():abort(503,description='Expanded arrangement capture awaits the approved database migration. Existing records and payment evidence remain available.')
     reference=clean(values,'reference','Credit Authority Number')
-    agreement=day(values.get('agreement_date'),'agreement date')
-    first=day(values.get('first_payment_date'),'first instalment date')
+    previous=captured(row or {});simple=values.get('capture_form_version')=='2'
+    derived=reference_agreement_date(reference)
+    raw_agreement=values.get('agreement_date') or (str(row['agreement_date']) if row else derived.isoformat() if derived else '')
+    if not raw_agreement:abort(400,description='The Credit Authority Number has no valid MMDDYYYY date after CA. Use Edit in Financial Summary to enter Agreement Date.')
+    agreement=day(raw_agreement,'agreement date')
+    agreement_source=values.get('agreement_date_source') or ('saved' if row else 'reference' if derived and agreement==derived else 'manual')
+    if agreement_source=='reference' and agreement!=derived:agreement_source='manual'
     amount=money(values.get('original_amount'),'Credit Authority Amount')
     instalment=money(values.get('instalment_amount'),'Monthly Instalment')
     try:
@@ -192,29 +216,61 @@ def agreement_values(values,row=None):
     except (TypeError,ValueError):abort(400,description='Number of Instalments must be a whole number from 1 to 600.')
     if amount-instalment*(count-1)<=0:abort(400,description="The stated monthly instalments exceed the Credit Authority Amount before the final instalment. Confirm the municipality's stated count and amounts.")
     frequency=values.get('frequency') or (row['frequency'] if row else 'monthly')
-    if frequency not in FREQUENCIES or first<agreement:abort(400,description='Check the payment frequency and first instalment date.')
-    mandatory=values.get('mandatory_down_payment')
+    if frequency not in FREQUENCIES:abort(400,description='Check the saved payment frequency.')
+    mandatory=values.get('mandatory_down_payment') or ('yes' if previous.get('mandatory_down_payment') else 'no')
     if mandatory not in ('yes','no'):abort(400,description='Select whether the down payment is mandatory.')
     down=money(values.get('down_payment_amount') or '0','Down Payment Amount',True)
     if mandatory=='yes' and down==0:abort(400,description='Enter the mandatory Down Payment Amount.')
-    due=day(values.get('down_payment_due_date'),'down payment due date') if down or values.get('down_payment_due_date') else None
-    if due and due<agreement:abort(400,description='Down payment due date cannot precede the agreement date.')
-    percentage=money(values.get('writeoff_percentage') or '0','Write-off Percentage',True)
+    raw_due=values.get('down_payment_due_date',previous.get('down_payment_due_date'))
+    due=day(raw_due,'down payment due date') if raw_due else agreement if down else None
+    # Retain saved municipal deadlines even when an agreement date exception is corrected.
+    if due and due<agreement and str(due)!=str(previous.get('down_payment_due_date')):abort(400,description='Check the down payment deadline exception.')
+    arrangement_kind=values.get('arrangement_type','')
+    raw_percentage=values.get('writeoff_percentage')
+    if raw_percentage in (None,''):
+        raw_percentage=previous.get('writeoff_percentage') if arrangement_kind==previous.get('arrangement_type') else None
+        if raw_percentage in (None,''):raw_percentage=default_writeoff_percentage(arrangement_kind)
+        if raw_percentage is None:abort(400,description='Enter the write-off percentage for this arrangement type, using 0 for no write-off.')
+    percentage=money(raw_percentage,'Write-off Percentage',True)
     if percentage>=100:abort(400,description='Write-off Percentage must be at least 0 and less than 100.')
     computed_writeoff=(amount*percentage/(Decimal('100')-percentage)).quantize(Decimal('.01'),rounding=ROUND_HALF_UP)
     writeoff=money(values.get('conditional_writeoff_amount') or str(computed_writeoff),'Conditional Write-off Amount',True)
     original_debt=money(values.get('original_debt') or str(amount+writeoff+down),'Original Debt')
-    raw_actual=values.get('down_payment_date',captured(row or {}).get('down_payment_date') or '')
-    actual=day(raw_actual,'actual down payment date') if raw_actual else None
-    if actual and (down==0 or actual>today()):abort(400,description='An actual Down Payment Date needs a positive down payment and cannot be in the future.')
+    raw_actual=values.get('down_payment_date',previous.get('down_payment_date') or '')
+    if simple and not raw_actual:raw_actual=agreement.isoformat()
+    actual=day(raw_actual,'down payment date') if raw_actual else None
+    actual_source=values.get('down_payment_date_source') or ('saved' if previous.get('down_payment_date') else 'agreement_default' if actual==agreement else 'manual')
+    if actual_source=='agreement_default' and actual!=agreement:actual_source='manual'
+    if actual and actual>today() and actual_source!='agreement_default' and actual.isoformat()!=previous.get('down_payment_date'):
+        abort(400,description='A manually entered actual Down Payment Date cannot be in the future.')
+    raw_first=values.get('first_payment_date')
+    saved_official=bool(row) and previous.get('schedule_anchor_source')!='down_payment_anniversary'
+    if raw_first:
+        first=day(raw_first,'official first instalment deadline');anchor_source='official_first_instalment'
+    elif saved_official:
+        first=row['first_payment_date'];anchor_source='official_first_instalment'
+    else:
+        if frequency!='monthly':abort(400,description='A non-monthly schedule requires its official first instalment deadline.')
+        try:first=calendar_anniversary(actual or agreement,1)
+        except (ValueError,OverflowError):abort(400,description='The payment schedule exceeds the supported date range.')
+        anchor_source='down_payment_anniversary'
+    if first<agreement:abort(400,description='Agreement Date is after the official first instalment deadline. Confirm the date exceptions before saving.')
+    if anchor_source=='down_payment_anniversary' and actual is None:
+        actual=agreement;actual_source='agreement_default'
+    raw_end=values.get('arrangement_end_date') or previous.get('arrangement_end_date')
+    if simple and not raw_end:abort(400,description='Capture the separate Arrangement End Date.')
+    expiry=day(raw_end,'arrangement end date') if raw_end else None
+    if expiry and expiry<agreement:abort(400,description='Arrangement End Date cannot precede Agreement Date.')
     service,service_other=category(values,'service_type','Service Type',SERVICE_TYPES,row)
     arrangement,arrangement_other=category(values,'arrangement_type','Arrangement Type',ARRANGEMENT_TYPES,row)
     terms=dict(captured(row or {}),schema_version=1,service_type=service,service_type_other=service_other,
         arrangement_type=arrangement,arrangement_type_other=arrangement_other,
         original_debt=str(original_debt),mandatory_down_payment=mandatory=='yes',
         down_payment_amount=str(down),down_payment_due_date=due.isoformat() if due else None,
-        down_payment_date=actual.isoformat() if actual else None,
+        down_payment_date=actual.isoformat() if actual else None,down_payment_date_source=actual_source,
+        agreement_date_source=agreement_source,schedule_anchor_source=anchor_source,
         writeoff_percentage=str(percentage),conditional_writeoff_amount=str(writeoff))
+    if expiry:terms['arrangement_end_date']=expiry.isoformat()
     changes=dict(reference=reference,reference_key=reference.casefold(),agreement_date=agreement,original_amount=amount,
         instalment_amount=instalment,instalments=count,frequency=frequency,first_payment_date=first,capture_terms=terms)
     try:
@@ -328,6 +384,28 @@ def register_rows(p,billing_month,account_id=None):
     return rows
 
 
+def capture_form_values(selected,posted):
+    terms=captured(selected or {});result=dict(selected or {},**terms);result.update(posted)
+    parsed=reference_agreement_date(result.get('reference'))
+    if not result.get('agreement_date') and parsed:result['agreement_date']=parsed.isoformat()
+    default_source='saved' if selected else 'reference' if not result.get('agreement_date') or parsed and str(result['agreement_date'])==parsed.isoformat() else 'manual'
+    result.setdefault('agreement_date_source',default_source)
+    if not result.get('down_payment_date') and 'down_payment_date' not in posted:
+        result['down_payment_date']=str(result.get('agreement_date') or '')
+        result['down_payment_date_source']='agreement_default'
+    else:result.setdefault('down_payment_date_source','saved' if terms.get('down_payment_date') else 'agreement_default')
+    if not result.get('arrangement_end_date') and selected:result['arrangement_end_date']=arrangement_expiry(selected).isoformat()
+    if result.get('writeoff_percentage') in (None,''):
+        result['writeoff_percentage']=default_writeoff_percentage(result.get('arrangement_type')) or ''
+    # A nominal generated date is not an official municipal deadline.
+    if terms.get('schedule_anchor_source')=='down_payment_anniversary' and 'first_payment_date' not in posted:result['first_payment_date']=''
+    result['frequency']=result.get('frequency') or 'monthly'
+    result['agreement_auto']=not selected and result.get('agreement_date_source')!='manual'
+    result['actual_auto']=not terms.get('down_payment_date') and result.get('down_payment_date_source')=='agreement_default'
+    result['saved_official_first']=str(selected['first_payment_date']) if selected and terms.get('schedule_anchor_source')!='down_payment_anniversary' else ''
+    return result
+
+
 def page(p,arrangement_id=None):
     scope(p)
     from .lease_management import render_pm_template
@@ -369,8 +447,5 @@ def page(p,arrangement_id=None):
             catalog_exists=db.session.execute(text("SELECT to_regclass('bil_muni_payment')")).scalar()
             if catalog_exists:
                 sources=[dict(r) for r in db.session.execute(text('SELECT p.* FROM bil_muni_payment p WHERE p.account_id=:a AND NOT EXISTS(SELECT 1 FROM bil_municipal_arrangement_payment x WHERE x.source_payment_id=p.id) ORDER BY p.payment_date DESC,p.id DESC'),dict(a=selected['account_id'])).mappings()]
-    terms=captured(selected or {})
-    form_values=dict(selected or {},**terms)
-    if selected:form_values['mandatory_down_payment']='yes' if terms.get('mandatory_down_payment') else 'no'
-    form_values.update(values)
+    form_values=capture_form_values(selected,values)
     return render_pm_template('program_billing/municipal_arrangements.html',property=prop,today=today().isoformat(),utility_month=utility_month,available=available,expanded_ready=available and capture_ready(),form_values=form_values,service_types=SERVICE_TYPES,arrangement_types=ARRANGEMENT_TYPES,error=error,rows=rows,selected=selected,details=details,history=history,sources=sources,payments=payments(arrangement_id) if selected else [],accounts=account_rows,selected_account_id=selected_account_id,values=values,show_form=request.args.get('new')=='1' or (request.method=='POST' and arrangement_id is None),editing=bool(selected) and (request.args.get('edit')=='1' or values.get('action')=='edit'),frequencies=FREQUENCIES,statuses=STATUSES,request_key=values.get('request_key') or str(uuid.uuid4())),status_code

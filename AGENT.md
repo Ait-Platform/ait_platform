@@ -12338,3 +12338,78 @@ these JSONB/UI additions. Live formula override/retrieval, date capture, reminde
 precedence, month-end clamping, Save/refresh and Output remain for live review.
 Commit/push and Render deployment authorised. The completed migration stays
 closed and must not be rerun. All unrelated HOLDs remain.
+
+
+## PM — nine-field arrangement capture and automatic summary (27 December 2026)
+
+This refinement supersedes the earlier manual-date, manual-percentage and derived
+expiry presentation rules for Add/Edit only. Routine capture has nine fields:
+Municipal Account, Credit Authority Number, Service Type, Arrangement Type,
+Arrangement End Date, Credit Authority Amount, Down Payment, Number of
+Instalments and Monthly Instalment. Keep the existing account lock on Edit,
+scoped dropdowns and custom Other descriptions. Mandatory Down Payment and Down
+Payment Due Date no longer appear in routine capture; preserve their saved
+metadata internally. Preserve saved official first-instalment dates/frequencies;
+an optional official-deadline exception is available only via Financial Summary
+Edit, outside routine capture. Do not silently remove an earlier saved deadline.
+
+Parse MMDDYYYY immediately after a leading CA (case-insensitive), validating the
+calendar date. CA1221202600000250 yields 21/12/2026. For new/missing dates, default
+Agreement Date from the reference and Actual Down Payment Date from Agreement
+Date. Invalid/missing reference dates require manual Agreement Date entry through
+Summary Edit. Preserve every existing nonblank saved date, even when a reference
+is edited; do not reinterpret it from a new reference automatically. Manual date
+exceptions stop subsequent default-following in that editing session. Missing
+actual dates may now receive the expressly authorised Agreement Date default
+(previously they remained blank); this is a UI/default-on-deliberate-Save change,
+not a background backfill. Preserve default/manual/saved source metadata.
+
+Default dates, including a provisional future agreement-date default, are not
+proof of a down payment. A manually entered new actual date cannot be in the
+future. Standard arrangements with no down payment can still use the defaulted
+schedule anchor; do not invent a payment amount or payment record. Date defaults
+never create allocations, mark instalments paid or replace payment evidence.
+
+Financial Summary is light blue and read-only by default: Agreement Date, Actual
+Down Payment Date, Original Debt, Conditional Write-off Amount, Final Instalment
+and Total Payable. Edit enables date and debt/write-off amount exceptions in the
+same form; final/total remain calculated. Preserve loaded amounts and manual
+exceptions; fill missing summary amounts without overwriting saved values. User
+changes to relevant drivers update the exact-cent previews, never auto-save.
+
+Default percentage on a deliberate Arrangement Type change: Standard Payment
+Arrangement -> 0%; 50% Debt Write-off -> 50%. Other Conditional Debt Write-off,
+Other and unknown saved categories require an explicit percentage (0 for none).
+Show percentage only when custom, different from the category default, or Summary
+Edit is active. Preserve previously saved percentage exceptions on retrieval.
+This supersedes the earlier prohibition on category-driven percentage defaults
+for new/deliberately changed selections, not saved retrieval. Keep 0 <= percentage
+< 100, editable municipal amount exceptions and the existing exact financial
+formulas/rounding and final-instalment/Total Payable logic.
+
+Arrangement End Date is now an independent manually captured expiry in
+capture_terms.arrangement_end_date. Existing explicitly saved expiry values are
+preserved; where absent, show the previously calculated final official date as a
+capture default for review. Expiry changes must not shift the payment anchor,
+change the first instalment or masquerade as an actual payment date.
+
+The automatic schedule lists each regular/adjusted-final amount and safety date.
+New monthly schedules use actual/default down-payment date + i original-anchor
+calendar months - 5 days, with month-end clamping. A saved/explicit earlier
+official deadline wins. Preserve historical official monthly/weekly/fortnightly/
+quarterly schedules unchanged unless explicitly replaced through the exception
+field. New nominal first dates are marked down_payment_anniversary so later months
+remain tied to the original anchor (e.g. January 31 does not permanently become
+February 28). Nominal dates satisfy retained schema columns but are not labelled
+as newly verified municipal deadlines. Preserve official due-date precedence in
+the monthly register/Output using the same helpers. Do not infer new official
+deadlines from expiry or treat default schedules as paid.
+
+Reuse the existing capture_terms JSONB and schedule columns; no migration or
+Alembic reconciliation is required/prepared/executed. The completed migration
+remains closed. No production queries/writes, resets or record/audit deletions.
+Verification is Python/JavaScript/Jinja syntax and source/diff review only; no
+automated tests or application execution. Live nine-field capture, reference/date
+exceptions, retrieval, summary overrides, schedule precedence and Save/refresh
+remain outstanding. Update/commit/push and Render deployment authorised; all
+unrelated HOLDs remain.

@@ -4,7 +4,8 @@
 {% block page_wrap_classes %}mx-auto w-full max-w-6xl px-4 py-8{% endblock %}
 {% block content %}
 <style id="arrangement-input-styles">
-[data-category-description][hidden]{display:none!important}
+[data-category-description][hidden],[data-percentage-area][hidden],[data-summary-extra][hidden]{display:none!important}
+#arrangements-page [data-financial-summary] input[readonly]{background:transparent;border-color:transparent;padding:0;min-height:28px;box-shadow:none}
 #arrangements-page input:not([type="hidden"]), #arrangements-page select, #arrangements-page textarea {
   border: 1px solid #b8cde6;
   border-radius: 6px;
@@ -79,5 +80,5 @@
 </section></div>
 </div></div>
 <script src="{{ url_for('static',filename='js/pm_arrangement_workspace.js') }}" defer></script>
-<script src="{{ url_for('static',filename='js/pm_arrangement_terms.js',v='20261227-calculations-reminders') }}" defer></script>
+<script src="{{ url_for('static',filename='js/pm_arrangement_terms.js',v='20261227-nine-field-capture') }}" defer></script>
 {% endblock %}

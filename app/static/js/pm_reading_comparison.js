@@ -43,7 +43,8 @@
     const fracPart = parts[1] || '';
     const scale = fracPart.length;
     const digits = BigInt((intPart + fracPart).replace(/^0+(?=\d)/, '') || '0');
-    return { digits, scale, formatted: formatScaled(digits, scale) };
+    const factor=10n**BigInt(scale),rounded=(digits+factor/2n)/factor;
+    return { digits, scale, formatted: formatScaled(digits, scale),display:rounded.toString() };
   }
 
   function subtractDecimal(a, b) {
@@ -80,17 +81,17 @@
     const currDec = parseDecimal(valueInput.value);
 
     prevDateEl.textContent = prev ? prev.date : DASH;
-    prevValueEl.textContent = prevDec ? `${prevDec.formatted} ${unit}` : DASH;
-    currValueEl.textContent = currDec ? (unit ? `${currDec.formatted} ${unit}` : currDec.formatted) : DASH;
+    prevValueEl.textContent = prevDec ? `${prevDec.display} ${unit}` : DASH;
+    currValueEl.textContent = currDec ? (unit ? `${currDec.display} ${unit}` : currDec.display) : DASH;
 
     let warning = '';
     if (prevDec && currDec) {
       const { diff, formatted } = subtractDecimal(currDec, prevDec);
       consumptionEl.textContent = `${formatted} ${unit}`;
       if (diff < 0n) {
-        warning = `Warning: Current reading (${currDec.formatted} ${unit}) is lower than the previous reading (${prevDec.formatted} ${unit}). Please verify before saving.`;
+        warning = `Warning: Current reading (${currDec.display} ${unit}) is lower than the previous reading (${prevDec.display} ${unit}). Please verify before saving.`;
       } else if (diff === 0n) {
-        warning = `Warning: Current reading (${currDec.formatted} ${unit}) is equal to the previous reading (${prevDec.formatted} ${unit}). Please verify before saving.`;
+        warning = `Warning: Current reading (${currDec.display} ${unit}) is equal to the previous reading (${prevDec.display} ${unit}). Please verify before saving.`;
       }
     } else {
       consumptionEl.textContent = DASH;

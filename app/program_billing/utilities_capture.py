@@ -1,7 +1,7 @@
 """Property-scoped readings, reconciliation and municipal payment capture."""
 import json,hashlib,re,uuid
 from datetime import date,datetime
-from decimal import Decimal,InvalidOperation
+from decimal import Decimal,InvalidOperation,ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 from flask import abort,request,render_template,redirect,url_for,flash,current_app,get_flashed_messages,g
 from flask_login import current_user
@@ -284,6 +284,14 @@ def _format_reading_number(value):
     if '.' in formatted:formatted=formatted.rstrip('0').rstrip('.')
     return formatted or '0'
 
+def whole_meter_reading(value):
+    """Presentation only: never feed rounded readings into capture/history calculations."""
+    try:
+        parsed=Decimal(str(value))
+        return format(parsed.quantize(Decimal('1'),rounding=ROUND_HALF_UP),'f') if parsed.is_finite() else str(value)
+    except (InvalidOperation,ValueError,TypeError):return str(value)
+
+
 def _meter_unit(utility_type):
     return 'kL' if str(utility_type or '').lower()=='water' else 'kWh'
 
@@ -323,7 +331,7 @@ def build_reading_preview(meter_list,rows,values,edit_id=None):
             if candidate_val.is_finite():
                 prev_val=candidate_val
                 preview['previous_date']=previous['reading_date'].isoformat() if hasattr(previous['reading_date'],'isoformat') else str(previous['reading_date'])
-                preview['previous_display']=f"{_format_reading_number(prev_val)} {unit}"
+                preview['previous_display']=f"{whole_meter_reading(prev_val)} {unit}"
         except (InvalidOperation,ValueError,TypeError):prev_val=None
     raw_curr=values.get('reading_value')
     curr_val=None
@@ -332,15 +340,15 @@ def build_reading_preview(meter_list,rows,values,edit_id=None):
             candidate_curr=Decimal(str(raw_curr).strip())
             if candidate_curr.is_finite() and candidate_curr>=0:
                 curr_val=candidate_curr
-                preview['current_display']=f"{_format_reading_number(curr_val)} {unit}" if unit else _format_reading_number(curr_val)
+                preview['current_display']=f"{whole_meter_reading(curr_val)} {unit}" if unit else whole_meter_reading(curr_val)
         except (InvalidOperation,ValueError,TypeError):curr_val=None
     if prev_val is not None and curr_val is not None:
         consumption=curr_val-prev_val
         preview['consumption_display']=f"{_format_reading_number(consumption)} {unit}"
         if curr_val<prev_val:
-            preview['warning']=f"Warning: Current reading ({_format_reading_number(curr_val)} {unit}) is lower than the previous reading ({_format_reading_number(prev_val)} {unit}). Please verify before saving."
+            preview['warning']=f"Warning: Current reading ({whole_meter_reading(curr_val)} {unit}) is lower than the previous reading ({whole_meter_reading(prev_val)} {unit}). Please verify before saving."
         elif curr_val==prev_val:
-            preview['warning']=f"Warning: Current reading ({_format_reading_number(curr_val)} {unit}) is equal to the previous reading ({_format_reading_number(prev_val)} {unit}). Please verify before saving."
+            preview['warning']=f"Warning: Current reading ({whole_meter_reading(curr_val)} {unit}) is equal to the previous reading ({whole_meter_reading(prev_val)} {unit}). Please verify before saving."
     return preview
 
 def reading_month_register(property_id,rows,current_month):
@@ -469,7 +477,7 @@ def page(p,kind):
             selected=[item for item in remaining if not category_filter or item[0] in category_filter]
             return selected if with_categories else [message for _,message in selected]
         presentation=dict(reading_month_register(p,rows,utility_month),reading_saved=saved,reading_warnings=reading_warnings,get_flashed_messages=page_flashes,reading_history_by_meter=build_reading_history(rows),reading_preview=build_reading_preview(meter_list,rows,values,edit_id=edit_id))
-    return render_template('program_billing/utilities_capture.html',property=prop,kind=kind,utility_month=utility_month,rows=rows,meters=meter_list,accounts=accounts,values=values,version=version,edit_id=edit_id,error=error,capture_ready=capture_ready,reading_delete=reading_delete,reading_delete_token=reading_delete_token,reading_duplicates=reading_duplicates,reading_duplicate_token=reading_duplicate_token,reading_duplicate_mode=reading_duplicate_mode,reading_replace_id=reading_replace_id,reading_period_summary=reading_period_summary,mar_bulk_notes=bulk_consumption_review(p,utility_month) if kind=='statements' else [],payment_target=payment_target,payment_history=payment_history,payment_capture_ready=payment_ready() if kind=='statements' else False,payment_request_key=values.get('request_key') or str(uuid.uuid4()),today=datetime.now(ZoneInfo('Africa/Johannesburg')).date().isoformat(),**presentation),status
+    return render_template('program_billing/utilities_capture.html',property=prop,kind=kind,whole_reading=whole_meter_reading,utility_month=utility_month,rows=rows,meters=meter_list,accounts=accounts,values=values,version=version,edit_id=edit_id,error=error,capture_ready=capture_ready,reading_delete=reading_delete,reading_delete_token=reading_delete_token,reading_duplicates=reading_duplicates,reading_duplicate_token=reading_duplicate_token,reading_duplicate_mode=reading_duplicate_mode,reading_replace_id=reading_replace_id,reading_period_summary=reading_period_summary,mar_bulk_notes=bulk_consumption_review(p,utility_month) if kind=='statements' else [],payment_target=payment_target,payment_history=payment_history,payment_capture_ready=payment_ready() if kind=='statements' else False,payment_request_key=values.get('request_key') or str(uuid.uuid4()),today=datetime.now(ZoneInfo('Africa/Johannesburg')).date().isoformat(),**presentation),status
 
 
 def record_legacy_payment(p,account_id,period,form):

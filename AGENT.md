@@ -12121,3 +12121,67 @@ migrations, resets, reimports or historical file modifications. Live visual leas
 review, SC map/source verification and meter-month completeness remain unverified.
 Commit/push and Render deployment authorised. All unrelated HOLDs remain, including
 ProTrade, production recovery and the stopped memory patch files.
+
+
+## PM — municipal arrangement terms and integer reading display (27 December 2026)
+
+Capture the complete municipality-stated agreement in the existing Add/Edit
+workspace. Keep Credit Authority Number/account uniqueness, scoped municipal
+account ownership, optimistic version checks, idempotent submissions and audit
+history. Existing arrangements retain all saved dimensions, dates, amounts,
+frequencies, payments and document references until deliberately edited. Account
+changes remain prohibited during Edit. Preserve historical weekly/fortnightly/
+quarterly schedules; new arrangements are monthly. Do not infer original debt or
+write-off terms for legacy records; missing capture fields require confirmation.
+
+The user confirmed that down payment is separate from Credit Authority Amount.
+Principal is the municipality-stated Credit Authority Amount and is settled by the
+stated number of instalments. Preserve the monthly amount; calculate the last as
+principal minus monthly amount times (count minus one). The final amount must be
+positive and may be larger or smaller than the regular instalment. Total Payable
+is principal plus separate down payment. Preserve stated Original Debt, Write-off
+Percentage and Conditional Write-off Amount. Do not apply the write-off again,
+convert it to payment evidence or recalculate the stated Credit Authority Amount.
+Zero write-off fields support ordinary arrangements. Mandatory down payments need
+a positive stated amount and date. Live input changes update displayed totals
+only; only deliberate Save persists validated terms.
+
+Confirmed manual review example (not a seeded record or executed test): original
+debt R13,671.40; down payment R360.00; conditional 50% write-off R6,655.70;
+Credit Authority Amount R6,655.70, three instalments with stated monthly R2,215.00
+and adjusted final R2,225.70; Total Payable R7,015.70.
+
+Keep the register compact: Account, Credit Authority No., Arrangement Amount,
+Due This Month, Outstanding Balance, Edit; bold monetary totals. Month defaults
+to current SAST month. Arrangement Amount is Total Payable including down payment.
+Due This Month sums scheduled down/final/regular amounts whose dates fall in the
+selected month; inactive arrangements do not raise a current due amount.
+Outstanding deducts only actual recorded payment evidence through that month.
+Never subtract elapsed scheduled instalments as if paid. Shared Utilities Output
+uses the same scoped register summary. Preserve actual payment recording/linking,
+duplicate safeguards and history access from Edit; no ledger/METSOA/account
+balance or tenant charge is created by saving terms or viewing a schedule.
+
+Schema support requires the prepared forward-only revision
+pm_arrangement_capture_002, child of pm_muni_manager_unique_001. It adds a JSONB
+capture_terms object (empty for legacy rows), validates the captured version and
+allows the adjusted final amount for new captured terms. It does not backfill
+agreements, apply write-offs, change financial records or erase history. See
+docs/pm_arrangement_capture_migration.md for the concrete review plan. This
+migration was NOT executed. Expanded Add/Edit capture displays but cannot save
+until the approved schema update is present; server and UI both enforce the
+gate. Existing register/detail/payment/status/history paths remain available.
+No automatic startup schema modification is authorised. Production execution
+requires explicit approval, verified identity/ancestry/DDL rights and recoverable
+backup under the production migration protocol; no production verification was
+performed in this development task.
+
+Meter readings display as whole numbers using display-only half-up rounding.
+Preserve exact persisted values, editable inputs, comparison history values,
+duplicate validation and consumption arithmetic. Rounded display strings must
+never feed consumption or Save calculations; consumption retains its precision.
+
+Verification: Python, JavaScript and Jinja syntax plus source/diff review only.
+No automated tests, app/database execution, migrations, resets or deletions.
+Live form, register, schema-gate and browser display review remains outstanding.
+Commit/push and Render deployment authorised. All unrelated HOLDs remain.

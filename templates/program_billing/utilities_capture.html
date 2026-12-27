@@ -2,10 +2,7 @@
 {% block title %}{{ 'Meter Readings' if kind=='readings' else 'Municipal Account Reconciliation (MAR)' }}{% endblock %}
 {% block flashes %}{% endblock %}
 {% block content %}
-{% macro display_reading(value) -%}
-{%- set reading=value|string -%}
-{{- reading.rstrip('0').rstrip('.') if '.' in reading and 'e' not in reading|lower else reading -}}
-{%- endmacro %}
+{% macro display_reading(value) -%}{{- whole_reading(value) -}}{%- endmacro %}
 {% if kind=='statements' %}<style id="mar-input-styles">
 #mar-page input:not([type="hidden"]), #mar-page select, #mar-page textarea {
   border: 1px solid #b8cde6;
@@ -160,7 +157,7 @@
 {% if kind=='readings' and rows|length>5 %}<div class="my-4 flex justify-end"><button type="button" id="reading-toggle" aria-expanded="false" class="rounded-lg bg-blue-100 px-4 py-2">Show More (5 of {{ rows|length }})</button></div>{% endif %}
 </section></div>
 </div></div></div>
-{% if kind=='readings' %}<script id="reading-history-data" type="application/json">{{ reading_history_by_meter|default({})|tojson }}</script><script src="{{ url_for('static',filename='js/pm_reading_toggle.js',v='20261226-month-completeness') }}" defer></script><script src="{{ url_for('static',filename='js/pm_reading_workspace.js',v='20261226-month-filter') }}" defer></script><script src="{{ url_for('static',filename='js/pm_reading_comparison.js') }}" defer></script><script>
+{% if kind=='readings' %}<script id="reading-history-data" type="application/json">{{ reading_history_by_meter|default({})|tojson }}</script><script src="{{ url_for('static',filename='js/pm_reading_toggle.js',v='20261226-month-completeness') }}" defer></script><script src="{{ url_for('static',filename='js/pm_reading_workspace.js',v='20261226-month-filter') }}" defer></script><script src="{{ url_for('static',filename='js/pm_reading_comparison.js',v='20261227-whole-display') }}" defer></script><script>
 const meterSelect=document.getElementById('meter_id');
 function showUnit(){document.getElementById('reading-unit').textContent=meterSelect.selectedOptions[0]?.dataset.unit || 'kWh';}
 meterSelect.addEventListener('change',showUnit);showUnit();

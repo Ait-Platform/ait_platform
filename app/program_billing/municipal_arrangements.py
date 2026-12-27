@@ -1,7 +1,7 @@
 """Municipal arrangement monitoring only; never posts or reprices financial records."""
 import calendar,hashlib,json,re,uuid
 from datetime import date,datetime,timedelta
-from decimal import Decimal,InvalidOperation,ROUND_CEILING
+from decimal import Decimal,InvalidOperation
 from zoneinfo import ZoneInfo
 from flask import abort,request,flash,redirect,url_for,current_app
 from flask_login import current_user
@@ -51,14 +51,14 @@ def day(value,label):
     except (ValueError,TypeError):abort(400,description='Enter a valid '+label+'.')
 
 
-def money(value,label):
+def money(value,label,allow_zero=False):
     try:
         raw=str(value)
         if not re.fullmatch(r'[0-9]+(?:\.[0-9]{1,2})?',raw):raise ValueError()
         result=Decimal(raw)
-        if not result.is_finite() or not Decimal('0')<result<=Decimal('999999999999.99'):raise ValueError()
+        if not result.is_finite() or result<0 or (result==0 and not allow_zero) or result>Decimal('999999999999.99'):raise ValueError()
         return result.quantize(Decimal('.01'))
-    except (ValueError,InvalidOperation):abort(400,description=label+' must be a positive rand amount with at most two decimal places.')
+    except (ValueError,InvalidOperation):abort(400,description=label+' must be a '+('non-negative' if allow_zero else 'positive')+' rand amount with at most two decimal places.')
 
 
 def identifier(value):
@@ -89,30 +89,94 @@ def payments(arrangement_id):
     return [dict(r) for r in db.session.execute(text('SELECT * FROM bil_municipal_arrangement_payment WHERE arrangement_id=:id ORDER BY payment_date,id'),dict(id=arrangement_id)).mappings()]
 
 
+def capture_ready():
+    return bool(db.session.execute(text("""SELECT EXISTS(SELECT 1 FROM pg_attribute
+        WHERE attrelid=to_regclass('bil_municipal_arrangement') AND attname='capture_terms'
+        AND NOT attisdropped)""")).scalar())
+
+
+def captured(row):
+    terms=row.get('capture_terms') or {}
+    return terms if isinstance(terms,dict) and terms.get('schema_version')==1 else {}
+
+
+def down_payment(row):return Decimal(str(captured(row).get('down_payment_amount','0.00')))
+
+
+def total_payable(row):return row['original_amount']+down_payment(row)
+
+
 def schedule(row,paid=Decimal('0.00'),on=None):
     on=on or today();result=[];remaining=row['original_amount'];allocated=paid;first=row['first_payment_date']
+    amounts=[];down=down_payment(row)
+    if down:amounts.append(('Down payment',date.fromisoformat(captured(row)['down_payment_due_date']),down))
     for i in range(row['instalments']):
         if row['frequency'] in ('weekly','fortnightly'):due=first+timedelta(days=i*(7 if row['frequency']=='weekly' else 14))
         else:
             offset=first.year*12+first.month-1+i*(1 if row['frequency']=='monthly' else 3)
             year,month=divmod(offset,12);month+=1
             due=date(year,month,min(first.day,calendar.monthrange(year,month)[1]))
-        amount=min(row['instalment_amount'],remaining);received=min(amount,allocated)
-        remaining-=amount;allocated-=received;balance=amount-received
-        result.append(dict(number=i+1,due_date=due,amount=amount,paid=received,outstanding=balance,status='Paid' if balance==0 else 'Overdue' if due<on else 'Due' if due==on else 'Upcoming'))
+        # Municipality's stated monthly amount stays intact; the last settles all principal.
+        amount=remaining if i==row['instalments']-1 else min(row['instalment_amount'],remaining)
+        remaining-=amount;amounts.append((i+1,due,amount))
+    for number,due,amount in sorted(amounts,key=lambda item:item[1]):
+        received=min(amount,allocated);allocated-=received;balance=amount-received
+        result.append(dict(number=number,due_date=due,amount=amount,paid=received,outstanding=balance,status='Paid' if balance==0 else 'Overdue' if due<on else 'Due' if due==on else 'Upcoming'))
     return result
 
 
 def scheduled_balance(row,billing_month):
-    selected=date.fromisoformat(billing_month+'-01')
-    agreement=row['agreement_date']
-    periods=max(0,(selected.year-agreement.year)*12+selected.month-agreement.month+1)
-    return max(Decimal('0.00'),row['original_amount']-row['instalment_amount']*periods)
+    # Compatibility for report consumers: this is now evidence-based, never scheduled-as-paid.
+    following=month_end_exclusive(billing_month)
+    paid=sum((r['amount'] for r in payments(row['id']) if r['payment_date']<following),Decimal('0.00'))
+    return max(Decimal('0.00'),total_payable(row)-paid)
+
+
+def month_end_exclusive(month):
+    selected=date.fromisoformat(month+'-01')
+    return date(selected.year+1,1,1) if selected.month==12 else date(selected.year,selected.month+1,1)
 
 
 def summary(row):
-    paid=sum((r['amount'] for r in payments(row['id'])),Decimal('0.00'))
-    return dict(paid=paid,outstanding=row['original_amount']-paid,status='Completed' if paid==row['original_amount'] else STATUSES[row['status']],schedule=schedule(row,paid))
+    paid=sum((r['amount'] for r in payments(row['id'])),Decimal('0.00'));total=total_payable(row)
+    return dict(paid=paid,outstanding=max(Decimal('0.00'),total-paid),total_payable=total,
+        final_instalment=row['original_amount']-row['instalment_amount']*(row['instalments']-1),
+        status='Completed' if paid>=total else STATUSES[row['status']],schedule=schedule(row,paid))
+
+
+def agreement_values(values,row=None):
+    if not capture_ready():abort(503,description='Expanded arrangement capture awaits the approved database migration. Existing records and payment evidence remain available.')
+    reference=clean(values,'reference','Credit Authority Number')
+    agreement=day(values.get('agreement_date'),'agreement date')
+    first=day(values.get('first_payment_date'),'first instalment date')
+    amount=money(values.get('original_amount'),'Credit Authority Amount')
+    instalment=money(values.get('instalment_amount'),'Monthly Instalment')
+    try:
+        if not re.fullmatch(r'[1-9][0-9]*',values.get('instalments','')):raise ValueError()
+        count=int(values['instalments'])
+        if not 1<=count<=600:raise ValueError()
+    except (TypeError,ValueError):abort(400,description='Number of Instalments must be a whole number from 1 to 600.')
+    if amount-instalment*(count-1)<=0:abort(400,description="The stated monthly instalments exceed the Credit Authority Amount before the final instalment. Confirm the municipality's stated count and amounts.")
+    frequency=values.get('frequency') or (row['frequency'] if row else 'monthly')
+    if frequency not in FREQUENCIES or first<agreement:abort(400,description='Check the payment frequency and first instalment date.')
+    mandatory=values.get('mandatory_down_payment')
+    if mandatory not in ('yes','no'):abort(400,description='Select whether the down payment is mandatory.')
+    down=money(values.get('down_payment_amount') or '0','Down Payment Amount',True)
+    if mandatory=='yes' and down==0:abort(400,description='Enter the mandatory Down Payment Amount.')
+    due=day(values.get('down_payment_due_date'),'down payment due date') if down or values.get('down_payment_due_date') else None
+    if due and due<agreement:abort(400,description='Down payment due date cannot precede the agreement date.')
+    percentage=money(values.get('writeoff_percentage') or '0','Write-off Percentage',True)
+    if percentage>100:abort(400,description='Write-off Percentage cannot exceed 100.')
+    terms=dict(captured(row or {}),schema_version=1,service_type=clean(values,'service_type','Service Type',100),
+        arrangement_type=clean(values,'arrangement_type','Arrangement Type',100),
+        original_debt=str(money(values.get('original_debt'),'Original Debt')),mandatory_down_payment=mandatory=='yes',
+        down_payment_amount=str(down),down_payment_due_date=due.isoformat() if due else None,
+        writeoff_percentage=str(percentage),conditional_writeoff_amount=str(money(values.get('conditional_writeoff_amount') or '0','Conditional Write-off Amount',True)))
+    changes=dict(reference=reference,reference_key=reference.casefold(),agreement_date=agreement,original_amount=amount,
+        instalment_amount=instalment,instalments=count,frequency=frequency,first_payment_date=first,capture_terms=terms)
+    try:schedule(changes)
+    except (ValueError,OverflowError):abort(400,description='The instalment schedule exceeds the supported date range.')
+    return changes
 
 
 def begin(p,values,kind,arrangement_id):
@@ -139,19 +203,10 @@ def create(p,values):
     key,digest,replay=begin(p,values,'created',None)
     if replay:return replay
     acc=account(p,values.get('account_id'))
-    reference=clean(values,'reference','Municipal arrangement reference')
-    agreement=day(values.get('agreement_date'),'agreement date')
-    # Compatibility defaults for retained NOT NULL schedule columns; never rewrite saved terms.
-    first=day(values.get('first_payment_date') or agreement.isoformat(),'first payment date')
-    amount=money(values.get('original_amount'),'Original arrangement amount');instalment=money(values.get('instalment_amount'),'Instalment amount')
-    count=int((amount/instalment).to_integral_value(rounding=ROUND_CEILING));frequency=values.get('frequency') or 'monthly'
-    if count>600:abort(400,description='The debt and instalment amount require more than the supported 600 scheduled instalments.')
-    if frequency not in FREQUENCIES or first<agreement:abort(400,description='Check the payment frequency and first payment date.')
-    data=dict(property_id=p,account_id=acc['id'],reference=reference,reference_key=reference.casefold(),agreement_date=agreement,original_amount=amount,instalment_amount=instalment,instalments=count,frequency=frequency,first_payment_date=first,document_reference=clean(values,'document_reference','Supporting document reference',1000,False),actor=current_user.id)
-    try:schedule(data)
-    except (ValueError,OverflowError):abort(400,description='The instalment schedule exceeds the supported date range.')
-    fields=[k for k in data if k!='actor']
-    arrangement_id=db.session.execute(text('INSERT INTO bil_municipal_arrangement ('+','.join(fields)+',created_by,modified_by) VALUES ('+','.join(':'+k for k in fields)+',:actor,:actor) RETURNING id'),data).scalar_one()
+    data=dict(agreement_values(values),property_id=p,account_id=acc['id'],
+        document_reference=clean(values,'document_reference','Supporting document reference',1000,False),actor=current_user.id)
+    fields=[k for k in data if k!='actor'];bindings=[('CAST(:capture_terms AS jsonb)' if k=='capture_terms' else ':'+k) for k in fields]
+    arrangement_id=db.session.execute(text('INSERT INTO bil_municipal_arrangement ('+','.join(fields)+',created_by,modified_by) VALUES ('+','.join(bindings)+',:actor,:actor) RETURNING id'),dict(data,capture_terms=json.dumps(data['capture_terms']))).scalar_one()
     event(arrangement_id,'created',key,digest,None,data)
     return arrangement_id
 
@@ -172,11 +227,11 @@ def record_payment(p,arrangement_id,values):
     reference=ref or clean(values,'payment_reference','Payment reference')
     if len(reference)>150:abort(400,description='Payment reference is too long.')
     paid=sum((r['amount'] for r in payments(arrangement_id)),Decimal('0.00'))
-    if amount>row['original_amount']-paid:abort(400,description='This payment exceeds the outstanding arrangement balance.')
+    if amount>total_payable(row)-paid:abort(400,description='This payment exceeds the outstanding arrangement balance.')
     data=dict(arrangement=arrangement_id,account=row['account_id'],source=source['id'] if source else None,day=paid_date,amount=amount,ref=reference,key=reference.casefold(),actor=current_user.id)
     db.session.execute(text('INSERT INTO bil_municipal_arrangement_payment (arrangement_id,account_id,source_payment_id,payment_date,amount,reference,reference_key,recorded_by) VALUES (:arrangement,:account,:source,:day,:amount,:ref,:key,:actor)'),data)
     db.session.execute(text('UPDATE bil_municipal_arrangement SET version=version+1,modified_by=:actor,modified_at=statement_timestamp() WHERE id=:id'),dict(actor=current_user.id,id=arrangement_id))
-    event(arrangement_id,'payment',key,digest,dict(paid=paid),dict(payment=data,source_snapshot=dict(source) if source else None,paid=paid+amount,outstanding=row['original_amount']-paid-amount))
+    event(arrangement_id,'payment',key,digest,dict(paid=paid),dict(payment=data,source_snapshot=dict(source) if source else None,paid=paid+amount,outstanding=total_payable(row)-paid-amount))
     return arrangement_id
 
 
@@ -187,29 +242,14 @@ def update_agreement(p,arrangement_id,values):
     if str(row['version'])!=values.get('version'):abort(409,description='The arrangement changed. Reopen Edit before saving; your entered values are retained.')
     if values.get('account_id') and identifier(values['account_id'])!=row['account_id']:
         abort(403,description='An agreement correction cannot change the municipal account.')
-    reference=clean(values,'reference','Municipal arrangement reference')
-    agreement=day(values.get('agreement_date'),'agreement date')
-    amount=money(values.get('original_amount'),'Debt')
-    instalment=money(values.get('instalment_amount'),'Monthly instalment')
-    recorded=payments(arrangement_id)
-    paid=sum((r['amount'] for r in recorded),Decimal('0.00'))
-    if amount<paid:abort(400,description='Debt cannot be less than payment evidence already recorded against this arrangement.')
-    if any(r['payment_date']<agreement for r in recorded):
-        abort(400,description='Agreement date cannot be after an existing arrangement payment date. Payment history is unchanged.')
-    count=int((amount/instalment).to_integral_value(rounding=ROUND_CEILING))
-    if count>600:abort(400,description='The debt and instalment amount require more than the supported 600 scheduled instalments.')
-    # Keep custom historical schedule anchors unless the retained date constraint requires a shift.
-    first=agreement if row['first_payment_date']==row['agreement_date'] else max(row['first_payment_date'],agreement)
-    changes=dict(reference=reference,reference_key=reference.casefold(),agreement_date=agreement,
-                 original_amount=amount,instalment_amount=instalment,instalments=count,first_payment_date=first)
-    try:schedule(dict(row,**changes))
-    except (ValueError,OverflowError):abort(400,description='The instalment schedule exceeds the supported date range.')
-    db.session.execute(text('''UPDATE bil_municipal_arrangement SET reference=:reference,reference_key=:reference_key,
-        agreement_date=:agreement_date,original_amount=:original_amount,instalment_amount=:instalment_amount,
-        instalments=:instalments,first_payment_date=:first_payment_date,version=version+1,
-        modified_by=:actor,modified_at=statement_timestamp() WHERE id=:id'''),
-        dict(changes,id=arrangement_id,actor=current_user.id))
-    before={k:row[k] for k in changes}
+    changes=agreement_values(values,row)
+    recorded=payments(arrangement_id);paid=sum((r['amount'] for r in recorded),Decimal('0.00'))
+    if total_payable(changes)<paid:abort(400,description='Total Payable cannot be less than recorded payment evidence.')
+    if any(r['payment_date']<changes['agreement_date'] for r in recorded):abort(400,description='Agreement date cannot be after an existing payment date. Payment history is unchanged.')
+    assignments=[k+'='+('CAST(:capture_terms AS jsonb)' if k=='capture_terms' else ':'+k) for k in changes]
+    db.session.execute(text('UPDATE bil_municipal_arrangement SET '+','.join(assignments)+',version=version+1,modified_by=:actor,modified_at=statement_timestamp() WHERE id=:id AND property_id=:property'),
+        dict(changes,capture_terms=json.dumps(changes['capture_terms']),id=arrangement_id,property=p,actor=current_user.id))
+    before={k:row.get(k) for k in changes}
     event(arrangement_id,'corrected',key,digest,dict(before,account_id=row['account_id']),
           dict(changes,account_id=row['account_id']),'Agreement terms corrected; payment evidence is unchanged.')
     return arrangement_id
@@ -232,7 +272,13 @@ def update_status(p,arrangement_id,values):
 def register_rows(p,billing_month,account_id=None):
     scope(p)
     rows=[dict(r) for r in db.session.execute(text('SELECT a.*,m.account_number FROM bil_municipal_arrangement a JOIN bil_muni_account m ON m.id=a.account_id AND m.property_id=a.property_id WHERE a.property_id=:p AND (:account IS NULL OR a.account_id=:account) ORDER BY a.created_at DESC,a.id DESC'),dict(p=p,account=account_id)).mappings()]
-    for row in rows:row['scheduled_balance']=scheduled_balance(row,billing_month)
+    following=month_end_exclusive(billing_month);start=date.fromisoformat(billing_month+'-01')
+    for row in rows:
+        row['arrangement_amount']=total_payable(row)
+        row['due_this_month']=sum((item['amount'] for item in schedule(row) if start<=item['due_date']<following),Decimal('0.00')) if row['status']=='active' else Decimal('0.00')
+        row['outstanding_balance']=scheduled_balance(row,billing_month)
+        row['scheduled_balance']=row['outstanding_balance']  # Existing report alias, evidence-based.
+
     return rows
 
 
@@ -243,17 +289,15 @@ def page(p,arrangement_id=None):
     available=ready();error=None;status_code=200;values=request.form.to_dict() if request.method=='POST' else {}
     utility_month=request.values.get('billing_month') or today().strftime('%Y-%m')
     if not re.fullmatch(r'[0-9]{4}-(0[1-9]|1[0-2])',utility_month):abort(400,description='Select a valid billing month.')
-    try:date.fromisoformat(utility_month+'-01')
-    except ValueError:abort(400,description='Select a valid billing month.')
+    try:month_end_exclusive(utility_month)
+    except (ValueError,OverflowError):abort(400,description='Select a valid billing month.')
     account_rows=accounts(p)
     if any(len(source.getlist('account_id'))>1 for source in (request.args,request.form)):abort(400)
     requested_account=values.get('account_id') if request.method=='POST' and arrangement_id is None else request.args.get('account_id')
     if arrangement_id is not None and available:
         selected_account_id=record(p,arrangement_id)['account_id']
     else:
-        selected_account_id=account(p,requested_account)['id'] if requested_account else (account_rows[0]['id'] if account_rows else None)
-    if request.method=='POST' and arrangement_id is None and request.args.get('account_id') and identifier(request.args['account_id'])!=selected_account_id:
-        abort(400,description='The selected municipal account changed. Reopen the create form.')
+        selected_account_id=account(p,requested_account)['id'] if requested_account else None
     if request.method=='POST':
         try:
             action=values.get('action')
@@ -279,4 +323,8 @@ def page(p,arrangement_id=None):
             catalog_exists=db.session.execute(text("SELECT to_regclass('bil_muni_payment')")).scalar()
             if catalog_exists:
                 sources=[dict(r) for r in db.session.execute(text('SELECT p.* FROM bil_muni_payment p WHERE p.account_id=:a AND NOT EXISTS(SELECT 1 FROM bil_municipal_arrangement_payment x WHERE x.source_payment_id=p.id) ORDER BY p.payment_date DESC,p.id DESC'),dict(a=selected['account_id'])).mappings()]
-    return render_pm_template('program_billing/municipal_arrangements.html',property=prop,utility_month=utility_month,available=available,error=error,rows=rows,selected=selected,details=details,history=history,sources=sources,payments=payments(arrangement_id) if selected else [],accounts=account_rows,selected_account_id=selected_account_id,values=values,show_form=request.args.get('new')=='1' or (request.method=='POST' and arrangement_id is None),editing=bool(selected) and (request.args.get('edit')=='1' or values.get('action')=='edit'),edit_balance=scheduled_balance(selected,utility_month) if selected else None,frequencies=FREQUENCIES,statuses=STATUSES,request_key=values.get('request_key') or str(uuid.uuid4())),status_code
+    terms=captured(selected or {})
+    form_values=dict(selected or {},**terms)
+    if selected:form_values['mandatory_down_payment']='yes' if terms.get('mandatory_down_payment') else 'no'
+    form_values.update(values)
+    return render_pm_template('program_billing/municipal_arrangements.html',property=prop,utility_month=utility_month,available=available,expanded_ready=available and capture_ready(),form_values=form_values,error=error,rows=rows,selected=selected,details=details,history=history,sources=sources,payments=payments(arrangement_id) if selected else [],accounts=account_rows,selected_account_id=selected_account_id,values=values,show_form=request.args.get('new')=='1' or (request.method=='POST' and arrangement_id is None),editing=bool(selected) and (request.args.get('edit')=='1' or values.get('action')=='edit'),frequencies=FREQUENCIES,statuses=STATUSES,request_key=values.get('request_key') or str(uuid.uuid4())),status_code

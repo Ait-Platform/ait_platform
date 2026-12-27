@@ -12471,3 +12471,54 @@ reconciliation, backfills, resets, deletions or actual email. Live month/expiry
 filtering, register-vs-Output matching, A4 landscape print/PDF and delivery remain
 unverified. Update/commit/push and Render deployment authorised. Capture form and
 calculations remain preserved. All unrelated HOLDs remain.
+
+
+## ProTrade — saved level Costing Hub (27 December 2026)
+
+Master Structural Register → Pricing → Costing → Quote.
+Capture once, retrieve everywhere.
+
+The user authorises this ProTrade workspace redesign and deployment only. PM,
+Folder Management, production recovery and all unrelated HOLDs remain. This
+supersedes the earlier header Costing destination: Master now has Costing | Quote
+| Back. Costing opens BOQ — Costing — [Project Name]; Quote opens the unchanged
+Composite Costing presentation. Constituent measurement capture and inline Item
+Pricing, its calculations, Save behavior and local rates are unchanged.
+
+The Costing Hub initially has only Block Selection and Level Selection below its
+header. Use existing Project Setup block/level IDs, with dependent levels and no
+remembered/default selection. Selecting both opens one level workspace with
+Add | Save | Close, saved constituent prices, Basic Cost, Additional Costs and
+bold Total Level Cost. Close clears both selections and returns to the clean hub.
+Back returns to the originating owned Block's Master Register. Quote from this
+hub returns here through Back; Quote directly from Master returns to Master.
+
+Reuse compute_project_state, register_summary and the reconciled saved Basic Cost
+snapshots. Constituent breakdowns are disclosures of the existing Basic subtotal,
+not new charges. Preserve legacy/unallocated balances and existing additional
+items without moving or reassociating them. No automatic constituent calculation,
+rate refresh, recovery, historical rewrite or new costing engine is introduced.
+
+Add opens inline capture and delegates deliberate Save to the existing direct-add
+route with its duplicate and overlap guards. New items use an ordinary component
+named Level Additional Costs, category general, under the selected existing level;
+create/reuse that grouping only on a valid authenticated POST, never navigation.
+The shared summary classifies this explicit grouping as additional regardless of
+material words in its item descriptions. Existing additional items remain in their
+original components and reuse the existing item editor and Save routes. Scoped
+Edit/Save/Close returns to the selected level. Numeric input never persists.
+
+Prices and additional items are already durable per-item records. Level Save
+validates the current scoped signed fingerprint, rejects incomplete/stale costs,
+and commits a project timestamp acknowledgement; it does not post another level
+lump sum, overwrite prices or create duplicate aggregate records. Add Save creates
+only the explicitly captured item using the existing engine. Validate authenticated
+project/shop ownership, selected Block/Level ancestry and item/activity scope on
+both retrieval and POST. Unrelated levels and shops remain isolated.
+
+Verification is Python AST, Jinja and JavaScript syntax checks and source/diff
+review only. No automated tests, app/database execution, migrations or production
+record access. Live selection/Close, additional-cost Add/Edit/Save, saved-price
+retrieval and quote total reconciliation remain pending. Existing measurements,
+history and Output routes are preserved. Commit/push and Render deployment are
+authorised; deployment is not a claim of completed live verification.

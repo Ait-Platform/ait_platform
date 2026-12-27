@@ -1,5 +1,6 @@
 ﻿<form id="boq-add-item-form" data-save-url="{{ url_for('mechanic_bp.project_boq_costing_save',project_id=state.project.id,activity_id=scoped_activity.id) }}" method="POST" action="{{ url_for('mechanic_bp.project_boq_cost_item_add',project_id=state.project.id) }}" class="rounded-lg border border-slate-300 bg-white p-4">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if level_costing_return|default(none) %}<input type="hidden" name="level_costing_return" value="1"><input type="hidden" name="shop_id" value="{{ level_costing_return.shop_id }}"><input type="hidden" name="block_id" value="{{ level_costing_return.block.id }}"><input type="hidden" name="level_id" value="{{ level_costing_return.level.id }}"><input type="hidden" name="master_block_id" value="{{ level_costing_return.origin }}">{% endif %}
   <input type="hidden" name="component_id" value="{{ selected_component.id }}">
   <input type="hidden" name="unit_id">
   <input type="hidden" name="activity_id" value="{{ scoped_activity.id }}">

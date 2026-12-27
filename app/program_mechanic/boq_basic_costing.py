@@ -30,7 +30,9 @@ def saved_records(session,pid,uid):
 
 def structural(cost,nodes):
     if cost.get('basic_cost') or cost.get('foundation_report'):return True
-    node=nodes.get(cost['component_id'],{});kind=component_catalogue_category(node.get('name',''),node.get('component_category'))
+    node=nodes.get(cost['component_id'],{})
+    if node.get('name')=='Level Additional Costs' and node.get('component_category')=='general':return False
+    kind=component_catalogue_category(node.get('name',''),node.get('component_category'))
     name=' '.join(str(cost.get(k) or '') for k in ('description','activity_name','material_spec')).lower()
     if node.get('name','').strip().casefold() in ('windows','doors','windows & glazing','doors & frames','concrete staircases','staircases','stairs','concrete stair flights / landings'):return True
     if re.search(r'\b(tlb|labou?r|excavation|plant|windows?|doors?|plumbing|electrical|finishes)\b',name):return False

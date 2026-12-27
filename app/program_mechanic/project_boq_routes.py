@@ -173,6 +173,8 @@ def register_project_boq_routes(bp) -> None:
     register_level_height_routes(bp)
     from .boq_master_register import register_routes as register_master_routes
     register_master_routes(bp)
+    from .boq_level_costing import register_routes as register_level_costing_routes
+    register_level_costing_routes(bp)
     # ------------------------------------------------------------------
     # Main Project BOQ Hub (clean hub; at most ONE working area open)
     # ------------------------------------------------------------------
@@ -475,6 +477,10 @@ def register_project_boq_routes(bp) -> None:
         edit_items = [{key: str(c.get(key)) if isinstance(c.get(key),Decimal) else c.get(key) for key in edit_fields}
                       for c in (view_state.get("cost_items_by_component",{}).get(selected_component["id"],[]) if scoped_activity else [])]
 
+        level_costing_return=None
+        if request.args.get('level_costing_return')=='1':
+            from .boq_level_costing import edit_context
+            level_costing_return=edit_context(project_id,existing_state=state)
         from .boq_basic_costing import register_summary,PARTS
         basic_register_rows=register_summary(state) if state else []
         composite_costing=bool(state and active_tab in ('','boq_register') and request.args.get('composite')=='1')
@@ -486,12 +492,15 @@ def register_project_boq_routes(bp) -> None:
             if master_bid is not None and master_block is None:abort(404)
             composite_master_url=url_for('mechanic_bp.project_boq_master_register',project_id=project_id,block_id=master_block['id'],parent_menu='dashboard') if master_block else url_for('mechanic_bp.mechanic_dashboard',shop_id=selected_shop_id)
 
+        if composite_costing and request.args.get('costing_return')=='1':
+            composite_master_url=url_for('mechanic_bp.project_boq_level_costing',project_id=project_id,shop_id=selected_shop_id,master_block_id=master_block['id'] if master_block else None)
+
         from .boq_strip_costing import context as strip_context
         strip_data=strip_context(db.session,project_id,uid,selected_component,scoped_activity,view_state.get('cost_items_by_component',{}).get(selected_component['id'],[]) if selected_component else []) if active_tab=='activity_cost' and scoped_activity else dict(strip_costing=None)
         return render_template(
             "program_mechanic/project_boq/hub.html",
             **strip_data,
-            basic_register_rows=basic_register_rows,constituent_parts=PARTS,composite_costing=composite_costing,composite_master_url=composite_master_url,
+            level_costing_return=level_costing_return,basic_register_rows=basic_register_rows,constituent_parts=PARTS,composite_costing=composite_costing,composite_master_url=composite_master_url,
             schema_ready=True,
             projects=project_register_rows,
             shop_projects=shop_projects,
@@ -1173,6 +1182,10 @@ def register_project_boq_routes(bp) -> None:
         if scope_id is not None:
             project = _owned_project(project_id,uid)
             db.session.execute(text("SELECT id FROM mech_shops WHERE id=:sid AND user_id=:uid FOR UPDATE"),dict(sid=project.get("shop_id"),uid=uid))
+        level_return=None
+        if request.form.get('level_costing_return')=='1':
+            from .boq_level_costing import edit_context
+            level_return=edit_context(project_id)
         if request.form.get('quantity_only') == '1':
             abort(409,description='This quantity page has been removed. Reopen the BOQ Register.')
         valid_meas_ids = {
@@ -1309,6 +1322,7 @@ def register_project_boq_routes(bp) -> None:
         db.session.commit()
         flash("Costing schedule saved and consolidated totals updated.", "success")
         destination = url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="boq_register" if scope_id else "costing", component_id=component_id)
+        if level_return:destination=level_return['return_url']
         if request.headers.get('X-Boq-Capture') == '1' and scope_id:
             return jsonify(saved=True, redirect=destination)
         return redirect(destination)
@@ -1325,6 +1339,10 @@ def register_project_boq_routes(bp) -> None:
             abort(404)
         _activity_scope(project_id, cid, aid)
         db.session.execute(text("SELECT id FROM mech_shops WHERE id=:sid AND user_id=:uid FOR UPDATE"),dict(sid=project.get("shop_id"),uid=uid))
+        level_return=None
+        if request.form.get('level_costing_return')=='1':
+            from .boq_level_costing import edit_context
+            level_return=edit_context(project_id)
         # Serialise additions against the component lump-sum guard.
         if not db.session.execute(text("SELECT id FROM protrade_project_node WHERE id=:cid AND project_id=:pid AND user_id=:uid AND node_type='component' FOR UPDATE"),dict(cid=cid,pid=project_id,uid=uid)).scalar():
             abort(404)
@@ -1402,6 +1420,7 @@ def register_project_boq_routes(bp) -> None:
         db.session.commit()
         flash("Costing item added. Activity and BOQ totals updated.", "success")
         destination = url_for("mechanic_bp.project_boq_hub",project_id=project_id,shop_id=project.get("shop_id"),tab="boq_register",component_id=cid)
+        if level_return:destination=level_return['return_url']
         if request.headers.get('X-Boq-Capture') == '1':
             return jsonify(saved=True, redirect=destination)
         return redirect(destination)
@@ -1418,11 +1437,21 @@ def register_project_boq_routes(bp) -> None:
         if not _owned_project(project_id, uid):
             abort(404)
 
+        level_context=None
+        if request.form.get('level_costing')=='1':
+            from .boq_level_costing import additional_context
+            level_context=additional_context(project_id)
+        def return_url(endpoint,**values):
+            if level_context:
+                from .boq_level_costing import workspace_url
+                return workspace_url(project_id,level_context)
+            return url_for(endpoint,**values)
+
         entry_type = (request.form.get("entry_type") or "qty_rate").strip().lower()
         if entry_type not in ("qty_rate", "item_lump_sum", "component_lump_sum"):
             entry_type = "qty_rate"
 
-        component_id = _int_arg("component_id")
+        component_id = level_context['additional_component_id'] if level_context else _int_arg("component_id")
         new_section_name = (request.form.get("new_section_name") or "").strip()[:160]
         item_name = (request.form.get("item_name") or "").strip()[:160]
 
@@ -1471,13 +1500,13 @@ def register_project_boq_routes(bp) -> None:
                 comp_name = new_section_name
         else:
             flash("Select an existing component or enter a section / component name.", "error")
-            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing"))
+            return redirect(return_url("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing"))
 
         if entry_type == "component_lump_sum":
             item_name = item_name or comp_name
         if not item_name:
             flash("Enter a work item description.", "error")
-            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+            return redirect(return_url("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
 
         # Anti-double-counting checks on this component
         existing_items = db.session.execute(
@@ -1499,14 +1528,14 @@ def register_project_boq_routes(bp) -> None:
                 f"Remove existing items first or add a separate work item to prevent double-counting.",
                 "warning",
             )
-            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+            return redirect(return_url("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
 
         if entry_type != "component_lump_sum" and has_comp_lumpsum:
             flash(
                 f"'{comp_name}' currently uses a direct component lump sum. Remove the lump sum before adding individual items to prevent double-counting.",
                 "warning",
             )
-            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+            return redirect(return_url("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
 
         # Prevent duplicate direct item with the exact same name on the same component
         needle = item_name.strip().lower()
@@ -1519,7 +1548,7 @@ def register_project_boq_routes(bp) -> None:
                 f"An item named '{item_name}' already exists under '{comp_name}'. Edit the existing line instead of adding a duplicate.",
                 "warning",
             )
-            return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+            return redirect(return_url("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
 
         if entry_type in ("item_lump_sum", "component_lump_sum"):
             qty_val = ONE
@@ -1528,7 +1557,7 @@ def register_project_boq_routes(bp) -> None:
             lump_amount = parse_decimal(request.form.get("lump_sum_amount") or request.form.get("combined_rate"))
             if lump_amount is None:
                 flash("Enter a valid lump-sum amount.", "error")
-                return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+                return redirect(return_url("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
             combined_rate = lump_amount
             material_rate = None
             labour_rate = None
@@ -1536,7 +1565,7 @@ def register_project_boq_routes(bp) -> None:
             qty_val = parse_decimal(request.form.get("manual_quantity"), allow_zero=False)
             if qty_val is None:
                 flash("Enter a valid quantity greater than zero.", "error")
-                return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+                return redirect(return_url("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
             unit_val = (request.form.get("unit") or "Each").strip()[:32]
             rate_mode = (request.form.get("rate_mode") or "combined").strip()
             if rate_mode not in ("combined", "split"):
@@ -1617,7 +1646,7 @@ def register_project_boq_routes(bp) -> None:
         guard_direct_changes(db.session,project_id,uid,component_id)
         db.session.commit()
         flash(f"Direct costing item '{item_name}' added to '{comp_name}'.", "success")
-        return redirect(url_for("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
+        return redirect(return_url("mechanic_bp.project_boq_hub", project_id=project_id, tab="costing", component_id=component_id))
 
     @bp.route("/mechanic/project-boq/<int:project_id>/costing/<int:item_id>/delete", methods=["POST"], endpoint="project_boq_costing_delete")
     @login_required

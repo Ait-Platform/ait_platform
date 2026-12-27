@@ -53,7 +53,9 @@
       <!-- =============================================================== -->
       <!-- PERMANENT SHOP REGISTER   -->
       <!-- =============================================================== -->
-      {% if composite_costing|default(false) %}
+      {% if level_costing_return|default(none) %}
+        {% set boq_back_url=level_costing_return.return_url %}
+      {% elif composite_costing|default(false) %}
         {% set boq_back_url = composite_master_url %}
       {% elif active_tab == 'activity_cost' and costing_workspace == 'superstructure' %}
         {% set boq_back_url = url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=selected_shop_id,tab='activity_cost',component_id=selected_component.id,activity_id=scoped_activity.id,cost_workspace='measurement',block_id=row_context.block_id,measurement_node_id=row_context.level_id) %}
@@ -93,6 +95,7 @@
       </div>
 
       <script src="{{ url_for('static',filename='js/boq_workspace_header.js') }}"></script>
+      {% if level_costing_return|default(none) %}<script defer src="{{ url_for('static',filename='js/boq_level_costing_edit.js',v='20261227') }}"></script>{% endif %}
 
       {% if shop_projects|length > 1 %}
       <p id="boq-saved-project-context" class="text-sm text-slate-700">Project: {{ state.project.name }}. Separate saved projects are preserved.</p>

@@ -177,21 +177,45 @@ recorded (1 December 2026):** The user confirms production migration
 rerun `pm_debtor_lifecycle_001`.** RCM, Folder Management, ProTrade and unrelated
 functionality remain on HOLD.
 
-### Payment Arrangements migration preparation — 27 December 2026
+### Payment Arrangements production completion — 27 December 2026
 
-For pm_arrangement_capture_002, the available desktop DATABASE_URL was identified
-as a local file URL, not the assigned Render PostgreSQL connection. The guard
-stopped before any database connection. The browser runtime could not start, so
-no deployed Render Shell was available for independent verification. The Render
-connector is not installed/connected. Production
-identity, current live revision, physical schema, permissions and backup status
-remain NOT VERIFIED in this task. Do not treat the earlier identity confirmations
-above as a new live check. No credentials, roles, grants or connection settings
-were changed. scripts/pm_arrangement_capture_preflight.py is prepared for the
-assigned deployed service only; it checks both configured/driver host and all
-recorded runtime identities in a READ ONLY transaction before records/revisions.
-Do not weaken guards or substitute the local file database. Production execution
-remains on HOLD; return/review the read-only report before proposing an exact plan.
+**Completed and verified; database work is closed. Do not rerun the schema
+migration or reconcile its tracking again.** Initial desktop preparation stopped
+before connecting because its DATABASE_URL was a local file URL and no Render
+browser/connector access was available. The user subsequently ran the guarded
+commands in the deployed Render Shell. The agent reviewed the supplied read-only
+output: configured/driver hostname and runtime database, session/login user,
+effective/active role, schema and port matched the recorded identities above.
+That output reported PostgreSQL 18.7 and verified_at 2026-12-27 04:56:10 UTC.
+No identity guard, credential, role, grant or connection setting was changed.
+
+The user confirmed a completed production backup dated 27 December 2026. The user
+executed the reviewed schema SQL; supplied post-schema output confirmed the
+capture_terms JSONB column, NOT NULL and empty-object default, and both validated
+constraint definitions matched the reviewed migration. The revised constraint
+permits the confirmed three-instalment agreement with final instalment R2,225.70.
+The original arrangement values, payments and audit history were preserved.
+
+Following explicit tracking-only authorisation, the user reports both execution
+and separate read-only verification succeeded: exactly one Alembic row changed
+from pm_muni_manager_unique_001 to pm_arrangement_capture_002. All unrelated heads
+were preserved. The schema migration was not rerun during reconciliation. Final
+preservation results are user-confirmed: 2 arrangements, 0 payment records and
+3 audit records unchanged; all preservation fingerprints match. The agent reviewed
+the detailed post-schema output; final reconciliation success is recorded from
+the user's completion report, not an independent agent database connection.
+
+The applicable revision is now **pm_arrangement_capture_002 — APPLIED**. No further
+database changes, upgrade-heads, stamping, resets, record changes or automated
+testing are authorised by this closure. All unrelated HOLDs remain.
+
+Only live form verification remains outstanding: Almond → Utilities → Payment
+Arrangements → Edit, then refresh. With the verified column present, the database
+warning should disappear and expanded capture should become available. Do not
+claim successful live form retrieval, capture, Save or refresh persistence until
+observed. The confirmed agreement uses Consolidated / 50% Debt Write-off; retain
+its municipality-stated amounts and deliberate Save workflow. Updating this
+closure record does not itself capture or save that agreement.
 
 ### Mandatory migration protocol
 
@@ -12178,19 +12202,18 @@ uses the same scoped register summary. Preserve actual payment recording/linking
 duplicate safeguards and history access from Edit; no ledger/METSOA/account
 balance or tenant charge is created by saving terms or viewing a schedule.
 
-Schema support requires the prepared forward-only revision
+Schema support was introduced through the forward-only revision
 pm_arrangement_capture_002, child of pm_muni_manager_unique_001. It adds a JSONB
 capture_terms object (empty for legacy rows), validates the captured version and
 allows the adjusted final amount for new captured terms. It does not backfill
 agreements, apply write-offs, change financial records or erase history. See
-docs/pm_arrangement_capture_migration.md for the concrete review plan. This
-migration was NOT executed. Expanded Add/Edit capture displays but cannot save
-until the approved schema update is present; server and UI both enforce the
-gate. Existing register/detail/payment/status/history paths remain available.
-No automatic startup schema modification is authorised. Production execution
-requires explicit approval, verified identity/ancestry/DDL rights and recoverable
-backup under the production migration protocol; no production verification was
-performed in this development task.
+docs/pm_arrangement_capture_migration.md for the historical review plan. The
+migration was not executed during initial development; it was subsequently
+completed and its tracking reconciled, as recorded in the production protocol's
+Payment Arrangements completion section above. Do not rerun it. Retain the schema
+readiness gate and existing register/detail/payment/status/history paths. No
+automatic startup schema modification is authorised. Live expanded-form behavior
+remains unverified.
 
 Meter readings display as whole numbers using display-only half-up rounding.
 Preserve exact persisted values, editable inputs, comparison history values,
@@ -12220,28 +12243,29 @@ Consolidated / 50% Debt Write-off; this preparation does not identify or modify
 any production agreement. No global defaults infer those categories for other
 properties or accounts.
 
-The pending target is pm_arrangement_capture_002, immediate parent
-pm_muni_manager_unique_001. Full source ancestry is documented in
-docs/pm_arrangement_capture_migration.md. Source ancestry is not the live pending
-plan. The parent has its own approval guard and municipal uniqueness effects;
-do not implicitly authorise or apply it or any missing prerequisites. The target
+The reviewed target was pm_arrangement_capture_002, immediate parent
+pm_muni_manager_unique_001; it is now applied as recorded in the production
+completion section above. Full source ancestry is documented in
+docs/pm_arrangement_capture_migration.md. Historical ancestry does not authorise
+reapplication. The parent has its own approval guard and municipal uniqueness
+effects; do not implicitly authorise or apply it or any missing prerequisites. The target
 now also needs an explicit pm_arrangement_capture_approved Alembic context flag.
 No broad upgrade-heads or revision stamping. Retain the application schema gate.
 
 The review pack includes a full-database backup procedure, reference migration
 DDL, before/after row counts/amount totals/fingerprints and post-migration SQL
 under docs/sql/pm_arrangement_capture_*.sql. The reference DDL deliberately ends
-in ROLLBACK; it is not a substitute for atomic approved Alembic tracking. No exact
-live version-row transition can be declared before all live heads are verified.
-The target adds an empty JSONB object and replaces only the amount constraint;
-it contains no agreement/payment/audit data updates or deletions. This confirms
-preservation intent by source inspection, not successful live preservation.
-A fresh recoverable backup, identity/schema/ancestry/DDL-right verification and
-post-run comparisons remain required before any later execution approval.
+in ROLLBACK; do not rerun it. The authorised tracking transition and verified
+preservation are recorded in the production completion section above. The target
+added an empty JSONB object and replaced only the amount constraint; no existing
+agreement/payment/audit records were changed. Migration and reconciliation are
+complete. Any future database work needs its own authorisation and protocol
+checks.
 
-Verification in this task is source/AST, Python/JavaScript/Jinja syntax only.
-No automated tests, app startup, database connection, backup, migration SQL,
-production record selection/change, data reset or deletion was executed. Render
-read-only verification is blocked as recorded in the production protocol section.
-Commit/push and application deployment authorised; migration execution and all
-unrelated HOLDs remain.
+Initial development verification was source/AST and Python/JavaScript/Jinja
+syntax only, without automated tests or an agent production connection. Subsequent
+user-executed production verification, backup, schema application and authorised
+tracking reconciliation are recorded above. Database work is closed; only live
+form verification remains outstanding. The closure documentation commit/push is
+authorised. No further database changes or automated testing; all unrelated HOLDs
+remain.

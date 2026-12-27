@@ -370,18 +370,46 @@ def update_status(p,arrangement_id,values):
     return arrangement_id
 
 
+def pay_by_schedule(row):
+    """Read-only dates/amounts from saved terms; no settlement or schedule mutation."""
+    terms=captured(row);events=[]
+    # Use the same provisional Agreement Date default as capture, without saving it.
+    projection=dict(row,capture_terms=dict(terms,schema_version=1,down_payment_date=terms.get('down_payment_date') or str(row['agreement_date'])))
+    for item in payment_reminders(projection):
+        number=item['number']
+        amount=row['original_amount']-row['instalment_amount']*(row['instalments']-1) if number==row['instalments'] else row['instalment_amount']
+        events.append(dict(label='Instalment '+str(number),pay_by_date=item['reminder_date'],
+            amount=amount,precautionary_date=item['precautionary_date'],official_due_date=item['official_due_date']))
+    down=down_payment(row)
+    if down:
+        raw=terms.get('down_payment_date') or terms.get('down_payment_due_date') or str(row['agreement_date'])
+        if raw:
+            applicable=date.fromisoformat(raw)
+            official=date.fromisoformat(terms['down_payment_due_date']) if terms.get('down_payment_due_date') else None
+            events.append(dict(label='Down payment',pay_by_date=min(applicable,official) if official else applicable,
+                amount=down,precautionary_date=applicable,official_due_date=official))
+    expiry=arrangement_expiry(row)
+    return sorted((event for event in events if event['pay_by_date']<=expiry),key=lambda event:event['pay_by_date'])
+
+
 def register_rows(p,billing_month,account_id=None):
     scope(p)
     rows=[dict(r) for r in db.session.execute(text('SELECT a.*,m.account_number FROM bil_municipal_arrangement a JOIN bil_muni_account m ON m.id=a.account_id AND m.property_id=a.property_id WHERE a.property_id=:p AND (:account IS NULL OR a.account_id=:account) ORDER BY a.created_at DESC,a.id DESC'),dict(p=p,account=account_id)).mappings()]
-    following=month_end_exclusive(billing_month);start=date.fromisoformat(billing_month+'-01')
+    try:following=month_end_exclusive(billing_month);start=date.fromisoformat(billing_month+'-01')
+    except (ValueError,OverflowError):abort(400,description='Select a valid arrangement month.')
+    current=today();expiry_cutoff=current if (start.year,start.month)==(current.year,current.month) else start
+    applicable=[]
     for row in rows:
+        if row['status']!='active' or arrangement_expiry(row)<expiry_cutoff:continue
+        events=[item for item in pay_by_schedule(row) if start<=item['pay_by_date']<following]
+        if not events:continue
         row['arrangement_amount']=total_payable(row)
-        row['due_this_month']=sum((item['amount'] for item in schedule(row) if start<=item['due_date']<following),Decimal('0.00')) if row['status']=='active' else Decimal('0.00')
-        row['payment_reminders']=[item for item in payment_reminders(row) if start<=item['official_due_date']<following] if row['status']=='active' else []
+        row['due_this_month']=sum((item['amount'] for item in events),Decimal('0.00'))
+        row['pay_by_events']=events
         row['outstanding_balance']=scheduled_balance(row,billing_month)
-        row['scheduled_balance']=row['outstanding_balance']  # Existing report alias, evidence-based.
-
-    return rows
+        row['scheduled_balance']=row['outstanding_balance']
+        applicable.append(row)
+    return applicable
 
 
 def capture_form_values(selected,posted):

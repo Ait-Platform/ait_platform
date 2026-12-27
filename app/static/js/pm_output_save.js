@@ -38,6 +38,7 @@
     }catch(error){message.textContent=error.name==='AbortError'?'Saving cancelled. No report was saved.':error.message;if(error.name!=='AbortError')download.hidden=false;}
     finally{
       saving=false;refresh();
+      if(download.dataset.alwaysAvailable==='true'&&download.getAttribute('aria-disabled')!=='true')download.hidden=false;
       if(cooldownUntil>Date.now() && !timer)timer=setInterval(refresh,1000);
     }
   });

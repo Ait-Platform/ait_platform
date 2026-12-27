@@ -25,5 +25,10 @@
   workspaces.querySelectorAll('[data-arrangement-close]').forEach(link=>link.addEventListener('click',event=>{
     event.preventDefault();show('');remember(link.href);
   }));
+  document.getElementById('arrangement-output')?.addEventListener('click',event=>{
+    const link=event.currentTarget,filter=document.getElementById('arrangement-account-filter');if(!filter)return;
+    if(!filter.checkValidity()){event.preventDefault();filter.reportValidity();return;}
+    const url=new URL(link.href,document.baseURI);url.searchParams.set('by_month',filter.elements.namedItem('billing_month').value);url.searchParams.set('item_id',filter.elements.namedItem('account_id').value);link.href=url.href;
+  });
   show(workspaces.dataset.initialWorkspace || '');
 })();

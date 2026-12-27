@@ -128,8 +128,6 @@ def populate(data,args,session):
         from .municipal_arrangements import register_rows,ready
         if not ready():abort(503,description='Payment arrangement records are unavailable.')
         rows=register_rows(p,data['billing_month'],int(data['item_id']) if data['item_id'] else None)
-        first=date.fromisoformat(data['date_from']) if data['date_from'] else None
-        last=date.fromisoformat(data['date_to']) if data['date_to'] else None
-        rows=[r for r in rows if (not first or r['agreement_date']>=first) and (not last or r['agreement_date']<=last)]
+        data.update(by_month=data['billing_month'],date_from='',date_to='',arrangement_month_label=start.strftime('%B %Y'))
         data['report_payload']=rows
-        data['report_markup']=render_template('program_billing/output_registers.html',register='arrangements',register_rows=rows,billing_month=data['billing_month'])
+        data['report_markup']=render_template('program_billing/output_registers.html',register='arrangements',register_rows=rows,billing_month=data['billing_month'],property=data['property'])

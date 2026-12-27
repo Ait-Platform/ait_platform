@@ -12413,3 +12413,61 @@ automated tests or application execution. Live nine-field capture, reference/dat
 exceptions, retrieval, summary overrides, schedule precedence and Save/refresh
 remain outstanding. Update/commit/push and Render deployment authorised; all
 unrelated HOLDs remain.
+
+
+## PM — Pay By Date register and shared Output (27 December 2026)
+
+Rename the register's Reminder Date to Pay By Date. Build a read-only Pay By
+schedule from existing instalment/adjusted-final amounts and five-day calendar
+safety dates, preserving earlier saved official deadlines. Include the separate
+down payment on its applicable actual/default date or saved down-payment deadline,
+using the earlier saved deadline where applicable; do not subtract another five
+days from the down payment. Missing actual anchors use the same provisional
+Agreement Date default authorised by capture, in an in-memory projection only.
+Never save inferred dates or interpret defaults as payment evidence.
+
+The selected-month filter operates on effective Pay By Date, not Agreement Date
+or official instalment month. Keep one arrangement row with all applicable Pay
+By events and sum only those event amounts into Due This Month. Count Arrangement
+Amount and Outstanding Balance once per included arrangement, not once per event.
+Totals use only included rows. Outstanding remains based on actual recorded
+payment evidence through the selected month; no elapsed dates, expiry or hidden
+rows settle, erase or post a debt/payment.
+
+Month defaults to the current SAST month. Current-month results exclude active
+schedules already expired as of today. Earlier selected months retain applicable
+historical Pay By events through the recorded expiry; future selected months
+exclude schedules expired before that month. Exclude events after expiry and
+inactive schedules, without deleting or changing their records, status, dates,
+payments or audit history. The user was asked about expiry semantics; absent a
+reply during implementation, the stated current-month/historical-month rule was
+used. Expiry changes remain outside this task; capture and financial formulas
+are unchanged.
+
+Payment Arrangements menu is Add Arrangement | View Register | Output. Output
+navigates to the existing Utilities Output arrangement report with the same
+property, selected month and account filter, and Back restores the arrangement
+register context. Use one register_rows builder and one table partial for the
+six financial/date columns and bold totals; Edit is a register-only operational
+action. Do not create another report/PDF/email engine. Remove the old additional
+Agreement Date range filtering from this report, which dropped ongoing agreements
+whose Pay By dates belonged to a later selected month. Arrangement Output has
+Month/account filters only; Date From/To are hidden/ignored for this report.
+Other Utilities reports keep their existing period behavior.
+
+Preview, browser Print, Download PDF and explicit Email reuse the existing shared
+Output workflow, preview signatures, ownership checks and duplicate-send guards.
+Arrange PDF @page and the existing PDF fallback orientation plus browser Print
+as A4 landscape, with property name,
+selected month and the identical filtered table/totals. Make Download PDF visible
+after arrangement Preview and retain it after Save Report; preserve other reports'
+download/folder behavior. No folder registry/path/assignment changes. Changes
+since preview continue to invalidate the shared report signature rather than
+silently email a different financial snapshot.
+
+Verification is Python/JavaScript/Jinja syntax and source/diff review only. No
+automated tests, app/PDF/browser execution, database queries/writes, migrations,
+reconciliation, backfills, resets, deletions or actual email. Live month/expiry
+filtering, register-vs-Output matching, A4 landscape print/PDF and delivery remain
+unverified. Update/commit/push and Render deployment authorised. Capture form and
+calculations remain preserved. All unrelated HOLDs remain.

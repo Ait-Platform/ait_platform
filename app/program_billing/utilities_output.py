@@ -58,6 +58,7 @@ def report(p,args):
     selected=next((m for m in choices if str(m['id'])==item),None) if item else None
     if item and not selected:abort(403)
     date_from=args.get('date_from','');date_to=args.get('date_to','')
+    if key=='arrangement_register':date_from=date_to=''
     by_month=str(args.get('by_month') or '')
     if by_month:
         from .municipal_metsoa import month_context
@@ -125,7 +126,8 @@ def render_pdf(data):
         from .municipal_metsoa import pdf_bytes
         return pdf_bytes(data['report_markup'],test_mode=data['test_report']=='1')
     from app.utils.pdf_render import html_to_pdf_bytes
-    return html_to_pdf_bytes(render_template('program_billing/utilities_report_pdf.html',**data))
+    options={'orientation':'Landscape'} if data['report']=='arrangement_register' else {}
+    return html_to_pdf_bytes(render_template('program_billing/utilities_report_pdf.html',**data),**options)
 
 def email_pdf(address,data,pdf):
     from app.utils.mailer import send_pdf_email
@@ -196,6 +198,7 @@ def page(p):
         if fallback.get('source') not in CATALOG:fallback['source']='readings'
         if fallback.get('report') not in dict(CATALOG[fallback['source']]):fallback['report']=CATALOG[fallback['source']][0][0]
         fallback.pop('preview',None);fallback.pop('format',None);fallback.pop('action',None)
+        if fallback.get('report')=='arrangement_register':fallback.pop('billing_month',None)
         data=report(p,fallback);data.update(date_from=args.get('date_from',''),date_to=args.get('date_to',''),rows=[],meter_reports=[])
         error=exc.description;status=400
     previewed=not error and args.get('preview')=='1'

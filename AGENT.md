@@ -177,6 +177,22 @@ recorded (1 December 2026):** The user confirms production migration
 rerun `pm_debtor_lifecycle_001`.** RCM, Folder Management, ProTrade and unrelated
 functionality remain on HOLD.
 
+### Payment Arrangements migration preparation — 27 December 2026
+
+For pm_arrangement_capture_002, the available desktop DATABASE_URL was identified
+as a local file URL, not the assigned Render PostgreSQL connection. The guard
+stopped before any database connection. The browser runtime could not start, so
+no deployed Render Shell was available for independent verification. The Render
+connector is not installed/connected. Production
+identity, current live revision, physical schema, permissions and backup status
+remain NOT VERIFIED in this task. Do not treat the earlier identity confirmations
+above as a new live check. No credentials, roles, grants or connection settings
+were changed. scripts/pm_arrangement_capture_preflight.py is prepared for the
+assigned deployed service only; it checks both configured/driver host and all
+recorded runtime identities in a READ ONLY transaction before records/revisions.
+Do not weaken guards or substitute the local file database. Production execution
+remains on HOLD; return/review the read-only report before proposing an exact plan.
+
 ### Mandatory migration protocol
 
 1. Use the Render service's assigned `DATABASE_URL`.
@@ -12185,3 +12201,47 @@ Verification: Python, JavaScript and Jinja syntax plus source/diff review only.
 No automated tests, app/database execution, migrations, resets or deletions.
 Live form, register, schema-gate and browser display review remains outstanding.
 Commit/push and Render deployment authorised. All unrelated HOLDs remain.
+
+
+## PM — arrangement categories and migration review (27 December 2026)
+
+Service Type is a selection list: Consolidated, Electricity, Water, Sewerage,
+Rates, Refuse, Other. Arrangement Type is a selection list: Standard Payment
+Arrangement, 50% Debt Write-off, Other Conditional Debt Write-off, Other. These
+are proposed AIT categories, not a verified complete municipal classification
+list. Other requires a custom description. Preserve prior captured free-text
+values as selectable saved values rather than silently recategorising them.
+Preserve existing custom descriptions across category changes. Save validates
+listed/new categories or the exact saved legacy value server-side; keep category
+and custom description within the existing capture_terms object. Write-off
+percentage remains editable; changing a category must not overwrite it or other
+municipality-stated amounts. The confirmed current agreement should use
+Consolidated / 50% Debt Write-off; this preparation does not identify or modify
+any production agreement. No global defaults infer those categories for other
+properties or accounts.
+
+The pending target is pm_arrangement_capture_002, immediate parent
+pm_muni_manager_unique_001. Full source ancestry is documented in
+docs/pm_arrangement_capture_migration.md. Source ancestry is not the live pending
+plan. The parent has its own approval guard and municipal uniqueness effects;
+do not implicitly authorise or apply it or any missing prerequisites. The target
+now also needs an explicit pm_arrangement_capture_approved Alembic context flag.
+No broad upgrade-heads or revision stamping. Retain the application schema gate.
+
+The review pack includes a full-database backup procedure, reference migration
+DDL, before/after row counts/amount totals/fingerprints and post-migration SQL
+under docs/sql/pm_arrangement_capture_*.sql. The reference DDL deliberately ends
+in ROLLBACK; it is not a substitute for atomic approved Alembic tracking. No exact
+live version-row transition can be declared before all live heads are verified.
+The target adds an empty JSONB object and replaces only the amount constraint;
+it contains no agreement/payment/audit data updates or deletions. This confirms
+preservation intent by source inspection, not successful live preservation.
+A fresh recoverable backup, identity/schema/ancestry/DDL-right verification and
+post-run comparisons remain required before any later execution approval.
+
+Verification in this task is source/AST, Python/JavaScript/Jinja syntax only.
+No automated tests, app startup, database connection, backup, migration SQL,
+production record selection/change, data reset or deletion was executed. Render
+read-only verification is blocked as recorded in the production protocol section.
+Commit/push and application deployment authorised; migration execution and all
+unrelated HOLDs remain.

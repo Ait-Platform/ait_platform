@@ -9,6 +9,9 @@ depends_on=None
 
 
 def upgrade():
+    context=op.get_context()
+    if not getattr(context,'config',None) or context.config.attributes.get('pm_arrangement_capture_approved') is not True:
+        raise RuntimeError('Arrangement capture migration requires an explicitly approved Alembic context')
     if op.get_bind().dialect.name!='postgresql':raise RuntimeError('PostgreSQL required')
     op.execute("SET LOCAL lock_timeout = '10s'")
     op.add_column('bil_municipal_arrangement',sa.Column('capture_terms',pg.JSONB(),nullable=False,server_default=sa.text("'{}'::jsonb")))

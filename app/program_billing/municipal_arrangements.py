@@ -13,6 +13,8 @@ from .metsoa_setup_safety import property_scope
 
 FREQUENCIES={'weekly':'Weekly','fortnightly':'Fortnightly','monthly':'Monthly','quarterly':'Quarterly'}
 STATUSES={'active':'Active','on_hold':'On hold','cancelled':'Cancelled'}
+SERVICE_TYPES=('Consolidated','Electricity','Water','Sewerage','Rates','Refuse','Other')
+ARRANGEMENT_TYPES=('Standard Payment Arrangement','50% Debt Write-off','Other Conditional Debt Write-off','Other')
 TABLES=('bil_municipal_arrangement','bil_municipal_arrangement_payment','bil_municipal_arrangement_event')
 
 
@@ -144,6 +146,17 @@ def summary(row):
         status='Completed' if paid>=total else STATUSES[row['status']],schedule=schedule(row,paid))
 
 
+def category(values,key,label,options,row=None):
+    selected=clean(values,key,label,100)
+    previous=captured(row or {})
+    if selected not in options:
+        # Older captured free-text values remain valid unchanged; do not silently recategorise.
+        if selected==previous.get(key):return selected,previous.get(key+'_other','')
+        abort(400,description='Select a listed '+label+' or Other.')
+    custom=clean(values,key+'_other',label+' description',100,True) if selected=='Other' else previous.get(key+'_other','')
+    return selected,custom
+
+
 def agreement_values(values,row=None):
     if not capture_ready():abort(503,description='Expanded arrangement capture awaits the approved database migration. Existing records and payment evidence remain available.')
     reference=clean(values,'reference','Credit Authority Number')
@@ -167,8 +180,10 @@ def agreement_values(values,row=None):
     if due and due<agreement:abort(400,description='Down payment due date cannot precede the agreement date.')
     percentage=money(values.get('writeoff_percentage') or '0','Write-off Percentage',True)
     if percentage>100:abort(400,description='Write-off Percentage cannot exceed 100.')
-    terms=dict(captured(row or {}),schema_version=1,service_type=clean(values,'service_type','Service Type',100),
-        arrangement_type=clean(values,'arrangement_type','Arrangement Type',100),
+    service,service_other=category(values,'service_type','Service Type',SERVICE_TYPES,row)
+    arrangement,arrangement_other=category(values,'arrangement_type','Arrangement Type',ARRANGEMENT_TYPES,row)
+    terms=dict(captured(row or {}),schema_version=1,service_type=service,service_type_other=service_other,
+        arrangement_type=arrangement,arrangement_type_other=arrangement_other,
         original_debt=str(money(values.get('original_debt'),'Original Debt')),mandatory_down_payment=mandatory=='yes',
         down_payment_amount=str(down),down_payment_due_date=due.isoformat() if due else None,
         writeoff_percentage=str(percentage),conditional_writeoff_amount=str(money(values.get('conditional_writeoff_amount') or '0','Conditional Write-off Amount',True)))
@@ -327,4 +342,4 @@ def page(p,arrangement_id=None):
     form_values=dict(selected or {},**terms)
     if selected:form_values['mandatory_down_payment']='yes' if terms.get('mandatory_down_payment') else 'no'
     form_values.update(values)
-    return render_pm_template('program_billing/municipal_arrangements.html',property=prop,utility_month=utility_month,available=available,expanded_ready=available and capture_ready(),form_values=form_values,error=error,rows=rows,selected=selected,details=details,history=history,sources=sources,payments=payments(arrangement_id) if selected else [],accounts=account_rows,selected_account_id=selected_account_id,values=values,show_form=request.args.get('new')=='1' or (request.method=='POST' and arrangement_id is None),editing=bool(selected) and (request.args.get('edit')=='1' or values.get('action')=='edit'),frequencies=FREQUENCIES,statuses=STATUSES,request_key=values.get('request_key') or str(uuid.uuid4())),status_code
+    return render_pm_template('program_billing/municipal_arrangements.html',property=prop,utility_month=utility_month,available=available,expanded_ready=available and capture_ready(),form_values=form_values,service_types=SERVICE_TYPES,arrangement_types=ARRANGEMENT_TYPES,error=error,rows=rows,selected=selected,details=details,history=history,sources=sources,payments=payments(arrangement_id) if selected else [],accounts=account_rows,selected_account_id=selected_account_id,values=values,show_form=request.args.get('new')=='1' or (request.method=='POST' and arrangement_id is None),editing=bool(selected) and (request.args.get('edit')=='1' or values.get('action')=='edit'),frequencies=FREQUENCIES,statuses=STATUSES,request_key=values.get('request_key') or str(uuid.uuid4())),status_code

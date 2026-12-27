@@ -1,7 +1,7 @@
 """Municipal arrangement monitoring only; never posts or reprices financial records."""
 import calendar,hashlib,json,re,uuid
 from datetime import date,datetime,timedelta
-from decimal import Decimal,InvalidOperation
+from decimal import Decimal,InvalidOperation,ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 from flask import abort,request,flash,redirect,url_for,current_app
 from flask_login import current_user
@@ -108,16 +108,36 @@ def down_payment(row):return Decimal(str(captured(row).get('down_payment_amount'
 def total_payable(row):return row['original_amount']+down_payment(row)
 
 
+def calendar_anniversary(anchor,months):
+    year,month=divmod(anchor.year*12+anchor.month-1+months,12);month+=1
+    return date(year,month,min(anchor.day,calendar.monthrange(year,month)[1]))
+
+
+def instalment_due_date(row,index):
+    first=row['first_payment_date']
+    if row['frequency'] in ('weekly','fortnightly'):
+        return first+timedelta(days=index*(7 if row['frequency']=='weekly' else 14))
+    return calendar_anniversary(first,index*(1 if row['frequency']=='monthly' else 3))
+
+
+def payment_reminders(row):
+    raw=captured(row).get('down_payment_date')
+    if not raw:return []  # Never substitute the due date or infer an actual payment.
+    anchor=date.fromisoformat(raw);result=[]
+    for index in range(row['instalments']):
+        precautionary=calendar_anniversary(anchor,index+1)-timedelta(days=5)
+        official=instalment_due_date(row,index)
+        result.append(dict(number=index+1,reminder_date=min(precautionary,official),
+            precautionary_date=precautionary,official_due_date=official))
+    return result
+
+
 def schedule(row,paid=Decimal('0.00'),on=None):
-    on=on or today();result=[];remaining=row['original_amount'];allocated=paid;first=row['first_payment_date']
+    on=on or today();result=[];remaining=row['original_amount'];allocated=paid
     amounts=[];down=down_payment(row)
     if down:amounts.append(('Down payment',date.fromisoformat(captured(row)['down_payment_due_date']),down))
     for i in range(row['instalments']):
-        if row['frequency'] in ('weekly','fortnightly'):due=first+timedelta(days=i*(7 if row['frequency']=='weekly' else 14))
-        else:
-            offset=first.year*12+first.month-1+i*(1 if row['frequency']=='monthly' else 3)
-            year,month=divmod(offset,12);month+=1
-            due=date(year,month,min(first.day,calendar.monthrange(year,month)[1]))
+        due=instalment_due_date(row,i)
         # Municipality's stated monthly amount stays intact; the last settles all principal.
         amount=remaining if i==row['instalments']-1 else min(row['instalment_amount'],remaining)
         remaining-=amount;amounts.append((i+1,due,amount))
@@ -143,6 +163,7 @@ def summary(row):
     paid=sum((r['amount'] for r in payments(row['id'])),Decimal('0.00'));total=total_payable(row)
     return dict(paid=paid,outstanding=max(Decimal('0.00'),total-paid),total_payable=total,
         final_instalment=row['original_amount']-row['instalment_amount']*(row['instalments']-1),
+        arrangement_end_date=instalment_due_date(row,row['instalments']-1),
         status='Completed' if paid>=total else STATUSES[row['status']],schedule=schedule(row,paid))
 
 
@@ -179,17 +200,26 @@ def agreement_values(values,row=None):
     due=day(values.get('down_payment_due_date'),'down payment due date') if down or values.get('down_payment_due_date') else None
     if due and due<agreement:abort(400,description='Down payment due date cannot precede the agreement date.')
     percentage=money(values.get('writeoff_percentage') or '0','Write-off Percentage',True)
-    if percentage>100:abort(400,description='Write-off Percentage cannot exceed 100.')
+    if percentage>=100:abort(400,description='Write-off Percentage must be at least 0 and less than 100.')
+    computed_writeoff=(amount*percentage/(Decimal('100')-percentage)).quantize(Decimal('.01'),rounding=ROUND_HALF_UP)
+    writeoff=money(values.get('conditional_writeoff_amount') or str(computed_writeoff),'Conditional Write-off Amount',True)
+    original_debt=money(values.get('original_debt') or str(amount+writeoff+down),'Original Debt')
+    raw_actual=values.get('down_payment_date',captured(row or {}).get('down_payment_date') or '')
+    actual=day(raw_actual,'actual down payment date') if raw_actual else None
+    if actual and (down==0 or actual>today()):abort(400,description='An actual Down Payment Date needs a positive down payment and cannot be in the future.')
     service,service_other=category(values,'service_type','Service Type',SERVICE_TYPES,row)
     arrangement,arrangement_other=category(values,'arrangement_type','Arrangement Type',ARRANGEMENT_TYPES,row)
     terms=dict(captured(row or {}),schema_version=1,service_type=service,service_type_other=service_other,
         arrangement_type=arrangement,arrangement_type_other=arrangement_other,
-        original_debt=str(money(values.get('original_debt'),'Original Debt')),mandatory_down_payment=mandatory=='yes',
+        original_debt=str(original_debt),mandatory_down_payment=mandatory=='yes',
         down_payment_amount=str(down),down_payment_due_date=due.isoformat() if due else None,
-        writeoff_percentage=str(percentage),conditional_writeoff_amount=str(money(values.get('conditional_writeoff_amount') or '0','Conditional Write-off Amount',True)))
+        down_payment_date=actual.isoformat() if actual else None,
+        writeoff_percentage=str(percentage),conditional_writeoff_amount=str(writeoff))
     changes=dict(reference=reference,reference_key=reference.casefold(),agreement_date=agreement,original_amount=amount,
         instalment_amount=instalment,instalments=count,frequency=frequency,first_payment_date=first,capture_terms=terms)
-    try:schedule(changes)
+    try:
+        schedule(changes)
+        payment_reminders(changes)
     except (ValueError,OverflowError):abort(400,description='The instalment schedule exceeds the supported date range.')
     return changes
 
@@ -291,6 +321,7 @@ def register_rows(p,billing_month,account_id=None):
     for row in rows:
         row['arrangement_amount']=total_payable(row)
         row['due_this_month']=sum((item['amount'] for item in schedule(row) if start<=item['due_date']<following),Decimal('0.00')) if row['status']=='active' else Decimal('0.00')
+        row['payment_reminders']=[item for item in payment_reminders(row) if start<=item['official_due_date']<following] if row['status']=='active' else []
         row['outstanding_balance']=scheduled_balance(row,billing_month)
         row['scheduled_balance']=row['outstanding_balance']  # Existing report alias, evidence-based.
 
@@ -342,4 +373,4 @@ def page(p,arrangement_id=None):
     form_values=dict(selected or {},**terms)
     if selected:form_values['mandatory_down_payment']='yes' if terms.get('mandatory_down_payment') else 'no'
     form_values.update(values)
-    return render_pm_template('program_billing/municipal_arrangements.html',property=prop,utility_month=utility_month,available=available,expanded_ready=available and capture_ready(),form_values=form_values,service_types=SERVICE_TYPES,arrangement_types=ARRANGEMENT_TYPES,error=error,rows=rows,selected=selected,details=details,history=history,sources=sources,payments=payments(arrangement_id) if selected else [],accounts=account_rows,selected_account_id=selected_account_id,values=values,show_form=request.args.get('new')=='1' or (request.method=='POST' and arrangement_id is None),editing=bool(selected) and (request.args.get('edit')=='1' or values.get('action')=='edit'),frequencies=FREQUENCIES,statuses=STATUSES,request_key=values.get('request_key') or str(uuid.uuid4())),status_code
+    return render_pm_template('program_billing/municipal_arrangements.html',property=prop,today=today().isoformat(),utility_month=utility_month,available=available,expanded_ready=available and capture_ready(),form_values=form_values,service_types=SERVICE_TYPES,arrangement_types=ARRANGEMENT_TYPES,error=error,rows=rows,selected=selected,details=details,history=history,sources=sources,payments=payments(arrangement_id) if selected else [],accounts=account_rows,selected_account_id=selected_account_id,values=values,show_form=request.args.get('new')=='1' or (request.method=='POST' and arrangement_id is None),editing=bool(selected) and (request.args.get('edit')=='1' or values.get('action')=='edit'),frequencies=FREQUENCIES,statuses=STATUSES,request_key=values.get('request_key') or str(uuid.uuid4())),status_code

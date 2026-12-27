@@ -12269,3 +12269,72 @@ tracking reconciliation are recorded above. Database work is closed; only live
 form verification remains outstanding. The closure documentation commit/push is
 authorised. No further database changes or automated testing; all unrelated HOLDs
 remain.
+
+
+## PM — editable arrangement calculations and precautionary reminders (27 December 2026)
+
+In the existing shared Add/Edit form, Conditional Write-off Amount defaults to
+Credit Authority Amount × Write-off Percentage ÷ (100 − Write-off Percentage).
+Original Debt defaults to Credit Authority Amount + Conditional Write-off Amount
++ separate Down Payment. This explicitly authorises editable calculated defaults
+for those two fields; do not recalculate saved values merely on retrieval or apply
+these formulas as a backfill. Preserve explicit municipal exceptions on Save.
+Principal/percentage changes recalculate write-off and debt; down-payment changes
+recalculate debt while retaining any manual write-off; manual write-off changes
+recalculate debt. Manual Original Debt remains until a dependent input changes.
+Unrelated fields, category changes and opening Edit do not replace either saved
+value. No automatic submission or persistence while typing.
+
+Use exact BigInt cents in the browser and Decimal on the server, rounding computed
+write-off to cents half-up. Format monetary inputs to two decimal places on
+retrieval/blur without changing their numerical value or disturbing input focus.
+Preserve explicit posted calculated amounts; only missing/blank calculated values
+receive server-side defaults at deliberate Save. Zero/blank percentage supports
+standard arrangements with zero calculated write-off. Accept 0 through 99.99 and
+reject negatives, non-numeric values and 100 or more before division. Previously
+saved invalid percentages are retrieved unchanged and require manual correction
+before a subsequent Save. Final Instalment and Total Payable retain their existing
+principal/count/monthly/down-payment formulas and official schedule anchors.
+
+User-supplied manual review example (not an executed test or seeded record):
+Credit Authority R22,413.77 + down payment R1,190.00 at 50% gives Conditional
+Write-off R22,413.77 and Original Debt R46,017.54. Do not automatically change
+principal to force agreement with another municipal figure.
+
+Capture Actual Down Payment Date in the selected arrangement's existing
+capture_terms.down_payment_date. No new column, migration, revision update or
+production backfill is needed. Preserve this value when an older form omits the
+new field. Blank remains blank on retrieval: never infer it from agreement date,
+Down Payment Due Date, first instalment, Arrangement End Date or unrelated payment
+evidence. A supplied actual date requires a positive down payment and cannot be
+in the future. Capturing it is metadata only; it does not create, allocate or
+confirm a financial payment. Preserve payment evidence, audit history, selected
+property/account ownership, versioning and idempotent saving.
+
+For instalment i (1-based), precautionary reminder = actual down-payment date + i
+calendar months − 5 calendar days. Use each anniversary of the original anchor,
+clamping its day to the destination month's last day; never substitute 30-day
+periods or compound a previously clamped month. Effective reminder is the earlier
+of that precautionary date and the saved official instalment due date. Do not
+change the official due date or post a charge/payment from reminders. Example:
+21/12/2026 gives precautionary dates 16/01/2027, 16/02/2027 and 16/03/2027;
+earlier official dates still take precedence. Preserve historical weekly,
+fortnightly and quarterly official schedules as well.
+
+Display applicable effective Reminder Date(s) beside Due This Month for active
+instalments whose official due dates fall in the selected register month. A
+reminder may fall in an earlier month; retain its actual date. Include the same
+dates in shared Arrangement Register Output. Missing actual dates/no applicable
+instalments display a dash, not an invented reminder. Show underlying precautionary
+and official dates in the register tooltip. Arrangement End Date is a separate
+read-only calculation from the final official instalment date, independent of the
+actual down-payment anchor. Reminders are displayed precautions only; no new email,
+SMS, notification scheduler or menu is authorised by this implementation.
+
+Verification: Python/JavaScript/Jinja syntax and source/diff review only. No
+automated tests, app/PDF execution, production queries/writes, migration execution,
+tracking changes, resets or backfills. No migration is required or prepared for
+these JSONB/UI additions. Live formula override/retrieval, date capture, reminder
+precedence, month-end clamping, Save/refresh and Output remain for live review.
+Commit/push and Render deployment authorised. The completed migration stays
+closed and must not be rerun. All unrelated HOLDs remain.

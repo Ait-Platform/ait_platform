@@ -3,6 +3,7 @@
  const host=document.getElementById('boq-master');if(!host)return;
  const model=JSON.parse(document.getElementById('master-data').textContent),body=document.getElementById('master-rows'),register=document.getElementById('master-register'),error=document.getElementById('master-error'),add=document.getElementById('master-add'),save=document.getElementById('master-save'),generate=document.getElementById('master-generate'),close=document.getElementById('master-close'),generation=document.getElementById('master-generate-workspace'),constituent=document.getElementById('master-constituent');let busy=false,editingEntry=null,filterApplied=false,filterLevels={};const entries=[];let topLevels=null;
  const text=(tag,value)=>{const el=document.createElement(tag);el.textContent=value;return el;},raw=input=>input.value.trim().replace(/^(\d*),(\d*)$/,'$1.$2'),lid=level=>String(level.id),fields=model.dimension_fields,labels=model.dimension_labels;
+ const wallKind=['external_walls','internal_walls'].includes(model.kind);
  const rawRows=new Map(model.rows.map(row=>[String(row.level_id)+':'+row.key,row]));
  async function saveResult(response){const body=await response.text();let result=null;try{result=JSON.parse(body);}catch(_ignored){}if(!response.ok){const doc=result?null:new DOMParser().parseFromString(body,'text/html'),message=result?.error||result?.message||doc?.querySelector('[role=alert],.alert-danger,p')?.textContent?.trim();throw Error(message||'Save failed (HTTP '+response.status+').');}if(!result?.saved||result.persisted!==true)throw Error(result?.error||'Save response did not confirm persistence.');return result;}
  function fail(message){error.textContent=message;error.hidden=false;}
@@ -23,13 +24,32 @@
  function selectedLevels(entry){return model.levels.filter(level=>filterApplied&&filterLevels[lid(level)]);}
  function dimensionValues(entry,field,relevant){const result=[];for(const level of relevant){if(Object.hasOwn(entry.dimensionDrafts[field]||{},lid(level))){result.push(entry.dimensionDrafts[field][lid(level)]);continue;}const stairs=structure(entry,level);if(stairs&&['length_mm','steps'].includes(field)){for(const flight of stairs.flights||[])result.push(field==='length_mm'?flight.sloping_length_mm??'':flight.risers?String(Number(flight.risers)-1):'');if(!stairs.flights?.length)result.push('');}else result.push(value(entry,field,level));}return result;}
  function sameValue(values){const unique=new Set(values.map(current=>String(current??'')));return {varies:unique.size>1,current:values[0]??''};}
+ function wallArea(entry,level){
+  const read=field=>entry.dimensionDrafts[field]?.[lid(level)]??value(entry,field,level);
+  const length=read('length_mm'),height=read('height_mm');
+  return length!==''&&height!==''&&Number.isFinite(Number(length))&&Number.isFinite(Number(height))?Number(length)*Number(height)/1000000:null;
+ }
+ function updateWallArea(entry){
+  if(!wallKind)return;
+  for(const level of selectedLevels(entry)){
+   const area=wallArea(entry,level);entry.dimensionDrafts.area_m2??={};entry.dimensionDrafts.area_m2[lid(level)]=area===null?'':String(area);
+   entry.editLevels.add(lid(level));
+  }
+  const control=entry.row.querySelector('[data-wall-area]'),area=selectedLevels(entry)[0]&&wallArea(entry,selectedLevels(entry)[0]);
+  if(control)control.value=area==null?'':String(area);
+ }
  function cell(entry,field,parent){
+  if(wallKind&&field==='area_m2'){
+   const selected=selectedLevels(entry),area=selected[0]&&wallArea(entry,selected[0]);
+   if(!entry.editing){parent.append(text('span',area==null?'—':String(area)));return;}
+   const control=input(area==null?'':String(area),'Area (m²)');control.readOnly=true;control.dataset.wallArea='';parent.append(control);return;
+  }
   if(field==='reference'){const context=filterApplied?selectedLevels(entry):levels(entry),shown=sameValue(context.map(level=>value(entry,'reference',level)));if(!entry.editing)parent.append(text('span',shown.varies?'Varies':shown.current||entry.item.reference));else{const control=input(shown.varies?'':shown.current||entry.item.reference,'Reference');control.inputMode='text';parent.append(control);control.addEventListener('input',()=>{if(!entry.item.id)entry.item.reference=control.value.trim();for(const level of selectedLevels(entry)){setValue(entry,'reference',level,control.value.trim());entry.editLevels.add(lid(level));entry.referenceDirty.add(lid(level));}changed(entry);});}return;}
   const relevant=filterApplied?selectedLevels(entry):levels(entry),values=dimensionValues(entry,field,relevant),display=sameValue(values.length?values:[entry.dimensionDrafts[field]?.['*']??entry.item.base[field]??'']);
   if(!entry.editing){parent.append(text('span',display.varies?'Varies':display.current||'\u2014'));return;}
   const control=input(display.varies?'':display.current,labels[field]||field);
   control.placeholder=display.varies?'Varies':'';control.title='Edited dimensions apply only to Level Selection.';parent.append(control);
-  control.addEventListener('input',()=>{const selected=selectedLevels(entry);if(!selected.length&&(entry.item.id||Object.keys(entry.item.members).length)){fail('Select Level before editing dimensions.');return;}entry.dimensionDrafts[field]??={};for(const key of selected.length?selected.map(lid):['*']){entry.dimensionDrafts[field][key]=raw(control);if(key!=='*')entry.editLevels.add(key);}changed(entry);});
+  control.addEventListener('input',()=>{const selected=selectedLevels(entry);if(!selected.length&&(entry.item.id||Object.keys(entry.item.members).length)){fail('Select Level before editing dimensions.');return;}entry.dimensionDrafts[field]??={};for(const key of selected.length?selected.map(lid):['*']){entry.dimensionDrafts[field][key]=raw(control);if(key!=='*')entry.editLevels.add(key);}if(wallKind&&['length_mm','height_mm'].includes(field))updateWallArea(entry);changed(entry);});
  }
  function measurementItem(entry){
   const item=structuredClone(entry.item),draft={...entry,item};
@@ -78,11 +98,11 @@
  for(const [i,group]of model.groups.entries())make({reference:group[0].reference,base:structuredClone(group[0]),members:Object.fromEntries(group.map(row=>[String(row.level_id),row.key])),levels:Object.fromEntries(group.map(row=>[String(row.level_id),true])),overrides:{}},i);
  function nextReference(){const used=new Set([...model.rows.map(row=>row.reference),...model.items.flatMap(item=>[item.reference,item.canonical_reference]),...entries.map(entry=>entry.item.reference)].filter(Boolean).map(value=>value.toUpperCase()));let n=1;while(used.has((model.profile.prefix+String(n)).toUpperCase()))n++;return model.profile.prefix+String(n);}
  add.addEventListener('click',()=>{if(busy)return;if(!selectedLevels(null).length){fail('Select Level before adding a measurement.');return;}register.hidden=false;save.hidden=false;const entry=make({reference:nextReference(),base:{},members:{},levels:filterApplied?structuredClone(filterLevels):{},overrides:{}},null,true);beginEdit(entry);state();entry.row.querySelector('input')?.focus();});
- save.addEventListener('click',async()=>{if(busy)return;if(!dirty()){endEdit();state();return;}busy=true;state();const token=window.BOQProcessing?.begin('Saving\u2026 Please wait.');try{const response=await fetch(location.href,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':model.csrf},body:JSON.stringify({save_measurements:true,versions:model.versions,items:entries.filter(entry=>entry.dirty).map(entry=>{const item=measurementPatch(entry);for(const key of ['display_members','association_history'])delete item[key];if(entry.footingsDirty.size)item.footing_intersections=Object.fromEntries([...entry.footingsDirty].map(level=>[level,item.footing_intersections[level]]));else{delete item.footing_intersections;delete item.simple_footings;}return item;})})});await saveResult(response);try{sessionStorage.setItem(feedbackKey,String(Date.now()));}catch(_ignored){}const destination=new URL(location.href);if(filterApplied)destination.searchParams.set('selected_levels',selectedLevels(null).map(lid).join(','));location.assign(destination);}catch(failure){fail(failure.message);}finally{window.BOQProcessing?.end(token);busy=false;state();}});
+ save.addEventListener('click',async()=>{if(busy)return;if(!dirty()){endEdit();state();if(model.measurement_return_url)location.assign(model.measurement_return_url);return;}busy=true;state();const token=window.BOQProcessing?.begin('Saving\u2026 Please wait.');try{const response=await fetch(location.href,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':model.csrf},body:JSON.stringify({save_measurements:true,versions:model.versions,items:entries.filter(entry=>entry.dirty).map(entry=>{const item=measurementPatch(entry);for(const key of ['display_members','association_history'])delete item[key];if(entry.footingsDirty.size)item.footing_intersections=Object.fromEntries([...entry.footingsDirty].map(level=>[level,item.footing_intersections[level]]));else{delete item.footing_intersections;delete item.simple_footings;}return item;})})});await saveResult(response);try{sessionStorage.setItem(feedbackKey,String(Date.now()));}catch(_ignored){}const destination=new URL(model.measurement_return_url||location.href,location.href);destination.searchParams.delete('add');if(filterApplied)destination.searchParams.set('selected_levels',selectedLevels(null).map(lid).join(','));location.assign(destination);}catch(failure){fail(failure.message);}finally{window.BOQProcessing?.end(token);busy=false;state();}});
  const heading=document.getElementById('master-heading'),measurementHeading=heading.textContent;
  const measureActions=document.getElementById('master-measure-actions'),costActions=document.getElementById('master-cost-actions'),savedCost=document.getElementById('master-saved-cost');
  function restore(){heading.textContent=measurementHeading;generation.hidden=true;const report=document.getElementById('strip-generated-report');if(report)report.hidden=true;if(window.BOQStripReport)window.BOQStripReport.active=false;register.hidden=false;measureActions.hidden=false;costActions.hidden=true;constituent.disabled=false;topLevels.details.disabled=model.auto_level||!model.levels.length;applyFilter();state();}
- close.addEventListener('click',()=>{if(busy)return;if(model.costing_return_url){location.assign(model.costing_return_url);return;}const destination=new URL(location.href);for(const key of ['kind','level_id','selected_levels'])destination.searchParams.delete(key);location.assign(destination);});
+ close.addEventListener('click',()=>{if(busy)return;if(model.measurement_return_url){location.assign(model.measurement_return_url);return;}if(model.costing_return_url){location.assign(model.costing_return_url);return;}const destination=new URL(location.href);for(const key of ['kind','level_id','selected_levels'])destination.searchParams.delete(key);location.assign(destination);});
  let costContext=null,costRows=[],savedLookup=0;
  const costRates=document.getElementById('master-cost-rates'),ratesPane=document.getElementById('master-item-rates');
  const costSave=document.getElementById('master-cost-save'),costEdit=document.getElementById('master-cost-edit'),costStatus=document.getElementById('master-cost-status');
@@ -96,7 +116,7 @@
  function costCell(row,key){return costCells(row).find(td=>td.dataset.costField===key);}
  function costDescription(row){return row.description+(row.allowance_editable?' \u2014 '+(row.steel_allowance==null?'Varies':money(row.steel_allowance))+' kg/m\u00b3':'');}
  function pinRates(rows){for(const row of rows)if(row.rate_raw!==''&&row.rate_raw!=null){costContext.overrides[row.key]??={};costContext.overrides[row.key].rate??=String(row.rate_raw);}}
- function showCost(result){costRows=result.rows;pinRates(costRows);costContext.incomplete=result.incomplete;const tbody=document.getElementById('master-cost-rows');tbody.replaceChildren();for(const row of costRows){const tr=document.createElement('tr');tr.className='border-t';for(const key of ['description','unit','quantity','rate','total']){const td=document.createElement('td'),value=text('span',key==='description'?costDescription(row):row[key]);td.className='p-2'+(['quantity','rate','total'].includes(key)?' text-right':'');td.dataset.costField=key;td.dataset.costKey=row.key;value.dataset.costValue='';td.append(value);if(key==='description'&&row.allowance_editable)td.title='Provisional estimate, subject to engineering specifications.';tr.append(td);}tbody.append(tr);}document.getElementById('master-cost-total').textContent=result.total;costSave.disabled=result.incomplete;costStatus.textContent=result.incomplete?'Measurements or rates incomplete.':'';costStatus.hidden=!result.incomplete;costEdit.disabled=false;if(!ratesPane.hidden)renderRates();}
+ function showCost(result){costRows=result.rows;pinRates(costRows);costContext.incomplete=result.incomplete;costContext.measurementIncomplete=result.measurements_incomplete;const tbody=document.getElementById('master-cost-rows');tbody.replaceChildren();for(const row of costRows){const tr=document.createElement('tr');tr.className='border-t';for(const key of ['description','unit','quantity','rate','total']){const td=document.createElement('td'),value=text('span',key==='description'?costDescription(row):row[key]);td.className='p-2'+(['quantity','rate','total'].includes(key)?' text-right':'');td.dataset.costField=key;td.dataset.costKey=row.key;value.dataset.costValue='';td.append(value);if(key==='description'&&row.allowance_editable)td.title='Provisional estimate, subject to engineering specifications.';tr.append(td);}tbody.append(tr);}document.getElementById('master-cost-total').textContent=result.total;costSave.disabled=result.incomplete;costStatus.textContent=result.incomplete?'Measurements or rates incomplete.':'';costStatus.hidden=!result.incomplete;costEdit.disabled=false;if(!ratesPane.hidden)renderRates();}
  function costDirty(){costContext.unchangedSaved=false;costStatus.textContent='';costStatus.hidden=true;}
  function validCostInputs(){return [...generation.querySelectorAll('input')].every(control=>control.checkValidity());}
  function editValue(row,field,control){const value=raw(control),number=Number(value),valid=value!==''&&Number.isFinite(number)&&number>=0&&number<=1e12;control.setCustomValidity(valid?'':'Enter a finite non-negative value within 1e12.');costDirty();if(valid){costContext.overrides[row.key]={...costContext.overrides[row.key],[field]:value};if(field==='steel_allowance'&&costContext.overrides[row.key].net_quantity!=null)costContext.overrides[row.key].net_quantity=null;}queueCostPreview();}
@@ -105,21 +125,41 @@
   if(row.allowance_editable){const control=input(costContext.overrides[row.key]?.steel_allowance??row.steel_allowance??'','Provisional reinforcement allowance in kg per cubic metre');control.className='inline-block w-20 rounded border border-slate-300 px-2 py-1';control.placeholder='Varies';control.addEventListener('input',()=>editValue(row,'steel_allowance',control));costCell(row,'description').replaceChildren(document.createTextNode(row.description+' \u2014 '),control,document.createTextNode(' kg/m\u00b3'));}
   if(row.quantity_editable){const control=input(costContext.overrides[row.key]?.net_quantity??row.quantity_raw??'','Net costing quantity for '+row.description+' ('+row.unit+')');control.dataset.quantityKey=row.key;control.addEventListener('input',()=>editValue(row,'net_quantity',control));costCell(row,'quantity').querySelector('[data-cost-value]').hidden=true;costCell(row,'quantity').append(control);}
  }}
- // Immediate draft display only; the existing silent preview and Save remain authoritative.
+ // Immediate draft display only; the existing selected-constituent Save is authoritative.
  function localCostTotals(){
-  let total=0;
+  let total=0;const evaluated=new Map();
   for(const row of costRows){
    const override=costContext.overrides[row.key]||{};
-   const quantity=override.net_quantity??row.quantity_raw,rate=override.rate??row.rate_raw;
-   if(quantity==null||quantity===''||rate==null||rate==='')return;
-   const edited=(row.quantity_editable&&override.net_quantity!=null)||(row.rate_editable&&override.rate!=null&&String(override.rate)!==String(row.rate_raw));
-   const amount=edited?Number(quantity)*Number(rate):Number(String(row.total).replace(/,/g,''));if(!Number.isFinite(amount))return;
-   const display=costCell(row,'total')?.querySelector('[data-cost-value]');if(display)display.textContent=money(amount);
-   total+=amount;
+   let quantity=override.net_quantity??row.quantity_raw;
+   const rate=override.rate??row.rate_raw;
+   const dependencyChanged=row.depends_on&&evaluated.has(row.depends_on);
+   const allowanceChanged=row.allowance_editable&&override.steel_allowance!=null&&String(override.steel_allowance)!==String(row.steel_allowance);
+   if((allowanceChanged||dependencyChanged)&&override.net_quantity==null&&(row.allowance_volume!=null||dependencyChanged))quantity=Number(dependencyChanged?evaluated.get(row.depends_on):row.allowance_volume)*Number(override.steel_allowance??row.steel_allowance)-Number(override.deduction||0);
+   if(row.excluded_work)quantity=0;
+   if(quantity==null||quantity===''||rate==null||rate===''||!Number.isFinite(Number(quantity))||Number(quantity)<0)return false;
+   const edited=allowanceChanged||dependencyChanged||(row.quantity_editable&&override.net_quantity!=null)||(row.rate_editable&&override.rate!=null&&String(override.rate)!==String(row.rate_raw));
+   const amount=row.excluded_work?0:edited?Number(quantity)*Number(rate):Number(String(row.total).replace(/,/g,''));
+   if(!Number.isFinite(amount))return false;
+   for(const [field,value]of Object.entries({quantity:money(quantity),rate:money(rate),total:money(amount)})){
+    const span=costCell(row,field)?.querySelector('[data-cost-value]');if(span)span.textContent=value;
+   }
+   total+=amount;evaluated.set(row.key,Number(quantity));
   }
-  document.getElementById('master-cost-total').textContent=money(total);
+  document.getElementById('master-cost-total').textContent=money(total);return true;
  }
- function queueCostPreview(){const context=costContext;clearTimeout(context.previewTimer);context.previewSerial=(context.previewSerial||0)+1;const serial=context.previewSerial;costSave.disabled=true;context.pending=true;localCostTotals();if(!validCostInputs()){context.pending=false;return;}context.previewTimer=setTimeout(async()=>{try{const result=await costRequest(context.url,costPayload(true));if(costContext!==context||serial!==context.previewSerial)return;costRows=result.rows;context.incomplete=result.incomplete;for(const row of costRows)for(const key of ['description','quantity','rate','total']){const span=costCell(row,key)?.querySelector('[data-cost-value]');if(span)span.textContent=key==='description'?costDescription(row):row[key];}for(const control of generation.querySelectorAll('[data-quantity-key]')){const row=costRows.find(item=>item.key===control.dataset.quantityKey);if(row&&document.activeElement!==control&&context.overrides[row.key]?.net_quantity==null)control.value=row.quantity_raw??'';}document.getElementById('master-cost-total').textContent=result.total;costSave.disabled=result.incomplete;costStatus.textContent=result.incomplete?'Measurements or rates incomplete.':'';costStatus.hidden=!result.incomplete;error.hidden=true;}catch(failure){if(costContext===context&&serial===context.previewSerial){fail(failure.message);costSave.disabled=true;}}finally{if(costContext===context&&serial===context.previewSerial)context.pending=false;}},180);}
+ function queueCostPreview(){
+  const complete=localCostTotals();costContext.pending=false;
+  costSave.disabled=costContext.measurementIncomplete||!complete||!validCostInputs();
+ }
+ function openMeasurements(addRow=false){
+  if(busy)return;
+  if(model.measurement_url){location.assign(model.measurement_url);return;}
+  const url=new URL(location.href);url.searchParams.set('capture','1');url.searchParams.set('pricing_return','1');
+  url.searchParams.delete('open_pricing');if(addRow)url.searchParams.set('add','1');else url.searchParams.delete('add');
+  location.assign(url);
+ }
+ document.getElementById('master-cost-measure-add')?.addEventListener('click',()=>openMeasurements(true));
+ document.getElementById('master-capture-measurements').addEventListener('click',event=>{event.preventDefault();openMeasurements();});
  costRates.addEventListener('click',()=>{if(busy||!costContext)return;ratesPane.hidden=!ratesPane.hidden;costRates.setAttribute('aria-expanded',String(!ratesPane.hidden));if(!ratesPane.hidden&&!document.getElementById('master-item-rate-rows').children.length)renderRates();});
 
  function finishCosting(){if(costContext)clearTimeout(costContext.previewTimer);if(model.costing_return_url){location.assign(model.costing_return_url);return;}restore();ratesPane.hidden=true;document.getElementById('master-item-rate-rows').replaceChildren();costRates.setAttribute('aria-expanded','false');error.hidden=true;costContext=null;}
@@ -132,7 +172,7 @@
    generation.hidden=false;register.hidden=true;document.getElementById('master-register-empty').hidden=true;measureActions.hidden=true;costActions.hidden=false;topLevels.details.disabled=true;heading.textContent='Item Pricing \u2014 '+model.block_name+' / '+selectedLevels(null)[0].name+' / '+model.profile.name;error.hidden=true;
   }catch(failure){costContext=null;constituent.disabled=false;topLevels.details.disabled=model.auto_level||!model.levels.length;fail(failure.message);}finally{window.BOQProcessing?.end(token);busy=false;state();}
  });
- costEdit.addEventListener('click',async()=>{if(busy||!costContext||costContext.pending||!validCostInputs())return;busy=true;costEdit.disabled=true;costSave.disabled=true;try{showCost(await costRequest(costContext.url,costPayload(true)));}catch(failure){fail(failure.message);costEdit.disabled=false;costSave.disabled=true;}finally{busy=false;if(costContext)renderCostEditors();state();}});
+ costEdit.addEventListener('click',()=>{if(busy||!costContext||!validCostInputs())return;renderCostEditors();state();});
  costSave.addEventListener('click',async()=>{
   if(busy||!costContext||costContext.pending)return;
   for(const control of generation.querySelectorAll('input'))if(!control.reportValidity())return;
@@ -153,7 +193,8 @@
  const initial=model.auto_level&&model.levels.length===1?[lid(model.levels[0])]:eligible.length===1?eligible:[];
  filterLevels=Object.fromEntries(model.levels.map(level=>[lid(level),initial.includes(lid(level))]));filterApplied=true;topLevels.set(filterLevels);for(const entry of entries)rerender(entry);applyFilter();
 
- state();if(model.kind){if(model.costing_return_url)generate.click();else refreshSavedCost();}else{register.hidden=true;savedCost.hidden=true;measureActions.hidden=true;document.getElementById('master-register-empty').hidden=true;}
+ if(model.capture_mode&&new URL(location.href).searchParams.get('add')==='1')add.click();
+ state();if(model.kind){if(!model.capture_mode&&(model.costing_return_url||model.open_pricing))generate.click();else refreshSavedCost();}else{register.hidden=true;savedCost.hidden=true;measureActions.hidden=true;document.getElementById('master-register-empty').hidden=true;}
  function levelPicker(initial,changed){
   const select=document.createElement('select');select.id='master-level';select.className='block w-full rounded border border-green-200 bg-white p-2 text-sm';
   if(!model.auto_level||!model.levels.length){const option=text('option','Select Level');option.value='';select.append(option);}

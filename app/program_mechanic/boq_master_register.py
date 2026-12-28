@@ -41,8 +41,12 @@ def apply(session,state,uid,block,level,kind,editor):
             rows.append(row)
         if enabled and kind in ('external_walls','internal_walls'):
             own=item.get('overrides',{}).get(lid,{})
-            if 'net_area_m2' in own:row['wall_area_mode']='direct'
+            # Derived gross area is explicit only after a deliberate dimensional Save.
+            if 'area_m2' in own:row['wall_area_mode']='calculated'
+            elif 'net_area_m2' in own:row['wall_area_mode']='direct'
             elif row.get('net_area_m2') in ('',None) and any(key in own for key in ('length_mm','height_mm')):row['wall_area_mode']='calculated'
+            if row.get('height_mm') in ('',None) and 'height_mm' not in own:
+                row['height_mm']=(applicable(session,state['project']['id'],uid,level['id']) or {}).get('wall_height_mm','')
         if enabled:row['calc_enabled']=item.get('calc_levels',{}).get(lid,row.get('calc_enabled',True))
         if enabled and item.get('level_structures',{}).get(lid):row['staircase']=deepcopy(item['level_structures'][lid])
         if enabled and item.get('connections',{}).get(lid):
@@ -180,6 +184,8 @@ def register_routes(bp):
             profile=dict(name=PARTS[0 if state['nodes_by_id'][lid].get('construction_level')==0 else 1][kind],prefix='',fields=[],form='none')
             return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,
                 kind=kind,profile=profile,pricing_only=True,costing_return_url=return_url,
+                measurement_url=url_for('mechanic_bp.project_boq_basic_cost',project_id=project_id,shop_id=state['project']['shop_id'],
+                    block_id=bid,level_id=lid,part=kind,from_level_costing='1',master_block_id=request.args.get('master_block_id'),capture_return='pricing'),
                 levels=capture_levels(block,kind),selection_error='',auto_level=False,rows=[],index=dict(items=[]),
                 groups=[],versions={},level_id=lid,kinds={kind:profile},extra_fields=[],column_aliases={},
                 level_defaults={},parent_url=return_url,columns=[],known_lengths={},footing_rows=[])
@@ -193,6 +199,12 @@ def register_routes(bp):
         if request.args.get('from_level_costing')=='1':
             from .boq_level_costing import pricing_context
             costing_return_url=pricing_context(project_id,state,kind,lid)
+        capture_mode=request.args.get('capture')=='1'
+        measurement_return_url=None
+        if capture_mode and (costing_return_url or request.args.get('pricing_return')=='1'):
+            measurement_return_url=url_for('mechanic_bp.project_boq_master_register',project_id=project_id,
+                shop_id=state['project']['shop_id'],block_id=bid,level_id=lid,kind=kind,open_pricing='1',
+                from_level_costing='1' if costing_return_url else None,master_block_id=request.args.get('master_block_id') if costing_return_url else None)
         selection_error=('Establish one registered Plinth Level in Project Setup.' if kind in PLINTH_KINDS else 'Establish the applicable registered levels in Project Setup.') if kind and not eligible else ''
         old,index=stored(db.session,project_id,uid,bid);rows=inventory(db.session,state,uid,block,kind,level_ids={lid}) if kind and lid is not None else [];by_key={(str(r['level_id']),r['key']):r for r in rows}
         versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT(data ? 'basic_cost')"),dict(pid=project_id,uid=uid)).mappings()}
@@ -273,6 +285,7 @@ def register_routes(bp):
                     preserve_inactive(aliases,'member_references');preserve_other_levels(aliases,'member_references')
                     item.setdefault('member_references',{}).update({lev:value.strip() or ref for lev,value in aliases.items() if not previous or lev in edit_levels})
                     allowed=set(MASTER_PROFILES[kind]['fields'])|set(STRUCTURAL_EXTRA_FIELDS)
+                    if kind in ('external_walls','internal_walls'):allowed.add('net_area_m2')
                     base=payload.get('base',{})
                     if not isinstance(base,dict):raise ValueError('Invalid shared dimensions.')
                     if previous and base and base!=previous.get('base',{}):raise ValueError('Save dimensional changes as selected-level overrides; shared source dimensions are preserved.')
@@ -300,6 +313,11 @@ def register_routes(bp):
                             if any(i['id']!=item['id'] and i['kind']==kind and i['reference'].casefold()==ref.casefold() and i.get('levels',{}).get(lev) for i in index['items']):raise ValueError('Reference already assigned to this level.')
                         dimensions=dict(existing or item['base'],**item['overrides'].get(lev,{}));dimensions['reference']=ref
                         if kind in ('columns','foundation_columns') and 'height_mm' not in item['overrides'].get(lev,{}):dimensions['height_mm']=(applicable(db.session,project_id,uid,int(lev)) or {}).get('column_height_mm','')
+                        if kind in ('external_walls','internal_walls') and 'area_m2' in item['overrides'].get(lev,{}):
+                            if dimensions.get('height_mm') in ('',None):dimensions['height_mm']=(applicable(db.session,project_id,uid,int(lev)) or {}).get('wall_height_mm','')
+                            length,height=number(dimensions.get('length_mm')),number(dimensions.get('height_mm'))
+                            if length is None or height is None:raise ValueError(ref+': enter Length and Height before saving the calculated area.')
+                            item['overrides'][lev]['area_m2']=str(length*height/1000000)
                         if kind=='beams' and not payload.get('direct_register'):
                             dimensions['slab_thickness_mm']=(applicable(db.session,project_id,uid,int(lev)) or {}).get('slab_thickness_mm','')
                             a,b=dimensions.get('a'),dimensions.get('b');pair='|'.join(sorted((a,b))) if a and b else dimensions.get('pair')
@@ -406,4 +424,4 @@ def register_routes(bp):
         aliases={str(level['id']):column_aliases(db.session,state,uid,block,level,index) for level in eligible if level['id']==lid} if kind=='beams' else {}
         columns=sorted({ref for values in aliases.values() for ref in values if not ref.startswith('@column:')})
         footing_rows=[dict(row,level_id=level['id']) for level in eligible if level['id']==lid for row in model(db.session,state,uid,block,level,'footings')['rows']] if kind=='strip' else []
-        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,costing_return_url=costing_return_url,profile=MASTER_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=eligible,selection_error=selection_error,auto_level=kind in PLINTH_KINDS,rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=dict(MASTER_PROFILES,**SHARED_PROFILES),extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=costing_return_url or url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)
+        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,costing_return_url=costing_return_url,capture_mode=capture_mode,measurement_return_url=measurement_return_url,profile=MASTER_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=eligible,selection_error=selection_error,auto_level=kind in PLINTH_KINDS,rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=dict(MASTER_PROFILES,**SHARED_PROFILES),extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=costing_return_url or url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)

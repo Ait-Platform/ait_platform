@@ -5,8 +5,8 @@ PLINTH_KINDS=frozenset(('strip','footings','foundation_columns','foundation_bric
 SUPERSTRUCTURE_KINDS=frozenset(('columns','beams','external_walls','internal_walls','retaining_walls','suspended_slab'))
 MASTER_PROFILES=dict(STRUCTURAL_PROFILES,
     foundation_brickwork=dict(name='Foundation brickwork',prefix='FB',fields=['length_mm','height_mm','thickness_mm'],form='none'),
-    external_walls=dict(name='External walls',prefix='EW',fields=['net_area_m2','length_mm','height_mm','thickness_mm'],form='none'),
-    internal_walls=dict(name='Internal walls',prefix='IW',fields=['net_area_m2','length_mm','height_mm','thickness_mm'],form='none'))
+    external_walls=dict(name='External walls',prefix='EW',fields=['area_m2','length_mm','height_mm','thickness_mm'],form='none'),
+    internal_walls=dict(name='Internal walls',prefix='IW',fields=['area_m2','length_mm','height_mm','thickness_mm'],form='none'))
 MASONRY_KINDS=frozenset(('foundation_brickwork','external_walls','internal_walls'))
 
 

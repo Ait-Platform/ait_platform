@@ -12632,3 +12632,60 @@ tests, application execution, database access, migrations, resets or recosting.
 Live uninterrupted input, delayed display, successful/failed Save, Output and
 focus restoration remain pending. Commit/push and Render deployment remain within
 the authorised ProTrade scope; PM and all unrelated HOLDs remain.
+
+
+## ProTrade — wall capture and selected Pricing (28 December 2026)
+
+External/Internal Wall capture displays read-only Area (m²) as Length (mm) ×
+Height (mm) / 1,000,000, updating the row locally without replacing focused
+controls. Use existing Storey Heights wall-height defaults when no individual
+height is supplied; deliberate height overrides remain editable and authoritative.
+Save validates the derived area with Decimal against the saved dimensions and
+selected level. Do not write defaults, derived areas or cost records on retrieval.
+
+The previous editable field was supplied NET area: the wall engine intentionally
+skips further opening deductions for that mode. Do not treat the new gross
+Length × Height display as supplied net area. Existing saved net values/modes and
+deductions are preserved; only a deliberate Length/Height dimensional edit writes
+a selected-level derived-area marker and uses calculated-wall mode. Existing
+opening/deduction and net-brickwork engines then apply once. Historical net areas
+remain stored, without background conversion, reassociation, backfill or recost.
+Foundation brickwork capture and all other constituent dimensions remain intact.
+
+Costing constituent links still open Item Pricing. Add in structural Pricing now
+opens capture=1 with an editable new measurement row, not Pricing again. The
+Capture measurements link provides direct access even when pricing is incomplete.
+Capture mode explicitly suppresses automatic Pricing opening. Measurement Save
+and Close return to the originating Item Pricing, preserving Block, Level and
+Constituent; Pricing Save/Close then return to the selected Costing level when
+opened there. Ordinary Master measurement navigation remains unchanged. Opening/
+service constituents reuse their existing capture register, with a validated
+internal return to their Pricing shell. Never accept an external return URL.
+
+Source review found a remaining debounced inline_preview POST per input and a
+second preview when Edit was clicked. Input now performs only local quantity,
+allowance/rate and line-total draft arithmetic; Edit reuses the current rows.
+No input/change/blur request, modal or persistence is allowed. Retain original
+quantities/deductions and excluded rows; the existing selected-constituent server
+evaluator is authoritative on explicit Save, with incomplete measurement and
+stale-revision guards preserving valid saved costs. Missing rates may be corrected
+locally; missing/partial measurements still require capture. Opening unchanged
+Pricing retrieves its saved snapshot; new/stale Pricing requests one selected
+preview. No project-wide constituent generation is invoked by Costing or Quote:
+their existing state/summary projection evaluates saved charges and reconciles
+saved Basic Cost allocations, without invoking constituent takeoff/save engines.
+No new costing engine, automatic recost or change to individual saved rates.
+
+Continue using the shared AITProcessing component and BOQProcessing adapter:
+250ms delay, explicit operation messages, duplicate action guards and finally
+cleanup on success/failure. The automatic POST interceptor was already removed;
+do not reinstate it. The shared standard above remains mandatory for future
+adoption. PM's working modal/workflows are not migrated or modified here.
+
+Verification is Python AST, JavaScript and Jinja syntax plus source/diff review
+only. No automated tests, application/database execution, migrations, production
+repair, reset or recapture. Live wall areas/heights, opening deductions, Add/Save/
+Close returns, uninterrupted input, failure/retry and performance remain pending.
+Dynamic currencies, project/shop isolation, original records and historical
+prices remain preserved. Update/commit/push and Render deployment authorised.
+PM, Folder Management, production recovery and all unrelated HOLDs remain.

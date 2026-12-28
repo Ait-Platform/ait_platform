@@ -42,7 +42,7 @@ def model(session,state,uid,block,level,kind,include_master=True):
                     height=geometry['heights'].get(section.get('height_reference')) if section.get('height_reference') else vertical.get('wall_height_mm','') if section.get('height_mode')=='level' else section.get('height_mm',vertical.get('wall_height_mm',''))
                     row=deepcopy(section);row.update(key=str(record['id'])+':'+section['id'],source='masonry',geometry_id=record['id'],source_revision=str(record['revision']),section_id=section['id'],reference=section.get('reference') or section['id'],height_mm=height,thickness_mm=section.get('width_mm',section.get('thickness_mm','')),wall_area_mode=section.get('wall_area_mode','calculated'),net_area_m2=section.get('net_area_m2',''))
                     rows.append(row)
-    defaults=dict(shape='rectangle',operation='add',work_status='new',wall_area_mode='calculated' if kind=='foundation_brickwork' else 'direct',net_area_m2='',height_mm='' if kind=='foundation_brickwork' else vertical.get('wall_height_mm',''))
+    defaults=dict(shape='rectangle',operation='add',work_status='new',wall_area_mode='calculated',net_area_m2='',height_mm='' if kind=='foundation_brickwork' else vertical.get('wall_height_mm',''))
     editor=dict(kind=kind,rows=rows,fields=MASTER_PROFILES[kind]['fields'],defaults=defaults,issues=issues,specified_steel=[],columns=[],wall_schedule=True,schedule=True)
     if include_master:
         from .boq_master_register import apply

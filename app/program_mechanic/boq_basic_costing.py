@@ -511,8 +511,8 @@ def inline_snapshot(rows,total,issues=()):
         override=row.get('overrides',{})
         editable=bool(row.get('allowance_editable') and not row.get('specified_source') and not any(override.get(key) not in ('',None) for key in ('quantity','specified_quantity')))
         allowance=override.get('steel_allowance',row.get('steel_allowance'))
-        result.append(dict(key=row['key'],description=row['description'],unit=row['unit'],quantity=display_decimal(row.get('quantity_raw')) if row.get('quantity_raw') is not None else 'Missing measurements',quantity_raw=row.get('quantity_raw'),rate=display_decimal(row.get('rate_raw')) if row.get('rate_raw') not in ('',None) else 'Missing rate',rate_raw=row.get('rate_raw',''),total=display_decimal(row.get('amount')),common_material=row.get('common_material'),allowance_editable=editable,steel_allowance=allowance,allowance_volume=row.get('allowance_volume'),quantity_editable=inline_deduction_editable(row),calculated_quantity_raw=row.get('calculated_quantity_raw',row.get('quantity_raw')),rate_editable=bool(row.get('common_material') and not row.get('schedule_total'))))
-    return dict(rows=result,total=fmt_money(Decimal(str(total))),incomplete=not visible or any(incomplete_row(r) or r.get('partial_quantity') or r.get('opening_incomplete') or r.get('service_incomplete') for r in visible),issues=list(dict.fromkeys(issues)))
+        result.append(dict(key=row['key'],description=row['description'],unit=row['unit'],quantity=display_decimal(row.get('quantity_raw')) if row.get('quantity_raw') is not None else 'Missing measurements',quantity_raw=row.get('quantity_raw'),rate=display_decimal(row.get('rate_raw')) if row.get('rate_raw') not in ('',None) else 'Missing rate',rate_raw=row.get('rate_raw',''),total=display_decimal(row.get('amount')),common_material=row.get('common_material'),allowance_editable=editable,steel_allowance=allowance,allowance_volume=row.get('allowance_volume'),depends_on=row.get('depends_on'),excluded_work=bool(row.get('excluded_work')),quantity_editable=inline_deduction_editable(row),calculated_quantity_raw=row.get('calculated_quantity_raw',row.get('quantity_raw')),rate_editable=bool(row.get('common_material') and not row.get('schedule_total'))))
+    return dict(rows=result,total=fmt_money(Decimal(str(total))),measurements_incomplete=not visible or any(r.get('quantity_raw') is None or r.get('partial_quantity') or r.get('opening_incomplete') or r.get('service_incomplete') for r in visible),incomplete=not visible or any(incomplete_row(r) or r.get('partial_quantity') or r.get('opening_incomplete') or r.get('service_incomplete') for r in visible),issues=list(dict.fromkeys(issues)))
 
 
 def common_rate_versions(session,pid,uid,sid):
@@ -542,6 +542,12 @@ def register_routes(bp):
         part=request.args.get('part')
         part_names=dict(SCHEDULE_PARTS,**PARTS[0 if level.get('construction_level')==0 else 1])
         if part and part not in part_names:abort(404)
+        capture_return=None
+        if request.args.get('capture_return')=='pricing' and request.args.get('from_level_costing')=='1':
+            from .boq_level_costing import pricing_context
+            pricing_context(project_id,state,part,lid)
+            capture_return=url_for('mechanic_bp.project_boq_master_register',project_id=project_id,shop_id=state['project']['shop_id'],
+                block_id=bid,level_id=lid,kind=part,from_level_costing='1',master_block_id=request.args.get('master_block_id'))
         if inline_costing:
             from .boq_master_hierarchy import capture_levels
             if lid not in {node['id'] for node in capture_levels(block,part)}:abort(400,description='Select an applicable registered construction level for this constituent.')
@@ -658,7 +664,7 @@ def register_routes(bp):
                             from .boq_working_revisions import refresh as mark_outdated
                             mark_outdated(db.session,project_id,uid)
                             db.session.commit();flash('Saved successfully','boq_saved')
-                            return jsonify(saved=True,redirect=request.url)
+                            return jsonify(saved=True,redirect=capture_return or request.url)
                         state=compute_project_state(project_id,uid,session=db.session,include_output_support=False)
                         rows,issues,details=calculate(db.session,state,uid,block,level,part)
                         source_versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT(data ? 'basic_cost') AND NOT(data ? 'basic_rates') ORDER BY id"),dict(pid=project_id,uid=uid,lid=lid)).mappings()}
@@ -666,7 +672,7 @@ def register_routes(bp):
             except (ValueError,TypeError) as exc:log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
         if request.method=='POST' and payload.get('measurements_only') is True:
             db.session.commit();flash('Saved successfully','boq_saved')
-            return jsonify(saved=True,redirect=request.url)
+            return jsonify(saved=True,redirect=capture_return or request.url)
         if request.method=='POST':
             saved_scope_rows={r['key']:r for r in settings.get('rows',[])}
             for row in rows:
@@ -716,7 +722,7 @@ def register_routes(bp):
             total=max(total,existing)
             issues.append('Incomplete estimate: existing structural charges are retained as the minimum Basic Cost. Coverage remains provisional until quantities and relationships are reconciled.')
         if part not in ('external_walls','internal_walls','electrical','plumbing','finishes'):issues.append('Existing structural charges are credited against the Basic Cost total; additional DC costs are not credited or removed.')
-        back=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='boq_register',block_id=bid,parent_id=lid)
+        back=capture_return or url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=state['project']['shop_id'],tab='boq_register',block_id=bid,parent_id=lid)
         if request.method=='POST':
             candidates=[c for c in state['components'] if c.get('parent_id')==lid]
             cid=(old or {}).get('data',{}).get('basic_cost',{}).get('component_id')
@@ -754,7 +760,7 @@ def register_routes(bp):
                 except (ValueError,TypeError) as exc:log_service_rejection(exc);db.session.rollback();return jsonify(error=str(exc)),400
             db.session.execute(text('UPDATE protrade_project_boq SET updated_at=CURRENT_TIMESTAMP WHERE id=:pid AND user_id=:uid'),params);db.session.commit();
             if not inline_costing:flash('Saved successfully','boq_saved')
-            return jsonify(saved=True,redirect=request.url,saved_cost=inline_snapshot(rows,total,issues) if inline_costing else None)
+            return jsonify(saved=True,redirect=capture_return or request.url,saved_cost=inline_snapshot(rows,total,issues) if inline_costing else None)
         from .boq_common_rates import resolve
         common_rates=state.get('_boq_common_prices') or resolve(db.session,project_id,uid,state['project']['shop_id'])
         editor=next((r.get('measurement_editor') for r in rows if r.get('measurement_editor')),None)

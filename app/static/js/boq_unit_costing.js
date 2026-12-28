@@ -13,7 +13,7 @@
   };
   const formatNumber = el => {
     const raw = precise(el), n = number(raw);
-    const digits=el.name==='quantity'&&form.elements.unit.value==='m\u00b3'?3:2;
+    const digits=2;
     const display = n === null || !Number.isFinite(n) ? '' : n.toLocaleString('en-US', {useGrouping:false,minimumFractionDigits:digits,maximumFractionDigits:digits});
     el.value = display;
     rawNumbers.set(el, {raw, display});

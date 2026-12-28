@@ -12827,3 +12827,52 @@ tests, app/database execution, migrations or repairs. Live Edit/Add navigation,
 wall parity, linked schedules and incomplete-price protection remain pending.
 Update/commit/push and Render deployment authorised. PM, Folder Management and
 all unrelated HOLDs remain unchanged.
+
+
+## ProTrade — individual opening prices and BOQ inputs (28 December 2026)
+
+Window/Door Pricing uses one line per permanent geometry/section identity, never
+a generic combined schedule row or a duplicated capture record. Reuse references,
+wall links, dimensions and grouped quantities captured on Internal/External Walls
+and already exposed by boq_opening_schedules.model. Descriptions disclose opening
+reference, wall reference, dimensions and saved specification; quantity remains
+read-only from its source. New/retained/removed classifications retain their
+existing charging rules and physical wall deductions are unchanged by pricing.
+Duplicate permanent identities block a replacement price rather than silently
+charging twice. Missing physical measurements/associations protect valid costs.
+
+Each opening line has an editable rate and a local quantity × rate total. The
+Rates table also keeps each opening key separate, not grouped by material/unit.
+Rate changes update local display only; no per-digit request, progress modal,
+source measurement change or implicit Save. The existing selected constituent
+Save validates opening keys, protected quantities, finite rates and source
+revisions, then saves individual rows/rate overrides within that constituent's
+existing basic_cost allocation. It replaces the prior allocation rather than
+posting a second charge. Costing/Quote use the same saved allocation and total,
+with the opening breakdown retained in saved rows/history. Window/Door source
+specifications and measured geometry remain in their existing records.
+
+When an older saved price contains only a combined Windows/Doors sum, retain that
+valid saved amount and history. Opening Pricing displays captured individual
+source rates; do not divide/apportion a historical combined price or invent
+missing rates. Only explicit complete Save replaces the old allocation. Existing
+individual snapshots are retrieved unchanged when sources are current. Empty
+opening capture still opens the existing measurement editor without inventing a
+financial placeholder or allowing incomplete prices to overwrite valid costs.
+
+The shared layout adds boq-workspace only for project-boq routes and loads
+boq_inputs.css there. Editable inputs/dropdowns/textareas, including BOQ dialogs,
+use the consistent light blue-grey #9baec0 border. Quantity columns/inputs are
+narrower with right-aligned numerical values, retaining font sizes and responsive
+maximum widths. Pricing/cost input display uses two decimals; raw rate/quantity
+strings remain separate from formatted values until the user deliberately edits
+that control. Decimal backend calculations and existing exact-value input helpers
+remain authoritative; no rounding of stored geometry, rates or quantities.
+
+Syntax checks/source review only: Python AST, JavaScript and Jinja parsing, CSS
+source review. No automated tests, app/database execution, migrations, resets,
+recapture or historic repairs. Live individual rate Save/retrieval, Costing/Quote
+rollup, legacy-price replacement guard and responsive styling remain pending.
+Dynamic currencies, Edit/Add/Close navigation and project/shop isolation remain
+preserved. Update/commit/push and Render deployment authorised. PM, Folder
+Management and all unrelated HOLDs remain unchanged.

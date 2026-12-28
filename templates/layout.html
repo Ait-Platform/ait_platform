@@ -29,13 +29,14 @@
   {% endif %}
   <script src="{{ url_for('static',filename='js/ait_processing.js',v='20261228') }}" defer></script>
   {% if request and '/project-boq' in request.path %}<script src="{{ url_for('static',filename='js/boq_processing.js',v='explicit-20261228') }}" defer></script>{% endif %}
+  {% if request and '/project-boq' in request.path %}<link rel="stylesheet" href="{{ url_for('static',filename='css/boq_inputs.css',v='20261228') }}">{% endif %}
   {% block head %}{% endblock %}
 </head>
 
 
   
 <!--body class="min-h-screen bg-gray-100 text-gray-800 antialiased"-->
-<body class="min-h-screen bg-gray-100 text-gray-800 antialiased pb-16">
+<body class="min-h-screen bg-gray-100 text-gray-800 antialiased pb-16{% if request and '/project-boq' in request.path %} boq-workspace{% endif %}">
 
   <!-- Skip link (a11y) -->
   <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 z-50 bg-white border rounded px-3 py-1.5 shadow">

@@ -86,28 +86,40 @@ def merge(editor,capture):
     return result
 
 def calculate(session,state,uid,block,level,kind,editor=None):
+    """One price line per permanent opening, over the existing captured schedule."""
     editor=editor or model(session,state,uid,block,level,kind)
-    for row in editor['rows']:
-        if row.get('rate') in ('',None):
-            matches=[p for p in editor['rate_options'] if p['description'].strip().casefold()==row.get('specification','').casefold()]
-            if len(matches)==1:row['rate']=str(number(matches[0]['effective_rate']))
-    issues=list(editor['issues']);total=Decimal(0);count=Decimal(0);incomplete=False;details=[];seen=set()
+    issues=list(editor['issues']);details=[];lines=[];seen=set()
+    targets={w['key']:w for w in editor['walls']}
     for row in editor['rows']:
         identity=row.get('section_id') or row['key']
         if identity in seen:
-            issues.append(row['reference']+': duplicate opening identity excluded; review geometry associations.');row['total']='0';row['total_display']='0.00';continue
+            issues.append(row['reference']+': duplicate opening identity requires review before pricing.')
+            if lines:lines[0]['opening_incomplete']=True
+            continue
         seen.add(identity)
-        existing=row.get('work_status') in ('existing','retained','removed');q=Decimal(0) if existing else number(row.get('count',1));rate=number(row.get('rate'));amount=q*rate if rate is not None else Decimal(0)
-        if not existing and rate is None:issues.append(row['reference']+': rate missing.');incomplete=True
-        if row.get('work_status')!='removed' and row.get('wall_key') not in {w['key'] for w in editor['walls']}:issues.append(row['reference']+': wall association unresolved.')
-        target=next((w for w in editor['walls'] if w['key']==row.get('wall_key')),None)
-        if row.get('work_status')!='removed':
+        if row.get('rate') in ('',None):
+            matches=[p for p in editor['rate_options'] if p['description'].strip().casefold()==row.get('specification','').casefold()]
+            if len(matches)==1:row['rate']=str(number(matches[0]['effective_rate']))
+        excluded=row.get('work_status') in ('existing','retained','removed')
+        qty=Decimal(0) if excluded else number(row.get('count',1));rate=number(row.get('rate'))
+        target=targets.get(row.get('wall_key'));missing=[]
+        if not excluded:
             missing=[label for label,raw in (('width',row.get('width_mm')),('height',row.get('height_mm')),('wall thickness',(target or {}).get('thickness_mm'))) if raw in ('',None)]
-            if missing:issues.append(row['reference']+': physical deduction needs '+', '.join(missing)+'.')
-        row['total']=str(amount);row['total_display']=fmt_money(amount);count+=q;total+=amount
-        details.append(dict(description=row['reference'],quantity=str(q),unit='No',estimated=False))
-    line=dict(key=kind,description=KINDS[kind],unit='No',quantity_raw=str(count),rate_raw=str(total/count) if count else '0',schedule_amount=str(total),opening_incomplete=incomplete or not editor['rows'],basis=str(count)+' new openings / sum of individual supply/install costs; retained openings excluded.',provisional=incomplete,classification_bound=True,schedule_total=True,scoped_construction=True,measurement_editor=editor)
-    return [line],issues,details
+            if target is None:missing.append('wall association')
+            if qty is None or qty<=0:missing.append('quantity')
+        if missing:issues.append(row['reference']+': complete '+', '.join(missing)+'.')
+        if not excluded and rate is None:issues.append(row['reference']+': rate missing.')
+        if excluded and rate is None:rate=Decimal(0)
+        amount=qty*rate if qty is not None and rate is not None else Decimal(0)
+        row['total']=str(amount);row['total_display']=fmt_money(amount)
+        reference=row.get('reference') or row['key'];wall_reference=(target or {}).get('reference') or row.get('wall_reference','')
+        dimensions=str(row.get('width_mm',''))+' × '+str(row.get('height_mm',''))+' mm'
+        description=' / '.join(v for v in (reference,wall_reference,dimensions,row.get('specification','')) if v)
+        lines.append(dict(key='opening:'+row['key'],description=description,unit='No',quantity_raw=str(qty) if qty is not None else None,rate_raw=str(rate) if rate is not None else '',amount=str(amount),opening_price=True,opening_reference=reference,opening_source=row['key'],wall_reference=wall_reference,width_mm=row.get('width_mm',''),height_mm=row.get('height_mm',''),excluded_work=excluded,partial_quantity=bool(missing),basis='Captured opening quantity × individual rate; no combined price allocation.',provisional=rate is None,classification_bound=True,scoped_construction=True,common_material=None))
+        details.append(dict(description=reference,quantity=str(qty) if qty is not None else 'Missing quantity',unit='No',estimated=False))
+    if lines:lines[0]['measurement_editor']=editor
+    return lines,issues,details
+
 
 def preview(session,state,uid,block,level,kind,capture):
     editor=model(session,state,uid,block,level,kind);editor['rows']=merge(editor,capture)

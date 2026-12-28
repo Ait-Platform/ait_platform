@@ -467,7 +467,7 @@ def service_errors(view):
 
 
 def retrieve_rows(session,state,uid,block,level,part,settings):
-    """Load saved measurements and retained results; never run a costing calculator."""
+    """Load retained results; legacy opening summaries disclose captured individual source rates."""
     from .boq_level_inheritance import adapter
     from .boq_common_rates import resolve
     if part in STRUCTURAL_PROFILES or part in ('external_walls','internal_walls','windows','doors','electrical','plumbing','finishes'):
@@ -476,8 +476,12 @@ def retrieve_rows(session,state,uid,block,level,part,settings):
         from .boq_constituent_measurements import model
         editor=model(session,state,uid,block,level,part) if part else None
     rows=deepcopy(settings.get('rows',[]));prices=resolve(session,state['project']['id'],uid,state['project']['shop_id']);state['_boq_common_prices']=prices
-    if not rows:
-        if part in ('electrical','plumbing','finishes','windows','doors'):specs=[(part,part.replace('_',' ').title(),'No',None)]
+    if part in ('windows','doors') and not all(row.get('opening_price') for row in rows):
+        from .boq_opening_schedules import calculate as opening_lines
+        rows,opening_issues,_=opening_lines(session,state,uid,block,level,part,editor)
+        settings=dict(settings,issues=list(settings.get('issues',[]))+opening_issues)
+    if not rows and part not in ('windows','doors'):
+        if part in ('electrical','plumbing','finishes'):specs=[(part,part.replace('_',' ').title(),'No',None)]
         elif part in ('external_walls','internal_walls','foundation_brickwork'):specs=[('foundation:Foundation brickwork|m3' if part=='foundation_brickwork' else 'wall','Brickwork','m3','brickwork')]
         else:
             concrete={'columns':'column','beams':'beam','suspended_slab':'slab'}.get(part,'foundation:Concrete|m3' if part in ('strip','footings','foundation_columns','ground_slab') else 'concrete')
@@ -511,7 +515,7 @@ def inline_snapshot(rows,total,issues=()):
         override=row.get('overrides',{})
         editable=bool(row.get('allowance_editable') and not row.get('specified_source') and not any(override.get(key) not in ('',None) for key in ('quantity','specified_quantity')))
         allowance=override.get('steel_allowance',row.get('steel_allowance'))
-        result.append(dict(key=row['key'],description=row['description'],unit=row['unit'],quantity=display_decimal(row.get('quantity_raw')) if row.get('quantity_raw') is not None else 'Missing measurements',quantity_raw=row.get('quantity_raw'),rate=display_decimal(row.get('rate_raw')) if row.get('rate_raw') not in ('',None) else 'Missing rate',rate_raw=row.get('rate_raw',''),total=display_decimal(row.get('amount')),common_material=row.get('common_material'),allowance_editable=editable,steel_allowance=allowance,allowance_volume=row.get('allowance_volume'),depends_on=row.get('depends_on'),excluded_work=bool(row.get('excluded_work')),quantity_editable=inline_deduction_editable(row),calculated_quantity_raw=row.get('calculated_quantity_raw',row.get('quantity_raw')),rate_editable=bool(row.get('common_material') and not row.get('schedule_total'))))
+        result.append(dict(key=row['key'],description=row['description'],unit=row['unit'],quantity=display_decimal(row.get('quantity_raw')) if row.get('quantity_raw') is not None else 'Missing measurements',quantity_raw=row.get('quantity_raw'),rate=display_decimal(row.get('rate_raw')) if row.get('rate_raw') not in ('',None) else 'Missing rate',rate_raw=row.get('rate_raw',''),total=display_decimal(row.get('amount')),common_material=row.get('common_material'),allowance_editable=editable,steel_allowance=allowance,allowance_volume=row.get('allowance_volume'),depends_on=row.get('depends_on'),excluded_work=bool(row.get('excluded_work')),quantity_editable=inline_deduction_editable(row),calculated_quantity_raw=row.get('calculated_quantity_raw',row.get('quantity_raw')),opening_price=bool(row.get('opening_price')),opening_reference=row.get('opening_reference'),wall_reference=row.get('wall_reference'),width_mm=row.get('width_mm'),height_mm=row.get('height_mm'),rate_editable=bool((row.get('common_material') or row.get('opening_price')) and not row.get('schedule_total') and not row.get('excluded_work'))))
     return dict(rows=result,total=fmt_money(Decimal(str(total))),measurements_incomplete=not visible or any(r.get('quantity_raw') is None or r.get('partial_quantity') or r.get('opening_incomplete') or r.get('service_incomplete') for r in visible),incomplete=not visible or any(incomplete_row(r) or r.get('partial_quantity') or r.get('opening_incomplete') or r.get('service_incomplete') for r in visible),issues=list(dict.fromkeys(issues)))
 
 
@@ -581,8 +585,11 @@ def register_routes(bp):
             rate_ids={str(record['id']) for record in rate_records(db.session,project_id,uid)}
             saved_sources={key:value for key,value in settings.get('source_revisions',{}).items() if key not in rate_ids}
             stale=bool(settings and (settings.get('requires_regeneration') or saved_sources!=source_versions))
-            snapshot=inline_snapshot(settings['rows'],settings['amount_exact'],settings.get('issues',[])) if settings.get('rows') else None
-            return jsonify(calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,rate_versions=rate_versions,overrides=overrides,saved_cost=snapshot,requires_recosting=stale)
+            individual_openings=part not in ('windows','doors') or all(row.get('opening_price') for row in settings.get('rows',[]))
+            if not individual_openings:stale=True
+            snapshot=inline_snapshot(settings['rows'],settings['amount_exact'],settings.get('issues',[])) if settings.get('rows') and individual_openings else None
+            retained_cost=inline_snapshot(settings['rows'],settings['amount_exact'],settings.get('issues',[])) if settings.get('rows') and not individual_openings else None
+            return jsonify(calculation_token=calculation_token,sources=source_versions,revision=old['revision'] if old else 0,rate_versions=rate_versions,overrides=overrides,saved_cost=snapshot,retained_cost=retained_cost,requires_recosting=stale)
         measurements_changed=False
         if request.method=='POST':
             try:
@@ -604,7 +611,7 @@ def register_routes(bp):
                         prior=saved_overrides.get(key,{})
                         if any(raw!=prior.get(field) for field,raw in value.items() if field not in ('rate','steel_allowance','net_quantity')):raise ValueError('Edit measurements in the Master Register. Costing accepts individual rates and applicable quantity parameters only.')
                         row=calculated[key]
-                        if value.get('rate')!=prior.get('rate') and (not row.get('common_material') or row.get('schedule_total')):raise ValueError('This rate belongs to its existing schedule.')
+                        if value.get('rate')!=prior.get('rate') and (not (row.get('common_material') or row.get('opening_price')) or row.get('schedule_total')):raise ValueError('This rate belongs to its existing schedule.')
                         if value.get('net_quantity')!=prior.get('net_quantity') and value.get('net_quantity') is not None and not inline_deduction_editable(row,prior):raise ValueError('This costing quantity is protected by its source scope or engineering specification.')
                         for field in ('rate','net_quantity'):
                             if field in value and value[field] is not None and value[field]!=prior.get(field) and (parse_decimal(value[field]) is None or parse_decimal(value[field])>Decimal('1e12')):raise ValueError('Enter finite non-negative costing values within 1e12.')
@@ -764,6 +771,9 @@ def register_routes(bp):
         from .boq_common_rates import resolve
         common_rates=state.get('_boq_common_prices') or resolve(db.session,project_id,uid,state['project']['shop_id'])
         editor=next((r.get('measurement_editor') for r in rows if r.get('measurement_editor')),None)
+        if editor is None and part in ('windows','doors'):
+            from .boq_opening_schedules import model as opening_editor
+            editor=opening_editor(db.session,state,uid,block,level,part)
         if editor:
             from .boq_constituent_measurements import fields_for
             from .boq_superstructure import load

@@ -1,0 +1,17 @@
+/* BOQ-only editable controls; financial precision belongs to existing evaluators. */
+body.boq-workspace :is(input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),select,textarea):not([readonly]):not([disabled]) {
+  border: 1px solid #9baec0 !important;
+}
+body.boq-workspace :is(input[type="number"],input[inputmode="decimal"]) { text-align:right; }
+body.boq-workspace :is(input[name="quantity"],input[name="manual_quantity"],input[name$="_manual_quantity"],input[data-quantity-key],input[data-schedule-field="schedule_quantity"],input[data-schedule-field="quantity"],input[aria-label="qty"]) {
+  width:7rem !important; min-width:0 !important; max-width:100% !important; text-align:right;
+}
+body.boq-workspace #master-pricing-table :is(th:nth-child(3),td[data-cost-field="quantity"]) {
+  width:6rem; padding-left:.5rem; padding-right:.5rem; text-align:right;
+}
+body.boq-workspace #master-pricing-table [data-opening-rate] {
+  width:8rem; min-width:0; max-width:100%; text-align:right;
+}
+body.boq-workspace :is(td[data-label="Quantity"],th[data-label="Quantity"]) { width:7rem; text-align:right; }
+body.boq-workspace #boq-captured-items th:nth-child(3) { width:7rem; text-align:right; }
+body.boq-workspace #boq-captured-items :is(td[data-label="Rate"],td[data-label="Total"]) { text-align:right; }

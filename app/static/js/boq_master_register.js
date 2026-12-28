@@ -2,7 +2,7 @@
 (()=>{
  const host=document.getElementById('boq-master');if(!host)return;
  const model=JSON.parse(document.getElementById('master-data').textContent),body=document.getElementById('master-rows'),register=document.getElementById('master-register'),error=document.getElementById('master-error'),add=document.getElementById('master-add'),save=document.getElementById('master-save'),generate=document.getElementById('master-generate'),close=document.getElementById('master-close'),generation=document.getElementById('master-generate-workspace'),constituent=document.getElementById('master-constituent');let busy=false,editingEntry=null,filterApplied=false,filterLevels={};const entries=[];let topLevels=null;
- const text=(tag,value)=>{const el=document.createElement(tag);el.textContent=value;return el;},raw=input=>input.value.trim().replace(/^(\d*),(\d*)$/,'$1.$2'),lid=level=>String(level.id),fields=model.dimension_fields,labels=model.dimension_labels;
+ const text=(tag,value)=>{const el=document.createElement(tag);el.textContent=value;return el;},raw=input=>(input.dataset.exactValue!==undefined&&input.value===input.dataset.displayValue?input.dataset.exactValue:input.value).trim().replace(/^(\d*),(\d*)$/,'$1.$2'),lid=level=>String(level.id),fields=model.dimension_fields,labels=model.dimension_labels;
  const wallKind=['external_walls','internal_walls'].includes(model.kind);
  const rawRows=new Map(model.rows.map(row=>[String(row.level_id)+':'+row.key,row]));
  async function saveResult(response){const body=await response.text();let result=null;try{result=JSON.parse(body);}catch(_ignored){}if(!response.ok){const doc=result?null:new DOMParser().parseFromString(body,'text/html'),message=result?.error||result?.message||doc?.querySelector('[role=alert],.alert-danger,p')?.textContent?.trim();throw Error(message||'Save failed (HTTP '+response.status+').');}if(!result?.saved||result.persisted!==true)throw Error(result?.error||'Save response did not confirm persistence.');return result;}
@@ -147,7 +147,7 @@
  const costSave=document.getElementById('master-cost-save'),costEdit=document.getElementById('master-cost-edit'),costStatus=document.getElementById('master-cost-status');
  async function costRequest(url,payload){const response=await fetch(url,{method:payload?'POST':'GET',credentials:'same-origin',headers:payload?{'Content-Type':'application/json','X-CSRFToken':model.csrf}:{},body:payload?JSON.stringify(payload):undefined});const content=await response.text();let result;try{result=JSON.parse(content);}catch(_){throw Error('Unable to retrieve costing (HTTP '+response.status+').');}if(!response.ok)throw Error(result.error||result.description||'Costing failed (HTTP '+response.status+').');return result;}
  function selectedCostUrl(){const selected=selectedLevels(null);if(!model.kind||selected.length!==1)return null;const url=new URL(model.cost_url,location.href);url.searchParams.set('part',model.kind);url.searchParams.set('level_id',lid(selected[0]));url.searchParams.set('workspace','master');return url;}
- function showSavedCost(payload){savedCost.textContent=payload.saved_cost?'Saved Cost: '+model.currency_symbol+' '+payload.saved_cost.total+(payload.requires_recosting?' - Update required':''):'Saved Cost: Not yet costed.';}
+ function showSavedCost(payload){const saved=payload.saved_cost||payload.retained_cost;savedCost.textContent=saved?'Saved Cost: '+model.currency_symbol+' '+saved.total+(payload.requires_recosting?' - Update required':''):'Saved Cost: Not yet costed.';}
  async function refreshSavedCost(){const requestId=++savedLookup,url=selectedCostUrl();if(!url){savedCost.textContent='Saved Cost: Select one constituent and level.';return;}savedCost.textContent='Retrieving saved cost...';try{const payload=await costRequest(url);if(requestId===savedLookup)showSavedCost(payload);}catch(failure){if(requestId===savedLookup)savedCost.textContent='Saved Cost: Unavailable. '+failure.message;}}
  function costPayload(preview){const {calculation_token,sources,revision,rate_versions}=costContext.payload;return {calculation_token,sources,revision,rate_versions,overrides:costContext.overrides,inline_preview:preview,save_costing:!preview};}
  function money(value){return Number(value).toLocaleString('en-ZA',{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -155,18 +155,29 @@
  function costCell(row,key){return costCells(row).find(td=>td.dataset.costField===key);}
  function costDescription(row){return row.description+(row.allowance_editable?' \u2014 '+(row.steel_allowance==null?'Varies':money(row.steel_allowance))+' kg/m\u00b3':'');}
  function pinRates(rows){for(const row of rows)if(row.rate_raw!==''&&row.rate_raw!=null){costContext.overrides[row.key]??={};costContext.overrides[row.key].rate??=String(row.rate_raw);}}
- function showCost(result){costRows=result.rows;pinRates(costRows);costContext.incomplete=result.incomplete;costContext.measurementIncomplete=result.measurements_incomplete;const tbody=document.getElementById('master-cost-rows');tbody.replaceChildren();for(const row of costRows){const tr=document.createElement('tr');tr.className='border-t';for(const key of ['description','unit','quantity','rate','total']){const td=document.createElement('td'),value=text('span',key==='description'?costDescription(row):row[key]);td.className='p-2'+(['quantity','rate','total'].includes(key)?' text-right':'');td.dataset.costField=key;td.dataset.costKey=row.key;value.dataset.costValue='';td.append(value);if(key==='description'&&row.allowance_editable)td.title='Provisional estimate, subject to engineering specifications.';tr.append(td);}tbody.append(tr);}document.getElementById('master-cost-total').textContent=result.total;costSave.disabled=result.incomplete;costStatus.textContent=result.incomplete?'Measurements or rates incomplete.':'';costStatus.hidden=!result.incomplete;costEdit.disabled=false;if(!ratesPane.hidden)renderRates();}
+ function openingRateControl(row){
+  const control=input(costContext.overrides[row.key]?.rate??row.rate_raw,'Rate for '+row.opening_reference);
+  control.dataset.openingRate=row.key;
+  setOpeningRate(control,costContext.overrides[row.key]?.rate??row.rate_raw);
+  control.addEventListener('input',()=>{delete control.dataset.exactValue;delete control.dataset.displayValue;editValue(row,'rate',control);});
+  return control;
+ }
+ function setOpeningRate(control,value){
+  const display=value===''||value==null?'':Number(value).toLocaleString('en-US',{useGrouping:false,minimumFractionDigits:2,maximumFractionDigits:2});
+  control.value=display;control.dataset.exactValue=String(value??'');control.dataset.displayValue=display;
+ }
+ function showCost(result){costRows=result.rows;pinRates(costRows);costContext.incomplete=result.incomplete;costContext.measurementIncomplete=result.measurements_incomplete;const tbody=document.getElementById('master-cost-rows');tbody.replaceChildren();for(const row of costRows){const tr=document.createElement('tr');tr.className='border-t';for(const key of ['description','unit','quantity','rate','total']){const td=document.createElement('td'),value=text('span',key==='description'?costDescription(row):row[key]);td.className='p-2'+(['quantity','rate','total'].includes(key)?' text-right':'');td.dataset.costField=key;td.dataset.costKey=row.key;value.dataset.costValue='';td.append(value);if(key==='rate'&&row.opening_price&&!row.excluded_work){value.hidden=true;td.append(openingRateControl(row));}if(key==='description'&&row.allowance_editable)td.title='Provisional estimate, subject to engineering specifications.';tr.append(td);}tbody.append(tr);}document.getElementById('master-cost-total').textContent=result.total;costSave.disabled=result.incomplete;costStatus.textContent=result.incomplete?'Measurements or rates incomplete.':'';costStatus.hidden=!result.incomplete;costEdit.disabled=false;if(!ratesPane.hidden)renderRates();}
  function costDirty(){costContext.unchangedSaved=false;costStatus.textContent='';costStatus.hidden=true;}
  function validCostInputs(){return [...generation.querySelectorAll('input')].every(control=>control.checkValidity());}
  function editValue(row,field,control){const value=raw(control),number=Number(value),valid=value!==''&&Number.isFinite(number)&&number>=0&&number<=1e12;control.setCustomValidity(valid?'':'Enter a finite non-negative value within 1e12.');costDirty();if(valid){costContext.overrides[row.key]={...costContext.overrides[row.key],[field]:value};if(field==='steel_allowance'&&costContext.overrides[row.key].net_quantity!=null)costContext.overrides[row.key].net_quantity=null;}queueCostPreview();}
- function renderRates(){const body=document.getElementById('master-item-rate-rows');body.replaceChildren();const groups=new Map();for(const row of costRows){if(!row.rate_editable)continue;const key=row.common_material+'|'+row.unit;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}for(const rows of groups.values()){const row=rows[0],tr=document.createElement('tr');tr.className='border-t';tr.append(text('td',row.description),text('td',row.unit));const td=document.createElement('td'),values=rows.map(item=>costContext.overrides[item.key]?.rate??item.rate_raw),control=input(new Set(values.map(String)).size===1?values[0]:'','Rate for '+row.description);control.placeholder='Varies';control.addEventListener('input',()=>{for(const item of rows)editValue(item,'rate',control);});td.append(control);tr.append(td);for(const cell of tr.children)cell.className='p-2';body.append(tr);}if(!groups.size){const tr=document.createElement('tr'),td=text('td','No material rates apply to this costing.');td.colSpan=3;td.className='p-2';tr.append(td);body.append(tr);}}
+ function renderRates(){const body=document.getElementById('master-item-rate-rows');body.replaceChildren();const groups=new Map();for(const row of costRows){if(!row.rate_editable)continue;const key=row.opening_price?row.key:row.common_material+'|'+row.unit;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}for(const rows of groups.values()){const row=rows[0],tr=document.createElement('tr');tr.className='border-t';tr.append(text('td',row.description),text('td',row.unit));const td=document.createElement('td'),values=rows.map(item=>costContext.overrides[item.key]?.rate??item.rate_raw),control=input(new Set(values.map(String)).size===1?values[0]:'','Rate for '+row.description);control.placeholder='Varies';control.addEventListener('input',()=>{for(const item of rows)editValue(item,'rate',control);});td.append(control);tr.append(td);for(const cell of tr.children)cell.className='p-2';body.append(tr);}if(!groups.size){const tr=document.createElement('tr'),td=text('td','No material rates apply to this costing.');td.colSpan=3;td.className='p-2';tr.append(td);body.append(tr);}}
  function renderCostEditors(){costEdit.disabled=true;for(const row of costRows){
   if(row.allowance_editable){const control=input(costContext.overrides[row.key]?.steel_allowance??row.steel_allowance??'','Provisional reinforcement allowance in kg per cubic metre');control.className='inline-block w-20 rounded border border-slate-300 px-2 py-1';control.placeholder='Varies';control.addEventListener('input',()=>editValue(row,'steel_allowance',control));costCell(row,'description').replaceChildren(document.createTextNode(row.description+' \u2014 '),control,document.createTextNode(' kg/m\u00b3'));}
   if(row.quantity_editable){const control=input(costContext.overrides[row.key]?.net_quantity??row.quantity_raw??'','Net costing quantity for '+row.description+' ('+row.unit+')');control.dataset.quantityKey=row.key;control.addEventListener('input',()=>editValue(row,'net_quantity',control));costCell(row,'quantity').querySelector('[data-cost-value]').hidden=true;costCell(row,'quantity').append(control);}
  }}
  // Immediate draft display only; the existing selected-constituent Save is authoritative.
  function localCostTotals(){
-  let total=0;const evaluated=new Map();
+  let total=0,complete=true;const evaluated=new Map();
   for(const row of costRows){
    const override=costContext.overrides[row.key]||{};
    let quantity=override.net_quantity??row.quantity_raw;
@@ -175,16 +186,17 @@
    const allowanceChanged=row.allowance_editable&&override.steel_allowance!=null&&String(override.steel_allowance)!==String(row.steel_allowance);
    if((allowanceChanged||dependencyChanged)&&override.net_quantity==null&&(row.allowance_volume!=null||dependencyChanged))quantity=Number(dependencyChanged?evaluated.get(row.depends_on):row.allowance_volume)*Number(override.steel_allowance??row.steel_allowance)-Number(override.deduction||0);
    if(row.excluded_work)quantity=0;
-   if(quantity==null||quantity===''||rate==null||rate===''||!Number.isFinite(Number(quantity))||Number(quantity)<0)return false;
+   if(quantity==null||quantity===''||rate==null||rate===''||!Number.isFinite(Number(quantity))||Number(quantity)<0){const span=costCell(row,'total')?.querySelector('[data-cost-value]');if(span)span.textContent='—';complete=false;continue;}
    const edited=allowanceChanged||dependencyChanged||(row.quantity_editable&&override.net_quantity!=null)||(row.rate_editable&&override.rate!=null&&String(override.rate)!==String(row.rate_raw));
    const amount=row.excluded_work?0:edited?Number(quantity)*Number(rate):Number(String(row.total).replace(/,/g,''));
-   if(!Number.isFinite(amount))return false;
+   if(!Number.isFinite(amount)){complete=false;continue;}
    for(const [field,value]of Object.entries({quantity:money(quantity),rate:money(rate),total:money(amount)})){
     const span=costCell(row,field)?.querySelector('[data-cost-value]');if(span)span.textContent=value;
    }
+   const rateControl=costCell(row,'rate')?.querySelector('[data-opening-rate]');if(rateControl&&document.activeElement!==rateControl)setOpeningRate(rateControl,rate);
    total+=amount;evaluated.set(row.key,Number(quantity));
   }
-  document.getElementById('master-cost-total').textContent=money(total);return true;
+  document.getElementById('master-cost-total').textContent=complete?money(total):'Incomplete';return complete;
  }
  function queueCostPreview(){
   const complete=localCostTotals();costContext.pending=false;
@@ -198,7 +210,7 @@
   location.assign(url);
  }
  document.getElementById('master-cost-measure-add')?.addEventListener('click',()=>openMeasurements(true));
- costRates.addEventListener('click',()=>{if(busy||!costContext)return;ratesPane.hidden=!ratesPane.hidden;costRates.setAttribute('aria-expanded',String(!ratesPane.hidden));if(!ratesPane.hidden&&!document.getElementById('master-item-rate-rows').children.length)renderRates();});
+ costRates.addEventListener('click',()=>{if(busy||!costContext)return;ratesPane.hidden=!ratesPane.hidden;costRates.setAttribute('aria-expanded',String(!ratesPane.hidden));if(!ratesPane.hidden)renderRates();});
 
  function finishCosting(){if(costContext)clearTimeout(costContext.previewTimer);if(model.costing_return_url){location.assign(model.costing_return_url);return;}restore();ratesPane.hidden=true;document.getElementById('master-item-rate-rows').replaceChildren();costRates.setAttribute('aria-expanded','false');error.hidden=true;costContext=null;}
  generate.addEventListener('click',async()=>{

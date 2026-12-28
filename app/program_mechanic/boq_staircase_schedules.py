@@ -16,7 +16,6 @@ def hydrate(session,state,uid,level,editor):
         if row.get('staircase'):
             row['staircase']=normalise(row['staircase'])
             row['staircase']['floor_height_mm']=str(height) if height not in ('',None) else row['staircase'].get('floor_height_mm','')
-            if height not in ('',None):row['staircase']['height_override_mm']=''
     return editor
 
 
@@ -37,7 +36,7 @@ def calculate(session,state,uid,block,level,kind='stairs',editor=None):
     for entry in editor['rows']:
         if entry.get('staircase'):
             quantities,notes,arrangement=arrangements(entry)
-            entry['arrangement']={key:[{k:fmt_money(Decimal(v)) if k not in ('reference',) and v not in ('','Review') else v for k,v in item.items()} for item in value] if isinstance(value,list) else fmt_money(Decimal(str(value))) if key not in ('uniform_riser_mm',) or value!='Review' else value for key,value in arrangement.items()}
+            entry['arrangement']={key:[{k:fmt_money(Decimal(v)) if k not in ('reference','coverage','slab_key') and v not in ('','Review') else v for k,v in item.items()} for item in value] if isinstance(value,list) else fmt_money(Decimal(str(value))) if key not in ('uniform_riser_mm',) or value!='Review' else value for key,value in arrangement.items()}
             issues.extend(notes)
     issues=[note for note in issues if not note.startswith(('Verify spatial junction','Straight constant-section','Slab edge formwork'))]
     return rows,list(dict.fromkeys(issues)),details
@@ -52,14 +51,15 @@ def preview(session,state,uid,block,level,kind,capture):
 def save(session,state,uid,block,level,kind,capture,confirmed):
     editor=model(session,state,uid,block,level);clean=deepcopy(capture)
     allowed={s['key'] for s in editor['slab_sources']}
-    for patch in clean.get('rows',{}).values():
+    for key,patch in clean.get('rows',{}).items():
         if patch.get('staircase'):
             data=normalise(patch['staircase'])
             data['floor_height_mm']=editor['level_height_mm'] or data['floor_height_mm']
-            if editor['level_height_mm']:data['height_override_mm']=''
             if data['opening_mode']=='deduct' and (not data['opening_slab_key'] or data['opening_slab_key'] not in allowed):raise ValueError('Select the measured slab containing this stairwell opening.')
             if data['opening_mode']=='deduct' and (not data['opening_area_m2'] or Decimal(data['opening_area_m2'])<=0):raise ValueError('Enter the measured stairwell opening area.')
-            patch['staircase']=data
+            from .boq_master_stairs import validate_links
+            prior=next((row.get('staircase') for row in editor['rows'] if row['key']==key),None)
+            patch['staircase']=validate_links(session,state,uid,block,level,data,prior)
     return schedules.save(session,state,uid,block,level,'stairs',clean,confirmed)
 
 

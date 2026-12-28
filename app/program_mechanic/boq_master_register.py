@@ -49,6 +49,9 @@ def apply(session,state,uid,block,level,kind,editor):
                 row['height_mm']=(applicable(session,state['project']['id'],uid,level['id']) or {}).get('wall_height_mm','')
         if enabled:row['calc_enabled']=item.get('calc_levels',{}).get(lid,row.get('calc_enabled',True))
         if enabled and item.get('level_structures',{}).get(lid):row['staircase']=deepcopy(item['level_structures'][lid])
+        if enabled and kind=='stairs' and row.get('staircase'):
+            height=(applicable(session,state['project']['id'],uid,level['id']) or {}).get('floor_height_mm')
+            if height not in ('',None):row['staircase']['floor_height_mm']=str(height)
         if enabled and item.get('connections',{}).get(lid):
             connection=item['connections'][lid];row.update(connection)
             row['pair']='|'.join(sorted((connection['a'],connection['b']))) if connection.get('a') and connection.get('b') else ''
@@ -73,6 +76,9 @@ def inventory(session,state,uid,block,kind,level_ids=None):
             from .boq_master_masonry import model as masonry_model
             editor=masonry_model(session,state,uid,block,level,kind,include_master=False)
         else:editor=model(session,state,uid,block,level,kind,include_master=False)
+        if kind=='stairs':
+            from .boq_staircase_schedules import hydrate
+            editor=hydrate(session,state,uid,level,editor)
         state.setdefault('_master_known_lengths',{})[str(level['id'])]=editor.get('known_lengths',{})
         state.setdefault('_master_level_defaults',{})[str(level['id'])]=editor.get('defaults',{})
         for row in editor['rows']:
@@ -276,7 +282,9 @@ def register_routes(bp):
                         if lev not in levels or previous and lev not in edit_levels:continue
                         if kind!='stairs':raise ValueError('Stair arrangement belongs to a different constituent.')
                         from .boq_staircase_quantities import normalise
-                        item.setdefault('level_structures',{})[lev]=normalise(structure)
+                        from .boq_master_stairs import validate_links
+                        prior_structure=(previous or {}).get('level_structures',{}).get(lev) or (previous or {}).get('base',{}).get('staircase') or by_key.get((lev,item.get('members',{}).get(lev)),{}).get('staircase')
+                        item.setdefault('level_structures',{})[lev]=validate_links(db.session,state,uid,block,levels[lev],normalise(structure),prior_structure)
                     connections=payload.get('connections',{})
                     if not isinstance(connections,dict):raise ValueError('Invalid beam level data.')
                     preserve_inactive(connections,'connections');preserve_other_levels(connections,'connections')
@@ -435,8 +443,12 @@ def register_routes(bp):
         aliases={str(level['id']):column_aliases(db.session,state,uid,block,level,index) for level in eligible if level['id']==lid} if kind=='beams' else {}
         columns=sorted({ref for values in aliases.values() for ref in values if not ref.startswith('@column:')})
         footing_rows=[dict(row,level_id=level['id']) for level in eligible if level['id']==lid for row in model(db.session,state,uid,block,level,'footings')['rows']] if kind=='strip' else []
+        stair_context=None
+        if kind=='stairs' and lid:
+            from .boq_master_stairs import context as stair_capture
+            stair_context=stair_capture(db.session,state,uid,block,editable[str(lid)])
         opening_views={}
         if kind in ('external_walls','internal_walls') and lid:
             from .boq_wall_openings import summary as opening_summary
             opening_views=opening_summary(db.session,state,uid,block,editable[str(lid)],kind)
-        return render_template('program_mechanic/project_boq/master_register.html',opening_references=opening_views.pop('__references__',[]),opening_views=opening_views,state=state,block=block,kind=kind,costing_return_url=costing_return_url,capture_mode=capture_mode,measurement_return_url=measurement_return_url,profile=MASTER_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=eligible,selection_error=selection_error,auto_level=kind in PLINTH_KINDS,rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=dict(MASTER_PROFILES,**SHARED_PROFILES),extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=costing_return_url or url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)
+        return render_template('program_mechanic/project_boq/master_register.html',stair_context=stair_context,opening_references=opening_views.pop('__references__',[]),opening_views=opening_views,state=state,block=block,kind=kind,costing_return_url=costing_return_url,capture_mode=capture_mode,measurement_return_url=measurement_return_url,profile=MASTER_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=eligible,selection_error=selection_error,auto_level=kind in PLINTH_KINDS,rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=dict(MASTER_PROFILES,**SHARED_PROFILES),extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=costing_return_url or url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)

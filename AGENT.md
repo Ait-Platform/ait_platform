@@ -12876,3 +12876,74 @@ rollup, legacy-price replacement guard and responsive styling remain pending.
 Dynamic currencies, Edit/Add/Close navigation and project/shop isolation remain
 preserved. Update/commit/push and Render deployment authorised. PM, Folder
 Management and all unrelated HOLDs remain unchanged.
+
+
+## ProTrade — simplified staircase capture (28 December 2026)
+
+Master staircase capture keeps Add | Save | Pricing | Close. New references use
+ST01, ST02, etc., reserving existing ST1/ST01 numerical sequences without renaming
+saved references. Capture stair width, preferred riser, tread, waist thickness and
+number of flights. Retrieve the selected registered floor-to-floor height from
+Storey Heights; retain explicit saved height_override_mm, flight run/slope,
+landing elevation, riser, formwork and engineering steel overrides. The prior
+staircase hydrate/save code cleared height_override_mm when a storey height
+existed; that destructive reset is removed. Quantity estimation is not structural
+design approval; display the short engineering-specification qualifier.
+
+Use existing staircase JSON and level_structures, not new tables or a separate
+price engine. New simplified arrangements declare flight_count. Calculate total
+risers by ceiling(height/preferred riser), at least two per flight, distributing
+automatic counts between flights. Allow a comma-separated per-flight riser
+adjustment. Automatic landing elevations follow cumulative risers, giving a
+uniform actual riser; preserve explicit landing elevations and flag nonuniform
+architectural arrangements. Calculate treads, horizontal runs and inclined lengths
+locally for display and with the existing Decimal staircase/structural engine on
+Pricing Save. Existing manual runs/slopes remain authoritative. Legacy structured
+arrangements without flight_count keep their previous per-flight rounding until
+explicit conversion; legacy flat measured sections remain stored without inferred
+flights. Revisions/association history retain earlier structures and overrides.
+
+Landings is clickable, including zero, using the same local-draft modal pattern
+as Wall Openings: Add | Save | Close, multiple Length/Width/Thickness rows,
+calculated area/volume and totals. Explicit modal Save uses the existing Master
+measurement transaction and source/read-back guards, not a new persistence path.
+Landing coverage must be confirmed as staircase-only or already counted in an
+owned, active, measured suspended slab on this Block/Level. Slab-covered landings
+are excluded from staircase concrete/steel/formwork, without changing slab records
+or subtracting another opening. New/unconfirmed coverage leaves pricing incomplete
+rather than creating zero saved costs. Preserve unchanged legacy landing coverage;
+new/revised legacy landing dimensions require explicit coverage confirmation.
+Shared slab keys are verified server-side; no spatial overlap is assumed.
+
+Straight flight intermediate landings remain required by the existing arrangement
+model. Additional measured landings may be captured separately from the number
+of flights and are counted only according to confirmed coverage. Retain each
+landing's saved elevation/junction deduction metadata. Removing a landing requires
+confirmation and earlier arrangements remain in the existing history. Do not
+infer stairwell slab openings from flights or landing dimensions: deduct mode
+requires an explicit measured opening area and an owned measured slab; keep
+unresolved/already-net modes and existing permanent-opening deduplication.
+
+For a new staircase, retrieve the immediately previous registered level's
+structured staircase dimensions. One candidate may populate the draft; multiple
+candidates require selection in the row. Amendments belong only to the selected
+level. Recalculate with its height, clearing inherited slope/landing-elevation
+and old-level slab-opening links in the NEW draft only. Landing coverage requires
+confirmation on that new level. No prior measurement, reference, association or
+cost is changed. Registered roof levels use the same selected-height workflow;
+above-roof enclosures remain separate existing wall/column constituents, not
+extra height automatically added to stair quantities.
+
+Reuse existing concrete/reinforcement/formwork evaluators, rates, individual
+Pricing Save and Costing/Quote saved allocations. No automatic recosting or price
+replacement from capture; incomplete measurements preserve valid saved prices.
+Data entry and geometry previews make no requests, progress modal or persistence
+per digit. The shared delayed modal appears only during explicit foreground work
+and closes through existing success/failure cleanup. Navigation remains scoped.
+
+Python AST, JavaScript and Jinja syntax plus source/diff review only. No automated
+tests, application/database execution, migrations, resets or production repairs.
+Live staircase/landing Save and reload, prior-level selection, roof capture,
+slab-coverage validation, legacy overrides and Pricing rollup remain pending.
+Update/commit/push and Render deployment authorised. PM, Folder Management and
+all unrelated HOLDs remain unchanged.

@@ -24,6 +24,66 @@
  function selectedLevels(entry){return model.levels.filter(level=>filterApplied&&filterLevels[lid(level)]);}
  function dimensionValues(entry,field,relevant){const result=[];for(const level of relevant){if(Object.hasOwn(entry.dimensionDrafts[field]||{},lid(level))){result.push(entry.dimensionDrafts[field][lid(level)]);continue;}const stairs=structure(entry,level);if(stairs&&['length_mm','steps'].includes(field)){for(const flight of stairs.flights||[])result.push(field==='length_mm'?flight.sloping_length_mm??'':flight.risers?String(Number(flight.risers)-1):'');if(!stairs.flights?.length)result.push('');}else result.push(value(entry,field,level));}return result;}
  function sameValue(values){const unique=new Set(values.map(current=>String(current??'')));return {varies:unique.size>1,current:values[0]??''};}
+ function stairData(entry,level){
+  const id=lid(level),row=source(entry,level),saved=entry.item.level_structures?.[id]||entry.item.base.staircase||(entry.item.members[id]?row.staircase:null);
+  let data=saved?structuredClone(saved):structuredClone(model.stair_context?.defaults||{});
+  if(!saved&&(entry.item.id||entry.item.members[id])){
+   const base={...entry.item.base,...row};data={...data,width_mm:base.width_mm??'',waist_thickness_mm:base.thickness_mm??'',preferred_riser_mm:base.step_rise_mm??'',tread_depth_mm:base.step_going_mm??'',flight_count:'',intermediate_landings:'',landings:[],flights:[{sloping_length_mm:base.length_mm??'',risers:Number(base.steps)>0?String(Number(base.steps)+1):''}]};
+  }
+  if(model.stair_context?.height_mm!==''&&model.stair_context?.height_mm!=null)data.floor_height_mm=String(model.stair_context.height_mm);
+  data.landings??=[];data.flights??=[];return data;
+ }
+ function setStairData(entry,level,data){entry.item.level_structures[lid(level)]=data;entry.stairDirty.add(lid(level));entry.editLevels.add(lid(level));changed(entry);refreshStairGeometry(entry);}
+ function refreshStairGeometry(entry){
+  const level=selectedLevels(entry)[0];if(!level)return;
+  const data=stairData(entry,level),result=window.BOQMasterStairs.preview(data),output=entry.row.querySelector('[data-stair-geometry]');
+  if(output)output.textContent=result?result.risers+' risers; '+result.rows.map((r,i)=>'F'+(i+1)+': '+money(r.riser)+' mm riser / '+r.treads+' treads / '+money(r.run)+' mm run / '+money(r.slope)+' mm incline').join(' | '):'Complete staircase dimensions';
+  const landings=entry.row.querySelector('[data-stair-landings]');if(landings)landings.textContent=String(data.landings.length);
+ }
+ function stairCell(entry,field,parent){
+  const level=selectedLevels(entry)[0];if(!level){parent.append(text('span','—'));return;}
+  const data=stairData(entry,level),keys={stair_width:'width_mm',stair_riser:'preferred_riser_mm',stair_tread:'tread_depth_mm',stair_waist:'waist_thickness_mm',stair_flights:'flight_count'};
+  if(field==='stair_landings'){
+   const button=text('button',String(data.landings.length));button.type='button';button.dataset.stairLandings='';button.className='text-blue-800 underline';button.addEventListener('click',()=>{
+    if(busy)return;window.BOQMasterStairs.landings(value(entry,'reference',level)||entry.item.reference,stairData(entry,level),model.stair_context?.slabs||[],async next=>{
+     if(!next.flight_count&&next.intermediate_landings!==''){
+      const prior=window.BOQMasterStairs.preview(next);next.flight_count=String(Number(next.intermediate_landings)+1);
+      if(prior)for(const [i,row]of prior.rows.entries()){next.flights[i]??={};if(!next.flights[i].risers)next.flights[i].risers=String(row.risers);}
+     }
+     setStairData(entry,level,next);if(!await saveMeasurements())throw Error(error.textContent||'Save was not confirmed. Landing drafts are retained.');
+    });
+   });parent.append(button);return;
+  }
+  if(field==='stair_geometry'){const output=text('span','');output.dataset.stairGeometry='';parent.append(output);queueMicrotask(()=>refreshStairGeometry(entry));return;}
+  if(field==='floor_height_mm'){
+   parent.append(text('span',data.floor_height_mm||'Set Storey Heights'));
+   if(data.height_override_mm)parent.title='Saved height override retained: '+data.height_override_mm+' mm';
+   if(entry.editing&&!entry.item.id&&!entry.item.members[lid(level)]&&model.stair_context?.previous.length){
+    const choose=document.createElement('select');choose.className='block rounded border p-1 mt-1';choose.add(new Option('Previous dimensions',''));
+    model.stair_context.previous.forEach((prior,i)=>choose.add(new Option(prior.level+' / '+prior.reference,String(i))));
+    choose.addEventListener('change',()=>{if(choose.value==='')return;setStairData(entry,level,structuredClone(model.stair_context.previous[Number(choose.value)].staircase));rerender(entry);});parent.append(choose);
+   }return;
+  }
+  const key=keys[field];
+  if(field==='stair_distribution'){
+   const distribution=data.flights.map(row=>row.risers||'').join(', ');
+   if(!entry.editing){parent.append(text('span',distribution.replace(/[, ]/g,'')?distribution:'Automatic'));return;}
+   const control=input(distribution.replace(/[, ]/g,'')?distribution:'','Risers per flight, comma separated');control.inputMode='text';control.placeholder='Automatic';
+   control.addEventListener('input',()=>{
+    const next=stairData(entry,level),flights=Number(next.flight_count||Number(next.intermediate_landings)+1),parts=control.value.trim()?control.value.trim().split(/[,;\s]+/):[];
+    const valid=!parts.length||parts.length===flights&&parts.every(part=>/^\d+$/.test(part)&&Number(part)>=2&&Number(part)<=10000);
+    control.setCustomValidity(valid?'':'Enter one whole riser count (2–10000) per flight.');if(!valid)return;
+    for(let i=0;i<flights;i++){next.flights[i]??={};next.flights[i].risers=parts[i]||'';}setStairData(entry,level,next);
+   });parent.append(control);return;
+  }
+  const current=key==='flight_count'?data.flight_count||(data.intermediate_landings!==''?String(Number(data.intermediate_landings)+1):''):data[key];
+  if(!entry.editing){parent.append(text('span',current||'—'));return;}
+  const control=input(current,labels[field]);control.addEventListener('input',()=>{
+   const next=stairData(entry,level),rawValue=raw(control),numeric=Number(rawValue),valid=rawValue===''||Number.isFinite(numeric)&&numeric>0&&(key!=='flight_count'||Number.isInteger(numeric)&&numeric<=21);
+   control.setCustomValidity(valid?'':'Enter a positive dimension, or 1–21 whole flights.');if(!valid)return;
+   next[key]=rawValue;if(key==='flight_count'&&rawValue!=='')next.intermediate_landings=String(numeric-1);setStairData(entry,level,next);
+  });parent.append(control);
+ }
  function wallOpeningView(entry){
   const level=selectedLevels(entry)[0];if(!level)return {rows:[],legacy_area:'0'};
   const key=entry.item.members[lid(level)]||(entry.item.id?'master:'+entry.item.id:'');
@@ -69,6 +129,7 @@
   refreshWallTotals(entry);
  }
  function cell(entry,field,parent){
+  if(model.kind==='stairs'&&field!=='reference'){stairCell(entry,field,parent);return;}
   if(wallKind&&['wall_openings','wall_net_area'].includes(field)){
    const totals=wallOpeningTotals(entry),value=field==='wall_openings'?totals.openings:totals.net;
    const display=text(field==='wall_openings'?'button':'span',value==null?'Review deductions':Number(value).toFixed(3));display.dataset.wallTotal=field;
@@ -104,7 +165,7 @@
    for(const field of ['overrides','member_references','level_structures','footing_intersections']){
     const changed={};
     if(field==='overrides'){for(const [dimension,destinations]of Object.entries(entry.dimensionDrafts))for(const id of Object.keys(destinations))if(id!=='*'&&item.overrides[id]&&Object.hasOwn(item.overrides[id],dimension)){changed[id]??={};changed[id][dimension]=item.overrides[id][dimension];}}
-    else for(const id of targets)if(Object.hasOwn(item[field]||{},id)&&(field!=='member_references'||entry.referenceDirty.has(id))&&(field!=='level_structures'||dimensionLevels.has(id))&&(field!=='footing_intersections'||entry.footingsDirty.has(id)))changed[id]=item[field][id];
+    else for(const id of targets)if(Object.hasOwn(item[field]||{},id)&&(field!=='member_references'||entry.referenceDirty.has(id))&&(field!=='level_structures'||dimensionLevels.has(id)||entry.stairDirty.has(id))&&(field!=='footing_intersections'||entry.footingsDirty.has(id)))changed[id]=item[field][id];
     if(Object.keys(changed).length)patch[field]=changed;
    }
    if(entry.openingDraft)patch.wall_openings=structuredClone(entry.openingDraft);
@@ -131,12 +192,12 @@
  if(model.kind==='strip'){const td=document.createElement('td');td.className='p-2 align-top';const counts=model.levels.filter(level=>entry.item.levels[lid(level)]).map(level=>(entry.item.footing_intersections?.[lid(level)]||[]).reduce((sum,row)=>sum+Number(row.count||0),0)),shown=new Set(counts).size>1?'Varies':String(counts[0]||0);if(!entry.editing)td.append(text('span',shown));else{const count=input(shown,'Intersecting footings');count.className='rounded border p-2 w-20';count.readOnly=true;count.setAttribute('aria-haspopup','dialog');const open=next=>{if(busy)return;try{window.BOQStripFootings?.openDraft(measurementItem(entry),(level,rows)=>{entry.item.footing_intersections??={};entry.item.footing_intersections[level]=rows;entry.footingsDirty.add(String(level));entry.editLevels.add(String(level));entry.item.simple_footings=true;changed(entry);rerender(entry);},next);}catch(failure){fail(failure.message);}};count.addEventListener('click',()=>open());count.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();open(event.key==='Enter'?raw(count):event.key);}});td.append(count);}row.append(td);}
  const calc=document.createElement('td');calc.className='p-2 align-top';const calcValues=(filterApplied?selectedLevels(entry):levels(entry)).map(level=>calcValue(entry,level)),choice=document.createElement('select');choice.className='rounded border border-slate-300 px-2 py-1';choice.setAttribute('aria-label','Calc Y/N for '+entry.item.reference);if(new Set(calcValues).size>1){const option=text('option','Varies');option.value='';choice.append(option);}for(const value of ['Y','N']){const option=text('option',value);option.value=value;choice.append(option);}choice.value=new Set(calcValues).size>1?'':calcValues[0]===false?'N':'Y';choice.addEventListener('change',()=>{if(choice.value==='')return;const selected=selectedLevels(entry);if(!selected.length){fail('Select Level before changing Calc Y/N.');return;}for(const level of selected){entry.item.calc_levels[lid(level)]=choice.value==='Y';entry.calcDirty.add(lid(level));entry.editLevels.add(lid(level));}changed(entry);});if(entry.editing)calc.append(choice);else calc.append(text('span',choice.value||'Varies'));row.append(calc);
  const actions=document.createElement('td');actions.className='p-2 align-top text-right';const bar=document.createElement('div');bar.className='flex justify-end gap-2';const remove=text('button','Cancel');remove.type='button';remove.className='rounded border px-2 py-1';const canCancel=!entry.item.id&&!Object.keys(entry.item.members).length;remove.hidden=!canCancel;remove.addEventListener('click',()=>{if(busy||!canCancel)return;entries.splice(entries.indexOf(entry),1);row.remove();if(editingEntry===entry)endEdit();applyFilter();state();});const edit=text('button','Edit');edit.type='button';edit.className='rounded border px-2 py-1';edit.disabled=entry.editing;edit.addEventListener('click',()=>{beginEdit(entry);entry.row.querySelector('input')?.focus();});bar.append(edit,remove);actions.append(bar);row.append(actions);body.append(row);}
- function make(item,groupIndex=null,isNew=false){const entry={item:structuredClone(item),groupIndex,dirty:isNew,editing:isNew,footingsDirty:new Set(),calcDirty:new Set(),referenceDirty:new Set(),editLevels:new Set(),dimensionDrafts:{},lengthEdited:false};for(const field of ['members','levels','overrides','base','member_references','connections','level_structures','calc_levels'])entry.item[field]??={};entry.item.direct_register=true;for(const level of model.levels)if(!Object.hasOwn(entry.item.levels,lid(level)))entry.item.levels[lid(level)]=Boolean(entry.item.members[lid(level)]);entries.push(entry);render(entry);return entry;}
+ function make(item,groupIndex=null,isNew=false){const entry={item:structuredClone(item),groupIndex,dirty:isNew,editing:isNew,footingsDirty:new Set(),stairDirty:new Set(),calcDirty:new Set(),referenceDirty:new Set(),editLevels:new Set(),dimensionDrafts:{},lengthEdited:false};for(const field of ['members','levels','overrides','base','member_references','connections','level_structures','calc_levels'])entry.item[field]??={};entry.item.direct_register=true;for(const level of model.levels)if(!Object.hasOwn(entry.item.levels,lid(level)))entry.item.levels[lid(level)]=Boolean(entry.item.members[lid(level)]);entries.push(entry);render(entry);return entry;}
  for(const item of model.items)if(item.kind===model.kind&&!item.retired)make(item);
  for(const [i,group]of model.groups.entries())make({reference:group[0].reference,base:structuredClone(group[0]),members:Object.fromEntries(group.map(row=>[String(row.level_id),row.key])),levels:Object.fromEntries(group.map(row=>[String(row.level_id),true])),overrides:{}},i);
- function nextReference(){const used=new Set([...model.rows.map(row=>row.reference),...model.items.flatMap(item=>[item.reference,item.canonical_reference]),...entries.map(entry=>entry.item.reference)].filter(Boolean).map(value=>value.toUpperCase()));let n=1;while(used.has((model.profile.prefix+String(n)).toUpperCase()))n++;return model.profile.prefix+String(n);}
- add.addEventListener('click',()=>{if(busy)return;if(!selectedLevels(null).length){fail('Select Level before adding a measurement.');return;}register.hidden=false;save.hidden=false;const entry=make({reference:nextReference(),base:{},members:{},levels:filterApplied?structuredClone(filterLevels):{},overrides:{}},null,true);beginEdit(entry);state();entry.row.querySelector('input')?.focus();});
- async function saveMeasurements(){if(busy)return;if(!dirty()){endEdit();state();if(model.measurement_return_url)location.assign(model.measurement_return_url);return;}busy=true;state();const token=window.BOQProcessing?.begin('Saving\u2026 Please wait.');try{const response=await fetch(location.href,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':model.csrf},body:JSON.stringify({save_measurements:true,versions:model.versions,items:entries.filter(entry=>entry.dirty).map(entry=>{const item=measurementPatch(entry);for(const key of ['display_members','association_history'])delete item[key];if(entry.footingsDirty.size)item.footing_intersections=Object.fromEntries([...entry.footingsDirty].map(level=>[level,item.footing_intersections[level]]));else{delete item.footing_intersections;delete item.simple_footings;}return item;})})});await saveResult(response);try{sessionStorage.setItem(feedbackKey,String(Date.now()));}catch(_ignored){}const destination=new URL(model.measurement_return_url||location.href,location.href);destination.searchParams.delete('add');if(filterApplied)destination.searchParams.set('selected_levels',selectedLevels(null).map(lid).join(','));location.assign(destination);return true;}catch(failure){fail(failure.message);return false;}finally{window.BOQProcessing?.end(token);busy=false;state();}}
+ function nextReference(){if(model.kind==='stairs'){const refs=[...model.rows.map(r=>r.reference),...model.items.map(r=>r.reference),...entries.map(r=>r.item.reference)];let highest=0n;for(const ref of refs){const match=String(ref||'').match(/^ST(\d+)$/i);if(match&&BigInt(match[1])>highest)highest=BigInt(match[1]);}return 'ST'+String(highest+1n).padStart(2,'0');}const used=new Set([...model.rows.map(row=>row.reference),...model.items.flatMap(item=>[item.reference,item.canonical_reference]),...entries.map(entry=>entry.item.reference)].filter(Boolean).map(value=>value.toUpperCase()));let n=1;while(used.has((model.profile.prefix+String(n)).toUpperCase()))n++;return model.profile.prefix+String(n);}
+ add.addEventListener('click',()=>{if(busy)return;if(!selectedLevels(null).length){fail('Select Level before adding a measurement.');return;}register.hidden=false;save.hidden=false;const entry=make({reference:nextReference(),base:{},members:{},levels:filterApplied?structuredClone(filterLevels):{},overrides:{}},null,true);if(model.kind==='stairs')for(const level of selectedLevels(entry)){entry.item.level_structures[lid(level)]=stairData(entry,level);entry.stairDirty.add(lid(level));entry.editLevels.add(lid(level));}beginEdit(entry);state();entry.row.querySelector('input')?.focus();});
+ async function saveMeasurements(){if(busy)return;for(const control of register.querySelectorAll('input'))if(!control.reportValidity())return false;if(!dirty()){endEdit();state();if(model.measurement_return_url)location.assign(model.measurement_return_url);return;}busy=true;state();const token=window.BOQProcessing?.begin('Saving\u2026 Please wait.');try{const response=await fetch(location.href,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':model.csrf},body:JSON.stringify({save_measurements:true,versions:model.versions,items:entries.filter(entry=>entry.dirty).map(entry=>{const item=measurementPatch(entry);for(const key of ['display_members','association_history'])delete item[key];if(entry.footingsDirty.size)item.footing_intersections=Object.fromEntries([...entry.footingsDirty].map(level=>[level,item.footing_intersections[level]]));else{delete item.footing_intersections;delete item.simple_footings;}return item;})})});await saveResult(response);try{sessionStorage.setItem(feedbackKey,String(Date.now()));}catch(_ignored){}const destination=new URL(model.measurement_return_url||location.href,location.href);destination.searchParams.delete('add');if(filterApplied)destination.searchParams.set('selected_levels',selectedLevels(null).map(lid).join(','));location.assign(destination);return true;}catch(failure){fail(failure.message);return false;}finally{window.BOQProcessing?.end(token);busy=false;state();}}
  save.addEventListener('click',saveMeasurements);
  const heading=document.getElementById('master-heading'),measurementHeading=heading.textContent;
  const measureActions=document.getElementById('master-measure-actions'),costActions=document.getElementById('master-cost-actions'),savedCost=document.getElementById('master-saved-cost');

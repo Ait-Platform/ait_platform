@@ -12786,3 +12786,44 @@ Python AST, JavaScript and Jinja syntax/source review only. No automated tests,
 app/database execution or migration. Live cross-wall sequencing, manual overrides,
 concurrent Save rejection and linked schedule retrieval remain pending. Commit/
 push and Render deployment authorised. All unrelated HOLDs remain.
+
+
+## ProTrade — Item Pricing Edit and wall consistency (28 December 2026)
+
+Item Pricing Edit navigates to the EXISTING measurement register for its exact
+owned constituent, Block and Level. It no longer opens the inline quantity/
+allowance editor. Remove the redundant Capture measurements hyperlink. Add opens
+an editable new measurement row through the existing capture action, including
+Window/Door/service capture registers; it does not reopen Pricing or save a row.
+Reuse capture=1 for Master measurements and the existing standalone capture URL
+for other constituents. The small scoped capture-entry adapter only clicks the
+existing Add control after initialization. No alternate capture engine or write.
+
+Rates retains existing individual material-rate controls, local draft totals and
+explicit Save. Save updates only the selected price through the existing guarded
+Pricing endpoint; Costing retrieves that saved price on return. Close retains its
+origin behavior: Pricing opened in Costing returns to the same selected Costing
+Block/Level; ordinary Pricing restores its selected measurement register.
+Measurement Save/Close returns to originating Pricing as already established.
+Keep stale-source, incomplete/partial measurement and missing-rate guards; never
+replace a valid saved cost with an incomplete/zero placeholder. Navigation alone
+must not save, recost, change rates or rename captured opening references.
+
+Source review confirms External and Internal Walls share MASTER_PROFILES field
+structure, selected-level capture, boq_master_masonry/boq_wall_schedules and
+recalculate_walls. They share the openings modal, automatic reference allocator,
+physical area deduction helper and linked Window/Door readers. Keep each wall's
+kind, permanent member/master ID, opening section IDs and selected-level price
+allocation separate. Gross area is Length × Height, net area subtracts linked
+openings and verified structural deductions once, and brickwork volume uses net
+area × thickness. Reuse historical net-area and ambiguous/inherited deduction
+review protections. No copied wall register, migration or second quantity engine.
+
+Calculations/input remain local; no per-keystroke request or Please Wait modal is
+introduced. The existing delayed shared AIT processing adapter remains bound to
+explicit operations with success/failure cleanup and duplicate-submit guards.
+Syntax checks only (JavaScript and Jinja) plus source/diff review; no automated
+tests, app/database execution, migrations or repairs. Live Edit/Add navigation,
+wall parity, linked schedules and incomplete-price protection remain pending.
+Update/commit/push and Render deployment authorised. PM, Folder Management and
+all unrelated HOLDs remain unchanged.

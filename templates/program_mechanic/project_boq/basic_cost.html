@@ -83,4 +83,5 @@
 <script src="{{ url_for('static',filename='js/boq_common_rates.js',v='project-prices-20261222') }}"></script>
 <script src="{{ url_for('static',filename='js/boq_workspace.js',v='strip-intersections-20261220') }}"></script>
 {% if measurement_editor and measurement_editor.kind=='strip' %}<script src="{{ url_for('static',filename='js/boq_strip_report.js',v='strip-intersections-20261220') }}"></script>{% endif %}
+{% if request.args.get('capture_add')=='1' and request.args.get('capture_return')=='pricing' %}<script defer src="{{ url_for('static',filename='js/boq_pricing_capture_entry.js',v='20261228') }}"></script>{% endif %}
 {% endblock %}

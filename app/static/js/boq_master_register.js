@@ -192,13 +192,12 @@
  }
  function openMeasurements(addRow=false){
   if(busy)return;
-  if(model.measurement_url){location.assign(model.measurement_url);return;}
+  if(model.measurement_url){const url=new URL(model.measurement_url,location.href);if(addRow)url.searchParams.set('capture_add','1');location.assign(url);return;}
   const url=new URL(location.href);url.searchParams.set('capture','1');url.searchParams.set('pricing_return','1');
   url.searchParams.delete('open_pricing');if(addRow)url.searchParams.set('add','1');else url.searchParams.delete('add');
   location.assign(url);
  }
  document.getElementById('master-cost-measure-add')?.addEventListener('click',()=>openMeasurements(true));
- document.getElementById('master-capture-measurements').addEventListener('click',event=>{event.preventDefault();openMeasurements();});
  costRates.addEventListener('click',()=>{if(busy||!costContext)return;ratesPane.hidden=!ratesPane.hidden;costRates.setAttribute('aria-expanded',String(!ratesPane.hidden));if(!ratesPane.hidden&&!document.getElementById('master-item-rate-rows').children.length)renderRates();});
 
  function finishCosting(){if(costContext)clearTimeout(costContext.previewTimer);if(model.costing_return_url){location.assign(model.costing_return_url);return;}restore();ratesPane.hidden=true;document.getElementById('master-item-rate-rows').replaceChildren();costRates.setAttribute('aria-expanded','false');error.hidden=true;costContext=null;}
@@ -211,7 +210,7 @@
    generation.hidden=false;register.hidden=true;document.getElementById('master-register-empty').hidden=true;measureActions.hidden=true;costActions.hidden=false;topLevels.details.disabled=true;heading.textContent='Item Pricing \u2014 '+model.block_name+' / '+selectedLevels(null)[0].name+' / '+model.profile.name;error.hidden=true;
   }catch(failure){costContext=null;constituent.disabled=false;topLevels.details.disabled=model.auto_level||!model.levels.length;fail(failure.message);}finally{window.BOQProcessing?.end(token);busy=false;state();}
  });
- costEdit.addEventListener('click',()=>{if(busy||!costContext||!validCostInputs())return;renderCostEditors();state();});
+ costEdit.addEventListener('click',()=>openMeasurements());
  costSave.addEventListener('click',async()=>{
   if(busy||!costContext||costContext.pending)return;
   for(const control of generation.querySelectorAll('input'))if(!control.reportValidity())return;

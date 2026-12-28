@@ -51,7 +51,7 @@
    if(total>gross+1e-9)throw Error('Openings and structural deductions exceed gross wall area.');
    entry.openingDraft=rows;updateWallArea(entry);changed(entry);refreshWallTotals(entry);
    if(!await saveMeasurements())throw Error(error.textContent||'Save was not confirmed. Opening drafts are retained.');
-  });
+  },[...(model.opening_references||[]),...entries.filter(other=>other!==entry).flatMap(other=>other.openingDraft||[])]);
  }
  function wallArea(entry,level){
   const read=field=>entry.dimensionDrafts[field]?.[lid(level)]??value(entry,field,level);

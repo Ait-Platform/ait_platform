@@ -115,6 +115,11 @@ def preview(session,state,uid,block,level,kind,capture):
 
 def save(session,state,uid,block,level,kind,capture,confirmed):
     editor=model(session,state,uid,block,level,kind);rows=merge(editor,capture)
+    from .boq_wall_openings import sections as opening_sections
+    reserved=opening_sections(session,state,uid,level);prior={r['key']:r for r in editor['rows']}
+    for row in rows:
+        reference=row['reference'].strip().casefold()
+        if reference!=str(prior.get(row['key'],{}).get('reference','')).strip().casefold() and any(r['key']!=row['key'] and str(r.get('reference','')).strip().casefold()==reference for r in reserved):raise ValueError(row['reference']+': this opening reference already exists in the selected Block and Level.')
     if rows==editor['rows']:return False
     # Ambiguous legacy deductions must be associated, never charged/deducted a second time.
     for row in rows:

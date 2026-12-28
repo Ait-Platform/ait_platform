@@ -48,6 +48,7 @@ def summary(session,state,uid,block,level,kind):
                 else:legacy+=value
             elif not deduction.get('wall_key') and not deduction.get('wall_reference'):ambiguous=True
         result[wall['key']]=dict(rows=known,legacy_area=str(legacy),ambiguous=ambiguous)
+    result['__references__']=[dict(key=row['key'],reference=row.get('reference','')) for row in openings]
     return result
 
 def save(session,state,uid,block,level,kind,master,entries,prior):
@@ -84,8 +85,7 @@ def save(session,state,uid,block,level,kind,master,entries,prior):
         ref=str(entry.get('reference','')).strip();typ=entry.get('type');qty=number(entry.get('qty'))
         if not ref or len(ref)>40 or ref.casefold() in refs:raise ValueError('Use unique opening references of up to 40 characters, including removed rows.')
         refs.add(ref.casefold())
-        target_kind={'Window':'windows','Door':'doors'}.get(typ,'wall_opening')
-        if any(r['key']!=identity and r['opening_kind']==target_kind and str(r.get('reference','')).casefold()==ref.casefold() for r in existing):raise ValueError(ref+': this opening reference already exists in the selected level schedule.')
+        if (old is None or ref.casefold()!=str(old.get('reference','')).strip().casefold()) and any(r['key']!=identity and str(r.get('reference','')).strip().casefold()==ref.casefold() for r in existing):raise ValueError(ref+': this opening reference already exists in the selected Block and Level.')
         if old is None and any(r['section_id']==identity[4:] for r in existing):raise ValueError('Opening identity already exists; reopen the wall instead of capturing it again.')
         if typ not in TYPES or qty is None or qty<=0 or qty!=qty.to_integral_value():raise ValueError(ref+': select a type and a positive whole quantity.')
         width,height=number(entry.get('width_mm')),number(entry.get('height_mm'));direct=number(entry.get('area_m2')) if typ in ('Arch','Other') else None

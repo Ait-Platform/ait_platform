@@ -12758,3 +12758,31 @@ resets, historical repairs or financial recosting. Live modal persistence, linke
 schedule editing, example quantities, inherited/legacy review paths and reload
 retrieval remain pending. Update/commit/push and Render deployment authorised.
 PM, Folder Management and all unrelated HOLDs remain unchanged.
+
+
+## ProTrade — automatic opening references (28 December 2026)
+
+New wall-opening drafts suggest Window W1, Door D1, Arch A1, Ventilation Opening
+V1 and Other O1. Add defaults to Window with its next reference; selecting another
+type updates only an automatically suggested NEW reference. Sequence is one above
+the largest matching prefix/number across every opening record in the selected
+owned Block/Level, not per wall or external/internal register. Include unlinked
+and removed saved references and other local wall drafts as reservations. Preserve
+custom drawing references and all existing saved references; changing a saved
+opening type must not rename it. Any deliberate reference input takes ownership
+from suggestion, including an intentionally cleared input requiring completion.
+No background reservation, allocation, Save, migration or recapture is introduced.
+
+Reuse existing JSONB section references and permanent identities. The existing
+Window/Door model reads the same saved reference without conversion. Validate
+new/changed references case-insensitively across ALL opening types in that level
+on both client and server; do not silently rename historical duplicates. Preserve
+unchanged saved references and require review for new collisions. Existing Master
+revision checks/project lock reject concurrent stale captures rather than letting
+a suggestion overwrite another opening. Dimensions, area/deductions, quantities,
+specifications, rates, saved pricing/history and other levels remain unchanged.
+
+Python AST, JavaScript and Jinja syntax/source review only. No automated tests,
+app/database execution or migration. Live cross-wall sequencing, manual overrides,
+concurrent Save rejection and linked schedule retrieval remain pending. Commit/
+push and Render deployment authorised. All unrelated HOLDs remain.

@@ -12689,3 +12689,72 @@ Close returns, uninterrupted input, failure/retry and performance remain pending
 Dynamic currencies, project/shop isolation, original records and historical
 prices remain preserved. Update/commit/push and Render deployment authorised.
 PM, Folder Management, production recovery and all unrelated HOLDs remain.
+
+
+## ProTrade — wall openings and linked schedules (28 December 2026)
+
+Capture once, retrieve everywhere. Repository schema inspection used
+migrations/sql/protrade_geometry_027_schema.sql and its existing migration, the
+geometry validator and current opening schedule readers/writers. Existing
+protrade_boq_geometry.data is JSONB with permanent structural/section IDs, scope
+ownership, revision and history. Reuse its sections; no new table, migration or
+production schema inspection/execution is needed/performed for this feature.
+
+External/Internal Master wall columns are Reference | Length (mm) | Height (mm)
+| Thickness (mm) | Openings (m²) | Net Area (m²) | Calc Y/N | Actions. Openings,
+including 0.000, opens Openings — [Wall Reference]. The modal uses Add | Save |
+Close and Reference | Type | Width (mm) | Height (mm) | Qty | Area (m²), with a
+bold total. Reference opens editing; Remove requires confirmation and retains
+saved removal/history rather than deleting sections. Unsaved removed drafts may
+be discarded. Types: Window, Door, Arch, Ventilation Opening, Other.
+
+Rectangular row area is width × height × quantity / 1,000,000. Arch/Other may
+capture direct TOTAL row area in m² (already including quantity); leave it blank
+for the rectangular calculation. Direct irregular area must never be multiplied
+by Qty again. Local values update without network requests, rebuilding focused
+inputs or modal processing per digit. Gross wall face is Length × Height; net
+face subtracts captured openings and verified associated structural deductions.
+Brickwork uses the existing wall/deduction engine: net face × wall thickness.
+The supplied example is 5.994 gross - 0.360 opening = 5.634 m² net; this is formula
+review, not a live or automated test result. Display three area decimals without
+rounding stored Decimal inputs/calculations or rates.
+
+Modal Save invokes the same explicit Master measurement Save, atomically saving
+pending wall/register dimensions and opening drafts. The master registry is
+written first within the uncommitted transaction so new walls have their stable
+IDs; openings validate against that exact selected wall. Commit only after all
+measurement, opening, registry read-back and source/revision guards succeed.
+Rollback retains UI drafts on failure. The shared delayed saving modal and
+existing duplicate-submission guards cover persistence; Close alone discards the
+modal's local changes. Existing measurement Save/Close origin navigation remains.
+No background writes, automatic recosting, new cost engine or saved-price rewrite.
+
+Opening records remain ordinary geometry sections with explicit opening_kind,
+opening_type, wall_key/reference, dimensions/count and optional opening_area_m2.
+Window/Door rows automatically appear in their existing constituents using the
+same geometry/section identity, Block/Level and grouped quantity. Their existing
+specifications, individual rates and history remain; editing specs/prices no
+longer rejects an otherwise unchanged grouped quantity. Show linked Qty in those
+schedules. Other opening types are physical wall deductions, not window/door
+supply charges. Type edits keep the original section identity/history, without
+moving, cloning or resetting the associated geometry. Existing prices are only
+marked stale by the existing measurement mechanism, never recalculated here.
+
+Deduct permanent opening IDs once. Validate all active opening areas plus known
+structural deductions against gross wall face, on both local Save and server
+Save. Preserve structural deduction shape/count and do not deduct a section both
+as an opening and as a structural row. A dimensionally similar legacy deduction
+is a reason to stop for association review, not proof of spatial overlap or an
+automatic merge. Unassociated/missing structural deductions, duplicate identities,
+unreconciled historic supplied-net areas and edited inherited openings require
+manual association review. Unchanged inherited records remain readable/preserved;
+ordinary Save cannot reactivate removed opening history. Do not infer spatial
+intersection detection from width/height alone. Keep authentication, project/shop,
+Block/Level, exact wall/section ownership, references and revision protections.
+
+Verification is Python AST, JavaScript and Jinja syntax plus source/diff review
+only. No automated tests, application execution, production queries, migrations,
+resets, historical repairs or financial recosting. Live modal persistence, linked
+schedule editing, example quantities, inherited/legacy review paths and reload
+retrieval remain pending. Update/commit/push and Render deployment authorised.
+PM, Folder Management and all unrelated HOLDs remain unchanged.

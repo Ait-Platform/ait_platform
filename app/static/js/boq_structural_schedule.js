@@ -17,6 +17,7 @@
  const reference=cell(control('reference',base.reference,'text'));reference.readOnly=!base.key.startsWith('new:');
  const wallChoices=[['','Select wall'],...model.walls.map(w=>[w.key,(w.part==='external_walls'?'External / ':'Internal / ')+w.reference])];if(base.wall_key&&!wallChoices.some(([key])=>key===base.wall_key))wallChoices.push([base.wall_key,'Saved wall association']);cell(select('wall_key',wallChoices,base.wall_key));
  for(const field of ['width_mm','height_mm'])cell(wallNumber(field,base[field]));
+ cell(text('span',base.count??'1'));
  const spec=cell(control('specification',base.specification,'text'));spec.maxLength=500;spec.setAttribute('list','boq-opening-specifications');
  cell(wallNumber('rate',base.rate));
  const classification=cell(select('work_status',[['new','New'],['existing','Existing'],['removed','Removed']],base.work_status==='retained'?'existing':base.work_status||'new'));classification.querySelector('option[value=removed]').hidden=true;

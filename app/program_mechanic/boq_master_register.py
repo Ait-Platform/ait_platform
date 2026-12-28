@@ -215,6 +215,10 @@ def register_routes(bp):
                 if not isinstance(payload,dict) or payload.get('save_measurements') is not True:raise ValueError('Use the Measurement Save button to persist edited measurements.')
                 if not isinstance(payload,dict) or payload.get('versions')!=versions:raise ValueError('Measurements changed. Reload the Master Register; entered values are retained.')
                 if not old:raise ValueError('Establish the Block Register in Project Setup first.')
+                opening_jobs=[]
+                if kind in ('external_walls','internal_walls'):
+                    from .boq_master_masonry import model as wall_model
+                    prior_walls={r['key']:deepcopy(r) for r in wall_model(db.session,state,uid,block,editable[str(lid)],kind)['rows']}
                 def stage(payload):
                     mid=payload.get('id');previous=next((i for i in index['items'] if i['id']==mid),None)
                     if mid and (not previous or previous['kind']!=kind):raise ValueError('Master association is unavailable.')
@@ -388,6 +392,10 @@ def register_routes(bp):
                             if before!=after:raise ValueError('Save attempted to change an unselected level; no measurements were saved.')
                     item.setdefault('association_history',[]).append({key:deepcopy(value) for key,value in previous.items() if key!='association_history'} if previous else {'created':True})
                     index['items']=[i for i in index['items'] if i['id']!=item['id']]+[item]
+                    if 'wall_openings' in payload:
+                        if kind not in ('external_walls','internal_walls'):raise ValueError('Openings must belong to a selected wall.')
+                        key=item.get('members',{}).get(str(lid)) or 'master:'+item['id']
+                        opening_jobs.append((item,payload['wall_openings'],prior_walls.get(key)))
                     return True
 
                 updates=payload.get('items') if 'items' in payload else [payload]
@@ -402,6 +410,9 @@ def register_routes(bp):
                 if any(entry.get('direct_register') for entry in updates):validate_direct(db.session,state,uid,block,kind,index,rows,{str(lid):editable[str(lid)]})
                 data=deepcopy(old['data']);data[KEY]=index
                 write_registry(db.session,project_id,uid,bid,old,data)
+                if opening_jobs:
+                    from .boq_wall_openings import save as save_openings
+                    for item,opening_rows,prior in opening_jobs:save_openings(db.session,state,uid,block,editable[str(lid)],kind,item,opening_rows,prior)
                 from .boq_working_revisions import mark_outdated
                 mark_outdated(db.session,project_id,uid)
                 revision=verify_persisted_registry(db.session,project_id,uid,bid,old['id'],index)
@@ -424,4 +435,8 @@ def register_routes(bp):
         aliases={str(level['id']):column_aliases(db.session,state,uid,block,level,index) for level in eligible if level['id']==lid} if kind=='beams' else {}
         columns=sorted({ref for values in aliases.values() for ref in values if not ref.startswith('@column:')})
         footing_rows=[dict(row,level_id=level['id']) for level in eligible if level['id']==lid for row in model(db.session,state,uid,block,level,'footings')['rows']] if kind=='strip' else []
-        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,costing_return_url=costing_return_url,capture_mode=capture_mode,measurement_return_url=measurement_return_url,profile=MASTER_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=eligible,selection_error=selection_error,auto_level=kind in PLINTH_KINDS,rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=dict(MASTER_PROFILES,**SHARED_PROFILES),extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=costing_return_url or url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)
+        opening_views={}
+        if kind in ('external_walls','internal_walls') and lid:
+            from .boq_wall_openings import summary as opening_summary
+            opening_views=opening_summary(db.session,state,uid,block,editable[str(lid)],kind)
+        return render_template('program_mechanic/project_boq/master_register.html',opening_views=opening_views,state=state,block=block,kind=kind,costing_return_url=costing_return_url,capture_mode=capture_mode,measurement_return_url=measurement_return_url,profile=MASTER_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=eligible,selection_error=selection_error,auto_level=kind in PLINTH_KINDS,rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=dict(MASTER_PROFILES,**SHARED_PROFILES),extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=costing_return_url or url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)

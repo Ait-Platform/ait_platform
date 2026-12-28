@@ -23,7 +23,16 @@ def records(session,state,uid,level):
 
 def walls(session,state,uid,block,level):
     from .boq_constituent_measurements import model
-    return [dict(row,part=part,geometry_key=row['key'],key='perimeter:'+row['perimeter_reference'] if row.get('perimeter_reference') else row['key']) for part in ('external_walls','internal_walls') for row in model(session,state,uid,block,level,part,include_openings=False)['rows'] if row.get('operation','add')=='add' and row.get('work_status')!='removed']
+    from .boq_master_masonry import model as master_walls
+    result={}
+    for part in ('external_walls','internal_walls'):
+        source=model(session,state,uid,block,level,part,include_openings=False)['rows']
+        source+=master_walls(session,state,uid,block,level,part)['rows']
+        for row in source:
+            if row.get('operation','add')!='add' or row.get('work_status')=='removed':continue
+            key='perimeter:'+row['perimeter_reference'] if row.get('perimeter_reference') else row['key']
+            result[key]=dict(row,part=part,geometry_key=row['key'],key=key)
+    return list(result.values())
 
 def model(session,state,uid,block,level,kind):
     from .project_boq import load_shop_price_list_options
@@ -37,7 +46,7 @@ def model(session,state,uid,block,level,kind):
             if not row.get('reference'):
                 while prefix+str(sequence).zfill(2) in used:sequence+=1
                 row['reference']=prefix+str(sequence).zfill(2);used.add(row['reference']);sequence+=1
-            if number(section.get('count',1))!=1:issues.append(row.get('reference','Opening')+': legacy grouped opening retained; resolve individual references before editing.')
+            if number(section.get('count',1))!=1:issues.append(row.get('reference','Opening')+': grouped quantity retained from wall capture.')
             canonical=next((w for w in targets if w.get('geometry_key')==row['wall_key']),None)
             if canonical:row['wall_key']=canonical['key']
             if not row['wall_key'] and section.get('wall_reference'):
@@ -65,7 +74,6 @@ def merge(editor,capture):
         for field in ('width_mm','height_mm','rate'):
             value=number(wall_decimal(entry.get(field,row.get(field))))
             row[field]=str(value) if value is not None else ''
-        if number(row.get('count',1))!=1 and row!=known.get(key):raise ValueError('Resolve the grouped opening association before revising it.')
         unchanged_link=key in known and row['wall_key']==known[key].get('wall_key')
         if row['work_status']!='removed' and not unchanged_link and row['wall_key'] not in {w['key'] for w in editor['walls']}:raise ValueError(row['reference']+': select a wall in this Block and Level.')
         if row['rate']=='':
@@ -161,7 +169,9 @@ def deductions(session,state,uid,block,level,wall_rows,replacement=None):
                 if len(matches)==1:wall=matches[0]
             if wall is None:continue
             if not chargeable(wall) or wall.get('wall_area_mode')=='direct':continue
-            volume=section_quantities(dict(shape='rectangle',count=s.get('count',1),length_mm=s.get('length_mm'),height_mm=s.get('height_mm'),width_mm=wall.get('thickness_mm')),{})['volume']
+            from .boq_wall_openings import area as opening_area
+            face=opening_area(s);thickness=number(wall.get('thickness_mm'))
+            volume=face*thickness/1000 if face is not None and thickness is not None else None
             if volume is None:issues.append(s.get('reference','Opening')+': missing opening dimensions or associated wall thickness.')
             else:
                 per_wall[wall['key']]=per_wall.get(wall['key'],Decimal(0))+volume

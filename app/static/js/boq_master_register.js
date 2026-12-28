@@ -24,6 +24,35 @@
  function selectedLevels(entry){return model.levels.filter(level=>filterApplied&&filterLevels[lid(level)]);}
  function dimensionValues(entry,field,relevant){const result=[];for(const level of relevant){if(Object.hasOwn(entry.dimensionDrafts[field]||{},lid(level))){result.push(entry.dimensionDrafts[field][lid(level)]);continue;}const stairs=structure(entry,level);if(stairs&&['length_mm','steps'].includes(field)){for(const flight of stairs.flights||[])result.push(field==='length_mm'?flight.sloping_length_mm??'':flight.risers?String(Number(flight.risers)-1):'');if(!stairs.flights?.length)result.push('');}else result.push(value(entry,field,level));}return result;}
  function sameValue(values){const unique=new Set(values.map(current=>String(current??'')));return {varies:unique.size>1,current:values[0]??''};}
+ function wallOpeningView(entry){
+  const level=selectedLevels(entry)[0];if(!level)return {rows:[],legacy_area:'0'};
+  const key=entry.item.members[lid(level)]||(entry.item.id?'master:'+entry.item.id:'');
+  return model.wall_openings?.[key]||{rows:[],legacy_area:'0'};
+ }
+ function wallOpeningTotals(entry){
+  const view=wallOpeningView(entry),rows=entry.openingDraft??view.rows;
+  const values=rows.map(row=>window.BOQWallOpenings.area(row));
+  const openings=values.some(value=>value==null)?null:values.reduce((sum,value)=>sum+value,0);
+  const level=selectedLevels(entry)[0],gross=level?wallArea(entry,level):null;
+  return {openings,net:gross==null||openings==null||view.ambiguous?null:gross-openings-Number(view.legacy_area||0)};
+ }
+ function refreshWallTotals(entry){
+  const totals=wallOpeningTotals(entry);
+  for(const [field,value]of Object.entries({wall_openings:totals.openings,wall_net_area:totals.net})){
+   const display=entry.row.querySelector('[data-wall-total="'+field+'"]');if(display)display.textContent=value==null?'Review deductions':Number(value).toFixed(3);
+  }
+ }
+ function openWallOpenings(entry){
+  if(busy)return;const level=selectedLevels(entry)[0];if(!level)return;
+  window.BOQWallOpenings.open(value(entry,'reference',level)||entry.item.reference,entry.openingDraft??wallOpeningView(entry).rows,async rows=>{
+   const view=wallOpeningView(entry),gross=wallArea(entry,level),total=rows.reduce((sum,row)=>sum+(window.BOQWallOpenings.area(row)||0),0)+Number(view.legacy_area||0);
+   if(gross==null)throw Error('Enter the wall Length and Height before saving openings.');
+   if(view.ambiguous)throw Error('Existing structural deductions need wall association review before changing openings.');
+   if(total>gross+1e-9)throw Error('Openings and structural deductions exceed gross wall area.');
+   entry.openingDraft=rows;updateWallArea(entry);changed(entry);refreshWallTotals(entry);
+   if(!await saveMeasurements())throw Error(error.textContent||'Save was not confirmed. Opening drafts are retained.');
+  });
+ }
  function wallArea(entry,level){
   const read=field=>entry.dimensionDrafts[field]?.[lid(level)]??value(entry,field,level);
   const length=read('length_mm'),height=read('height_mm');
@@ -37,8 +66,15 @@
   }
   const control=entry.row.querySelector('[data-wall-area]'),area=selectedLevels(entry)[0]&&wallArea(entry,selectedLevels(entry)[0]);
   if(control)control.value=area==null?'':String(area);
+  refreshWallTotals(entry);
  }
  function cell(entry,field,parent){
+  if(wallKind&&['wall_openings','wall_net_area'].includes(field)){
+   const totals=wallOpeningTotals(entry),value=field==='wall_openings'?totals.openings:totals.net;
+   const display=text(field==='wall_openings'?'button':'span',value==null?'Review deductions':Number(value).toFixed(3));display.dataset.wallTotal=field;
+   if(field==='wall_openings'){display.type='button';display.className='text-blue-800 underline';display.addEventListener('click',()=>openWallOpenings(entry));}
+   parent.append(display);return;
+  }
   if(wallKind&&field==='area_m2'){
    const selected=selectedLevels(entry),area=selected[0]&&wallArea(entry,selected[0]);
    if(!entry.editing){parent.append(text('span',area==null?'—':String(area)));return;}
@@ -71,6 +107,7 @@
     else for(const id of targets)if(Object.hasOwn(item[field]||{},id)&&(field!=='member_references'||entry.referenceDirty.has(id))&&(field!=='level_structures'||dimensionLevels.has(id))&&(field!=='footing_intersections'||entry.footingsDirty.has(id)))changed[id]=item[field][id];
     if(Object.keys(changed).length)patch[field]=changed;
    }
+   if(entry.openingDraft)patch.wall_openings=structuredClone(entry.openingDraft);
    patch.calc_levels=Object.fromEntries([...entry.calcDirty].map(id=>[id,item.calc_levels[id]]));
    if(entry.footingsDirty.size)patch.simple_footings=true;
    return patch;
@@ -78,6 +115,7 @@
   item.edit_levels=targets.length?targets:selectedLevels(null).map(lid);
   for(const field of ['members','levels','overrides','member_references','calc_levels','level_structures','footing_intersections'])if(item[field])item[field]=Object.fromEntries(Object.entries(item[field]).filter(([id])=>item.edit_levels.includes(id)));
   item.levels=Object.fromEntries(item.edit_levels.filter(id=>item.levels[id]||item.members[id]).map(id=>[id,true]));
+  if(entry.openingDraft)item.wall_openings=structuredClone(entry.openingDraft);
   delete item.retired;delete item.unlink;
   return item;
  }
@@ -98,7 +136,8 @@
  for(const [i,group]of model.groups.entries())make({reference:group[0].reference,base:structuredClone(group[0]),members:Object.fromEntries(group.map(row=>[String(row.level_id),row.key])),levels:Object.fromEntries(group.map(row=>[String(row.level_id),true])),overrides:{}},i);
  function nextReference(){const used=new Set([...model.rows.map(row=>row.reference),...model.items.flatMap(item=>[item.reference,item.canonical_reference]),...entries.map(entry=>entry.item.reference)].filter(Boolean).map(value=>value.toUpperCase()));let n=1;while(used.has((model.profile.prefix+String(n)).toUpperCase()))n++;return model.profile.prefix+String(n);}
  add.addEventListener('click',()=>{if(busy)return;if(!selectedLevels(null).length){fail('Select Level before adding a measurement.');return;}register.hidden=false;save.hidden=false;const entry=make({reference:nextReference(),base:{},members:{},levels:filterApplied?structuredClone(filterLevels):{},overrides:{}},null,true);beginEdit(entry);state();entry.row.querySelector('input')?.focus();});
- save.addEventListener('click',async()=>{if(busy)return;if(!dirty()){endEdit();state();if(model.measurement_return_url)location.assign(model.measurement_return_url);return;}busy=true;state();const token=window.BOQProcessing?.begin('Saving\u2026 Please wait.');try{const response=await fetch(location.href,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':model.csrf},body:JSON.stringify({save_measurements:true,versions:model.versions,items:entries.filter(entry=>entry.dirty).map(entry=>{const item=measurementPatch(entry);for(const key of ['display_members','association_history'])delete item[key];if(entry.footingsDirty.size)item.footing_intersections=Object.fromEntries([...entry.footingsDirty].map(level=>[level,item.footing_intersections[level]]));else{delete item.footing_intersections;delete item.simple_footings;}return item;})})});await saveResult(response);try{sessionStorage.setItem(feedbackKey,String(Date.now()));}catch(_ignored){}const destination=new URL(model.measurement_return_url||location.href,location.href);destination.searchParams.delete('add');if(filterApplied)destination.searchParams.set('selected_levels',selectedLevels(null).map(lid).join(','));location.assign(destination);}catch(failure){fail(failure.message);}finally{window.BOQProcessing?.end(token);busy=false;state();}});
+ async function saveMeasurements(){if(busy)return;if(!dirty()){endEdit();state();if(model.measurement_return_url)location.assign(model.measurement_return_url);return;}busy=true;state();const token=window.BOQProcessing?.begin('Saving\u2026 Please wait.');try{const response=await fetch(location.href,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':model.csrf},body:JSON.stringify({save_measurements:true,versions:model.versions,items:entries.filter(entry=>entry.dirty).map(entry=>{const item=measurementPatch(entry);for(const key of ['display_members','association_history'])delete item[key];if(entry.footingsDirty.size)item.footing_intersections=Object.fromEntries([...entry.footingsDirty].map(level=>[level,item.footing_intersections[level]]));else{delete item.footing_intersections;delete item.simple_footings;}return item;})})});await saveResult(response);try{sessionStorage.setItem(feedbackKey,String(Date.now()));}catch(_ignored){}const destination=new URL(model.measurement_return_url||location.href,location.href);destination.searchParams.delete('add');if(filterApplied)destination.searchParams.set('selected_levels',selectedLevels(null).map(lid).join(','));location.assign(destination);return true;}catch(failure){fail(failure.message);return false;}finally{window.BOQProcessing?.end(token);busy=false;state();}}
+ save.addEventListener('click',saveMeasurements);
  const heading=document.getElementById('master-heading'),measurementHeading=heading.textContent;
  const measureActions=document.getElementById('master-measure-actions'),costActions=document.getElementById('master-cost-actions'),savedCost=document.getElementById('master-saved-cost');
  function restore(){heading.textContent=measurementHeading;generation.hidden=true;const report=document.getElementById('strip-generated-report');if(report)report.hidden=true;if(window.BOQStripReport)window.BOQStripReport.active=false;register.hidden=false;measureActions.hidden=false;costActions.hidden=true;constituent.disabled=false;topLevels.details.disabled=model.auto_level||!model.levels.length;applyFilter();state();}

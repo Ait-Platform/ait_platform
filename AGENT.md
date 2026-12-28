@@ -12574,3 +12574,61 @@ all buttons, font sizes, calculations and scoped navigation.
 Jinja syntax and diff review only; no automated tests, app/database execution or
 migrations. Live visual verification remains pending. Commit/push and Render
 deployment authorised. All unrelated HOLDs remain.
+
+
+## Shared AIT processing modal — explicit operations (28 December 2026)
+
+One shared modal, different messages, consistent behaviour across programmes.
+Use window.AITProcessing from app/static/js/ait_processing.js, included by the
+shared layout. It is lazy and opt-in: loading it creates no modal, attaches no
+input/submit/fetch interception and changes no PM processing workflow. ProTrade
+is the first adapter; other programme rollout requires its own authorised work.
+Keep working PM functionality and all unrelated HOLDs untouched.
+
+Source-confirmed ProTrade defect: boq_processing.js wrapped every project-boq
+POST in a saving modal, excluding only JSON preview:true. Inline Pricing sends
+inline_preview:true on its debounced per-input read-only preview, so the wrapper
+misclassified every preview as a Save and stole focus during multi-digit input.
+Remove fetch interception entirely rather than relying on more preview flag
+exceptions. Background previews remain read-only, silent and editable. Immediate
+quantity/rate line-total displays calculate locally; existing authoritative
+preview/Save evaluators retain dependency, allowance and exact stored calculation
+rules. Never persist or show a foreground modal from input/change/blur events.
+Do not rebuild controls or take focus while a user types 1700 or another value.
+
+API: const token = AITProcessing.begin('saving'); try { await operation(); }
+finally { AITProcessing.end(token); }. Alternatively await
+AITProcessing.run('pdf', async () => { /* generate and validate the PDF */ }).
+Default display delay is 250ms; optional {delay: milliseconds} is operation-scoped.
+Fast work cancels the pending display without flashing. Concurrent tokens retain
+the shared modal until all finish; ending an unrelated/stale token does nothing.
+Use existing operation-level duplicate guards; the modal is not a substitute for
+idempotency or server validation. Navigation/page restoration clears old tokens.
+No timer may announce success or conceal a still-running operation as completed.
+
+| Operation key | Standard message |
+| --- | --- |
+| saving | Saving... Please wait. |
+| retrieving | Retrieving records... |
+| calculating | Calculating... |
+| report | Preparing report... |
+| pdf | Preparing PDF... |
+| email | Sending email... |
+| upload | Uploading document... |
+
+Start at a deliberate Save/retrieval/calculation/report/PDF/email/upload action,
+not on every HTTP request. Keep the token through response parsing, persistence
+confirmation or document validation; always end in finally on success or failure.
+Display truthful operation errors in the active workspace and allow safe retry.
+Native submissions may hold the modal only while navigating to the actual server
+response. Typing/Enter in ProTrade POST capture inputs must not implicitly Save;
+explicit Save retains its existing persistence and uncertainty protections.
+BOQProcessing is a compatibility adapter to the shared implementation, with its
+existing ProTrade Output download/notification flow retained. Do not create a
+second modal or change working PM integrations as part of this correction.
+
+Syntax/source review only: JavaScript parsing and Jinja parsing, no automated
+tests, application execution, database access, migrations, resets or recosting.
+Live uninterrupted input, delayed display, successful/failed Save, Output and
+focus restoration remain pending. Commit/push and Render deployment remain within
+the authorised ProTrade scope; PM and all unrelated HOLDs remain.

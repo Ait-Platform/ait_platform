@@ -305,6 +305,9 @@
     }));
     addButton.addEventListener('click',()=>{resetCapture();showCapture();});
     cancel.addEventListener('click',()=>{if(saving)return;if(needsReload){document.dispatchEvent(new Event('boq-capture-clean'));window.location.reload();return;}resetCapture();showRegister();});
+    capture.addEventListener('keydown',event=>{
+      if(event.key==='Enter' && event.target.matches('input')) event.preventDefault();
+    });
     capture.addEventListener('submit',async event=>{
       event.preventDefault();
       if(saving)return;
@@ -322,6 +325,7 @@
       capture.querySelectorAll('input[type=number]').forEach(el=>{el.value=precise(el);});
       const payload = new FormData(capture);
       saving=true;submit.disabled=true;cancel.disabled=true;error.hidden=true;
+      const processing=window.BOQProcessing?.begin('saving');
       let uncertain=false, confirmed=false;
       try {
         const response=await fetch(capture.action,{method:'POST',body:payload,credentials:'same-origin',headers:{'X-Boq-Capture':'1','Accept':'application/json'}});
@@ -349,6 +353,7 @@
         document.dispatchEvent(new Event('boq-capture-dirty'));
         capture.querySelectorAll('input[type=number]').forEach(formatNumber);
       } finally {
+        window.BOQProcessing?.end(processing);
         needsReload=uncertain;saving=confirmed;submit.disabled=uncertain || confirmed;cancel.disabled=confirmed;
       }
     });

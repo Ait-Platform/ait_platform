@@ -12522,3 +12522,42 @@ record access. Live selection/Close, additional-cost Add/Edit/Save, saved-price
 retrieval and quote total reconciliation remain pending. Existing measurements,
 history and Output routes are preserved. Commit/push and Render deployment are
 authorised; deployment is not a claim of completed live verification.
+
+
+## ProTrade — compact linked Costing layout (28 December 2026)
+
+Costing is centred with a 64rem maximum width. Basic Costs has only Constituent
+and Saved Price; Additional Costs has only Description and Amount. Use identical
+70/30 table columns for both registers, Basic Cost, Additional Costs and bold
+Total Level Cost, with right-aligned money. Keep Quote | Back and Add | Save |
+Close, saved values, legacy balances and Update required indicators.
+
+Known constituent names link to their existing inline Pricing engine with the
+selected owned Block/Level and originating Master Block. For opening/service
+constituents without a structural measurement register, render the same existing
+Pricing shell with no measurement capture actions; retain their saved source
+records and evaluator. Do not introduce a separate calculator, capture register
+or save endpoint. Unsupported historical allocation keys/balances remain visible
+without inventing a replacement association. Additional descriptions link to the
+existing scoped item editor; remove separate Edit buttons and quantity/rate/unit
+columns from the summary only. The editor retains all existing fields and logic.
+
+Use the currency_symbol already resolved in compute_project_state via
+resolve_pt_local_currency and currency_symbol_for (configured project currency
+and existing country architecture). Do not hardcode R/ZAR in the Costing summary,
+additional capture rate label or linked Pricing currency display. This changes
+presentation only, without converting stored amounts or changing project currency.
+
+Pricing opened from Costing auto-opens the selected constituent. Its confirmed
+Save (or unchanged saved-price Save) and Close return to the exact selected
+Costing Block/Level; failed Save stays open. Validate ownership, shop, active
+Block/Level ancestry and constituent applicability on the server and construct
+an internal return URL; never accept an arbitrary redirect. Normal Master entry
+retains its existing Save/Close destinations. Existing additional-cost Edit
+Save/Close already returns to that same scoped Costing level and is preserved.
+
+Syntax checks only: Python AST, Jinja parsing, JavaScript syntax and diff review.
+No automated tests, app/database execution, migrations, production queries,
+recosting or data/history changes. Live layout, currency and Pricing/Edit return
+verification remain pending. Commit/push and Render deployment are authorised.
+PM, Folder Management, production recovery and all unrelated HOLDs remain.

@@ -1,8 +1,8 @@
 {% extends 'layout.html' %}
 {% block flashes %}{% endblock %}
-{% block head %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static',filename='css/boq_readability.css') }}">{% endblock %}
-{% block outer_container_classes %}mx-auto w-full max-w-none px-2 sm:px-4{% endblock %}
-{% block page_wrap_classes %}mx-auto w-full max-w-none px-0 py-4{% endblock %}
+{% block head %}{{ super() }}<style>#level-costing .costing-table { width:100%; table-layout:fixed; } #level-costing .costing-table col:first-child { width:70%; } #level-costing .costing-table col:last-child { width:30%; } #level-costing .costing-table th:last-child, #level-costing .costing-table td:last-child { text-align:right; white-space:nowrap; }</style><link rel="stylesheet" href="{{ url_for('static',filename='css/boq_readability.css') }}">{% endblock %}
+{% block outer_container_classes %}mx-auto w-full px-2 sm:px-4{% endblock %}
+{% block page_wrap_classes %}mx-auto w-full px-0 py-4{% endblock %}
 {% macro scope_fields() %}
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <input type="hidden" name="shop_id" value="{{ shop_id }}"><input type="hidden" name="master_block_id" value="{{ origin or '' }}">
@@ -10,7 +10,7 @@
 <input type="hidden" name="level_token" value="{{ level_token }}">
 {% endmacro %}
 {% block content %}
-<div class="mx-auto w-full py-4"><section class="rounded-xl border bg-white shadow overflow-hidden"><div class="h-2 bg-slate-700"></div><div class="p-6 space-y-4 text-slate-900">
+<div id="level-costing" class="mx-auto w-full py-4" style="max-width: 64rem"><section class="rounded-xl border bg-white shadow overflow-hidden"><div class="h-2 bg-slate-700"></div><div class="p-6 space-y-4 text-slate-900">
 <div class="flex flex-wrap items-center justify-between gap-4"><h1 class="text-2xl font-bold">BOQ &mdash; Costing &mdash; {{ state.project.name }}</h1><div class="ml-auto flex gap-2"><a class="rounded border bg-blue-100 px-4 py-2" href="{{ quote_url }}">Quote</a><a class="rounded border px-4 py-2" href="{{ back_url }}">Back</a></div></div>
 {% for category,message in get_flashed_messages(with_categories=true) %}<p role="status" class="text-sm">{{ message }}</p>{% endfor %}
 <form id="level-costing-selection" method="GET" class="flex flex-wrap items-end gap-4">
@@ -31,20 +31,21 @@
 <label class="text-sm">Cost Type<select name="entry_type" id="additional-cost-type" class="mt-1 block w-full rounded border border-slate-300 p-2"><option value="qty_rate">Quantity and rate</option><option value="item_lump_sum">Lump sum</option></select></label>
 <label class="text-sm">Unit<select name="unit" id="additional-unit" class="mt-1 block w-full rounded border border-slate-300 p-2">{% for u in units %}<option {% if u=='Each' %}selected{% endif %}>{{ u }}</option>{% endfor %}</select></label>
 <label class="text-sm">Quantity<input id="additional-quantity" name="manual_quantity" required type="number" step="any" min="0.000001" value="1" class="mt-1 block w-full rounded border border-slate-300 p-2"></label>
-<label class="text-sm">Rate / Lump Sum (R)<input name="combined_rate" required type="number" step="0.01" min="0" class="mt-1 block w-full rounded border border-slate-300 p-2"></label>
+<label class="text-sm">Rate / Lump Sum ({{ state.project.currency_symbol }})<input name="combined_rate" required type="number" step="0.01" min="0" class="mt-1 block w-full rounded border border-slate-300 p-2"></label>
 </div><a class="inline-block rounded border px-3 py-1" href="{{ level_url }}">Cancel</a>
 </form>
 {% endif %}
-<div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-slate-100"><tr><th class="p-2 text-left">Constituent</th><th class="p-2 text-right">Saved Price (R)</th></tr></thead><tbody>
-{% for key,label in parts.items() %}<tr class="border-b"><td class="p-2">{{ label }}{% if key in scope.outdated %} <span class="text-xs text-amber-800">Update required</span>{% endif %}</td><td class="p-2 text-right">{{ scope.constituents.get(key,'—') }}</td></tr>{% endfor %}
-{% for key,value in scope.constituents.items() if key not in parts %}<tr class="border-b"><td class="p-2">{{ key|replace('_',' ')|title }}{% if key in scope.outdated %} <span class="text-xs text-amber-800">Update required</span>{% endif %}</td><td class="p-2 text-right">{{ value }}</td></tr>{% endfor %}
-{% if scope.unallocated %}<tr class="border-b"><td class="p-2">Other saved basic costs</td><td class="p-2 text-right">{{ scope.unallocated }}</td></tr>{% endif %}
-</tbody><tfoot><tr class="font-bold bg-slate-50"><td class="p-2">Basic Cost</td><td class="p-2 text-right">{{ scope.basic }}</td></tr></tfoot></table></div>
+{% macro constituent_name(key,label) %}{% if pricing_urls.get(key) %}<a class="text-blue-800 underline" href="{{ pricing_urls[key] }}">{{ label }}</a>{% else %}{{ label }}{% endif %}{% if key in scope.outdated %} <span class="text-xs text-amber-800">Update required</span>{% endif %}{% endmacro %}
+<div class="overflow-x-auto"><table class="costing-table text-sm"><colgroup><col><col></colgroup><thead class="bg-slate-100"><tr><th class="p-2 text-left">Constituent</th><th class="p-2">Saved Price ({{ state.project.currency_symbol }})</th></tr></thead><tbody>
+{% for key,label in parts.items() %}<tr class="border-b"><td class="p-2">{{ constituent_name(key,label) }}</td><td class="p-2">{{ scope.constituents.get(key,'—') }}</td></tr>{% endfor %}
+{% for key,value in scope.constituents.items() if key not in parts %}<tr class="border-b"><td class="p-2">{{ constituent_name(key,key|replace('_',' ')|title) }}</td><td class="p-2">{{ value }}</td></tr>{% endfor %}
+{% if scope.unallocated %}<tr class="border-b"><td class="p-2">Other saved basic costs</td><td class="p-2">{{ scope.unallocated }}</td></tr>{% endif %}
+</tbody><tfoot><tr class="font-bold bg-slate-50"><td class="p-2">Basic Cost</td><td class="p-2">{{ scope.basic }}</td></tr></tfoot></table></div>
 <h3 class="font-bold">Additional Costs</h3>
-<div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-slate-100"><tr><th class="p-2 text-left">Description</th><th class="p-2 text-left">Unit</th><th class="p-2 text-right">Quantity</th><th class="p-2 text-right">Rate (R)</th><th class="p-2 text-right">Total (R)</th><th class="p-2 text-right">Action</th></tr></thead><tbody>
-{% for item in additional %}<tr class="border-b"><td class="p-2">{{ item.description }}</td><td class="p-2">{{ item.unit }}</td><td class="p-2 text-right">{{ item.computed_qty_display }}</td><td class="p-2 text-right">{{ item.effective_rate_display }}</td><td class="p-2 text-right">{{ 'Incomplete' if item.is_incomplete else item.amount_display }}</td><td class="p-2 text-right">{% if item.id>0 %}<a class="rounded border px-3 py-1" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=shop_id,tab='activity_cost',component_id=item.component_id,activity_id=item.activity_id,level_costing_return='1',block_id=block.id,level_id=level.id,master_block_id=origin,edit_item_id=item.id) }}">Edit</a>{% endif %}</td></tr>{% else %}<tr><td colspan="6" class="p-2 text-slate-600">No saved additional costs.</td></tr>{% endfor %}
-</tbody><tfoot><tr class="font-bold bg-slate-50"><td colspan="4" class="p-2">Additional Costs</td><td class="p-2 text-right">{{ scope.additional }}</td><td></td></tr></tfoot></table></div>
-<div class="flex justify-between rounded border bg-blue-50 p-4 text-lg font-bold"><span>Total Level Cost</span><span>R {{ scope.total }}</span></div>
+<div class="overflow-x-auto"><table class="costing-table text-sm"><colgroup><col><col></colgroup><thead class="bg-slate-100"><tr><th class="p-2 text-left">Description</th><th class="p-2">Amount ({{ state.project.currency_symbol }})</th></tr></thead><tbody>
+{% for item in additional %}<tr class="border-b"><td class="p-2">{% if item.id>0 %}<a class="text-blue-800 underline" href="{{ url_for('mechanic_bp.project_boq_hub',project_id=state.project.id,shop_id=shop_id,tab='activity_cost',component_id=item.component_id,activity_id=item.activity_id,level_costing_return='1',block_id=block.id,level_id=level.id,master_block_id=origin,edit_item_id=item.id) }}">{{ item.description }}</a>{% else %}{{ item.description }}{% endif %}</td><td class="p-2">{{ 'Incomplete' if item.is_incomplete else item.amount_display }}</td></tr>{% else %}<tr><td colspan="2" class="p-2 text-slate-600">No saved additional costs.</td></tr>{% endfor %}
+</tbody><tfoot><tr class="font-bold bg-slate-50"><td class="p-2">Additional Costs</td><td class="p-2">{{ scope.additional }}</td></tr></tfoot></table></div>
+<table class="costing-table bg-blue-50 text-lg font-bold"><colgroup><col><col></colgroup><tbody><tr><td class="p-2">Total Level Cost</td><td class="p-2">{{ scope.total }}</td></tr></tbody></table>
 </section>
 {% endif %}
 </div></section></div>

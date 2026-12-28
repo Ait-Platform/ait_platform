@@ -170,12 +170,29 @@ def register_routes(bp):
         block=next((b for b in state['blocks'] if b['id']==bid),None)
         from .boq_master_shared import SHARED_PROFILES,workspace as shared_workspace
         if block and kind in SHARED_PROFILES:return shared_workspace(state,uid,block,kind)
+        # Non-structural saved constituents use the same inline Pricing engine,
+        # without introducing a measurement capture register for those items.
+        if block and kind not in MASTER_PROFILES and request.args.get('from_level_costing')=='1':
+            if request.method!='GET':abort(404)
+            from .boq_level_costing import pricing_context
+            from .boq_basic_costing import PARTS
+            return_url=pricing_context(project_id,state,kind,lid)
+            profile=dict(name=PARTS[0 if state['nodes_by_id'][lid].get('construction_level')==0 else 1][kind],prefix='',fields=[],form='none')
+            return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,
+                kind=kind,profile=profile,pricing_only=True,costing_return_url=return_url,
+                levels=capture_levels(block,kind),selection_error='',auto_level=False,rows=[],index=dict(items=[]),
+                groups=[],versions={},level_id=lid,kinds={kind:profile},extra_fields=[],column_aliases={},
+                level_defaults={},parent_url=return_url,columns=[],known_lengths={},footing_rows=[])
         if not block or kind and kind not in MASTER_PROFILES or request.method=='POST' and not kind:abort(404)
         levels={str(l['id']):l for l in block['levels']}
         eligible=capture_levels(block,kind);editable={str(level['id']):level for level in eligible}
         requested_levels=request.args.get('selected_levels')
         if requested_levels is not None:lid=int(requested_levels) if requested_levels.isdigit() else None
         lid=eligible[0]['id'] if kind in PLINTH_KINDS and len(eligible)==1 else lid if str(lid) in editable else None
+        costing_return_url=None
+        if request.args.get('from_level_costing')=='1':
+            from .boq_level_costing import pricing_context
+            costing_return_url=pricing_context(project_id,state,kind,lid)
         selection_error=('Establish one registered Plinth Level in Project Setup.' if kind in PLINTH_KINDS else 'Establish the applicable registered levels in Project Setup.') if kind and not eligible else ''
         old,index=stored(db.session,project_id,uid,bid);rows=inventory(db.session,state,uid,block,kind,level_ids={lid}) if kind and lid is not None else [];by_key={(str(r['level_id']),r['key']):r for r in rows}
         versions={str(r['id']):r['revision'] for r in db.session.execute(text("SELECT id,revision FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND NOT(data ? 'basic_cost')"),dict(pid=project_id,uid=uid)).mappings()}
@@ -389,4 +406,4 @@ def register_routes(bp):
         aliases={str(level['id']):column_aliases(db.session,state,uid,block,level,index) for level in eligible if level['id']==lid} if kind=='beams' else {}
         columns=sorted({ref for values in aliases.values() for ref in values if not ref.startswith('@column:')})
         footing_rows=[dict(row,level_id=level['id']) for level in eligible if level['id']==lid for row in model(db.session,state,uid,block,level,'footings')['rows']] if kind=='strip' else []
-        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,profile=MASTER_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=eligible,selection_error=selection_error,auto_level=kind in PLINTH_KINDS,rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=dict(MASTER_PROFILES,**SHARED_PROFILES),extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)
+        return render_template('program_mechanic/project_boq/master_register.html',state=state,block=block,kind=kind,costing_return_url=costing_return_url,profile=MASTER_PROFILES[kind] if kind else dict(fields=[],name='',prefix=''),levels=eligible,selection_error=selection_error,auto_level=kind in PLINTH_KINDS,rows=rows,index=dict(items=[item for item in index['items'] if item['kind']==kind]),groups=list(groups.values()),versions=versions,level_id=lid,kinds=dict(MASTER_PROFILES,**SHARED_PROFILES),extra_fields=STRUCTURAL_EXTRA_FIELDS,column_aliases=aliases,level_defaults=state.get('_master_level_defaults',{}),parent_url=costing_return_url or url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']),columns=columns,known_lengths=state.get('_master_known_lengths',{}),footing_rows=footing_rows)

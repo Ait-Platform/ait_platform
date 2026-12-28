@@ -100,6 +100,16 @@ def edit_context(project_id,existing_state=None):
     return ctx
 
 
+def pricing_context(project_id,state,kind,level_id):
+    """Validate the internal Costing return against the existing capture hierarchy."""
+    from .boq_master_hierarchy import MASTER_PROFILES,capture_levels
+    ctx=context(project_id,existing_state=state)
+    if not ctx['level'] or level_id!=ctx['level']['id']:abort(404)
+    if kind not in dict(MASTER_PROFILES,**PARTS[0 if ctx['level'].get('construction_level')==0 else 1]):abort(404)
+    if not any(level['id']==level_id for level in capture_levels(ctx['block'],kind)):abort(404)
+    return workspace_url(project_id,ctx)
+
+
 def register_routes(bp):
     @bp.route('/mechanic/project-boq/<int:project_id>/level-costing',methods=['GET','POST'],endpoint='project_boq_level_costing')
     @login_required
@@ -115,10 +125,15 @@ def register_routes(bp):
             return redirect(workspace_url(project_id,ctx))
         scope=next((r for r in register_summary(state) if not r.get('unresolved') and level and r['level']['id']==level['id']),None)
         additional=[c for c in state['cost_items'] if level and c.get('level_id')==level['id'] and not structural(c,state['nodes_by_id'])]
+        from .boq_master_hierarchy import MASTER_PROFILES,capture_levels
+        pricing_urls={key:url_for('mechanic_bp.project_boq_master_register',project_id=project_id,
+            shop_id=ctx['shop_id'],block_id=block['id'],level_id=level['id'],kind=key,
+            from_level_costing='1',master_block_id=ctx['origin'])
+            for key in dict(MASTER_PROFILES,**PARTS[0 if level and level.get('construction_level')==0 else 1]) if level and any(l['id']==level['id'] for l in capture_levels(block,key))}
         tree=[dict(id=b['id'],name=b['name'],levels=[dict(id=l['id'],name=l['name']) for l in b['levels']]) for b in state['blocks']]
         master=url_for('mechanic_bp.project_boq_master_register',project_id=project_id,block_id=ctx['origin']) if ctx['origin'] else url_for('mechanic_bp.mechanic_dashboard',shop_id=ctx['shop_id'])
         quote=url_for('mechanic_bp.project_boq_hub',project_id=project_id,shop_id=ctx['shop_id'],tab='boq_register',composite='1',master_block_id=ctx['origin'],costing_return='1')
-        return render_template('program_mechanic/project_boq/level_costing.html',**ctx,scope=scope,additional=additional,tree=tree,
+        return render_template('program_mechanic/project_boq/level_costing.html',**ctx,scope=scope,additional=additional,tree=tree,pricing_urls=pricing_urls,
             parts=PARTS[0 if level and level.get('construction_level')==0 else 1],level_token=token(ctx) if level else '',
             clean_url=workspace_url(project_id,ctx,selected=False),level_url=workspace_url(project_id,ctx),back_url=master,quote_url=quote,
             show_add=bool(level and request.args.get('add')=='1'),units=sorted({'Sum','Each','m','m²','m³','kg','t','Hour','Day'},key=str.casefold))

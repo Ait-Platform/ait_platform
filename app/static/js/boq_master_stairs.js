@@ -2,12 +2,19 @@
 (() => {
  'use strict';
  const n=value=>value===''||value==null?null:Number(String(value).replace(',','.'));
+ function suggest(data){
+  const height=n(data.floor_height_mm)||n(data.height_override_mm),preferred=n(data.preferred_riser_mm),flights=n(data.flight_count)??((n(data.intermediate_landings)??-1)+1);
+  if(!height||!preferred||!Number.isInteger(flights)||flights<1||flights>21)return null;
+  const total=Math.ceil(height/preferred),counts=Array.from({length:flights},(_,i)=>Math.floor(total/flights)+(i<total%flights?1:0));
+  if(counts.some(value=>value<2||value>10000))return null;
+  return {height,total,counts,riser:height/total};
+ }
  function preview(data){
   const height=n(data.height_override_mm)||n(data.floor_height_mm),preferred=n(data.preferred_riser_mm),tread=n(data.tread_depth_mm);
   const simplified=n(data.flight_count)!==null,flights=simplified?n(data.flight_count):(n(data.intermediate_landings)??-1)+1;
   if(!height||!preferred||!tread||!Number.isInteger(flights)||flights<1||flights>21)return null;
-  const target=Math.max(flights*2,Math.ceil(height/preferred));
-  const counts=Array.from({length:flights},(_,i)=>n(data.flights?.[i]?.risers)??(simplified?Math.floor(target/flights)+(i<target%flights?1:0):Math.max(2,Math.ceil(height/flights/preferred))));
+  const target=Math.ceil(height/preferred);
+  const counts=Array.from({length:flights},(_,i)=>(data.riser_mode==='automatic'?null:n(data.flights?.[i]?.risers))??(simplified?Math.floor(target/flights)+(i<target%flights?1:0):Math.max(2,Math.ceil(height/flights/preferred))));
   if(counts.some(v=>!Number.isInteger(v)||v<2||v>10000))return null;
   const sum=counts.reduce((a,b)=>a+b,0),rows=[];let before=0;
   for(let i=0;i<flights;i++){
@@ -57,5 +64,5 @@
   });
   document.body.append(dialog);render();dialog.showModal();
  }
- window.BOQMasterStairs={preview,landings};
+ window.BOQMasterStairs={preview,suggest,landings};
 })();

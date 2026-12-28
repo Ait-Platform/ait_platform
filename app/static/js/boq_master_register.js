@@ -35,16 +35,37 @@
  }
  function setStairData(entry,level,data){entry.item.level_structures[lid(level)]=data;entry.stairDirty.add(lid(level));entry.editLevels.add(lid(level));changed(entry);refreshStairGeometry(entry);}
  function refreshStairGeometry(entry){
-  const level=selectedLevels(entry)[0];if(!level)return;
-  const data=stairData(entry,level),result=window.BOQMasterStairs.preview(data),output=entry.row.querySelector('[data-stair-geometry]');
-  if(output)output.textContent=result?result.risers+' risers; '+result.rows.map((r,i)=>'F'+(i+1)+': '+money(r.riser)+' mm riser / '+r.treads+' treads / '+money(r.run)+' mm run / '+money(r.slope)+' mm incline').join(' | '):'Complete staircase dimensions';
+  const level=selectedLevels(entry)[0],list=document.getElementById('master-stair-details');if(!list)return;
+  if(!entry.geometryCard){
+   const card=document.createElement('section');card.className='rounded border border-slate-200 bg-white/60 p-3 text-sm';
+   const heading=text('h4','');heading.className='font-semibold';heading.dataset.stairReference='';card.append(heading);
+   for(const field of ['suggestion','actual','flights']){const output=text('p','');output.dataset.stairDetail=field;card.append(output);}
+   const reset=text('button','Use suggested distribution');reset.type='button';reset.className='mt-2 rounded border bg-blue-50 px-3 py-1';reset.dataset.stairSuggest='';
+   reset.addEventListener('click',()=>{
+    if(busy)return;const selected=selectedLevels(entry)[0];if(!selected)return;
+    const next=stairData(entry,selected),suggestion=window.BOQMasterStairs.suggest(next);if(!suggestion)return;
+    if(next.height_override_mm&&Number(next.height_override_mm)!==suggestion.height){if(!confirm('Use the selected Storey Heights value instead of the saved height override? The earlier override remains in history after Save.'))return;next.height_override_mm='';}
+    const control=entry.row.querySelector('input[data-stair-distribution]');if(control){control.value=suggestion.counts.join(', ');control.setCustomValidity('');}
+    next.riser_mode='automatic';next.flight_count=String(suggestion.counts.length);next.intermediate_landings=String(suggestion.counts.length-1);
+    for(const flight of next.flights)flight.risers='';setStairData(entry,selected,next);
+   });card.append(reset);list.append(card);entry.geometryCard=card;
+  }
+  const card=entry.geometryCard;card.hidden=!level||entry.row.hidden;if(!level)return;
+  const data=stairData(entry,level),result=window.BOQMasterStairs.preview(data),suggestion=window.BOQMasterStairs.suggest(data);
+  card.querySelector('[data-stair-reference]').textContent=value(entry,'reference',level)||entry.item.reference;
+  card.querySelector('[data-stair-detail=suggestion]').textContent=suggestion?'Suggested: '+suggestion.counts.join(', ')+' — '+suggestion.total+' risers at '+money(suggestion.riser)+' mm':'Enter height, preferred riser and a feasible flight count for a suggestion.';
+  card.querySelector('[data-stair-detail=actual]').textContent=result?(data.riser_mode==='automatic'?'Automatic':'Saved/manual')+(data.height_override_mm?' (saved height override '+data.height_override_mm+' mm)':'')+': '+result.rows.map(row=>row.risers).join(', ')+' — '+result.risers+' total risers':'Complete staircase dimensions';
+  card.querySelector('[data-stair-detail=flights]').textContent=result?result.rows.map((row,i)=>'F'+(i+1)+': '+money(row.riser)+' mm riser; '+row.treads+' treads; '+money(row.run)+' mm run; '+money(row.slope)+' mm incline').join(' | '):'';
+  const reset=card.querySelector('[data-stair-suggest]');reset.hidden=!suggestion||(data.riser_mode==='automatic'&&!data.height_override_mm);
+  const control=entry.row.querySelector('[data-stair-distribution]');
+  if(control&&document.activeElement!==control&&(control.validity?.valid??true)){const shown=data.riser_mode==='automatic'&&result?result.rows.map(row=>String(row.risers)):data.flights.map(row=>row.risers||'');if(control.matches('input'))control.value=shown.join(', ').replace(/^[, ]+$/,'');else control.textContent=shown.join(', ').replace(/^[, ]+$/,'')||'Automatic';}
   const landings=entry.row.querySelector('[data-stair-landings]');if(landings)landings.textContent=String(data.landings.length);
  }
  function stairCell(entry,field,parent){
   const level=selectedLevels(entry)[0];if(!level){parent.append(text('span','—'));return;}
   const data=stairData(entry,level),keys={stair_width:'width_mm',stair_riser:'preferred_riser_mm',stair_tread:'tread_depth_mm',stair_waist:'waist_thickness_mm',stair_flights:'flight_count'};
   if(field==='stair_landings'){
-   const button=text('button',String(data.landings.length));button.type='button';button.dataset.stairLandings='';button.className='text-blue-800 underline';button.addEventListener('click',()=>{
+   const button=text('button',String(data.landings.length));button.type='button';button.dataset.stairLandings='';button.className='rounded border border-blue-200 bg-blue-50 px-3 py-1 text-blue-900';button.addEventListener('click',()=>{
     if(busy)return;window.BOQMasterStairs.landings(value(entry,'reference',level)||entry.item.reference,stairData(entry,level),model.stair_context?.slabs||[],async next=>{
      if(!next.flight_count&&next.intermediate_landings!==''){
       const prior=window.BOQMasterStairs.preview(next);next.flight_count=String(Number(next.intermediate_landings)+1);
@@ -54,7 +75,6 @@
     });
    });parent.append(button);return;
   }
-  if(field==='stair_geometry'){const output=text('span','');output.dataset.stairGeometry='';parent.append(output);queueMicrotask(()=>refreshStairGeometry(entry));return;}
   if(field==='floor_height_mm'){
    parent.append(text('span',data.floor_height_mm||'Set Storey Heights'));
    if(data.height_override_mm)parent.title='Saved height override retained: '+data.height_override_mm+' mm';
@@ -67,13 +87,13 @@
   const key=keys[field];
   if(field==='stair_distribution'){
    const distribution=data.flights.map(row=>row.risers||'').join(', ');
-   if(!entry.editing){parent.append(text('span',distribution.replace(/[, ]/g,'')?distribution:'Automatic'));return;}
-   const control=input(distribution.replace(/[, ]/g,'')?distribution:'','Risers per flight, comma separated');control.inputMode='text';control.placeholder='Automatic';
+   if(!entry.editing){const display=text('span',distribution.replace(/[, ]/g,'')?distribution:'Automatic');display.dataset.stairDistribution='';parent.append(display);return;}
+   const control=input(distribution.replace(/[, ]/g,'')?distribution:'','Risers per flight, comma separated');control.inputMode='text';control.placeholder='Automatic';control.dataset.stairDistribution='';
    control.addEventListener('input',()=>{
     const next=stairData(entry,level),flights=Number(next.flight_count||Number(next.intermediate_landings)+1),parts=control.value.trim()?control.value.trim().split(/[,;\s]+/):[];
     const valid=!parts.length||parts.length===flights&&parts.every(part=>/^\d+$/.test(part)&&Number(part)>=2&&Number(part)<=10000);
     control.setCustomValidity(valid?'':'Enter one whole riser count (2–10000) per flight.');if(!valid)return;
-    for(let i=0;i<flights;i++){next.flights[i]??={};next.flights[i].risers=parts[i]||'';}setStairData(entry,level,next);
+    next.riser_mode=parts.length?'manual':'automatic';for(let i=0;i<flights;i++){next.flights[i]??={};next.flights[i].risers=parts[i]||'';}setStairData(entry,level,next);
    });parent.append(control);return;
   }
   const current=key==='flight_count'?data.flight_count||(data.intermediate_landings!==''?String(Number(data.intermediate_landings)+1):''):data[key];
@@ -141,7 +161,7 @@
    if(!entry.editing){parent.append(text('span',area==null?'—':String(area)));return;}
    const control=input(area==null?'':String(area),'Area (m²)');control.readOnly=true;control.dataset.wallArea='';parent.append(control);return;
   }
-  if(field==='reference'){const context=filterApplied?selectedLevels(entry):levels(entry),shown=sameValue(context.map(level=>value(entry,'reference',level)));if(!entry.editing)parent.append(text('span',shown.varies?'Varies':shown.current||entry.item.reference));else{const control=input(shown.varies?'':shown.current||entry.item.reference,'Reference');control.inputMode='text';parent.append(control);control.addEventListener('input',()=>{if(!entry.item.id)entry.item.reference=control.value.trim();for(const level of selectedLevels(entry)){setValue(entry,'reference',level,control.value.trim());entry.editLevels.add(lid(level));entry.referenceDirty.add(lid(level));}changed(entry);});}return;}
+  if(field==='reference'){const context=filterApplied?selectedLevels(entry):levels(entry),shown=sameValue(context.map(level=>value(entry,'reference',level)));if(!entry.editing)parent.append(text('span',shown.varies?'Varies':shown.current||entry.item.reference));else{const control=input(shown.varies?'':shown.current||entry.item.reference,'Reference');control.inputMode='text';parent.append(control);control.addEventListener('input',()=>{if(!entry.item.id)entry.item.reference=control.value.trim();for(const level of selectedLevels(entry)){setValue(entry,'reference',level,control.value.trim());entry.editLevels.add(lid(level));entry.referenceDirty.add(lid(level));}changed(entry);if(model.kind==='stairs')refreshStairGeometry(entry);});}return;}
   const relevant=filterApplied?selectedLevels(entry):levels(entry),values=dimensionValues(entry,field,relevant),display=sameValue(values.length?values:[entry.dimensionDrafts[field]?.['*']??entry.item.base[field]??'']);
   if(!entry.editing){parent.append(text('span',display.varies?'Varies':display.current||'\u2014'));return;}
   const control=input(display.varies?'':display.current,labels[field]||field);
@@ -182,7 +202,7 @@
  }
 
  function calcValue(entry,level){const id=lid(level);if(Object.hasOwn(entry.item.calc_levels,id))return entry.item.calc_levels[id];return !entry.item.levels[id]?false:value(entry,'calc_enabled',level)!==false&&!['existing','retained','removed'].includes(value(entry,'work_status',level));}
- function applyFilter(){const selected=selectedLevels(null);for(const entry of entries)entry.row.hidden=Boolean(entry.item.retired)||!selected.some(level=>{const id=lid(level);return entry.item.levels[id]||entry.item.members[id]||Object.keys(entry.item.overrides[id]||{}).length||Object.values(entry.dimensionDrafts).some(values=>Object.hasOwn(values,id));});const empty=document.getElementById('master-register-empty');if(empty){empty.hidden=entries.some(entry=>!entry.row.hidden);empty.textContent=model.selection_error||(!selected.length?'Select Level to retrieve measurements.':'No measurements are registered for this constituent and level.');}}
+ function applyFilter(){const selected=selectedLevels(null);for(const entry of entries)entry.row.hidden=Boolean(entry.item.retired)||!selected.some(level=>{const id=lid(level);return entry.item.levels[id]||entry.item.members[id]||Object.keys(entry.item.overrides[id]||{}).length||Object.values(entry.dimensionDrafts).some(values=>Object.hasOwn(values,id));});const empty=document.getElementById('master-register-empty');if(empty){empty.hidden=entries.some(entry=>!entry.row.hidden);empty.textContent=model.selection_error||(!selected.length?'Select Level to retrieve measurements.':'No measurements are registered for this constituent and level.');}if(model.kind==='stairs')for(const entry of entries)refreshStairGeometry(entry);}
  function rerender(entry){const before=entry.row;render(entry);before.replaceWith(entry.row);applyFilter();}
  function beginEdit(entry){if(!selectedLevels(entry).length){fail('Select Level before editing.');return;}for(const other of entries)if(other!==entry&&other.editing){other.editing=false;rerender(other);}entry.editing=true;editingEntry=entry;rerender(entry);state();}
  function endEdit(){editingEntry=null;for(const entry of entries)if(entry.editing){entry.editing=false;rerender(entry);}applyFilter();}

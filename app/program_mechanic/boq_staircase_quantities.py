@@ -32,6 +32,8 @@ def normalise(raw):
                 row['slab_key']=str(entry.get('slab_key',''))[:200]
                 if row['coverage']=='slab' and not row['slab_key']:raise ValueError('Select the measured slab containing the landing.')
             result[group].append(row)
+    result['riser_mode']=raw.get('riser_mode','legacy')
+    if result['riser_mode'] not in ('legacy','automatic','manual'):raise ValueError('Select automatic or manual riser distribution.')
     result['opening_mode']=raw.get('opening_mode','unresolved')
     if result['opening_mode'] not in ('unresolved','already_net','deduct'):raise ValueError('Select how the stairwell opening relates to the slab.')
     result['opening_reference']=str(raw.get('opening_reference','')).strip()[:80]
@@ -58,10 +60,10 @@ def calculate(element):
     if not all(v>0 for v in (height,tread,preferred,width,waist)):raise ValueError('Staircase height, tread, riser, width and waist thickness must be greater than zero.')
     per_flight=max(2,int((height/flights/preferred).to_integral_value(rounding=ROUND_CEILING)))
     if per_flight>10000:raise ValueError('Review the preferred riser height.')
-    target=max(flights*2,int((height/preferred).to_integral_value(rounding=ROUND_CEILING)))
+    target=int((height/preferred).to_integral_value(rounding=ROUND_CEILING))
     distribution=[int(target//flights)+(1 if i<target%flights else 0) for i in range(flights)] if simplified else [per_flight]*flights
     for i,entry in enumerate(data['flights'][:flights]):
-        if number(entry.get('risers')) is not None:distribution[i]=int(Decimal(entry['risers']))
+        if data['riser_mode']!='automatic' and number(entry.get('risers')) is not None:distribution[i]=int(Decimal(entry['risers']))
     if any(not 2<=r<=10000 for r in distribution):raise ValueError('Each flight needs between 2 and 10000 risers.')
     elevations=[Decimal(0)];issues=[];totals=deepcopy(zero);actual=[];total_risers=0;total_treads=0
     def add(values):
@@ -89,7 +91,7 @@ def calculate(element):
     elevations.append(height)
     for i in range(flights):
         entry=data['flights'][i] if i<len(data['flights']) else {};rise=elevations[i+1]-elevations[i]
-        risers=override(entry,'risers',Decimal(distribution[i]))
+        risers=Decimal(distribution[i]) if data['riser_mode']=='automatic' else override(entry,'risers',Decimal(distribution[i]))
         if risers!=risers.to_integral_value() or not 2<=risers<=10000:raise ValueError('Each flight needs a whole riser count between 2 and 10000.')
         riser=rise/risers;steps=risers-1;actual.append(riser);total_risers+=int(risers);total_treads+=int(steps)
         going=override(entry,'tread_depth_mm',tread);fw=override(entry,'width_mm',width);ft=override(entry,'waist_thickness_mm',waist)

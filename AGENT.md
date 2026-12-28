@@ -12947,3 +12947,52 @@ Live staircase/landing Save and reload, prior-level selection, roof capture,
 slab-coverage validation, legacy overrides and Pricing rollup remain pending.
 Update/commit/push and Render deployment authorised. PM, Folder Management and
 all unrelated HOLDs remain unchanged.
+
+
+## ProTrade — staircase details and riser modes (28 December 2026)
+
+Remove the Calculated Geometry column. Show compact light-background detail cards
+below the measurement table, grouped by the selected staircase reference and
+hidden with that register when Pricing is active. Keep flight risers, actual
+riser heights, treads, run/incline details and the automatic suggestion there.
+The Landings count is a light-blue clickable button, including zero; reuse its
+existing modal, stored arrangements and Save transaction unchanged.
+
+Automatic suggestion is ceil(selected floor-to-floor height / preferred riser),
+distributed across flights with at least two risers per feasible flight. Do not
+multiply the total by the number of flights or silently inflate an infeasible
+selection: require an appropriate flight count/manual arrangement. For 2870/150,
+ceil(19.133...) = 20: suggest 10, 10 for two flights, 143.50 mm each. This is
+formula/source review, not automated or live test execution. Decimal backend
+precision and existing manual landing/run/slope/height overrides are retained.
+
+Source investigation found per-flight flights[].risers take precedence over
+computed counts, and previous-level cloning previously retained those overrides.
+Thus old 21, 21 values could override a new-height automatic suggestion. Explicit
+height_override_mm can also explain a different effective rise. No production
+staircase record was inspected; the exact provenance of its reported 21, 21 is
+not verified and must not be presented as a confirmed missing-record/data repair.
+New drafts now use explicit riser_mode automatic; prior-level dimensions clear
+old riser counts in the NEW draft only. Saved records lacking a mode are legacy,
+retaining their existing counts and legacy per-flight algorithm until deliberate
+change. Manual valid distributions are recorded as manual, not overwritten when
+height/preference fields are edited. Clearing distribution deliberately selects
+automatic. No retrieval, suggestion or input event saves or recosts a record.
+
+Show a separate selected-storey-height suggestion and current actual distribution.
+Use suggested distribution is an explicit local choice; it changes only the
+selected draft and still requires Save. If a different explicit height override
+is active, ask before replacing it with the selected Storey Heights height;
+retain the old override in existing association history on Save. Cancel keeps it.
+Do not silently clear manual height/flight measurements. Invalid partially typed
+manual counts remain focused/preserved until corrected, including when another
+field changes. This supersedes earlier automatic copying of previous-level risers.
+
+No landing records, pricing/rates, saved costs or structural relationships change
+through this presentation/refinement work. Reuse the existing delayed shared
+modal only for explicit foreground processing. Python AST, JavaScript and Jinja
+syntax/source review only; no automated tests, application/database execution,
+migrations, resets or production repairs. Live 10/10 suggestion, manual override
+Save/retrieval, light-blue zero-count Landings and below-register layout remain
+pending. Update/commit/push and Render deployment authorised. All unrelated
+HOLDs, including PM and Folder Management, remain unchanged.

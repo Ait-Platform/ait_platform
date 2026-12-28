@@ -17,7 +17,7 @@ def slab_sources(session,state,uid,block,level):
 
 def context(session,state,uid,block,level):
     height=(applicable(session,state['project']['id'],uid,level['id']) or {}).get('floor_height_mm','')
-    defaults=normalise(dict(floor_height_mm=height,flight_count='1',intermediate_landings='0',reinforcement_kg_m3='200'))
+    defaults=normalise(dict(floor_height_mm=height,flight_count='1',intermediate_landings='0',reinforcement_kg_m3='200',riser_mode='automatic'))
     previous=[];ordered=block['levels'];position=next(i for i,l in enumerate(ordered) if l['id']==level['id'])
     if position:
         prior=ordered[position-1]
@@ -25,7 +25,9 @@ def context(session,state,uid,block,level):
             if not row.get('staircase') or row.get('work_status')=='removed':continue
             data=normalise(row['staircase']);data['floor_height_mm']=height;data['height_override_mm']=''
             data.update(opening_mode='unresolved',opening_reference='',opening_slab_key='',opening_area_m2='',opening_perimeter_mm='')
-            for flight in data['flights']:flight['sloping_length_mm']=''
+            data['riser_mode']='automatic'
+            if not data['flight_count'] and data['intermediate_landings']!='':data['flight_count']=str(int(data['intermediate_landings'])+1)
+            for flight in data['flights']:flight.update(sloping_length_mm='',risers='')
             for landing in data['landings']:
                 landing['height_mm']=''
                 landing.update(coverage='unconfirmed',slab_key='')

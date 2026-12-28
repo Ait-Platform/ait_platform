@@ -10,7 +10,7 @@
 <input type="hidden" name="level_token" value="{{ level_token }}">
 {% endmacro %}
 {% block content %}
-<div id="level-costing" class="mx-auto w-full py-4" style="max-width: 64rem"><section class="rounded-xl border bg-white shadow overflow-hidden"><div class="h-2 bg-slate-700"></div><div class="p-6 space-y-4 text-slate-900">
+<div id="level-costing" class="mx-auto w-full py-4" style="max-width: 51.2rem"><section class="rounded-xl border bg-white shadow overflow-hidden"><div class="h-2 bg-slate-700"></div><div class="p-6 space-y-4 text-slate-900">
 <div class="flex flex-wrap items-center justify-between gap-4"><h1 class="text-2xl font-bold">BOQ &mdash; Costing &mdash; {{ state.project.name }}</h1><div class="ml-auto flex gap-2"><a class="rounded border bg-blue-100 px-4 py-2" href="{{ quote_url }}">Quote</a><a class="rounded border px-4 py-2" href="{{ back_url }}">Back</a></div></div>
 {% for category,message in get_flashed_messages(with_categories=true) %}<p role="status" class="text-sm">{{ message }}</p>{% endfor %}
 <form id="level-costing-selection" method="GET" class="flex flex-wrap items-end gap-4">
@@ -35,7 +35,7 @@
 </div><a class="inline-block rounded border px-3 py-1" href="{{ level_url }}">Cancel</a>
 </form>
 {% endif %}
-{% macro constituent_name(key,label) %}{% if pricing_urls.get(key) %}<a class="text-blue-800 underline" href="{{ pricing_urls[key] }}">{{ label }}</a>{% else %}{{ label }}{% endif %}{% if key in scope.outdated %} <span class="text-xs text-amber-800">Update required</span>{% endif %}{% endmacro %}
+{% macro constituent_name(key,label) %}{% if pricing_urls.get(key) %}<a class="text-blue-800 underline" href="{{ pricing_urls[key] }}">{{ label }}</a>{% else %}{{ label }}{% endif %}{% endmacro %}
 <div class="overflow-x-auto"><table class="costing-table text-sm"><colgroup><col><col></colgroup><thead class="bg-slate-100"><tr><th class="p-2 text-left">Constituent</th><th class="p-2">Saved Price ({{ state.project.currency_symbol }})</th></tr></thead><tbody>
 {% for key,label in parts.items() %}<tr class="border-b"><td class="p-2">{{ constituent_name(key,label) }}</td><td class="p-2">{{ scope.constituents.get(key,'—') }}</td></tr>{% endfor %}
 {% for key,value in scope.constituents.items() if key not in parts %}<tr class="border-b"><td class="p-2">{{ constituent_name(key,key|replace('_',' ')|title) }}</td><td class="p-2">{{ value }}</td></tr>{% endfor %}

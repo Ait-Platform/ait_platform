@@ -12561,3 +12561,16 @@ No automated tests, app/database execution, migrations, production queries,
 recosting or data/history changes. Live layout, currency and Pricing/Edit return
 verification remain pending. Commit/push and Render deployment are authorised.
 PM, Folder Management, production recovery and all unrelated HOLDs remain.
+
+## ProTrade — Costing presentation cleanup (28 December 2026)
+
+Supersede the preceding visible Update required indicator and 64rem width: the
+Costing register omits that text and uses a centred, responsive 51.2rem maximum
+width (20% narrower). Internal outdated/requires-regeneration tracking remains
+unchanged, including its existing Pricing behaviour. Preserve two-column tables,
+clickable constituents/additional costs, aligned bold totals, project currency,
+all buttons, font sizes, calculations and scoped navigation.
+
+Jinja syntax and diff review only; no automated tests, app/database execution or
+migrations. Live visual verification remains pending. Commit/push and Render
+deployment authorised. All unrelated HOLDs remain.

@@ -183,7 +183,23 @@ def register():
         home=RetirementOrganisation.query.filter_by(id=home_id,owner_user_id=current_user.id).first_or_404()
         from .home_setup import home_order
         order=home_order(home)
-        if not order:abort(409,description='The existing home has no unique commercial registration. Contact support; do not capture it again.')
+        if not order:
+            from .payments import start_registration,configured_quote,quoted_tokens,require_ready
+            from .payment_storage import sql
+            from .home_setup import home_country
+            country=home_country(home)
+            if not country:abort(409,description='This historical home requires country confirmation. No payment was started.')
+            if request.method=='POST':
+                require_ready()
+                try:
+                    order_id=start_registration(home.name,commit=False,home_id=home.id)
+                    quote=configured_quote(country);quote['tokens']=quoted_tokens(quote)
+                    db.session.execute(sql('UPDATE {schema}.retirement_registration_order SET '+','.join(k+'=:'+k for k in quote)+" WHERE id=:id AND status='draft'"),dict(quote,id=order_id))
+                    db.session.commit()
+                except Exception:
+                    db.session.rollback();raise
+                return redirect(url_for('retire_bp.payment_review',order_id=order_id))
+            return render_template('program_retire/token_purchase.html',home=home,country=country)
     elif order_id:order=order_for(order_id)
     else:return redirect(url_for('retire_bp.my_homes'))
     return redirect(url_for('retire_bp.payment_review',order_id=order['id']))
@@ -234,9 +250,12 @@ def dashboard(organisation_id):
     commercial=commercial_admin(organisation_id)
     from .home_setup import home_order
     setup_order=home_order(g.retirement_organisation) if g.retirement_organisation.owner_user_id==current_user.id else None
+    from .free_access import wallet
+    from .payments import ready
+    home_wallet=wallet(organisation_id) if g.retirement_organisation.owner_user_id==current_user.id and ready() else None
     return render_template("program_retire/dashboard.html", organisation=g.retirement_organisation,
                            modules=MODULES, is_owner=bool(commercial) or is_owner(g.retirement_membership),
-                           commercial_account=commercial,setup_order=setup_order,association_ready=member_schema_ready(),authority_ready=member_schema_ready(True,association_writes=False),
+                           commercial_account=commercial,setup_order=setup_order,home_wallet=home_wallet,association_ready=member_schema_ready(),authority_ready=member_schema_ready(True,association_writes=False),
                            has_staff_authority=staff_eligible(g.retirement_membership))
 
 

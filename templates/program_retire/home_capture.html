@@ -7,5 +7,5 @@
 {{ form.name.label(class="block font-semibold") }}{{ form.name(class="w-full rounded-lg border border-slate-300 px-3 py-2",autofocus=true,maxlength=200) }}
 {{ form.country.label(class="block font-semibold") }}{{ form.country(class="w-full rounded-lg border border-slate-300 px-3 py-2") }}
 {% for field in form %}{% for error in field.errors %}<p role="alert" class="text-red-800">{{ error }}</p>{% endfor %}{% endfor %}</form>
-<p class="text-sm">Setup establishes your home and administrator access. Its wallet is activated and credited only after verified commercial payment.</p>
+<p class="text-sm">Setup establishes your home and administrator access. Its wallet starts unfunded. Token purchases are optional and remain subject to verified payment.</p>
 </div></section>{% endblock %}

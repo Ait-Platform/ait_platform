@@ -23,6 +23,15 @@ def matching_homes(name):
     return [dict(row) for row in db.session.execute(sql('SELECT id,name,owner_user_id FROM {schema}.retirement_organisation')).mappings() if normalise(row['name'])==key]
 
 
+def reserved_purchase_name(name):
+    # Existing in-flight purchases keep their name reservation. Free setup does
+    # not require purchase configuration or create/reassociate any order.
+    from .payment_storage import ready
+    if not ready():return False
+    names=db.session.scalars(sql("SELECT home_name FROM {schema}.retirement_registration_order WHERE status!='paid'"))
+    return any(normalise(value)==normalise(name) for value in names)
+
+
 def home_order(home):
     """Resolve only the owner's exact identity. Never transfer an existing order."""
     from .payments import ready
@@ -30,6 +39,13 @@ def home_order(home):
     orders=[dict(row) for row in db.session.execute(sql('SELECT * FROM {schema}.retirement_registration_order WHERE owner_user_id=:uid'), {'uid':home.owner_user_id}).mappings()
             if row['organisation_id']==home.id or (row['organisation_id'] is None and row['pricing_values'].get('_setup_home_id')==home.id)]
     return orders[0] if len(orders)==1 else None
+
+
+def home_country(home):
+    country=db.session.scalar(sql("SELECT to_jsonb(h)->>'home_country_code' FROM {schema}.retirement_organisation h WHERE id=:home"),dict(home=home.id))
+    if country:return country
+    order=home_order(home)
+    return order['country_code'] if order else None
 
 
 class HomeSetupForm(FlaskForm):
@@ -41,30 +57,26 @@ class HomeSetupForm(FlaskForm):
 @retire_bp.route('/setup-home',methods=['GET','POST'])
 @login_required
 def setup_home():
-    from .payments import require_ready, available_countries, configured_quote, quoted_tokens, start_registration
-    from .home_access import require_member_schema
+    from .free_access import missing,unavailable
     from .routes import _create_home_for_founder
-    require_ready(); require_member_schema(association_writes=False)
-    form=HomeSetupForm();form.country.choices=[('','Select Country')]+[(c['code'],c['name']) for c in available_countries()]
+    from app.payments.pricing import countries_from_ref_with_names
+    problems=missing('setup')
+    if problems:return unavailable('setup',problems)
+    form=HomeSetupForm();form.country.choices=[('','Select Country')]+[(c['code'],c['name']) for c in countries_from_ref_with_names()]
     if request.method=='GET' and session.get('rcm_country') in dict(form.country.choices):form.country.data=session['rcm_country']
     if form.validate_on_submit():
         try:
             lock_name(form.name.data)
             if matching_homes(form.name.data):
                 form.name.errors.append('This retirement home name is already registered. Open My Retirement Homes or use Join a Home.')
+            elif reserved_purchase_name(form.name.data):
+                form.name.errors.append('An existing commercial registration reserves this name. Resume that registration or request identity review; no new home was created.')
             else:
-                order_id=start_registration(form.name.data,commit=False)
-                from .payments import order_for
-                order=order_for(order_id,lock=True)
-                if order['status']!='draft':abort(409,description='An existing payment is in progress. Check its status before continuing.')
-                if order['country_code'] and order['country_code']!=form.country.data:abort(409,description='This saved home already has a country. Resume its existing commercial registration.')
-                quote=configured_quote(form.country.data);quote['tokens']=quoted_tokens(quote)
                 home=_create_home_for_founder(form.name.data,commit=False)
-                db.session.execute(sql('UPDATE {schema}.retirement_registration_order SET '+','.join(k+'=:'+k for k in quote)+' WHERE id=:id'),dict(quote,id=order_id))
-                # Explicit server-only identity link in existing JSON storage; paid FK stays null until verification.
-                db.session.execute(sql("UPDATE {schema}.retirement_registration_order SET pricing_values=jsonb_set(pricing_values,'{_setup_home_id}',to_jsonb(CAST(:home AS integer))) WHERE id=:id"),dict(home=home.id,id=order_id))
+                db.session.execute(sql('UPDATE {schema}.retirement_organisation SET home_country_code=:country WHERE id=:home'),dict(country=form.country.data,home=home.id))
+                db.session.execute(sql('INSERT INTO {schema}.retirement_home_wallet(organisation_id,balance,activated_at,activation_reference) VALUES(:home,0,NULL,NULL)'),dict(home=home.id))
                 db.session.commit()
-                flash('Home saved successfully. You are its home administrator. Commercial activation is separate.','success')
+                flash('Home saved successfully. Administrator association and an unfunded home wallet are ready. No payment or token allocation was made.','success')
                 return redirect(url_for('retire_bp.dashboard',organisation_id=home.id))
         except Exception:
             db.session.rollback();raise

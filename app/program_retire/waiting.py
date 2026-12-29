@@ -39,7 +39,9 @@ def reject_identity_fields():
 @retire_bp.route('/waiting-room', methods=['GET', 'POST'])
 @login_required
 def waiting_room():
-    require_member_schema()
+    from .free_access import missing,unavailable
+    problems=missing('waiting')
+    if problems:return unavailable('waiting',problems)
     from . import join_requests
     selection=join_requests.intent()
     request_ready=join_requests.ready()
@@ -74,7 +76,8 @@ def waiting_room():
                 db.session.rollback()
                 raise
             return redirect(url_for('retire_bp.waiting_room'))
-    associations = Member.query.filter_by(user_id=current_user.id).filter(Member.association_approved_at.isnot(None)).all()
+    from .home_access import member_schema_ready
+    associations = Member.query.filter_by(user_id=current_user.id).filter(Member.association_approved_at.isnot(None)).all() if member_schema_ready(association_writes=False) else []
     return render_template('program_retire/waiting_room.html', form=form, person=person, associations=associations,selection=selection,request_ready=request_ready,join_requests=join_requests.for_user(person.id if person else None))
 
 

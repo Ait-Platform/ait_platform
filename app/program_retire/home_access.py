@@ -26,6 +26,23 @@ def commercial_homes(owner_id=None,home_id=None,accepting=False,lock=False):
     return list({r['id']:dict(r) for r in db.session.execute(sql(statement),params).mappings()}.values())
 
 
+def registered_homes(home_id=None,accepting=False,**unused):
+    """Registered home eligibility is independent of purchasing tokens."""
+    homes={home['id']:home for home in commercial_homes(home_id=home_id,accepting=accepting)}
+    if not member_schema_ready(association_writes=False):return list(homes.values())
+    statement="""SELECT h.id,h.name,h.owner_user_id,w.balance,w.accepts_members
+        FROM {schema}.retirement_organisation h
+        JOIN {schema}.retirement_membership m ON m.organisation_id=h.id AND m.user_id=h.owner_user_id
+        JOIN {schema}.retirement_role r ON r.id=m.approved_role_id AND r.code='organisation_owner'
+        JOIN {schema}.retirement_home_wallet w ON w.organisation_id=h.id
+        WHERE m.status='active' AND m.association_approved_at IS NOT NULL"""
+    params={}
+    if home_id is not None:statement+=' AND h.id=:home';params['home']=home_id
+    if accepting:statement+=' AND w.accepts_members'
+    for row in db.session.execute(sql(statement),params).mappings():homes.setdefault(row['id'],dict(row))
+    return sorted(homes.values(),key=lambda home:(home['name'].casefold(),home['id']))
+
+
 def commercial_admin(home_id,lock=False):
     rows=commercial_homes(owner_id=current_user.id,home_id=home_id,lock=lock)
     if not rows:return None

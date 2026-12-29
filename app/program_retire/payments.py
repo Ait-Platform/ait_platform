@@ -28,27 +28,33 @@ def order_for(order_id, lock=False):
     return dict(row)
 
 
-def start_registration(name, commit=True):
+def start_registration(name, commit=True, home_id=None):
     require_ready()
     name=' '.join(name.split());key=name.casefold()
     if not name or len(name)>200 or len(key)>200:abort(400,description='Enter a home name of at most 200 characters.')
     db.session.execute(sql("SET LOCAL lock_timeout='5s'"))
     from .home_setup import lock_name,matching_homes,normalise
     lock_name(name)
-    old=db.session.execute(sql('SELECT id FROM {schema}.retirement_registration_order WHERE owner_user_id=:uid AND name_key=:key'),{'uid':current_user.id,'key':key}).scalar()
-    if old:return str(old)
+    old=db.session.execute(sql('SELECT * FROM {schema}.retirement_registration_order WHERE owner_user_id=:uid AND name_key=:key'),{'uid':current_user.id,'key':key}).mappings().one_or_none()
+    if old:
+        if home_id is not None and old['organisation_id']!=home_id and old['pricing_values'].get('_setup_home_id')!=home_id:abort(409,description='An existing order with this name needs identity review. No payment was started.')
+        return str(old['id'])
     other_orders=db.session.execute(sql('SELECT home_name FROM {schema}.retirement_registration_order WHERE owner_user_id!=:uid'),dict(uid=current_user.id)).scalars()
-    if matching_homes(name) or any(normalise(n)==key for n in other_orders):
+    matches=matching_homes(name)
+    allowed=home_id is not None and len(matches)==1 and matches[0]['id']==home_id and matches[0]['owner_user_id']==current_user.id
+    if (matches and not allowed) or any(normalise(n)==key for n in other_orders):
         abort(409,description='This home identity already exists. Open your commercial accounts or contact support. No new payment was started.')
     if not db.session.scalar(sql("SELECT EXISTS(SELECT 1 FROM {schema}.system_settings WHERE key='rcm_token_pricing_v1')")):
         abort(503,description='Admin must save the current RCM token policy before home purchases can start.')
-    policy=load_policy();tokens=1  # Unquoted draft placeholder; never used at checkout.
+    policy=load_policy();pricing_values=dict(policy['values'])
+    if home_id is not None:pricing_values['_setup_home_id']=home_id
+    tokens=1  # Unquoted draft placeholder; never used at checkout.
     order_id=str(uuid4())
     db.session.execute(sql("""INSERT INTO {schema}.retirement_registration_order
         (id,owner_user_id,home_name,name_key,email,tokens,policy_version,pricing_values,reference)
         VALUES (:id,:uid,:name,:key,:email,:tokens,:version,CAST(:pricing AS jsonb),:reference)"""),
         dict(id=order_id,uid=current_user.id,name=name,key=key,email=current_user.email.strip().lower(),
-             tokens=tokens,version=policy['version'],pricing=json.dumps(policy['values']),reference='rcm-'+uuid4().hex))
+             tokens=tokens,version=policy['version'],pricing=json.dumps(pricing_values),reference='rcm-'+uuid4().hex))
     if commit:db.session.commit()
     return order_id
 
@@ -246,15 +252,19 @@ def fulfill_home_payment(email,transaction):
         home=existing[0]['id']
         if order['pricing_values'].get('_setup_home_id')!=home:
             raise ValueError('Legacy home requires explicit association review; no automatic merge')
-        if db.session.scalar(sql('SELECT EXISTS(SELECT 1 FROM {schema}.retirement_home_wallet WHERE organisation_id=:home)'),dict(home=home)):
-            raise ValueError('Home already has a wallet; no duplicate credit or identity created')
+        wallet=db.session.execute(sql('SELECT balance,activated_at,activation_reference FROM {schema}.retirement_home_wallet WHERE organisation_id=:home FOR UPDATE'),dict(home=home)).mappings().one_or_none()
+        if wallet and (wallet['activation_reference'] is not None or wallet['activated_at'] is not None or wallet['balance']!=0):
+            raise ValueError('Home already has a funded or activated wallet; no duplicate credit created')
     else:
         if order['pricing_values'].get('_setup_home_id') is not None:
             raise ValueError('Saved setup home is unavailable; preserve payment for review')
         # Existing pre-Setup orders keep their original verified activation path.
         home=db.session.scalar(sql('INSERT INTO {schema}.retirement_organisation(name,owner_user_id) VALUES (:name,:uid) RETURNING id'),{'name':order['home_name'],'uid':order['owner_user_id']})
     db.session.execute(sql("UPDATE {schema}.retirement_registration_order SET status='paid',organisation_id=:home,paid_at=now() WHERE id=:id"),dict(home=home,id=order['id']))
-    db.session.execute(sql('INSERT INTO {schema}.retirement_home_wallet(organisation_id,balance,activated_at,activation_reference) VALUES (:home,:tokens,now(),:ref)'),dict(home=home,tokens=order['tokens'],ref=reference))
+    credited_home=db.session.execute(sql('''INSERT INTO {schema}.retirement_home_wallet(organisation_id,balance,activated_at,activation_reference) VALUES (:home,:tokens,now(),:ref)
+        ON CONFLICT(organisation_id) DO UPDATE SET balance=retirement_home_wallet.balance+EXCLUDED.balance,activated_at=EXCLUDED.activated_at,activation_reference=EXCLUDED.activation_reference
+        WHERE retirement_home_wallet.balance=0 AND retirement_home_wallet.activated_at IS NULL AND retirement_home_wallet.activation_reference IS NULL RETURNING organisation_id'''),dict(home=home,tokens=order['tokens'],ref=reference)).scalar_one_or_none()
+    if credited_home is None:raise ValueError('Wallet changed during payment verification; no credit committed')
     db.session.execute(sql('INSERT INTO {schema}.retirement_home_credit(reference,organisation_id,tokens,amount_cents,currency) VALUES (:ref,:home,:tokens,:amount,:currency)'),dict(ref=reference,home=home,tokens=order['tokens'],amount=order['amount_cents'],currency=order['settlement_currency']))
     db.session.execute(sql('''INSERT INTO {schema}."Paystack_payment"
         (user_id,email,subject_slug,amount_cents,currency,status,checkout_id,gateway_reference,paid_at,created_at)

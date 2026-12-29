@@ -13,14 +13,14 @@
       <a class="inline-flex rounded-lg border border-slate-300 bg-blue-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.my_homes') }}">My Retirement Homes</a>
       <a class="inline-flex rounded-lg border border-slate-300 bg-teal-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.other') }}">Join a Registered Home</a>
       {% if association_ready %}<a class="inline-flex rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.waiting_room') }}">RCM Waiting Room</a>{% endif %}
-      {% if is_owner and setup_order and setup_order.status != 'paid' %}<a class="inline-flex rounded-lg border border-slate-300 bg-amber-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.register',home_id=organisation.id) }}">Commercial Account / Tokens</a>{% endif %}
+      {% if is_owner and not commercial_account %}<a class="inline-flex rounded-lg border border-slate-300 bg-amber-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.register',home_id=organisation.id) }}">Commercial Account / Tokens</a>{% endif %}
       {% if commercial_account %}<a class="inline-flex rounded-lg border border-slate-300 bg-amber-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.commercial_account',organisation_id=organisation.id) }}">Commercial Account / Tokens</a>{% endif %}
       {% if is_owner and association_ready %}<a class="inline-flex rounded-lg border border-slate-300 bg-sky-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.discovery',organisation_id=organisation.id) }}">Waiting Room discovery</a>{% endif %}
       {% if is_owner and authority_ready %}<a class="inline-flex rounded-lg border border-slate-300 bg-purple-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.relationships',organisation_id=organisation.id) }}">Relationship management</a>{% endif %}
     </nav>
     {% include 'partials/flash_messages.html' %}
 <p class="text-lg font-semibold">{{ organisation.name }}</p>{% if setup_order %}<p class="text-sm">Country: {{ setup_order.country_code }}</p>{% endif %}
-    {% if commercial_account %}<p class="font-semibold">Home wallet balance: {{ commercial_account.balance }} tokens.</p>{% endif %}
+    {% if home_wallet %}<p class="font-semibold">Home wallet balance: {{ home_wallet.balance }} tokens.</p>{% endif %}
     {% if is_owner and not association_ready %}<p role="status" class="rounded-lg border border-slate-300 bg-amber-50 p-3">Member administration awaits the approved RCM setup update. Your commercial account and wallet remain available.</p>{% endif %}
     {% if is_owner %}<p>Staff, residents and guardians can request a free association through Join a Registered Home.</p>{% endif %}
     {% if is_owner %}<p>You have Organisation Owner/Admin authority. Ownership alone does not grant Staff authority.</p>{% endif %}

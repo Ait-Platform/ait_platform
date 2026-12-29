@@ -6,7 +6,7 @@ from wtforms import SelectField,SubmitField
 from wtforms.validators import InputRequired
 from app.extensions import db
 from .payment_storage import sql
-from .home_access import commercial_homes,member_schema_ready
+from .home_access import registered_homes as commercial_homes,member_schema_ready
 
 from .authority import KINDS as RELATIONSHIP_KINDS
 _LABELS=dict(staff='Staff',resident='Resident',family_representative='Guardian / Family Representative')
@@ -57,7 +57,8 @@ def intent():
 
 
 def save(waiting_id,value):
-    if not ready() or not member_schema_ready():abort(503,description='Free home joining awaits the approved RCM association/request schema. No payment is required and no association or role was granted.')
+    from .free_access import require
+    require('waiting')
     # Revalidate eligibility/identity immediately before the durable request.
     checked=intent()
     if checked!=value:abort(409)

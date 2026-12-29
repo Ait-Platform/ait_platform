@@ -13230,3 +13230,41 @@ after production identity verification if row-level evidence is required.
 
 Validation is Python/Jinja syntax and diff checks only. Live navigation, setup,
 joining, payment return and duplicate-record verification remain outstanding.
+
+
+## RCM — free entry and scoped 503 correction (29 December 2026)
+
+RC entry is available through the universal Bridge to an authenticated AIT user
+without compulsory enrolment payment, prior membership or home context. Preserve
+Setup Home | My Retirement Homes | Join a Home. Setup and free joining must never
+require country purchase pricing, a paid commercial order or token policy. This
+supersedes the previous setup-to-commercial-order coupling. Store home country
+on the existing organisation and create an unfunded zero-balance home wallet;
+no automatic complimentary grant, purchase or monthly deduction. Creator authority
+is an explicit existing Home Admin membership, never inferred from payment.
+
+Operation-specific catalog checks identify and immediately log missing schema.
+Waiting/request capture checks its own tables; administrator approval retains the
+canonical membership/review schema and separate authority gates. Missing schema
+is a real blocker: show the pending-approval tile, never silently bypass safeguards
+or direct the user to pay. Exact production 503 branches await supplied logs.
+
+[Migration and token findings](docs/rcm_free_access_review.md) and prepared
+`rcm_free_access_006` document the required additive schema changes and read-only
+verification. Existing wallet activation NOT NULL constraints require migration
+to represent an unfunded home. **Execution remains on HOLD pending verified
+identity/catalog/revisions, recoverable backup, SQL review and explicit approval.**
+No upgrade-heads, replay003/005, stamping, historical backfill, duplicate WBH NPC
+cleanup or unrelated-head reconciliation is authorised. The revision additionally
+requires an explicit rcm_free_access_approved attribute before execution.
+
+100 (legacy default),110 (historical saved policy) and country-priced purchased
+tokens are different sources; universal_signup_bonus is a separate personal-wallet
+configuration. Current live configuration remains unqueried. Report these findings
+before any policy change. Preserve all paid references, funded balances and
+original credits. Paystack remains for explicit token purchases only.
+
+Validation is Python/Jinja syntax and diff checks only. No production access,
+migrations or automated tests were performed. Free setup/request availability
+remains conditional on the approved schema; do not claim live restoration before
+migration and user verification. ProTrade, PM and unrelated HOLDs remain unchanged.

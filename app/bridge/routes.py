@@ -36,8 +36,8 @@ def bridge_dashboard():
     rcm_subject=next((s for s in catalogue if s.slug=='retire' and getattr(s,'is_active',True) and not getattr(s,'is_hidden_on_bridge',False)),None)
     rcm_entry_available=False
     if rcm_subject:
-        from app.program_retire.home_access import has_context
-        rcm_entry_available=has_context(user.id)
+        # AIT identity is sufficient for free RC entry; home authority is checked inside RCM.
+        rcm_entry_available=True
 
     # --- Admin path ---
     platform_admin = check_admin(user.email)

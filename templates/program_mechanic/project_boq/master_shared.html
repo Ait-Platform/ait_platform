@@ -12,5 +12,5 @@
 {% if shared.error %}<p id="shared-notice" class="text-sm text-slate-700">{{ shared.error }}</p>{% endif %}
 <div class="overflow-x-auto rounded border"><table class="w-full text-sm text-left"><thead class="bg-slate-100"><tr>{% for heading in (['Level','Floor-to-floor (mm)','Slab thickness (mm)','Top elevation (mm)','Action'] if kind=='storey_heights' else ['Select','Reference point','Depth (mm)']) %}<th class="p-2">{{ heading }}</th>{% endfor %}</tr></thead><tbody id="shared-rows"></tbody></table></div>
 <script id="master-shared-data" type="application/json">{{ dict(kind=kind,model=shared,csrf=csrf_token(),parent_url=parent_url,master_url=master_url)|tojson }}</script>
-</div></section></div><script src="{{ url_for('static',filename='js/boq_master_shared.js',v='storey-inline-edit-20261223') }}"></script>
+</div></section></div><script src="{{ url_for('static',filename='js/boq_master_shared.js',v='storey-management-20261229') }}"></script>
 {% endblock %}

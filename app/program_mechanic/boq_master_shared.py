@@ -32,6 +32,7 @@ def view(session,pid,uid,block,kind):
         from .boq_level_heights import context,convention
         current=context(session,pid,uid,block['id']);count=current['number_of_storeys'];basements=current['number_of_basements']
         rows=[dict(key=str(row['node_id']),reference=row['level_name'],floor_height_mm=row['floor_height_mm'],slab_thickness_mm=row['slab_thickness_mm'],underside_mm=row['underside_mm'],plinth=row['level_number']==0,level_kind=row['level_kind'],storey_index=row['storey_index'],basement_index=row['basement_index'],**{field:row.get(field,'') for field in ROOF_FIELDS}) for row in current['rows'] if row['node_id']]
+        for row in rows:row['can_remove']=not row['plinth'] and count is not None and count>1 and not current['error']
         top_elevations(rows)
         return dict(rows=rows,versions=current['versions'],node_signature=current['node_signature'],number_of_storeys=count,number_of_basements=basements,next_level_name=convention(count+1,basements)['default_name'] if count is not None else '',can_add=not current['error'] and count is not None and count<199,error=current['error'] or ('Complete the building structure in Project Setup before adding storeys.' if count is None else ''))
     from .boq_foundation_capture import records,footprints
@@ -51,6 +52,9 @@ def save(session,pid,uid,block,kind,payload,current):
     if kind=='storey_heights':
         from .boq_level_heights import sources,registry,write_registry,configure_storeys,context,node_signature,KEY
         if payload.get('node_signature')!=current['node_signature']:raise ValueError('Registered levels changed. Reopen this register.')
+        if payload.get('remove_level') is True:
+            from .boq_level_management import remove
+            return remove(session,pid,uid,block,key,current,payload.get('confirm_remove'))
         if patch.get('isNewStorey') is True:
             if not current.get('can_add'):raise ValueError('Complete the building structure in Project Setup before adding a storey.')
             before=registry(sources(session,pid,uid,block['id']),block['id']);prior_levels=deepcopy(before['data'][KEY]['levels']);count=current['number_of_storeys']+1
@@ -66,6 +70,17 @@ def save(session,pid,uid,block,kind,payload,current):
         old=registry(sources(session,pid,uid,block['id']),block['id'])
         if not old or key not in old['data'][KEY].get('levels',{}):raise ValueError('The saved level association requires Project Setup review. No association was changed.')
         data=deepcopy(old['data']);entry=data[KEY]['levels'][key];before=deepcopy(entry)
+        name=str(patch.get('reference',original.get('reference',''))).strip()
+        if not name or len(name)>160:raise ValueError('Use a level name of up to 160 characters.')
+        renamed=name!=original.get('reference')
+        if renamed and original['plinth']:raise ValueError('The Plinth datum name is protected.')
+        if renamed:
+            if data[KEY].get('convention_version')!=2:raise ValueError('The existing building convention requires Project Setup review before renaming levels.')
+            normal=' '.join(name.split()).casefold()
+            if any(row['key']!=key and ' '.join(row['reference'].split()).casefold()==normal for row in current['rows']):raise ValueError('Level names must be unique within this Block.')
+            entry['level_name']=name
+            changed=session.execute(text("UPDATE protrade_project_node SET name=:name,updated_at=CURRENT_TIMESTAMP WHERE id=:lid AND parent_id=:bid AND project_id=:pid AND user_id=:uid AND node_type='level'"),dict(name=name,lid=int(key),bid=block['id'],pid=pid,uid=uid)).rowcount
+            if changed!=1 or session.execute(text('SELECT name FROM protrade_project_node WHERE id=:lid AND project_id=:pid AND user_id=:uid'),dict(lid=int(key),pid=pid,uid=uid)).scalar_one()!=name:raise ValueError('The database did not confirm the registered level name.')
         slab=value(patch.get('slab_thickness_mm'));height=value(patch.get('floor_height_mm'))
         slab_changed=slab!=value(original.get('slab_thickness_mm'));height_changed=not original['plinth'] and height!=value(original.get('floor_height_mm'))
         if (slab_changed or patch.get('isNewStorey')) and (slab is None or slab<=0 or slab>Decimal('1e8')):raise ValueError('Enter a positive slab thickness within 1e8 mm.')
@@ -109,9 +124,10 @@ def workspace(state,uid,block,kind):
     if request.method=='POST':
         try:
             if request.content_length and request.content_length>100000:raise ValueError('Shared capture is too large.')
-            key=save(db.session,pid,uid,block,kind,request.get_json(),current)
+            payload=request.get_json()
+            key=save(db.session,pid,uid,block,kind,payload,current)
             db.session.commit()
-            return jsonify(saved=True,persisted=True,selected_key=key,model=view(db.session,pid,uid,block,kind))
+            return jsonify(saved=True,persisted=True,removed=kind=='storey_heights' and payload.get('remove_level') is True,selected_key=key,model=view(db.session,pid,uid,block,kind))
         except (ValueError,TypeError,KeyError,SQLAlchemyError) as exc:
             db.session.rollback();return jsonify(error='Shared measurement save could not be confirmed. Reopen before retrying.' if isinstance(exc,SQLAlchemyError) else str(exc)),400
     return render_template('program_mechanic/project_boq/master_shared.html',state=state,block=block,kind=kind,kinds=dict(MASTER_PROFILES,**SHARED_PROFILES),shared=current,master_url=url_for('mechanic_bp.project_boq_master_register',project_id=pid,block_id=block['id'],parent_menu=request.args.get('parent_menu')),parent_url=url_for('mechanic_bp.mechanic_dashboard',shop_id=state['project']['shop_id']))

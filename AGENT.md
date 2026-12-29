@@ -12996,3 +12996,58 @@ migrations, resets or production repairs. Live 10/10 suggestion, manual override
 Save/retrieval, light-blue zero-count Landings and below-register layout remain
 pending. Update/commit/push and Render deployment authorised. All unrelated
 HOLDs, including PM and Folder Management, remain unchanged.
+
+
+## ProTrade — guarded Storey Heights level management (29 December 2026)
+
+Storey Heights shows Remove beside Edit for eligible non-Plinth levels. Require
+explicit confirmation and a fresh server-side dependency check within the owned
+project's existing shared Save transaction/revision and node-signature guards.
+Never automatically remove Fifth Floor or rename any named/project-specific row.
+The user will perform any such change through the interface. No production data
+was inspected, renamed, removed or repaired by this implementation.
+
+Managed construction levels must not use the generic node DELETE route: parent
+foreign keys can cascade. Reuse existing inactive_structure storage instead.
+Explicit Remove retains the node ID, name, shared height/slab measurements and
+history, records explicitly_removed in the existing hierarchy JSON, and excludes
+that level from the active convention. Keep at least one registered non-Plinth
+level. Plinth is neither removable nor renameable; its datum and record remain
+unchanged. No component, measurement, cost, geometry or historical document is
+silently deleted, moved, reparented, relinked or reactivated.
+
+Dependency checks cover descendant hierarchy/components, measurements, activities,
+saved cost lines, geometry/pricing, embedded Master per-level associations,
+structural layout snapshots, additional shared structural dimensions, other-level
+source/inheritance references and explicit level references in issued BOQ
+snapshots. Historical/retired associations also block removal. Existing ordinary
+floor-height/slab metadata are retained in the inactive level record. Unknown or
+malformed issued snapshots require review, not deletion. A rejected removal rolls
+back and displays its dependency reasons; it is not reported as saved.
+
+For an eligible removal, update only surviving levels' sequence/role metadata,
+keeping their IDs, names, captured dimensions and records. Update the established
+storey/basement counts and derive cumulative top elevations from the active rows.
+Preserve the removed entry and minimal structure-history snapshot. Explicitly
+removed entries are skipped by verified_associations and future Configure/Add,
+so a later storey-count change cannot silently reactivate/reuse them. Existing
+inactive/unresolved legacy associations retain their earlier review protections.
+No wholesale hierarchy regeneration or reassociation is performed.
+
+Edit now permits a non-Plinth level name, including renaming any floor to Roof
+Level. Validate 1–160 characters and case/whitespace-normalized uniqueness within
+the active Block. Save updates BOTH the owned hierarchy node name and existing
+shared level_name metadata, with read-back validation in the same transaction.
+Other level dimensions/IDs stay intact. Project Setup, Master, Pricing, Costing
+and current Quote use this same authoritative structure projection when refreshed;
+no copied lookup tables, hardcoded Almond behavior or new synchronization engine.
+Historical issued snapshots retain their original labels and values unchanged.
+Height edits continue to recalculate subsequent displayed top elevations locally
+and through the existing Decimal view, without automatically recosting saved prices.
+
+Verification is Python AST, JavaScript and Jinja syntax plus source/diff review
+only. No automated tests, app/database execution, migrations, resets, deletions or
+production modifications. Live rename/Remove confirmation, dependency rejection,
+Plinth protection, cumulative elevations, refresh retrieval and future Add after
+removal remain pending. Update/commit/push and Render deployment authorised.
+All unrelated HOLDs, including PM and Folder Management, remain unchanged.

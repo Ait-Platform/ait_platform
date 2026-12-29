@@ -66,7 +66,9 @@ def verified_associations(raw,nodes,capture,basements=None):
     level_nodes=[row for row in nodes if row['node_type']=='level']
     if any(int(key) not in {node['id'] for node in level_nodes} for key in saved):errors.append('A saved level association is unavailable. Existing records require review in Project Setup.')
     for node in level_nodes:
-        prior=saved.get(str(node['id']));name=re.sub(r'[^a-z0-9]','',node['name'].casefold());descriptive=re.sub(r'^level[0-9]+','',name)
+        prior=saved.get(str(node['id']))
+        if prior and prior.get('explicitly_removed'):continue
+        name=re.sub(r'[^a-z0-9]','',node['name'].casefold());descriptive=re.sub(r'^level[0-9]+','',name)
         if prior is not None and 'level_number' in prior:
             kind,index=physical_role(prior,capture)
             n=0 if kind=='foundation' else basements-index+1 if kind=='basement' else basements+index
@@ -199,10 +201,10 @@ def configure_storeys(session,pid,uid,bid,count,basements=0,level_names=None,app
         return session.execute(text('SELECT EXISTS(SELECT 1 FROM protrade_boq_geometry WHERE project_id=:pid AND user_id=:uid AND node_id=:lid)'),dict(pid=pid,uid=uid,lid=lid)).scalar()
     if any(n>count and (has_geometry(lid) or any(node['node_type']=='component' and node['parent_id']==lid for node in current['node_signature']) or any(row.get('level_id')==lid for row in raw) or any(previous.get('levels',{}).get(str(lid),{}).get(field) for field in ('floor_height_mm','slab_thickness_mm'))) for n,lid in mapped.items()):raise ValueError('The reduced storey count excludes saved measurements or populated levels. Existing levels were preserved.')
     for key,entry in previous.get('levels',{}).items():
-        if int(key) not in mapped.values() and (has_geometry(int(key)) or any(node['node_type']=='component' and node['parent_id']==int(key) for node in current['node_signature']) or entry.get('floor_height_mm') or entry.get('slab_thickness_mm')):raise ValueError('Changing basements would remove a populated level association. Its records were preserved.')
+        if not entry.get('explicitly_removed') and int(key) not in mapped.values() and (has_geometry(int(key)) or any(node['node_type']=='component' and node['parent_id']==int(key) for node in current['node_signature']) or entry.get('floor_height_mm') or entry.get('slab_thickness_mm')):raise ValueError('Changing basements would remove a populated level association. Its records were preserved.')
     capture=deepcopy(previous);capture.update(convention_version=2,structure_version=3,number_of_storeys=count,number_of_basements=basements,levels=deepcopy(previous.get('levels',{})))
     for key,entry in capture['levels'].items():
-        if append_only:continue
+        if append_only or entry.get('explicitly_removed'):continue
         kind,index=physical_role(entry,previous)
         entry.update(level_kind=kind,basement_index=index if kind=='basement' else 0,storey_index=index if kind=='storey' else 0,inactive_structure=not any(lid==int(key) and n<=count for n,lid in mapped.items()))
     if previous and previous.get('convention_version')!=2:capture.setdefault('convention_history',[]).append(deepcopy(previous))

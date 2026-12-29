@@ -14,15 +14,41 @@
   if(draft?.isNew&&!draft.isNewStorey){const tr=document.createElement('tr');tr.className='border-t';tr.append(text('td',''));for(const field of ['reference','depth_mm']){const td=document.createElement('td');td.className='p-2';td.append(control(draft,field));tr.append(td);}body.append(tr);}
   save.disabled=busy||!draft||Boolean(model.error);document.getElementById('shared-add').disabled=busy||Boolean(draft)||Boolean(model.error)||heights&&model.can_add===false;if(topEdit)topEdit.disabled=busy||Boolean(draft)||Boolean(model.error);if(heights)derived();
  }
+ let removalOpen=false;
+ async function removalRequest(row,extra){
+  const response=await fetch(location.href,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':data.csrf},body:JSON.stringify({versions:model.versions,node_signature:model.node_signature,row:{key:row.key},...extra})});
+  let result;try{result=await response.json();}catch(_){throw Error('Removal response was not confirmed (HTTP '+response.status+'). Reopen the level before retrying.');}
+  if(!response.ok)throw Error(result.error||'Level operation failed.');return result;
+ }
  async function removeLevel(row){
-  if(busy||draft||!row.can_remove)return;
-  if(!confirm('Remove '+row.reference+' from the active building? Removal is blocked if measurements, prices, costs or linked records exist. No associated records will be deleted.'))return;
-  busy=true;error.hidden=true;saved.hidden=true;render();const token=window.BOQProcessing?.begin('saving');
-  try{
-   const response=await fetch(location.href,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':data.csrf},body:JSON.stringify({save_measurements:true,remove_level:true,confirm_remove:true,versions:model.versions,node_signature:model.node_signature,row:{key:row.key}})});
-   const result=await response.json();if(!response.ok||!result.saved||result.persisted!==true||result.removed!==true)throw Error(result.error||'Level removal was not confirmed.');
-   model=result.model;selected=null;draft=null;saved.textContent='Level removed successfully';saved.hidden=false;clearTimeout(timer);timer=setTimeout(()=>{saved.hidden=true;},4000);
-  }catch(failure){fail(failure.message);}finally{window.BOQProcessing?.end(token);busy=false;render();}
+  if(busy||draft||removalOpen||!row.can_remove)return;
+  busy=true;removalOpen=true;error.hidden=true;saved.hidden=true;render();const token=window.BOQProcessing?.begin('retrieving');let plan;
+  try{plan=await removalRequest(row,{preview_remove:true});if(!plan.preview||!plan.confirmation_token)throw Error('Removal preview was not confirmed.');}
+  catch(failure){fail(failure.message);removalOpen=false;plan=null;}
+  finally{window.BOQProcessing?.end(token);busy=false;render();}
+  if(!plan?.preview)return;
+  const dialog=document.createElement('dialog');dialog.className='rounded-xl border bg-white p-5 shadow-xl';dialog.style.cssText='width:min(42rem,calc(100vw - 2rem));max-height:90vh';
+  dialog.innerHTML='<h2 class="font-bold text-xl"></h2><p class="my-3">Permanently remove this level and its exclusive records. Shared measurements, price catalogues and previously issued documents remain preserved.</p><dl class="grid grid-cols-2 gap-2 my-3"></dl><ul data-stairs class="my-3 list-disc pl-5"></ul><p data-error role="alert" class="text-red-800" hidden></p><div class="flex justify-end gap-2 mt-4"><button type="button" data-confirm class="rounded border bg-red-100 px-4 py-2">Remove level</button><button type="button" data-cancel class="rounded border px-4 py-2">Cancel</button></div>';
+  dialog.querySelector('h2').textContent='Remove '+row.reference;
+  const summary=plan.summary,labels={measurements:'Measurement rows',geometry:'Geometry records',activities:'Activity records',cost_lines:'Cost lines',saved_prices:'Saved pricing records',exclusive_master_removed:'Exclusive Master records',shared_master_preserved:'Shared/unassigned Master records preserved',issued_preserved:'Issued documents preserved'};
+  for(const [key,label]of Object.entries(labels)){dialog.querySelector('dl').append(text('dt',label),text('dd',String(summary[key]??0)));}
+  dialog.querySelector('dl').append(text('dt','Saved Basic Cost ('+data.currency_symbol+')'),text('dd',summary.saved_cost_total));
+  for(const stair of summary.staircases){const item=text('li',stair.reference+(stair.shared?' — remove this level association; preserve shared staircase':' — delete exclusive staircase'));dialog.querySelector('[data-stairs]').append(item);}
+  const alert=dialog.querySelector('[data-error]'),confirmButton=dialog.querySelector('[data-confirm]'),cancel=dialog.querySelector('[data-cancel]');let deleting=false;
+  if(summary.blockers.length){alert.textContent=summary.blockers.join(' ');alert.hidden=false;confirmButton.disabled=true;}
+  function close(){if(deleting)return;dialog.close();dialog.remove();removalOpen=false;}
+  cancel.addEventListener('click',close);dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+  confirmButton.addEventListener('click',async()=>{
+   if(deleting||summary.blockers.length)return;
+   deleting=true;busy=true;confirmButton.disabled=true;cancel.disabled=true;const processing=window.BOQProcessing?.begin('saving');
+   try{
+    const result=await removalRequest(row,{save_measurements:true,remove_level:true,confirm_remove:true,confirmation_token:plan.confirmation_token});
+    if(!result.saved||result.persisted!==true||result.removed!==true)throw Error('Level deletion was not confirmed. Reopen the register before retrying.');
+    model=result.model;selected=null;draft=null;error.hidden=true;saved.textContent='Level and exclusive records removed successfully';saved.hidden=false;clearTimeout(timer);timer=setTimeout(()=>{saved.hidden=true;},4000);deleting=false;close();
+   }catch(failure){alert.textContent=failure.message;alert.hidden=false;confirmButton.disabled=true;}
+   finally{window.BOQProcessing?.end(processing);deleting=false;busy=false;cancel.disabled=false;render();}
+  });
+  document.body.append(dialog);dialog.showModal();
  }
  function edit(row){if(!row){fail('Select an existing measurement row.');return;}if(row.conflict){fail('Historical depth conflicts require a verified preview and approval.');return;}selected=row.key;draft={...row};error.hidden=true;render();body.querySelector('input[type=text]')?.focus();}
  document.getElementById('shared-add').addEventListener('click',()=>{if(busy||draft)return;if(heights){draft={isNew:true,isNewStorey:true,key:'new-storey',reference:model.next_level_name,plinth:false,level_kind:'storey',storey_index:model.number_of_storeys+1-model.number_of_basements,basement_index:0,floor_height_mm:'',slab_thickness_mm:''};selected=draft.key;}else draft={isNew:true,key:'',reference:'',depth_mm:''};error.hidden=true;render();body.querySelector('input[type=text]')?.focus();});

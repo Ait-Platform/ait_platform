@@ -13051,3 +13051,69 @@ production modifications. Live rename/Remove confirmation, dependency rejection,
 Plinth protection, cumulative elevations, refresh retrieval and future Add after
 removal remain pending. Update/commit/push and Render deployment authorised.
 All unrelated HOLDs, including PM and Folder Management, remain unchanged.
+
+
+## ProTrade — confirmed exclusive level deletion, no archiving (29 December 2026)
+
+This supersedes the preceding dependency-block-all/inactive-level Remove behavior
+for future explicit Remove actions. The user authorises a reusable interface
+implementation, commit/push and Render deployment, not automatic production level
+removal. Add/Edit remain user-controlled. Plinth and the final non-Plinth level
+remain protected. No Fifth Floor or other production row was accessed or removed
+by the agent; no migrations, automated tests or application execution are allowed.
+
+Remove first requests a read-only signed preview through the existing owned
+Storey Heights endpoint. Roll back the read transaction before showing a modal.
+List affected measurements, geometry, activities, cost lines, stored Basic Cost
+amount (configured project currency), exclusive Master records, actual staircase
+references and associations, shared/unassigned records retained and issued
+documents preserved. No runtime takeoff/recosting or assumed financial totals.
+The preview covers the selected Block/Level generically, including Fifth Floor
+when the user selects it. Source investigation found the previous guard blocked
+ANY per-level Master map, including staircase maps, without distinguishing
+exclusive from shared records. Actual Fifth Floor record details await this live
+preview; do not claim production identity verification or missing-record diagnosis.
+
+Only explicit Remove level confirmation sends a ten-minute signed token bound to
+user/project/block/level and the exact dependency fingerprint. Rebuild under the
+existing project lock and row locks before applying anything. Stale plans,
+changed sources, shared blockers and unknown relationships fail closed without
+deleting records. Duplicate clicks are disabled. Failure ends the shared modal,
+keeps the confirmation error visible and requires a fresh review before retry.
+
+One transaction removes exclusive current Master items and this level's entries
+from shared Master per-level maps; shared bases/other-level maps remain intact.
+Delete the selected level's exclusive project measurements, activities, cost
+items/geometry links and geometry in child-before-parent inheritance order, then
+the owned level/descendant nodes. Price catalogues are not deleted or changed.
+Keep issued BOQ snapshot rows/bytes unchanged even when they mention the removed
+level. Remove its CURRENT shared-height association and update active sequence/
+counts, without an inactive marker, tombstone, new archive or backup. Existing
+historical records for preserved shared objects and issued documents remain
+unchanged; no new removal archive is created. Existing earlier inactive records
+are not automatically purged or reactivated by this task.
+
+Genuine shared sources cannot be treated as exclusive. The existing geometry
+trigger forbids reassignment/detaching inherits_id, and FK RESTRICT protects
+inherited sources and geometry used by preserved costs. Such cross-level sources,
+shared working references, out-of-scope children/cost links and source-level
+inheritance appear as explicit blockers in the preview. Do not disable triggers,
+move shared records, null protected links or change another level to force a
+DELETE. Removing an immutable shared-source level while preserving its dependants
+cannot be safely completed under the present no-migration HOLD; it requires a
+separately reviewed shared-source solution. Ordinary exclusive dependencies,
+including level-only staircase associations, no longer block deletion.
+
+Read back remaining active IDs/convention before commit. Return a refreshed
+Storey Heights model and cumulative elevations. Current Project Setup, Master,
+Pricing, Costing and Quote selectors/totals retrieve the same remaining records
+on navigation/refresh; other levels' saved prices are not automatically recosted.
+Old working tabs must not bypass ownership/source guards. Historical issued
+reports retain original values and labels, and untouched shared history is not
+rewritten. Preserve no-per-keystroke requests and delayed explicit processing.
+
+Verification is Python AST, JavaScript/Jinja syntax and source/schema/diff review
+only. No automated tests, production queries, live deletion, migration, data reset,
+price catalogue mutation or PM/Folder Management changes. Live preview accuracy,
+exclusive staircase removal, shared-source rejection, rollback/concurrency,
+selector refresh and totals remain pending. All unrelated HOLDs remain.

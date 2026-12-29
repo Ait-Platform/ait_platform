@@ -54,7 +54,7 @@ def save(session,pid,uid,block,kind,payload,current):
         if payload.get('node_signature')!=current['node_signature']:raise ValueError('Registered levels changed. Reopen this register.')
         if payload.get('remove_level') is True:
             from .boq_level_management import remove
-            return remove(session,pid,uid,block,key,current,payload.get('confirm_remove'))
+            return remove(session,pid,uid,block,key,current,payload.get('confirm_remove'),payload.get('confirmation_token'))
         if patch.get('isNewStorey') is True:
             if not current.get('can_add'):raise ValueError('Complete the building structure in Project Setup before adding a storey.')
             before=registry(sources(session,pid,uid,block['id']),block['id']);prior_levels=deepcopy(before['data'][KEY]['levels']);count=current['number_of_storeys']+1
@@ -125,6 +125,12 @@ def workspace(state,uid,block,kind):
         try:
             if request.content_length and request.content_length>100000:raise ValueError('Shared capture is too large.')
             payload=request.get_json()
+            if kind=='storey_heights' and isinstance(payload,dict) and payload.get('preview_remove') is True:
+                if current['error'] or payload.get('versions')!=current['versions'] or payload.get('node_signature')!=current['node_signature']:raise ValueError('Levels changed. Reopen the register before previewing removal.')
+                from .boq_level_management import preview
+                result=preview(db.session,pid,uid,block,str((payload.get('row') or {}).get('key','')),current)
+                db.session.rollback()
+                return jsonify(preview=True,**result)
             key=save(db.session,pid,uid,block,kind,payload,current)
             db.session.commit()
             return jsonify(saved=True,persisted=True,removed=kind=='storey_heights' and payload.get('remove_level') is True,selected_key=key,model=view(db.session,pid,uid,block,kind))

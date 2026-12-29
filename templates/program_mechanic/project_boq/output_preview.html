@@ -2,6 +2,8 @@
 {% block head %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static',filename='css/boq_readability.css',v='20261217') }}">{% endblock %}
 {% block title %}Project BOQ Preview — {{ report.project_name }}{% endblock %}
 {% block flashes %}{% endblock %}
+{% block outer_container_classes %}{{ super() }}{% if report.get('composite_quote') %} print:px-0 print:max-w-none{% endif %}{% endblock %}
+{% block page_wrap_classes %}{% if report.get('composite_quote') %}mx-auto w-full max-w-5xl px-4 py-8{% else %}{{ super() }}{% endif %}{% endblock %}
 
 {% block content %}
 {% set cur = report.currency_symbol %}
@@ -9,12 +11,28 @@
 {% set is_internal = report.is_internal if report.is_internal is defined else (pres == 'internal_working') %}
 {% set use_landscape = is_internal and report.report_type in ('measurement_schedule', 'detailed_boq','cost_analysis') %}
 <style>
+  {% if report.get('composite_quote') %}
+  .pboq-client-preview { font-variant-numeric: tabular-nums; }
+  .pboq-client-preview table { overflow-wrap: anywhere; }
+  .pboq-client-preview .no-print :is(a,button) { font-size: .875rem; line-height: 1.25rem; border: 1px solid #cbd5e1; background: #f1f5f9; color: #0f172a; }
+  .pboq-client-preview .no-print :is(a,button):hover { background: #e2e8f0; }
+  .pboq-client-preview .no-print :is(a,button):focus-visible { outline: 2px solid #475569; outline-offset: 2px; }
+  @media print {
+    body, #app-main, #app-main > .pboq-client-preview { padding: 0 !important; margin: 0 !important; width: 100% !important; max-width: none !important; background: white !important; }
+    #pboq-preview-sheet { margin: 0 !important; border: 0; border-radius: 0; box-shadow: none; padding: 0; }
+    .pboq-client-preview thead { display: table-header-group; }
+    .pboq-client-preview tfoot { display: table-row-group; }
+    .pboq-client-preview tr { break-inside: avoid; }
+    .pboq-client-preview h2 { break-after: avoid; }
+    .pboq-client-preview table, .pboq-client-preview p { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  }
+  {% endif %}
   @media print {
     .no-print { display: none !important; }
     @page { size: A4 {{ 'landscape' if use_landscape else 'portrait' }}; margin: 12mm; }
   }
 </style>
-<div class="mx-auto w-[96%] max-w-[1400px] px-3 py-6 space-y-5">
+<div class="mx-auto w-[96%] max-w-[1400px] px-3 py-6 space-y-5{% if report.get('composite_quote') %} pboq-client-preview{% endif %}">
   <div class="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
     <div class="text-sm font-semibold text-slate-900">
       {{ report.presentation_label|default(report.report_type_label) }} &middot; {{ report.scope_label }}
@@ -27,7 +45,7 @@
     </div>
   </div>
 
-  <div id="pboq-preview-sheet" class="rounded-xl border border-slate-300 bg-white p-6 space-y-4">
+  <div id="pboq-preview-sheet" class="rounded-xl border border-slate-300 bg-white p-6 space-y-4{% if report.get('composite_quote') %} border-t-8 border-t-slate-700 shadow-sm sm:p-8{% endif %}">
     {% for disclosure in ([] if report.get('composite_quote') else report.get('geometry_disclosures', [])) %}<p class="text-sm text-amber-900">{{ disclosure }}</p>{% endfor %}
     {% if is_internal %}
     <div id="pboq-internal-banner" class="rounded-lg border-2 border-rose-500 bg-rose-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wide text-rose-900">

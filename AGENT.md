@@ -13169,3 +13169,19 @@ No production database access, price writes, migrations or automated tests were
 performed. Validation is limited to Python/JavaScript/Jinja syntax and diff
 checks. Live reconciliation, visual output, printing and delivery remain to be
 verified. PM, Folder Management and all unrelated HOLDs remain unchanged.
+
+
+## ProTrade — Client Quote presentation (29 December 2026)
+
+Client quotation styling follows layout.html and existing BOQ Tailwind/slate
+conventions: centred white tile, slate colour strip, readable dark typography,
+visible light borders, pale action buttons with keyboard focus, consistent
+spacing and aligned four-column tables. Monetary values are right-aligned with
+tabular numerals; Block Totals and Project Grand Total are bold and shaded.
+Preview/Print reuse the same quotation markup, with A4 print margins, repeated
+table headings and row-break protection. PDF reuses existing ReportLab paragraph
+and table styles with matching slate colours, spacing and total emphasis.
+No separate design system, quotation data, calculations, source selection,
+fingerprints, navigation or delivery logic changes are authorised by this task.
+Validation: Python/Jinja syntax and diff checks only; live visual/print/PDF review
+remains outstanding. No automated tests or migrations; all other HOLDs remain.

@@ -1946,17 +1946,36 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
         if 'rate_cost' in analysis:story.append(Paragraph(xml_escape('Current rate basis: R'+analysis['rate_cost']+' / '+analysis['floor_area']+' m2.'),meta_s))
         for issue in analysis['issues']:story.append(Paragraph(xml_escape(issue),warn_s))
     elif report.get('composite_quote'):
+        quote_heading = ParagraphStyle('PBOQQuoteHeading', parent=h2, keepWithNext=True)
+        quote_total = ParagraphStyle('PBOQQuoteTotal', parent=cell_br, fontSize=10.5, leading=14)
         for block in report['quote_blocks']:
-            story.append(Paragraph(escape(block['name']), cell_b))
-            data = [['Level', f'Basic Cost ({cur})', f'Additional Cost ({cur})', f'Level Total ({cur})']]
+            story.append(Paragraph(escape(block['name']), quote_heading))
+            data = [[Paragraph(escape(label), cell_b if index == 0 else cell_br)
+                     for index, label in enumerate(['Level', f'Basic Cost ({cur})', f'Additional Cost ({cur})', f'Level Total ({cur})'])]]
             for row in block['rows']:
-                data.append([Paragraph(escape(str(row[key])), cell_s if key == 'level' else cell_r) for key in ('level', 'basic', 'additional', 'total')])
+                data.append([Paragraph(escape(str(row[key])), cell_s if key == 'level' else cell_br if key == 'total' else cell_r) for key in ('level', 'basic', 'additional', 'total')])
             data.append([Paragraph('Block Total', cell_b), '', '', Paragraph(block['total'], cell_br)])
-            table = Table(data, colWidths=[avail_w * f for f in (.40, .20, .20, .20)], repeatRows=1)
+            table = Table(data, colWidths=[avail_w * f for f in (.40, .20, .20, .20)], repeatRows=1, hAlign='LEFT')
             table.setStyle(base_style)
-            table.setStyle(TableStyle([('ALIGN', (1, 0), (-1, -1), 'RIGHT')]))
-            story.extend([table, Spacer(1, 4 * mm)])
-        story.append(Paragraph(escape(f"Project Grand Total: {cur}{report['totals']['cost']}"), cell_br))
+            table.setStyle(TableStyle([
+                ('ALIGN', (1, 0), (-1, -1), 'RIGHT'),
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#f1f5f9')),
+                ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#f8fafc')),
+                ('TOPPADDING', (0, 0), (-1, -1), 7),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 7),
+                ('LEFTPADDING', (0, 0), (-1, -1), 8),
+                ('RIGHTPADDING', (0, 0), (-1, -1), 8),
+            ]))
+            story.extend([table, Spacer(1, 5 * mm)])
+        total_table = Table([[Paragraph(escape(f"Project Grand Total: {cur}{report['totals']['cost']}"), quote_total)]], colWidths=[avail_w])
+        total_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#f1f5f9')),
+            ('BOX', (0, 0), (-1, -1), .5, colors.HexColor('#cbd5e1')),
+            ('TOPPADDING', (0, 0), (-1, -1), 10),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 8),
+        ]))
+        story.append(total_table)
     elif is_client_summary:
         # Summary BOQ — Client Presentation: Lump-sum per component/work section ONLY.
         # Strictly excludes measurements, material/labour rates, allowances, and formulas.

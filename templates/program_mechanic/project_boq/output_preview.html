@@ -28,7 +28,7 @@
   </div>
 
   <div id="pboq-preview-sheet" class="rounded-xl border border-slate-300 bg-white p-6 space-y-4">
-    {% for disclosure in report.get('geometry_disclosures', []) %}<p class="text-sm text-amber-900">{{ disclosure }}</p>{% endfor %}
+    {% for disclosure in ([] if report.get('composite_quote') else report.get('geometry_disclosures', [])) %}<p class="text-sm text-amber-900">{{ disclosure }}</p>{% endfor %}
     {% if is_internal %}
     <div id="pboq-internal-banner" class="rounded-lg border-2 border-rose-500 bg-rose-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wide text-rose-900">
       INTERNAL WORKING COPY — NOT FOR CLIENT DISTRIBUTION
@@ -37,7 +37,7 @@
 
     <div class="border-b border-slate-300 pb-3">
       <h1 class="text-xl font-bold text-slate-950">
-        {{ report.issuer_name }} — {% if pres == 'summary_client' %}Summary BOQ{% elif pres == 'detailed_client' %}Detailed BOQ{% else %}Project BOQ: {{ report.report_type_label }}{% endif %}
+        {{ report.issuer_name }} — {% if report.get('composite_quote') %}Client Quote{% elif pres == 'summary_client' %}Summary BOQ{% elif pres == 'detailed_client' %}Detailed BOQ{% else %}Project BOQ: {{ report.report_type_label }}{% endif %}
       </h1>
       <p class="text-xs text-slate-700 mt-1">
         <strong>Project:</strong> {{ report.project_name }} &middot;
@@ -47,13 +47,15 @@
       </p>
     </div>
 
-    {% if report.totals.incomplete_count > 0 %}
+    {% if not report.get('composite_quote') and report.totals.incomplete_count > 0 %}
     <div class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950">
       <a class="underline" href="{{ url_for('mechanic_bp.project_boq_output_outstanding',project_id=project_id,**query_params) }}">{{ report.totals.incomplete_count }} outstanding / incomplete / unpriced item(s) - view location and fix</a>
     </div>
     {% endif %}
 
     {% if report.report_type=='cost_analysis' %}{% set analysis=report.cost_analysis %}{% include 'program_mechanic/project_boq/_cost_analysis_table.html' %}
+    {% elif report.get('composite_quote') %}
+    {% include 'program_mechanic/project_boq/_client_quote_table.html' %}
     {% elif pres == 'summary_client' %}
     <!-- Summary BOQ — Client Presentation (lump-sum per component/work section; no internal costing disclosed) -->
     <table class="min-w-full divide-y divide-slate-200 text-sm text-slate-900">

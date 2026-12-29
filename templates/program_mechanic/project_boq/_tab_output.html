@@ -17,13 +17,14 @@
 <label id="boq-output-block">Block Filter<select name="block_filter_id" class="pboq-input"><option value="">All Blocks</option>{% for node in state.blocks %}<option value="{{ node.id }}" {% if selected_block_filter_id==node.id %}selected{% endif %}>{{ node.name }}</option>{% endfor %}</select></label>
 </div><div class="flex justify-end"><button class="rounded bg-slate-800 px-4 py-2 text-white">Apply Selection</button></div></form>
 {% if report_preview %}
-{% set out_q={'report_type':selected_report_type,'presentation':selected_presentation,'scope_type':selected_scope_type,'scope_id':selected_scope_id,'scope_value':selected_scope_value or none,'block_filter_id':selected_block_filter_id,'issue_id':selected_issue_id} %}
+{% set out_q={'report_type':selected_report_type,'presentation':selected_presentation,'scope_type':selected_scope_type,'scope_id':selected_scope_id,'scope_value':selected_scope_value or none,'block_filter_id':selected_block_filter_id,'issue_id':selected_issue_id,'quote_fingerprint':report_preview.get('quote_fingerprint')} %}
 <div class="rounded border border-slate-200 bg-white p-4 space-y-3">
 <p class="font-semibold">{{ report_preview.presentation_label }} &middot; {{ report_preview.scope_label }}</p>
 {% if report_preview.is_internal %}<p class="text-xs font-bold text-rose-900">INTERNAL WORKING COPY - NOT FOR CLIENT DISTRIBUTION</p>{% endif %}
 <p>Total: <strong>{{ report_preview.currency_symbol }}{{ report_preview.totals.cost }}</strong>{% if report_preview.is_internal %} &middot; Measurements: {{ report_preview.measurements|length }}{% endif %}</p>
 {% if report_preview.report_type=='cost_analysis' %}{% set analysis=report_preview.cost_analysis %}{% include 'program_mechanic/project_boq/_cost_analysis_table.html' %}{% endif %}
 {% if report_preview.totals.incomplete_count>0 %}<a class="block text-amber-900 underline font-semibold" href="{{ url_for('mechanic_bp.project_boq_output_outstanding',project_id=state.project.id,**out_q) }}">{{ report_preview.totals.incomplete_count }} outstanding / incomplete / unpriced item(s) - view and fix</a>{% endif %}
+{% if report_preview.get('quote_review') %}<div role="alert" class="rounded border border-amber-300 bg-amber-50 p-3 text-sm"><strong>Internal quotation review — not printed</strong><ul class="list-disc pl-5">{% for note in report_preview.quote_review %}<li>{{ note }}</li>{% endfor %}</ul></div>{% endif %}
 <div class="boq-output-actions">
 <a href="{{ url_for('mechanic_bp.project_boq_output_preview',project_id=state.project.id,**out_q) }}">Preview</a>
 <a href="{{ url_for('mechanic_bp.project_boq_output_preview',project_id=state.project.id,print_view=1,**out_q) }}" target="_blank" rel="noopener">Print</a>
@@ -53,6 +54,7 @@
 {% if report_preview and not report_preview.is_issued %}
         <form method="POST" action="{{ url_for('mechanic_bp.project_boq_output_issue', project_id=state.project.id) }}" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="quote_fingerprint" value="{{ report_preview.get('quote_fingerprint','') }}">
           <input type="hidden" name="report_type" value="{{ selected_report_type }}">
           <input type="hidden" name="presentation" value="{{ selected_presentation }}">
           <input type="hidden" name="scope_type" value="{{ selected_scope_type }}">
@@ -95,4 +97,4 @@
 {% else %}<p>Create a Project BOQ first.</p>{% endif %}
 </section>
 <style>#workspace-output details table{width:100%;table-layout:fixed}#workspace-output details td,#workspace-output details th{overflow-wrap:anywhere}#workspace-output [hidden]{display:none!important}.boq-output-selectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1rem}.boq-output-selectors label{font-size:.85rem;min-width:0}.boq-output-selectors select,.boq-output-selectors input{display:block;width:100%;min-width:0;box-sizing:border-box;border:1px solid #94a3b8;border-radius:.3rem;padding:.65rem;background:white;margin-top:.3rem}.boq-output-actions{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;flex-wrap:nowrap}.boq-output-actions>a,.boq-output-actions>button{border:1px solid #94a3b8;background:#f8fafc;border-radius:.3rem;padding:.55rem .85rem;white-space:nowrap;font-size:.85rem}@media(max-width:450px){.boq-output-actions{gap:.25rem}.boq-output-actions>a,.boq-output-actions>button{font-size:.7rem;padding:.5rem .3rem}}</style>
-<script src="{{ url_for('static',filename='js/boq_output.js',v='cost-analysis-20261217') }}"></script>
+<script src="{{ url_for('static',filename='js/boq_output.js',v='client-quote-composite-20261229') }}"></script>

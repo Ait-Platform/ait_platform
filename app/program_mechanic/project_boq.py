@@ -1077,6 +1077,7 @@ def compute_project_state(project_id: int, user_id: int, session=None, include_o
             "measurement_count": len(c_meas),
             "activity_count": len(c_acts),
             "cost_item_count": len(c_costs),
+            "cost_lines": c_costs,
             "total_linear_m": tot_lin,
             "total_linear_display": fmt_qty(tot_lin, 2),
             "total_area_m2": tot_area,
@@ -1309,6 +1310,16 @@ def build_selective_report(
     stype = scope_type if scope_type in SCOPE_TYPE_LABELS else "project"
     if rtype=="cost_analysis" and stype not in ("project","block","level"):stype="project"
     pres_code, pres_label, is_internal = resolve_presentation_mode(rtype, presentation)
+    if pres_code == "summary_client" and rtype != "cost_analysis":
+        from werkzeug.exceptions import BadRequest
+        if stype not in ('project', 'block', 'level'):
+            raise BadRequest('Client Quote uses Project, Block or Level scope. Select a quotation scope in BOQ Output.')
+        if stype != 'project':
+            target = state['nodes_by_id'].get(scope_id)
+            if not target or target.get('node_type') != stype:
+                raise BadRequest('Select a valid owned Block or Level for the quotation.')
+        if block_filter_id and state['nodes_by_id'].get(block_filter_id, {}).get('node_type') != 'block':
+            raise BadRequest('Select a valid owned Block filter.')
     project = state["project"]
     cur_sym = project["currency_symbol"]
 
@@ -1677,6 +1688,9 @@ def build_selective_report(
         report['totals']['area']=report['cost_analysis']['floor_area']
         report['totals']['cost']=report['cost_analysis']['total']
         report['totals']['cost_2dp']=report['cost_analysis']['total'].replace(',','')
+    if pres_code == 'summary_client' and rtype != 'cost_analysis':
+        from .boq_client_quote import apply
+        apply(report, state, stype, scope_id, block_filter_id)
     return report
 
 
@@ -1692,6 +1706,7 @@ def issue_project_boq_snapshot(
     block_filter_id: Optional[int] = None,
     presentation: Optional[str] = None,
     issued_by_name: str = "",
+    expected_quote_fingerprint: Optional[str] = None,
     session=None,
 ) -> Dict[str, Any]:
     """Freeze and store an immutable issued Project BOQ snapshot in ``protrade_project_boq_issue``."""
@@ -1709,6 +1724,8 @@ def issue_project_boq_snapshot(
         block_filter_id=block_filter_id,
         presentation=presentation,
     )
+    from .boq_client_quote import validate
+    validate(report, expected_quote_fingerprint, issuing=True)
     next_seq = int(
         sess.execute(
             text("SELECT COUNT(*) FROM protrade_project_boq_issue WHERE project_id = :pid"),
@@ -1828,7 +1845,7 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
 
     buf = io.BytesIO()
     if is_client_summary:
-        doc_title_label = "Summary BOQ"
+        doc_title_label = "Client Quote" if report.get("composite_quote") else "Summary BOQ"
     elif is_client_detailed:
         doc_title_label = "Detailed BOQ"
     else:
@@ -1886,7 +1903,7 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
         Spacer(1, 5 * mm),
     ])
 
-    if int(report["totals"].get("incomplete_count", 0)) > 0:
+    if not report.get("composite_quote") and int(report["totals"].get("incomplete_count", 0)) > 0:
         story.append(
             Paragraph(
                 f"<b>Notice:</b> {report['totals']['incomplete_count']} outstanding item(s) require review. Open the Outstanding Items Register in BOQ Output for locations and fixes. Saved report charges remain included.",
@@ -1896,7 +1913,7 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
         story.append(Spacer(1, 3 * mm))
 
     from xml.sax.saxutils import escape
-    for disclosure in report.get('geometry_disclosures', []):
+    for disclosure in ([] if report.get('composite_quote') else report.get('geometry_disclosures', [])):
         story.append(Paragraph(escape(disclosure), warn_s))
         story.append(Spacer(1, 2 * mm))
 
@@ -1928,6 +1945,18 @@ def render_project_boq_pdf(report: Dict[str, Any]) -> bytes:
         story.append(Paragraph(xml_escape(analysis['note']),meta_s))
         if 'rate_cost' in analysis:story.append(Paragraph(xml_escape('Current rate basis: R'+analysis['rate_cost']+' / '+analysis['floor_area']+' m2.'),meta_s))
         for issue in analysis['issues']:story.append(Paragraph(xml_escape(issue),warn_s))
+    elif report.get('composite_quote'):
+        for block in report['quote_blocks']:
+            story.append(Paragraph(escape(block['name']), cell_b))
+            data = [['Level', f'Basic Cost ({cur})', f'Additional Cost ({cur})', f'Level Total ({cur})']]
+            for row in block['rows']:
+                data.append([Paragraph(escape(str(row[key])), cell_s if key == 'level' else cell_r) for key in ('level', 'basic', 'additional', 'total')])
+            data.append([Paragraph('Block Total', cell_b), '', '', Paragraph(block['total'], cell_br)])
+            table = Table(data, colWidths=[avail_w * f for f in (.40, .20, .20, .20)], repeatRows=1)
+            table.setStyle(base_style)
+            table.setStyle(TableStyle([('ALIGN', (1, 0), (-1, -1), 'RIGHT')]))
+            story.extend([table, Spacer(1, 4 * mm)])
+        story.append(Paragraph(escape(f"Project Grand Total: {cur}{report['totals']['cost']}"), cell_br))
     elif is_client_summary:
         # Summary BOQ — Client Presentation: Lump-sum per component/work section ONLY.
         # Strictly excludes measurements, material/labour rates, allowances, and formulas.

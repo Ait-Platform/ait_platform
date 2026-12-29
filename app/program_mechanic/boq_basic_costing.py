@@ -59,9 +59,16 @@ def state_lines(session,pid,uid,nodes,costs,evaluate):
 
 def register_summary(state):
     result=[];known=set()
+    # Project/Block totals already use these component lines. Reuse exactly the
+    # same ledger for Level subtotals; orphan/legacy lines remain in state for
+    # internal reconciliation rather than becoming extra quotation charges.
+    summary_components=state.get('summaries',{}).get('components',[])
+    costs_source=([line for component in summary_components for line in component['cost_lines']]
+                  if 'components' in state.get('summaries',{}) and all('cost_lines' in component for component in summary_components)
+                  else state['cost_items'])
     for block in state['blocks']:
         for level in block['levels']:
-            known.add(level['id']);costs=[c for c in state['cost_items'] if c.get('level_id')==level['id']]
+            known.add(level['id']);costs=[c for c in costs_source if c.get('level_id')==level['id']]
             basic=sum((Decimal(str(c.get('amount_exact') or 0)) for c in costs if structural(c,state['nodes_by_id'])),Decimal(0))
             additional=sum((Decimal(str(c.get('amount_exact') or 0)) for c in costs if not structural(c,state['nodes_by_id'])),Decimal(0))
             allocation=next((c.get('basic_constituents',{}) for c in costs if c.get('basic_cost')), {})

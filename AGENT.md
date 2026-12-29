@@ -13138,3 +13138,34 @@ Jinja syntax and diff/source review only. No automated tests, app/database
 execution, migrations or data changes. Live responsive layout/totals verification
 remains pending. Update/commit/push and Render deployment authorised. All unrelated
 HOLDs remain unchanged.
+
+
+## ProTrade — Composite Costing is the Client Quote source (29 December 2026)
+
+Constituent Measurements → Pricing → Costing by Level and Block → Client Quote.
+Client Quote reuses the existing saved Composite Costing hierarchy and existing
+Basic/Additional classification; it does not introduce a take-off or pricing
+engine and must never overwrite saved prices to reconcile a report. Level
+subtotals use the same component cost lines as Block and Project totals.
+The previous Summary BOQ summed the flat ledger independently, allowing legacy
+or unassociated lines to diverge from the hierarchy. Source inspection establishes
+that aggregation inconsistency; the exact production records behind the reported
+R3,665.75 difference have not been verified through database access in this task.
+
+New summary-client quotations show Block/Level, Basic Cost, Additional Cost,
+Level Total, bold Block Totals and Project Grand Total with the configured project
+currency. Measurement notes, geometry disclosures, constituent breakdowns and
+technical warnings remain outside the client document. Internal Output retains
+outstanding items and reconciliation diagnostics (old ledger total/difference,
+unassociated line IDs/amounts, duplicate IDs and divergent component ledgers).
+Unresolved reconciliation, stale saved prices or outstanding items block issuing
+or emailing a new quotation; never create a balancing charge or delete history.
+
+Preview/Print, PDF and Email share the same report builder and quotation
+projection. A content fingerprint binds output links, issue requests and signed
+email claims to the reviewed saved data; changed data requires a fresh preview.
+Previously issued snapshots retain their original data and rendering branch.
+No production database access, price writes, migrations or automated tests were
+performed. Validation is limited to Python/JavaScript/Jinja syntax and diff
+checks. Live reconciliation, visual output, printing and delivery remain to be
+verified. PM, Folder Management and all unrelated HOLDs remain unchanged.

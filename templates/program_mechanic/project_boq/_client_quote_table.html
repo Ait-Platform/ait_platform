@@ -1,0 +1,10 @@
+{% for block in report.quote_blocks %}
+<section class="space-y-2">
+<h2 class="text-lg font-bold">{{ block.name }}</h2>
+<table class="w-full table-fixed text-sm"><colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>
+<thead class="bg-slate-100"><tr><th class="p-2 text-left">Level</th>{% for label in ['Basic Cost','Additional Cost','Level Total'] %}<th class="p-2 text-right">{{ label }} ({{ cur }})</th>{% endfor %}</tr></thead>
+<tbody>{% for row in block.rows %}<tr class="border-t"><td class="p-2">{{ row.level }}</td><td class="p-2 text-right">{{ row.basic }}</td><td class="p-2 text-right">{{ row.additional }}</td><td class="p-2 text-right">{{ row.total }}</td></tr>{% endfor %}</tbody>
+<tfoot><tr class="border-t font-bold"><td class="p-2" colspan="3">Block Total</td><td class="p-2 text-right">{{ block.total }}</td></tr></tfoot></table>
+</section>
+{% endfor %}
+<p class="text-right font-bold">Project Grand Total: {{ cur }}{{ report.totals.cost }}</p>

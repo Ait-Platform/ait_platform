@@ -439,6 +439,7 @@ def register_project_boq_routes(bp) -> None:
                     "scope_value": scope_value,
                     "block_filter_id": block_filter_id,
                     "issue_id": issue_id,
+                    "quote_fingerprint": report_preview.get("quote_fingerprint"),
                 })
 
         previous_level_items = []
@@ -1696,7 +1697,7 @@ def register_project_boq_routes(bp) -> None:
         state = compute_project_state(project_id, uid, session=db.session)
         if not state:
             abort(404)
-        return build_selective_report(
+        report = build_selective_report(
             state,
             report_type=request.values.get("report_type") or "detailed_boq",
             scope_type=request.values.get("scope_type") or "project",
@@ -1705,6 +1706,9 @@ def register_project_boq_routes(bp) -> None:
             block_filter_id=_int_arg("block_filter_id"),
             presentation=(request.values.get("presentation") or "").strip() or None,
         )
+        from .boq_client_quote import validate
+        validate(report, request.values.get('quote_fingerprint'))
+        return report
 
     @bp.route('/mechanic/project-boq/<int:project_id>/output/outstanding',methods=['GET'],endpoint='project_boq_output_outstanding')
     @login_required
@@ -1743,6 +1747,7 @@ def register_project_boq_routes(bp) -> None:
             "scope_value": (request.args.get("scope_value") or "").strip() or None,
             "block_filter_id": _int_arg("block_filter_id"),
             "issue_id": issue_id,
+            "quote_fingerprint": report.get("quote_fingerprint"),
         })
         return render_template(
             "program_mechanic/project_boq/output_preview.html",
@@ -1757,6 +1762,7 @@ def register_project_boq_routes(bp) -> None:
                 "scope_value": (request.args.get("scope_value") or "").strip(),
                 "block_filter_id": _int_arg("block_filter_id") or "",
                 "issue_id": issue_id or "",
+                "quote_fingerprint": report.get("quote_fingerprint") or "",
             },
         )
 
@@ -1788,6 +1794,7 @@ def register_project_boq_routes(bp) -> None:
             scope_value=(request.form.get("scope_value") or "").strip() or None,
             block_filter_id=_int_arg("block_filter_id"),
             presentation=(request.form.get("presentation") or "").strip() or None,
+            expected_quote_fingerprint=request.form.get("quote_fingerprint"),
             issued_by_name=getattr(current_user, "name", "") or getattr(current_user, "email", ""),
             session=db.session,
         )
@@ -1837,6 +1844,8 @@ def register_project_boq_routes(bp) -> None:
                 presentation=claim.get("presentation"),
             )
 
+        from .boq_client_quote import validate
+        validate(report, claim.get('quote_fingerprint'), issuing=True)
         pdf = render_project_boq_pdf(report)
         ok, msg, code = send_project_boq_email(
             user_id=uid,

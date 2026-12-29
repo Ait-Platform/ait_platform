@@ -13117,3 +13117,24 @@ only. No automated tests, production queries, live deletion, migration, data res
 price catalogue mutation or PM/Folder Management changes. Live preview accuracy,
 exclusive staircase removal, shared-source rejection, rollback/concurrency,
 selector refresh and totals remain pending. All unrelated HOLDs remain.
+
+
+## ProTrade — compact Composite Costing summary (29 December 2026)
+
+Composite Costing displays only Level | Basic Cost | Additional Cost | Level
+Total. Remove its Constituent prices column and expandable nested breakdown;
+retain individual constituent breakdowns in the separate Costing workspace and
+the non-composite register. Reuse all existing summary variables and saved totals,
+including block-level direct charges and already-included unresolved charges.
+No record, rate, financial logic, menu or navigation change is authorised here.
+
+Use the resolved cumulative project currency in the monetary headers. Right-align
+money and headers; retain bold Block Totals and Project Grand Total. A four-column
+40/20/20/20 responsive fixed table replaces the unnecessary horizontal-scroll
+wrapper; smaller-screen padding and wrapping retain readability without changing
+fonts or values. Do not add totals, recalculate prices or modify issued documents.
+
+Jinja syntax and diff/source review only. No automated tests, app/database
+execution, migrations or data changes. Live responsive layout/totals verification
+remains pending. Update/commit/push and Render deployment authorised. All unrelated
+HOLDs remain unchanged.

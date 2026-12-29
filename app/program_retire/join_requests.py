@@ -26,7 +26,15 @@ def ready():
 
 def select_home():
     homes=commercial_homes(accepting=True)
-    form=SelectionForm();form.home_id.choices=[(0,'Select Retirement Home')]+[(h['id'],h['name']) for h in homes]
+    # A record appears once, and current owners/approved members do not reapply.
+    approved=set()
+    if member_schema_ready(association_writes=False):
+        approved=set(db.session.scalars(sql("SELECT organisation_id FROM {schema}.retirement_membership WHERE user_id=:uid AND (status='active' OR association_approved_at IS NOT NULL)"),dict(uid=current_user.id)))
+    homes=[h for h in homes if h['owner_user_id']!=current_user.id and h['id'] not in approved]
+    from .home_setup import normalise
+    counts={}
+    for home in homes:counts[normalise(home['name'])]=counts.get(normalise(home['name']),0)+1
+    form=SelectionForm();form.home_id.choices=[(0,'Select Retirement Home')]+[(h['id'],h['name']+(f" (Home ID {h['id']})" if counts[normalise(h['name'])]>1 else '')) for h in homes]
     if form.validate_on_submit():
         if not any(h['id']==form.home_id.data for h in homes):abort(400)
         # Public intent only, scoped to this authenticated identity; no grant/payment.
@@ -42,6 +50,9 @@ def intent():
         session.pop('rcm_join_intent',None);return None
     homes=commercial_homes(home_id=value['home_id'],accepting=True)
     if not homes:abort(409,description='The selected home is no longer available to join. Return to Select Retirement Home. No payment is required.')
+    if homes[0]['owner_user_id']==current_user.id:abort(409,description='You already administer this home. Open My Retirement Homes.')
+    if member_schema_ready(association_writes=False) and db.session.scalar(sql("SELECT EXISTS(SELECT 1 FROM {schema}.retirement_membership WHERE organisation_id=:home AND user_id=:uid AND (status='active' OR association_approved_at IS NOT NULL))"),dict(home=value['home_id'],uid=current_user.id)):
+        abort(409,description='This home association already exists. Open My Retirement Homes.')
     return dict(value,home_name=homes[0]['name'],relationship=dict(KINDS)[value['kind']])
 
 
@@ -50,6 +61,8 @@ def save(waiting_id,value):
     # Revalidate eligibility/identity immediately before the durable request.
     checked=intent()
     if checked!=value:abort(409)
+    # Waiting Room holds the user's row lock: serialize all requests for this home.
+    if db.session.scalar(sql('SELECT EXISTS(SELECT 1 FROM {schema}.retirement_join_request WHERE waiting_user_id=:waiting AND organisation_id=:home)'),dict(waiting=waiting_id,home=checked['home_id'])):return
     db.session.execute(sql("""INSERT INTO {schema}.retirement_join_request(waiting_user_id,organisation_id,relationship_kind)
         VALUES(:waiting,:home,:kind) ON CONFLICT(waiting_user_id,organisation_id,relationship_kind) DO NOTHING"""),
         dict(waiting=waiting_id,home=checked['home_id'],kind=checked['kind']))

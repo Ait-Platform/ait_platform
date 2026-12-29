@@ -23,7 +23,7 @@ def commercial_homes(owner_id=None,home_id=None,accepting=False,lock=False):
     if accepting:statement+=' AND w.accepts_members'
     statement+=' ORDER BY h.name,h.id'
     if lock:statement+=' FOR UPDATE OF h'
-    return [dict(r) for r in db.session.execute(sql(statement),params).mappings()]
+    return list({r['id']:dict(r) for r in db.session.execute(sql(statement),params).mappings()}.values())
 
 
 def commercial_admin(home_id,lock=False):
@@ -93,6 +93,15 @@ def dashboard_access(view):
         if commercial_admin(organisation_id):return home_administrator_required(view)(organisation_id,*args,**kwargs)
         from .routes import active_membership_required
         require_member_schema(association_writes=False)
+        from .routes import _membership
+        member=_membership(organisation_id)
+        # Approved associations may view the home dashboard shell only. Every
+        # administrative/operational endpoint retains its separate authority gate.
+        if member and member.association_approved_at is not None and member.status in (None,'active'):
+            g.retirement_commercial_admin=False
+            g.retirement_organisation=member.organisation
+            g.retirement_membership=member
+            return view(organisation_id,*args,**kwargs)
         return active_membership_required(view)(organisation_id,*args,**kwargs)
     return wrapped
 

@@ -1,5 +1,6 @@
 """Canonical, same-origin continuations for RCM onboarding and home-list shared-auth paths."""
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs, urlencode
+import re
 from flask import request
 
 
@@ -10,7 +11,12 @@ def rcm_auth_destination(value):
     except ValueError:return None
     if target.scheme or target.netloc:
         if target.scheme not in ('http','https') or target.netloc!=origin.netloc:return None
-    if target.path not in ('/retire/register','/retire/other','/retire/join','/retire/waiting-room','/retire/entry','/retire/commercial'):return None
+    if target.path=='/retire/payments/return':
+        query=parse_qs(target.query,keep_blank_values=True)
+        if set(query)=={'reference'} and len(query['reference'])==1 and re.fullmatch(r'rcm-[0-9a-f]{32}',query['reference'][0]):
+            return target.path+'?'+urlencode({'reference':query['reference'][0]})
+        return None
+    if target.path not in ('/retire/setup-home','/retire/my-homes','/retire/register','/retire/other','/retire/join','/retire/waiting-room','/retire/entry','/retire/commercial'):return None
     return target.path
 
 

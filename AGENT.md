@@ -1,4 +1,4 @@
-﻿# Antigravity Rules for AIT Platform
+# Antigravity Rules for AIT Platform
 
 ## 1. Flask Templates (Critical)
 - The base template for this project is named layout.html. 
@@ -13185,3 +13185,48 @@ No separate design system, quotation data, calculations, source selection,
 fingerprints, navigation or delivery logic changes are authorised by this task.
 Validation: Python/Jinja syntax and diff checks only; live visual/print/PDF review
 remains outstanding. No automated tests or migrations; all other HOLDs remain.
+
+
+## RCM — single home setup and permanent home register (29 December 2026)
+
+This task lifts the RCM HOLD only for Setup Home, My Retirement Homes, joining
+and existing commercial/dashboard navigation. ProTrade, Folder Management,
+operational modules, automated tests and migrations remain on HOLD. Follow
+[the source findings and read-only diagnosis](docs/rcm_home_setup_review.md).
+
+Bridge RC entry always shows Setup Home | My Retirement Homes | Join a Home.
+No single-home auto-redirect or repeated Bridge action. Back returns to the parent.
+Setup captures home name and configured country once, using existing organisation,
+founder membership and commercial order records in one transaction. Normalised
+name comparison ignores case and redundant whitespace; all application creation
+paths share a global transaction lock and reject duplicate identities. Creator
+Home Admin authority is explicit; it grants no Staff relationship or resident
+access. Country remains on the existing owned order, never duplicated into a new
+country store. Wallet activation and credit still require verified Paystack payment.
+Commercial registration retrieves the existing saved home without name recapture.
+New setup orders retain an explicit server-written home-ID metadata link in the
+existing pricing_values JSON without changing any policy values. Fulfilment reuses
+only that explicitly linked, uniquely matching owned home; ambiguous identities or
+wallets, including legacy identities without a setup link, fail closed for review.
+Never automatically merge, delete, transfer,
+recredit or normalise historical records to resolve duplicate names.
+
+My Retirement Homes is a permanent Home | Role | Status register deduplicated by
+actual home ID. Approved associations may view the dashboard shell; administrative
+and operational endpoints retain their separate existing home-scoped authority
+checks. Pending/denied/disabled associations do not gain access through the register.
+Join lists eligible commercial home IDs once, keeps distinct ambiguous same-name
+identities visible with IDs, and uses the existing free Waiting Room/consent and
+administrator review flow. Repeat association requests are idempotent. Requested
+relationships never grant membership or permissions. Verified payment returns to
+the owned home dashboard; existing paid references and wallet credits are preserved.
+
+RCM auth suppresses signup-token awards; its verified purchase funds a home wallet.
+Universal complimentary tokens use the separate personal-wallet configuration and
+once-only grant path. Findings are documented, with no token-policy change. WBH NPC
+100 tokens were previously user-confirmed; the exact duplicate production rows were
+not accessed or altered in this task. Run only the documented read-only diagnosis
+after production identity verification if row-level evidence is required.
+
+Validation is Python/Jinja syntax and diff checks only. Live navigation, setup,
+joining, payment return and duplicate-record verification remain outstanding.

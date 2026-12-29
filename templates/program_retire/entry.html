@@ -1,19 +1,7 @@
-{% extends 'layout.html' %}
-{% block title %}My Retirement Homes{% endblock %}
-{% block flashes %}{% endblock %}
-{% block content %}
-<section class="overflow-hidden rounded-xl bg-white shadow">
-  <div class="h-2 bg-teal-700"></div>
-  <div class="p-6 space-y-6 text-slate-900">
-    <div class="flex items-center justify-between gap-4">
-      <h1 class="text-2xl font-bold">My Retirement Homes</h1>
-      <a href="{{ url_for('auth_bp.bridge_dashboard') }}" class="rounded border border-slate-300 px-4 py-2">Back</a>
-    </div>
-    <div class="flex justify-end gap-4"><a class="underline" href="{{ url_for('retire_bp.waiting_room') }}">RCM Waiting Room</a><a href="{{ url_for('retire_bp.join') }}" class="rounded bg-teal-700 px-4 py-2 text-white">Join existing organisation</a>
-<a href="{{ url_for('retire_bp.onboarding') }}" class="rounded border border-slate-300 px-4 py-2">RCM Hub</a></div>
-    {% include 'partials/flash_messages.html' %}
-<p>Select a retirement home you are already associated with.</p>
-<div class="space-y-3">{% for home in homes %}<div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-300 bg-teal-50 p-4"><div><h2 class="font-semibold">{{ home.name }}</h2><p class="text-sm text-slate-700">{{ home.detail }}</p></div><a class="inline-flex rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold" href="{{ home.href }}">Open Home</a></div>{% else %}<p>You have no approved retirement-home associations yet.</p>{% endfor %}</div>
-  </div>
-</section>
-{% endblock %}
+{% extends 'layout.html' %}{% block title %}My Retirement Homes{% endblock %}{% block flashes %}{% endblock %}
+{% block content %}<section class="overflow-hidden rounded-xl border border-slate-300 bg-white shadow"><div class="h-2 bg-teal-700"></div><div class="p-6 space-y-6 text-slate-900">
+<div class="flex justify-between items-center gap-4"><h1 class="text-2xl font-bold">My Retirement Homes</h1><a href="{{ url_for('retire_bp.entry') }}" class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold">Back</a></div>
+{% include 'partials/flash_messages.html' %}
+<table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr>{% for label in ['Retirement Home','Role','Status'] %}<th scope="col" class="p-3">{{ label }}</th>{% endfor %}</tr></thead><tbody class="divide-y divide-slate-200">
+{% for home in homes %}<tr><td class="p-3"><a class="font-semibold text-teal-900 underline" href="{{ home.href }}">{{ home.name }}</a>{% if home.duplicate_name %}<span class="text-xs text-slate-600"> (Home ID {{ home.id }})</span>{% endif %}</td><td class="p-3">{{ home.role }}</td><td class="p-3">{{ home.status }}</td></tr>{% else %}<tr><td colspan="3" class="p-3">No retirement homes yet.</td></tr>{% endfor %}
+</tbody></table></div></section>{% endblock %}

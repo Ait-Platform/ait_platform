@@ -28,16 +28,17 @@ def order_for(order_id, lock=False):
     return dict(row)
 
 
-def start_registration(name):
+def start_registration(name, commit=True):
     require_ready()
     name=' '.join(name.split());key=name.casefold()
     if not name or len(name)>200 or len(key)>200:abort(400,description='Enter a home name of at most 200 characters.')
     db.session.execute(sql("SET LOCAL lock_timeout='5s'"))
-    db.session.execute(sql('SELECT pg_advisory_xact_lock(hashtextextended(:key,0))'),{'key':'rcm-home:'+str(current_user.id)+':'+key})
+    from .home_setup import lock_name,matching_homes,normalise
+    lock_name(name)
     old=db.session.execute(sql('SELECT id FROM {schema}.retirement_registration_order WHERE owner_user_id=:uid AND name_key=:key'),{'uid':current_user.id,'key':key}).scalar()
     if old:return str(old)
-    names=db.session.scalars(sql('SELECT name FROM {schema}.retirement_organisation WHERE owner_user_id=:uid'),{'uid':current_user.id})
-    if any(' '.join(n.split()).casefold()==key for n in names):
+    other_orders=db.session.execute(sql('SELECT home_name FROM {schema}.retirement_registration_order WHERE owner_user_id!=:uid'),dict(uid=current_user.id)).scalars()
+    if matching_homes(name) or any(normalise(n)==key for n in other_orders):
         abort(409,description='This home identity already exists. Open your commercial accounts or contact support. No new payment was started.')
     if not db.session.scalar(sql("SELECT EXISTS(SELECT 1 FROM {schema}.system_settings WHERE key='rcm_token_pricing_v1')")):
         abort(503,description='Admin must save the current RCM token policy before home purchases can start.')
@@ -48,7 +49,7 @@ def start_registration(name):
         VALUES (:id,:uid,:name,:key,:email,:tokens,:version,CAST(:pricing AS jsonb),:reference)"""),
         dict(id=order_id,uid=current_user.id,name=name,key=key,email=current_user.email.strip().lower(),
              tokens=tokens,version=policy['version'],pricing=json.dumps(policy['values']),reference='rcm-'+uuid4().hex))
-    db.session.commit()
+    if commit:db.session.commit()
     return order_id
 
 
@@ -99,10 +100,11 @@ def configured_quote(country):
 @login_required
 def payment_review(order_id):
     require_ready();order=order_for(str(order_id),lock=request.method=='POST')
-    if order['status']=='paid':return redirect(url_for('retire_bp.commercial_account',organisation_id=order['organisation_id']))
+    if order['status']=='paid':return redirect(url_for('retire_bp.dashboard',organisation_id=order['organisation_id']))
     if request.method=='POST':
         if order['status']!='draft':abort(409,description='Checkout is already in progress. Check payment status before retrying.')
-        country=request.form.get('country','').strip().upper()
+        country=request.form.get('country',order['country_code'] or '').strip().upper()
+        if order['country_code'] and country!=order['country_code']:abort(409,description='Country is already saved for this home.')
         if len(country)!=2:abort(400,description='Select a configured country.')
         quote=configured_quote(country)
         remember_country_quote(quote)
@@ -127,14 +129,14 @@ def payment_checkout(order_id):
     require_ready()
     db.session.execute(sql("SET LOCAL lock_timeout='5s'"))
     order=order_for(str(order_id),lock=True)
-    if order['status']=='paid':return redirect(url_for('retire_bp.commercial_account',organisation_id=order['organisation_id']))
+    if order['status']=='paid':return redirect(url_for('retire_bp.dashboard',organisation_id=order['organisation_id']))
     if order['status']=='initialized':return redirect(order['authorization_url'])
     if order['status']!='draft':abort(409,description='Payment initialization is unresolved. Check payment status; do not start another payment.')
     if not order['country_code']:abort(400,description='Select your country and review the price first.')
     latest=configured_quote(order['country_code'])
     latest['tokens']=quoted_tokens(latest)
     if any(order[k]!=v for k,v in latest.items()):
-        abort(409,description='Admin pricing changed. Select the country again and review the current price before paying.')
+        abort(409,description='Admin pricing changed. Refresh the saved country price on the review page before paying.')
     if os.environ.get('RENDER')=='true':
         mode=db.session.scalar(sql("SELECT value FROM {schema}.system_settings WHERE lower(key)='paystack_mode_retire'"))
         if (mode or '').lower()!='live':
@@ -159,7 +161,7 @@ def payment_checkout(order_id):
     db.session.execute(sql("UPDATE {schema}.retirement_registration_order SET status='initialized',authorization_url=:url WHERE id=:id AND status='initializing'"),{'id':order['id'],'url':url})
     db.session.commit()
     current=order_for(order['id'])
-    if current['status']=='paid':return redirect(url_for('retire_bp.commercial_account',organisation_id=current['organisation_id']))
+    if current['status']=='paid':return redirect(url_for('retire_bp.dashboard',organisation_id=current['organisation_id']))
     return redirect(url)
 
 
@@ -192,8 +194,9 @@ def confirm_payment(order):
             current_app.logger.warning('RCM payment confirmation unresolved: class=%s sqlstate=%s',type(exc).__name__,code)
             flash('Payment is not yet confirmed. It may be cancelled, unsuccessful or still processing. Check this payment again before retrying.','warning')
     if not current_user.is_authenticated:
-        return redirect(url_for('auth_bp.login',next=url_for('retire_bp.commercial_accounts')))
+        return redirect(url_for('auth_bp.login',next=url_for('retire_bp.payment_return',reference=order['reference'])))
     current=order_for(order['id'])
+    if current['status']=='paid':return redirect(url_for('retire_bp.dashboard',organisation_id=current['organisation_id']))
     return render_template('program_retire/payment_status.html',order=current)
 
 
@@ -218,6 +221,10 @@ def fulfill_home_payment(email,transaction):
     if expected!=actual:raise ValueError('RCM order signature mismatch')
     db.session.execute(sql("SET LOCAL lock_timeout='5s'"))
     db.session.execute(sql('SELECT pg_advisory_xact_lock(hashtextextended(:key,0))'),{'key':'paystack-reference:'+reference})
+    from .home_setup import lock_name,matching_homes,normalise
+    identity_name=db.session.scalar(sql('SELECT home_name FROM {schema}.retirement_registration_order WHERE reference=:ref'),dict(ref=reference))
+    if identity_name is None:raise ValueError('Unknown RCM payment reference')
+    lock_name(identity_name)
     row=db.session.execute(sql('SELECT * FROM {schema}.retirement_registration_order WHERE reference=:ref FOR UPDATE'),{'ref':reference}).mappings().one_or_none()
     if row is None:raise ValueError('Unknown RCM payment reference')
     order=dict(row)
@@ -231,7 +238,21 @@ def fulfill_home_payment(email,transaction):
             raise ValueError('Paid RCM order has inconsistent wallet credit')
         db.session.rollback();return False
     if order['status'] not in ('initializing','initialized'):raise ValueError('RCM checkout has not been initialized')
-    home=db.session.scalar(sql('INSERT INTO {schema}.retirement_organisation(name,owner_user_id) VALUES (:name,:uid) RETURNING id'),{'name':order['home_name'],'uid':order['owner_user_id']})
+    if normalise(identity_name)!=normalise(order['home_name']):raise ValueError('Home identity changed during verification')
+    existing=matching_homes(order['home_name'])
+    if existing:
+        if len(existing)!=1 or existing[0]['owner_user_id']!=order['owner_user_id']:
+            raise ValueError('Home identity is ambiguous; preserve payment for manual review')
+        home=existing[0]['id']
+        if order['pricing_values'].get('_setup_home_id')!=home:
+            raise ValueError('Legacy home requires explicit association review; no automatic merge')
+        if db.session.scalar(sql('SELECT EXISTS(SELECT 1 FROM {schema}.retirement_home_wallet WHERE organisation_id=:home)'),dict(home=home)):
+            raise ValueError('Home already has a wallet; no duplicate credit or identity created')
+    else:
+        if order['pricing_values'].get('_setup_home_id') is not None:
+            raise ValueError('Saved setup home is unavailable; preserve payment for review')
+        # Existing pre-Setup orders keep their original verified activation path.
+        home=db.session.scalar(sql('INSERT INTO {schema}.retirement_organisation(name,owner_user_id) VALUES (:name,:uid) RETURNING id'),{'name':order['home_name'],'uid':order['owner_user_id']})
     db.session.execute(sql("UPDATE {schema}.retirement_registration_order SET status='paid',organisation_id=:home,paid_at=now() WHERE id=:id"),dict(home=home,id=order['id']))
     db.session.execute(sql('INSERT INTO {schema}.retirement_home_wallet(organisation_id,balance,activated_at,activation_reference) VALUES (:home,:tokens,now(),:ref)'),dict(home=home,tokens=order['tokens'],ref=reference))
     db.session.execute(sql('INSERT INTO {schema}.retirement_home_credit(reference,organisation_id,tokens,amount_cents,currency) VALUES (:ref,:home,:tokens,:amount,:currency)'),dict(ref=reference,home=home,tokens=order['tokens'],amount=order['amount_cents'],currency=order['settlement_currency']))

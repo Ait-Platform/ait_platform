@@ -196,13 +196,19 @@
     </form>
 
     <!-- Enrol right -->
+    {% if rcm_order and price.has_quote and rcm_order.status == 'draft' %}
+    <form method="post" action="{{ url_for('retire_bp.payment_review',order_id=rcm_order.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="{{ button_class }} border border-slate-300 bg-slate-100 text-slate-900">Refresh Saved Country Price</button>
+    </form>
+    {% endif %}
     {% if rcm_order %}
     <form method="post" action="{{ url_for('retire_bp.payment_checkout',order_id=rcm_order.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button {{ disabled_attr }} class="{{ button_class }} {{ primary_class }} {{ disabled_class }}">Confirm and Continue to Paystack</button>
     </form>
     {% elif rcm_country_review %}
-    <a href="{{ (url_for('retire_bp.register') if current_user.is_authenticated else url_for('auth_bp.register',subject='retire',role='user',next=url_for('retire_bp.register'))) if has_quote else '#' }}" class="{{ button_class }} {{ primary_class }} {{ disabled_class }}">Continue to Registration</a>
+    <a href="{{ (url_for('retire_bp.setup_home') if current_user.is_authenticated else url_for('auth_bp.register',subject='retire',role='user',next=url_for('retire_bp.setup_home'))) if has_quote else '#' }}" class="{{ button_class }} {{ primary_class }} {{ disabled_class }}">Continue to Registration</a>
     {% else %}
     <a
       href="{% if not loss_free and has_quote %}

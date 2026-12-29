@@ -21,12 +21,6 @@ MODULES = (
 )
 
 
-class OrganisationRegistrationForm(FlaskForm):
-    name = StringField("Retirement Home Name", filters=[lambda value: value.strip() if value else value],
-                       validators=[DataRequired(), Length(max=200)])
-    submit = SubmitField("Register Home")
-
-
 class OrganisationLookupForm(FlaskForm):
     organisation_id = IntegerField("Retirement organisation ID", validators=[InputRequired(), NumberRange(min=1)])
     submit = SubmitField("Find organisation")
@@ -100,38 +94,62 @@ def about():
 @retire_bp.route("/entry")
 @login_required
 def entry():
+    return render_template('program_retire/onboarding.html')
+
+
+@retire_bp.route('/my-homes')
+@login_required
+def my_homes():
     from .home_access import commercial_homes,member_schema_ready
-    owned=commercial_homes(owner_id=current_user.id)
-    memberships=[]
-    if member_schema_ready(association_writes=False):
-        memberships=RetirementMembership.query.filter_by(user_id=current_user.id).order_by(RetirementMembership.organisation_id).all()
-    associated=[m for m in memberships if m.status=='active' or (m.status is None and m.association_approved_at is not None)]
-    homes={h['id']:dict(id=h['id'],name=h['name'],href=url_for('retire_bp.dashboard',organisation_id=h['id']),detail='Commercial administrator') for h in owned}
     from .authority import is_owner,staff_eligible
-    for member in associated:
-        operational=is_owner(member) or staff_eligible(member)
-        homes.setdefault(member.organisation_id,dict(id=member.organisation_id,name=member.organisation.name,
-            href=url_for('retire_bp.dashboard' if operational else 'retire_bp.status',organisation_id=member.organisation_id),
-            detail='Home association approved' if not operational else 'Authorised home access'))
-    if len(homes)==1:return redirect(next(iter(homes.values()))['href'])
-    if homes:return render_template('program_retire/entry.html',homes=sorted(homes.values(),key=lambda h:(h['name'].casefold(),h['id'])))
-    if member_schema_ready(association_writes=False) and (any(m.status=='pending' for m in memberships) or RetirementWaitingUser.query.filter_by(user_id=current_user.id).first() is not None):
-        return redirect(url_for('retire_bp.waiting_room'))
-    return redirect(url_for('retire_bp.onboarding'))
+    owned=commercial_homes(owner_id=current_user.id)
+    homes={h['id']:dict(id=h['id'],name=h['name'],href=url_for('retire_bp.dashboard',organisation_id=h['id']),role='Home administrator',status='Commercially active') for h in owned}
+    if member_schema_ready(association_writes=False):
+        for member in RetirementMembership.query.filter_by(user_id=current_user.id).all():
+            approved=member.association_approved_at is not None
+            operational=is_owner(member) or staff_eligible(member)
+            role='Home administrator' if is_owner(member) else 'Authorised Staff' if operational else 'Home association' if approved else 'Applicant'
+            if approved and not operational and member_schema_ready(True,association_writes=False):
+                from app.models.retire import RetirementRelationship
+                labels=dict(staff='Staff',resident='Resident',family_representative='Guardian / Family Representative')
+                kinds=RetirementRelationship.query.filter_by(membership_id=member.id,withdrawn_at=None).all()
+                if kinds:role=', '.join(labels[relationship.kind] for relationship in kinds)
+            member_status=member.status.title() if member.status else 'Association approved' if approved else 'Awaiting approval'
+            if is_owner(member) and member.organisation_id not in homes:
+                from .home_setup import home_order
+                if home_order(member.organisation):member_status='Setup complete — activation pending'
+            homes.setdefault(member.organisation_id,dict(id=member.organisation_id,name=member.organisation.name,
+                href=url_for('retire_bp.dashboard' if operational or (approved and member.status in (None,'active')) else 'retire_bp.status',organisation_id=member.organisation_id),
+                role=role,status=member_status))
+        from .join_requests import ready as requests_ready
+        if requests_ready():
+            from .payment_storage import sql
+            for row in db.session.execute(sql("""SELECT DISTINCT h.id,h.name,(SELECT a.decision FROM {schema}.retirement_association_review a WHERE a.organisation_id=h.id AND a.waiting_user_id=w.id ORDER BY a.version DESC LIMIT 1) AS decision FROM {schema}.retirement_join_request r
+                JOIN {schema}.retirement_waiting_user w ON w.id=r.waiting_user_id
+                JOIN {schema}.retirement_organisation h ON h.id=r.organisation_id WHERE w.user_id=:uid"""),dict(uid=current_user.id)).mappings():
+                homes.setdefault(row['id'],dict(id=row['id'],name=row['name'],href=url_for('retire_bp.waiting_room'),role='Applicant',status='Not approved' if row['decision']=='not_ours' else 'Request submitted'))
+    from .home_setup import normalise
+    counts={}
+    for home in homes.values():counts[normalise(home['name'])]=counts.get(normalise(home['name']),0)+1
+    for home in homes.values():home['duplicate_name']=counts[normalise(home['name'])]>1
+    return render_template('program_retire/entry.html',homes=sorted(homes.values(),key=lambda h:(h['name'].casefold(),h['id'])))
 
 
 @retire_bp.before_request
 def onboarding_authentication():
-    if request.method == 'GET' and request.endpoint in ('retire_bp.register','retire_bp.other') and not current_user.is_authenticated:
+    if request.method == 'GET' and request.endpoint in ('retire_bp.setup_home','retire_bp.register','retire_bp.other') and not current_user.is_authenticated:
         return redirect(url_for('auth_bp.register',next=request.path))
 
 
-def _create_home_for_founder(name):
-    """Preserved founder-record service; no public unpaid registration entry point.
-    Future commercial integration must bind a verified purchase before invoking it.
-    Existing-home test fixtures exercise ownership/isolation independently of checkout.
+def _create_home_for_founder(name, commit=True):
+    """Create founder authority during explicit Setup Home; never grants Staff or tokens.
+    The caller may include this in the same transaction as the saved country/order.
     """
     if not current_user.is_authenticated:abort(401)
+    from .home_setup import lock_name,matching_homes
+    name=' '.join(name.split())
+    lock_name(name)
+    if matching_homes(name):abort(409,description='This home name already exists. No duplicate home was created.')
     owner_role = RetirementRole.query.filter_by(code="organisation_owner").first()
     if owner_role is None:
         abort(503, description="Retirement roles have not been provisioned.")
@@ -145,7 +163,7 @@ def _create_home_for_founder(name):
             reviewed_at=None, reviewed_by_user_id=None,
             association_approved_at=utcnow(), association_approved_by_user_id=current_user.id,
         ))
-        db.session.commit()
+        if commit:db.session.commit()
     except Exception:
         # A flush is not a commit: discard all registration work on failure.
         db.session.rollback()
@@ -156,30 +174,19 @@ def _create_home_for_founder(name):
 @retire_bp.route("/register", methods=["GET", "POST"])
 @login_required
 def register():
-    from .token_pricing import BLOCKER
-    from .payments import ready, start_registration, apply_selected_country, registration_summary, selected_country_quote, payment_checkout, verify_registration_confirmation
-    form=OrganisationRegistrationForm()
-    try:
-        available=ready()
-    except Exception:
-        db.session.rollback();available=False
-    summary=registration_summary() if available else None
-    if form.validate_on_submit() and available:
-        try:
-            if summary:
-                verify_registration_confirmation()
-                selected_country_quote(summary['country_code'])
-            order_id=start_registration(form.name.data)
-            apply_selected_country(order_id)
-        except SQLAlchemyError:
-            db.session.rollback()
-            flash('The home registration request could not be saved. No payment was started. Please try again or contact support.', 'danger')
-            return render_template('program_retire/register.html',form=form,commercial_blocker=BLOCKER),503
-        if summary:return payment_checkout(order_id)
-        return redirect(url_for('retire_bp.payment_review',order_id=order_id))
-    status=503 if form.validate_on_submit() else 200
-    return render_template('program_retire/register.html',form=form,
-        commercial_blocker=None if available else BLOCKER,payment_summary=summary),status
+    # Commercial registration retrieves an existing home; identity is captured only in Setup Home.
+    from .payments import ready,order_for
+    if not ready():abort(503,description='RCM commercial registration is unavailable.')
+    order_id=request.values.get('order_id')
+    home_id=request.values.get('home_id',type=int)
+    if home_id:
+        home=RetirementOrganisation.query.filter_by(id=home_id,owner_user_id=current_user.id).first_or_404()
+        from .home_setup import home_order
+        order=home_order(home)
+        if not order:abort(409,description='The existing home has no unique commercial registration. Contact support; do not capture it again.')
+    elif order_id:order=order_for(order_id)
+    else:return redirect(url_for('retire_bp.my_homes'))
+    return redirect(url_for('retire_bp.payment_review',order_id=order['id']))
 
 
 @retire_bp.route("/join", methods=["GET", "POST"])
@@ -225,9 +232,11 @@ def dashboard(organisation_id):
     from .authority import staff_eligible, is_owner
     from .home_access import commercial_admin,member_schema_ready
     commercial=commercial_admin(organisation_id)
+    from .home_setup import home_order
+    setup_order=home_order(g.retirement_organisation) if g.retirement_organisation.owner_user_id==current_user.id else None
     return render_template("program_retire/dashboard.html", organisation=g.retirement_organisation,
                            modules=MODULES, is_owner=bool(commercial) or is_owner(g.retirement_membership),
-                           commercial_account=commercial,association_ready=member_schema_ready(),authority_ready=member_schema_ready(True,association_writes=False),
+                           commercial_account=commercial,setup_order=setup_order,association_ready=member_schema_ready(),authority_ready=member_schema_ready(True,association_writes=False),
                            has_staff_authority=staff_eligible(g.retirement_membership))
 
 
@@ -253,7 +262,7 @@ def review_member(organisation_id, membership_id):
 @retire_bp.route("/onboarding")
 def onboarding():
     from .commercial_access import joining_available
-    return render_template("program_retire/onboarding.html", joining_available=joining_available())
+    return redirect(url_for('retire_bp.entry')) if current_user.is_authenticated else render_template("program_retire/onboarding.html")
 
 
 @retire_bp.route("/other",methods=["GET","POST"])
@@ -270,7 +279,7 @@ def owner_setup(organisation_id):
     return render_template("program_retire/setup.html", organisation=g.retirement_organisation)
 
 
-from . import waiting, authority, payments  # noqa: E402, F401
+from . import waiting, authority, payments, home_setup  # noqa: E402, F401
 
 
 @retire_bp.route('/pricing')

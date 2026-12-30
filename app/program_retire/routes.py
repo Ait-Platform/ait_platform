@@ -325,3 +325,30 @@ def protect_rcm_response(response):
         response.headers['X-Content-Type-Options']='nosniff'
         response.vary.add('Cookie')
     return response
+
+
+# Local to RCM: keep global CSRF enforcement and all other programmes unchanged.
+from flask_wtf.csrf import CSRFError
+
+
+@retire_bp.errorhandler(CSRFError)
+def rcm_csrf_error(error):
+    from flask import current_app
+    reasons={
+        'The CSRF token is missing.':'missing_token',
+        'The CSRF session token is missing.':'missing_session_token',
+        'The CSRF token has expired.':'expired_token',
+        'The CSRF token is invalid.':'invalid_token',
+        'The CSRF tokens do not match.':'mismatched_token'}
+    reason=reasons.get(error.description,'rejected')
+    uid=current_user.id if current_user.is_authenticated else None
+    # Never log the token, cookies, session contents, form values or personal details.
+    current_app.logger.warning('RCM CSRF rejected user_id=%s endpoint=%s reason=%s',uid,request.endpoint,reason)
+    message='Your form security check failed or expired. Reload the form and submit again. No request was saved.'
+    if not current_user.is_authenticated:
+        return render_template('program_retire/request_error.html',message='Your sign-in session expired. Sign in again before submitting. No request was saved.',retry_url=url_for('auth_bp.login',next=url_for('retire_bp.other'))),400
+    if request.endpoint=='retire_bp.other':
+        from .join_requests import select_home
+        return select_home(security_error=message)
+    retries={'retire_bp.waiting_room':'retire_bp.waiting_room','retire_bp.setup_home':'retire_bp.setup_home','retire_bp.setter_country':'retire_bp.setter_country'}
+    return render_template('program_retire/request_error.html',message=message,retry_url=url_for(retries.get(request.endpoint,'retire_bp.entry'))),400

@@ -4,6 +4,7 @@ from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
 from wtforms import StringField, SelectField, SubmitField, HiddenField
 from wtforms.validators import DataRequired, Length
+from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from . import retire_bp
 from .payment_storage import sql
@@ -19,6 +20,8 @@ def lock_name(name):
 
 
 def matching_homes(name):
+    if db.session.scalar(sql("SELECT to_regprocedure('public.rcm_home_name_key(text)') IS NOT NULL")):
+        return [dict(row) for row in db.session.execute(sql('SELECT id,name,owner_user_id FROM {schema}.retirement_organisation WHERE {schema}.rcm_home_name_key(name) COLLATE "C"={schema}.rcm_home_name_key(:name) COLLATE "C"'),dict(name=name)).mappings()]
     key=normalise(name)
     return [dict(row) for row in db.session.execute(sql('SELECT id,name,owner_user_id FROM {schema}.retirement_organisation')).mappings() if normalise(row['name'])==key]
 
@@ -101,6 +104,12 @@ def setup_home():
                 flash('Home saved successfully. First month free and 50 complimentary tokens allocated once. Thereafter 50 tokens per month.','success')
                 session['rcm_selected_home']=dict(user_id=current_user.id,home_id=home.id)
                 return redirect(url_for('auth_bp.bridge_dashboard'))
+        except IntegrityError as exc:
+            db.session.rollback()
+            diag=getattr(getattr(exc,'orig',None),'diag',None)
+            if getattr(diag,'table_name',None)=='retirement_home_name_claim':
+                form.name.errors.append('A retirement home with this name already exists. Names ignore case and redundant spaces.')
+            else:raise
         except Exception:
             db.session.rollback();raise
     return render_template('program_retire/home_capture.html',form=form,selected_country=selected)

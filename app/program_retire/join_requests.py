@@ -1,9 +1,9 @@
 """Free, home-scoped relationship INTENT; approved membership/authority stays separate."""
-from flask import abort,render_template,request,session,url_for,redirect
+from flask import abort,render_template,request,session,url_for,redirect,current_app
 from flask_login import current_user
 from flask_wtf import FlaskForm
 from wtforms import SelectField,SubmitField
-from wtforms.validators import InputRequired
+from wtforms.validators import InputRequired,NumberRange
 from app.extensions import db
 from .payment_storage import sql
 from .home_access import registered_homes as commercial_homes,member_schema_ready
@@ -14,8 +14,8 @@ KINDS=tuple((kind,_LABELS[kind]) for kind in RELATIONSHIP_KINDS)
 
 
 class SelectionForm(FlaskForm):
-    home_id=SelectField('Retirement Home',coerce=int,validators=[InputRequired()])
-    relationship_kind=SelectField('Relationship',choices=KINDS,validators=[InputRequired()])
+    home_id=SelectField('Retirement Home',coerce=int,validators=[InputRequired(message='Select a retirement home.'),NumberRange(min=1,message='Select a retirement home before continuing.')])
+    relationship_kind=SelectField('Relationship',choices=[('','Select Relationship')]+list(KINDS),validators=[InputRequired(message='Select your relationship to the home.')])
     submit=SubmitField('Continue to Waiting Room')
 
 
@@ -24,7 +24,7 @@ def ready():
     return bool(db.session.scalar(sql('SELECT to_regclass(:name) IS NOT NULL'),{'name':SCHEMA+'.retirement_join_request'}))
 
 
-def select_home():
+def select_home(security_error=None):
     homes=commercial_homes(accepting=True)
     # A record appears once, and current owners/approved members do not reapply.
     approved=set()
@@ -35,12 +35,23 @@ def select_home():
     counts={}
     for home in homes:counts[normalise(home['name'])]=counts.get(normalise(home['name']),0)+1
     form=SelectionForm();form.home_id.choices=[(0,'Select Retirement Home')]+[(h['id'],h['name']+(f" (Home ID {h['id']})" if counts[normalise(h['name'])]>1 else '')) for h in homes]
-    if form.validate_on_submit():
-        if not any(h['id']==form.home_id.data for h in homes):abort(400)
+    status=400 if security_error else 200
+    if security_error:
+        # The rejected request is never processed or replayed. Only render a fresh form.
+        if hasattr(form,'csrf_token'):form.csrf_token.data=None
+    if not security_error and form.validate_on_submit():
+        if not any(h['id']==form.home_id.data for h in homes):
+            form.home_id.errors.append('This home is no longer eligible. Select an available home.')
+            current_app.logger.warning('RCM join rejected user_id=%s reason=home_not_eligible eligible_count=%s',current_user.id,len(homes))
+            return render_template('program_retire/select_home.html',form=form,homes=homes,security_error=None),422
         # Public intent only, scoped to this authenticated identity; no grant/payment.
         session['rcm_join_intent']=dict(user_id=current_user.id,home_id=form.home_id.data,kind=form.relationship_kind.data)
         return redirect(url_for('retire_bp.waiting_room'))
-    return render_template('program_retire/select_home.html',form=form,homes=homes)
+    if request.method=='POST' and not security_error:
+        reason=('home_required' if form.home_id.data in (None,0) else 'home_invalid_or_unavailable' if form.home_id.errors else 'relationship_invalid' if form.relationship_kind.errors else 'form_validation')
+        current_app.logger.warning('RCM join rejected user_id=%s reason=%s fields=%s eligible_count=%s',current_user.id,reason,','.join(sorted(form.errors)),len(homes))
+        status=422
+    return render_template('program_retire/select_home.html',form=form,homes=homes,security_error=security_error),status
 
 
 def intent():

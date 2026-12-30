@@ -5,6 +5,6 @@
 <nav class="flex flex-wrap justify-end gap-3" aria-label="Retirement home navigation">
 <a class="rounded-lg border border-teal-300 bg-teal-100 px-4 py-3 font-semibold" href="{{ url_for('retire_bp.setter_country') if current_user.is_authenticated else url_for('auth_bp.register',subject='retire',role='user',next=url_for('retire_bp.setter_country')) }}">Setup Home</a>
 
-<a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-3 font-semibold" href="{{ url_for('retire_bp.other') if current_user.is_authenticated else url_for('auth_bp.register',subject='retire',role='user',next=url_for('retire_bp.other')) }}">Join a Home</a></nav>
+<a class="rounded-lg border border-blue-300 bg-blue-100 px-4 py-3 font-semibold hover:bg-blue-200" href="{{ url_for('retire_bp.other') if current_user.is_authenticated else url_for('auth_bp.register',subject='retire',role='user',next=url_for('retire_bp.other')) }}">Join a Home</a></nav>
 {% include 'partials/flash_messages.html' %}<div class="space-y-2"><p><strong>Setup Home — home administrator:</strong> Free registration and country selection. First month free, with 50 complimentary tokens once per saved home; thereafter 50 tokens monthly.</p><p><strong>Join a Home — staff, resident or representative:</strong> Free registration, Waiting Room and administrator approval. No payment or token allocation.</p></div>
 </div></section>{% endblock %}

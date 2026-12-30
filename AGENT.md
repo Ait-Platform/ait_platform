@@ -13338,3 +13338,38 @@ was changed. Migrations006 and007 remain unmodified and pending explicit
 approval/execution. No automated tests, application startup, database commands
 or migrations were run; Python/Jinja syntax and diff checks only. Live flow
 verification remains outstanding. PM, PT and unrelated HOLDs remain in force.
+
+
+## RCM — live-review validation and legacy name conflicts (30 December 2026)
+
+Tokens page retains only Back to About/Explore; no My Retirement Homes action.
+Keep existing Get Started registration entry. Join a Home uses a distinct blue
+action colour, separate from grey Back and teal setter. Preserve the agreed
+registration/Bridge/approval flows and50-token subscription/grant rules.
+
+[Live-review findings](docs/rcm_live_review_008.md) distinguish the confirmed
+placeholder0/input validation defect from user661's unproven live400 cause. A
+single access-log line without response body cannot prove CSRF versus selection.
+Reject placeholder/invalid home and unchosen relationship with field messages;
+keep current eligibility/security checks. RCM-only CSRF handling keeps400 and
+provides reload/sign-in guidance without processing the rejected request. Safe
+reason codes distinguish CSRF and form/selection errors; never log form values,
+tokens, cookies, session contents or sensitive personal/payment information.
+No personal paid enrolment or token allocation is required for a free request.
+
+Homes2 and3 are user-reported duplicate WBH NPC identities. No live owner/wallet/
+payment/dependency facts were accessed or inferred. The Render-only read-only
+report scripts/rcm_live_review_readonly.py verifies identity against this file
+before any business query, then reports scoped links and dependencies. It is
+prepared only; no app startup, record repair or database writes are authorised.
+Do not merge, rename, delete, recredit or choose a canonical legacy home by name.
+
+Prepared008 adds index-backed canonical name claims and DB triggers while
+preserving all legacy duplicates. Duplicate names reserve a conflict key with
+no chosen home ID. App prechecks use the exact DB normalisation once installed.
+006/007 remain unchanged/pending, and008 is also pending explicit identity,
+backup, catalog/duplicate report and execution approval. No plain unique-home
+index can be applied over unresolved duplicate names; never delete records to
+make one pass. No migration, production query/repair or automated test was run.
+Python/Jinja syntax and diff checks only; user661's exact live rejection and
+the scoped production dependency report remain outstanding. PM/PT stay on HOLD.

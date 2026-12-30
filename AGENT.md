@@ -13436,3 +13436,32 @@ User authorises corrected preparation, AGENT update, commit and push only. No
 migration, rename, database query or automated test is executed during correction.
 Python/embedded-Python syntax, source integrity and diff checks only. PM/PT and
 unrelated HOLDs remain unchanged. Production execution requires subsequent review.
+
+
+## RCM activation verifier - schema versus data fingerprints (30 December 2026)
+
+User reports the transaction rolled back at Unexpected columns: user after
+successful preflight. Source diagnosis: the selected user data fingerprint
+columns were compared with the entire table schema. Do not infer data loss or
+missing migration prerequisites from this verifier defect.
+
+Keep full schema columns/type/nullability metadata separate from selected data
+fingerprint columns. User fingerprints remain restricted to the two relevant
+users and the existing selected fields; never expand to password/token values.
+NULL-backfill checks concern actual newly added columns only. Retain all
+identity, source/deployment/hash, backup, exact-plan, unrelated-head, collation,
+locking, rename and financial safeguards. New activation requires a fresh
+format_version=2 manifest; old manifests are read-only rollback evidence only.
+
+Preserve the failed-run manifest plus its original SHA256 outside Render /tmp
+BEFORE redeployment. The self-contained read-only rollback command and refreshed
+activation instructions are linked in
+[the correction record](docs/rcm_schema_fingerprint_correction.md).
+Legacy evidence lacks full user-schema and type/nullability baselines: report
+that limitation explicitly. No independent production rollback confirmation
+is recorded until the operator returns the read-only verification output.
+
+This task authorises preparation, documentation, commit and push only. No
+production query, rename, migration, stamp or record update was performed by
+the agent. Execution remains on HOLD pending review. Syntax/source/diff checks
+only; automated testing and all unrelated programme HOLDs remain unchanged.

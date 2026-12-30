@@ -213,3 +213,18 @@ pauses for confirmation of that displayed scope, executes the single guarded
 transaction and runs fresh read-only verification even if execution returns an
 error. It needs no new deployment/helper installation and does not invoke any
 blanket heads command. No command was executed by the agent.
+
+
+## Execution failure: new review required
+
+The user reports preflight passed but execution rolled back at
+`STOP: Unexpected columns: user`. See the [schema/fingerprint correction](rcm_schema_fingerprint_correction.md).
+The selected user data columns were incorrectly used as full schema metadata.
+Preserve the failed-run manifest and its original SHA256 outside /tmp before
+redeployment, then use the self-contained [read-only rollback check](rcm_rollback_readonly_command.sh).
+Actual production rollback verification remains pending that output.
+
+All activation commands above remain preparation only. The refreshed helper
+requires a NEW format2 manifest for execution; old evidence is valid only for
+read-only rollback comparison. Do not execute migrations or stamp tracking
+until the rollback output and refreshed preflight have been reviewed.

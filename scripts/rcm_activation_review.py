@@ -165,15 +165,24 @@ def table_digest(conn,name,columns,rename=False,role_ids=None):
     return {'count':count,'sha256':hashed.hexdigest()}
 
 
+def column_definitions(conn,table):
+    # Catalogue metadata only, including all user-column names; never their data.
+    return {column['name']:{'type':column['type'].compile(dialect=conn.dialect),'nullable':bool(column['nullable'])}
+            for column in sa.inspect(conn).get_columns(table,schema='public')}
+
+
 def snapshot(conn):
     ins=sa.inspect(conn);tables=ins.get_table_names(schema='public');names=[n for n in tables if n.startswith('retirement_')]+['user','Paystack_payment']+[n for n in ('system_settings','universal_signup_bonus','subject_country_price') if n in tables]
     result={}
     for name in sorted(names):
-        columns=[c['name'] for c in ins.get_columns(name,schema='public')]
-        if name=='user':columns=[c for c in columns if c in ('id','name','email','is_active')]
+        definitions=column_definitions(conn,name)
+        schema_columns=list(definitions)
+        fingerprint_columns=[c for c in schema_columns if c in ('id','name','email','is_active')] if name=='user' else list(schema_columns)
         ids=list(conn.scalars(sa.text('SELECT id FROM public.retirement_role ORDER BY id'))) if name=='retirement_role' else None
-        result[name]={'columns':columns,'role_ids':ids,'foreign_keys':ins.get_foreign_keys(name,schema='public'),'before':table_digest(conn,name,columns,role_ids=ids),
-            'after':table_digest(conn,name,columns,rename=name=='retirement_organisation',role_ids=ids)}
+        result[name]={'schema_columns':schema_columns,'column_definitions':definitions,'fingerprint_columns':fingerprint_columns,
+            'role_ids':ids,'foreign_keys':ins.get_foreign_keys(name,schema='public'),
+            'before':table_digest(conn,name,fingerprint_columns,role_ids=ids),
+            'after':table_digest(conn,name,fingerprint_columns,rename=name=='retirement_organisation',role_ids=ids)}
     return result
 
 
@@ -183,13 +192,19 @@ def verify(conn,baseline):
     ins=sa.inspect(conn)
     additions={'retirement_organisation':{'home_country_code'},'retirement_membership':{'association_approved_at','association_approved_by_user_id'}}
     for table,record in baseline['snapshot'].items():
-        columns={c['name'] for c in ins.get_columns(table,schema='public')}
-        need(set(record['columns'])<=columns and columns-set(record['columns'])<=additions.get(table,set()),'Unexpected columns: '+table)
+        definitions=column_definitions(conn,table)
+        columns=set(definitions);original=set(record['schema_columns'])
+        need(original<=columns and columns-original<=additions.get(table,set()),'Unexpected columns: '+table)
+        nullable_changes={'retirement_home_wallet':{'activated_at','activation_reference'},'retirement_membership':{'status'}}
+        for column,prior in record['column_definitions'].items():
+            expected=dict(prior)
+            if column in nullable_changes.get(table,set()):expected['nullable']=True
+            need(definitions[column]==expected,'Unexpected column definition: '+table+'.'+column)
         current_fks=ins.get_foreign_keys(table,schema='public')
         need(all(fk in current_fks for fk in record['foreign_keys']),'An original foreign key changed: '+table)
-        for column in columns-set(record['columns']):
+        for column in columns-original:
             need(conn.scalar(sa.text('SELECT count(*) FROM '+relation(conn,table)+' WHERE '+conn.dialect.identifier_preparer.quote(column)+' IS NOT NULL'))==0,'Historical column unexpectedly backfilled: '+table+'.'+column)
-        need(table_digest(conn,table,record['columns'],role_ids=record['role_ids'])==record['after'],'Preservation fingerprint mismatch: '+table)
+        need(table_digest(conn,table,record['fingerprint_columns'],role_ids=record['role_ids'])==record['after'],'Preservation fingerprint mismatch: '+table)
         if table=='retirement_role':
             extra=conn.execute(sa.text('SELECT code FROM public.retirement_role WHERE NOT(id=ANY(:ids))'),dict(ids=record['role_ids'])).scalars().all()
             need(extra in ([],['organisation_owner']),'Unexpected role catalogue rows.')
@@ -205,6 +220,41 @@ def verify(conn,baseline):
         new_subscriptions=0,new_grant_or_deduction_events=0)
 
 
+def verify_rollback(conn,baseline):
+    """Read-only only. Legacy manifests are never accepted for activation."""
+    heads=list(conn.scalars(sa.text('SELECT version_num FROM public.alembic_version ORDER BY version_num')))
+    need(heads==baseline['plan']['before_heads'],'Rollback heads do not match the failed-run preflight. Do not stamp or retry.')
+    original_homes=homes(conn,renamed=False)
+    ins=sa.inspect(conn)
+    original_tables={name for name in baseline['snapshot'] if name.startswith('retirement_')}
+    current_tables={name for name in ins.get_table_names(schema='public') if name.startswith('retirement_')}
+    need(current_tables==original_tables,'Retirement table set differs from before migration. Review rollback state.')
+    limitations=[]
+    for table,record in baseline['snapshot'].items():
+        definitions=column_definitions(conn,table)
+        if 'schema_columns' in record:
+            need(set(definitions)==set(record['schema_columns']),'Rollback schema-column mismatch: '+table)
+            need(definitions==record['column_definitions'],'Rollback column-definition mismatch: '+table)
+        elif table=='user':
+            # Old manifest captured only selected data columns, not a complete schema.
+            need(set(record['columns'])<=set(definitions),'Original selected user columns missing.')
+            limitations.append('Legacy user manifest contains no full user-schema baseline; its selected-column data fingerprint is verified, full schema is reported for review only.')
+        else:
+            need(set(definitions)==set(record['columns']),'Rollback legacy schema-column mismatch: '+table)
+        columns=record.get('fingerprint_columns',record.get('columns'))
+        need(table_digest(conn,table,columns,role_ids=record['role_ids'])==record['before'],'Rollback original-data fingerprint mismatch: '+table)
+        if table=='retirement_role':
+            need(list(conn.scalars(sa.text('SELECT id FROM public.retirement_role ORDER BY id')))==record['role_ids'],'Unexpected role rows after rollback.')
+        need(ins.get_foreign_keys(table,schema='public')==record['foreign_keys'],'Rollback foreign-key mismatch: '+table)
+    for function in ('public.rcm_home_name_key(text)','public.rcm_guard_home_name()','public.rcm_home_event_immutable()'):
+        need(not conn.scalar(sa.text('SELECT to_regprocedure(:name) IS NOT NULL'),dict(name=function)),'Unexpected post-migration function remains: '+function)
+    if baseline.get('format_version')!=2:
+        limitations.append('Legacy manifests do not contain type/nullability baselines; those attributes cannot be retrospectively compared.')
+    return dict(result='ROLLBACK_VERIFIED_FOR_RECORDED_BASELINE',heads=heads,homes=original_homes,
+        original_fingerprints_verified=sorted(baseline['snapshot']),subscription_or_claim_tables_absent=True,
+        verification_limitations=limitations,user_schema_metadata=column_definitions(conn,'user'))
+
+
 def write_manifest(path,value):
     raw=json.dumps(value,default=str,sort_keys=True,indent=2).encode()
     fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
@@ -214,7 +264,7 @@ def write_manifest(path,value):
 
 def main():
     parser=argparse.ArgumentParser(description='PREPARED ONLY. Never run before successful backup and review.')
-    parser.add_argument('mode',choices=('preflight','execute','verify'))
+    parser.add_argument('mode',choices=('preflight','execute','verify','verify-rollback'))
     parser.add_argument('--backup-success-confirmed',action='store_true')
     parser.add_argument('--backup-reference',required=True)
     parser.add_argument('--backup-completed-at',required=True,help='Actual successful completion timestamp, with timezone; not06:22 start time')
@@ -231,10 +281,12 @@ def main():
     if args.mode!='preflight':
         raw=Path(args.manifest).read_bytes();need(digest(raw)==args.reviewed_manifest_sha256,'Reviewed manifest SHA256 mismatch.')
         baseline=json.loads(raw)
-        need(baseline['runner_sha256']==digest(Path(__file__).read_text(encoding='utf-8-sig').encode()),'Prepared runner changed since preflight review.')
         need(baseline['backup_reference']==args.backup_reference and baseline['backup_completed_at']==args.backup_completed_at,'Backup evidence differs from reviewed preflight.')
-        need(baseline['sources']==source_hashes(root),'Reviewed source changed; repeat preflight/review, not execution.')
-        need(baseline['deployment']==os.environ.get('RENDER_GIT_COMMIT'),'Deployed revision changed since review.')
+        if args.mode!='verify-rollback':
+            need(baseline.get('format_version')==2,'A new format2 preflight manifest is required. Old manifests are read-only rollback evidence only.')
+            need(baseline['runner_sha256']==digest(Path(__file__).read_text(encoding='utf-8-sig').encode()),'Prepared runner changed since preflight review.')
+            need(baseline['sources']==source_hashes(root),'Reviewed source changed; repeat preflight/review, not execution.')
+            need(baseline['deployment']==os.environ.get('RENDER_GIT_COMMIT'),'Deployed revision changed since review.')
     if args.mode=='execute':need(args.execution_approval=='APPROVED_RENAME_HOME_3_AND_RCM_006_007_008','Separate reviewed migration execution approval required; current approval is preparation/rename only.')
     engine,expected=connect(root);commit_started=False
     try:
@@ -246,9 +298,11 @@ def main():
                 ident=identity(conn,expected,args.mode!='execute')
                 if args.mode=='preflight':
                     proposed=plan(conn,root);foundation=prerequisites(conn);observed=homes(conn)
-                    value=dict(identity=ident,runner_sha256=digest(Path(__file__).read_text(encoding='utf-8-sig').encode()),backup_reference=args.backup_reference,backup_completed_at=args.backup_completed_at,
+                    value=dict(format_version=2,identity=ident,runner_sha256=digest(Path(__file__).read_text(encoding='utf-8-sig').encode()),backup_reference=args.backup_reference,backup_completed_at=args.backup_completed_at,
                         deployment=os.environ.get('RENDER_GIT_COMMIT'),sources=source_hashes(root),plan=proposed,physical_prerequisites=foundation,homes=observed,snapshot=snapshot(conn))
                     write_manifest(args.manifest,value);print(json.dumps({'plan':proposed,'homes':observed},default=str,indent=2));tx.rollback()
+                elif args.mode=='verify-rollback':
+                    verified=verify_rollback(conn,baseline);tx.rollback();print(json.dumps(verified,default=str,indent=2));print('READ-ONLY ROLLBACK CHECK PASSED for the recorded baseline; review any legacy-schema limitations above.')
                 elif args.mode=='verify':
                     verified=verify(conn,baseline);tx.rollback();print(json.dumps(verified,default=str,indent=2));print('READ-ONLY VERIFIED: preservation fingerprints and expected migration heads match.')
                 else:

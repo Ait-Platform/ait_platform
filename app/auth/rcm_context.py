@@ -16,7 +16,7 @@ def rcm_auth_destination(value):
         if set(query)=={'reference'} and len(query['reference'])==1 and re.fullmatch(r'rcm-[0-9a-f]{32}',query['reference'][0]):
             return target.path+'?'+urlencode({'reference':query['reference'][0]})
         return None
-    if target.path not in ('/retire/setup-home','/retire/my-homes','/retire/register','/retire/other','/retire/join','/retire/waiting-room','/retire/entry','/retire/commercial'):return None
+    if target.path not in ('/retire/setup-country','/retire/dashboard','/retire/setup-home','/retire/my-homes','/retire/register','/retire/other','/retire/join','/retire/waiting-room','/retire/entry','/retire/commercial'):return None
     return target.path
 
 

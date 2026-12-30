@@ -285,6 +285,24 @@ def available_countries():
     return [c for c in countries_from_ref_with_names() if c['code'] in configured]
 
 
+@retire_bp.route('/setup-country',methods=['GET','POST'],endpoint='setter_country')
+@login_required
+def setter_country():
+    """Existing commercial country screen, free home-setup mode; never checkout."""
+    from .home_setup import HomeCountryForm,selected_setter_country
+    from app.payments.pricing import countries_from_ref_with_names
+    countries=countries_from_ref_with_names()
+    form=HomeCountryForm();form.country.choices=[('','Select Country')]+[(c['code'],c['name']) for c in countries]
+    selected=selected_setter_country()
+    if form.validate_on_submit():
+        session['rcm_setter_country']=dict(user_id=current_user.id,country=form.country.data)
+        return redirect(url_for('retire_bp.setup_home'))
+    price=dict(is_discount=False,has_quote=bool(selected),country_code=selected['code'] if selected else None)
+    return render_template('payments/pricing.html',rcm_free_setup=True,rcm_order=None,rcm_country_review=False,
+        price=price,countries=countries,country_form=form,subject_id=SUBJECT_ID,subject_slug=SUBJECT,loss_free=False,
+        rcm_offer=dict(home_name='Setup Home'))
+
+
 def country_selection():
     """Public commercial price discovery on the existing AIT checkout route.
 

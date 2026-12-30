@@ -102,7 +102,7 @@ def bridge_dashboard():
             if rcm_subject not in enrolled_bridge_subjects:
                 enrolled_bridge_subjects.append(rcm_subject)
             tiles.append(dict(subject=rcm_subject,slug='retire',name=rcm_subject.name,access_level='available',
-                href=url_for('retire_bp.entry'),message='Open your retirement home or manage your free association request.'))
+                href=url_for('retire_bp.dashboard_entry'),message='Open your retirement home or manage your free association request.'))
 
         # Track if we've added CRM tile so we don't duplicate
         crm_added = False

@@ -27,7 +27,7 @@
 {% if person %}<p>Discovery: {{ 'enabled' if person.discovery_consent else 'withdrawn' }}.</p>{% endif %}
 {% if join_requests %}<h2 class="font-semibold">Your association requests</h2><ul>{% for item in join_requests %}<li>{{ item.name }} - {{ item.relationship_kind.replace('_',' ').title() }} - Request recorded; association and authority are reviewed separately.</li>{% endfor %}</ul>{% endif %}
 <h2 class="font-semibold">Your approved home associations</h2>
-<ul>{% for membership in associations %}<li><a class="underline" href="{{ url_for('retire_bp.status', organisation_id=membership.organisation_id) }}">{{ membership.organisation.name }}</a></li>{% else %}<li>No home associations approved through this process yet.</li>{% endfor %}</ul>
+<ul>{% for membership in associations %}<li><a class="underline" href="{{ url_for('retire_bp.dashboard', organisation_id=membership.organisation_id) }}">{{ membership.organisation.name }}</a></li>{% else %}<li>No home associations approved through this process yet.</li>{% endfor %}</ul>
 <p>Association approval does not grant a relationship, role or operational access.</p>
   </div>
 </section>

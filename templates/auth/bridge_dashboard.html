@@ -81,7 +81,7 @@
           </span>
         </a>
       </nav>
-      {% if rcm_entry_available %}<div class="mt-5 flex justify-end"><a class="inline-flex rounded-lg border border-slate-300 bg-teal-100 px-4 py-2 font-semibold text-slate-900" href="{{ url_for('retire_bp.entry') }}">Open Retirement Centre Management</a></div>{% endif %}
+      {% if rcm_entry_available %}<div class="mt-5 flex justify-end"><a class="inline-flex rounded-lg border border-slate-300 bg-teal-100 px-4 py-2 font-semibold text-slate-900" href="{{ url_for('retire_bp.dashboard_entry') }}">Open Retirement Centre Management</a></div>{% endif %}
 
       {% if banner %}
         <div class="mt-4 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-emerald-800">
@@ -130,7 +130,7 @@
 
       {# ----- compute primary action href per subject ----- #}
       {% if s.slug=='retire' and not is_admin %}
-        {% set primary_href = url_for('retire_bp.entry') %}
+        {% set primary_href = url_for('retire_bp.dashboard_entry') %}
       {% elif is_admin %}
         {% if s.slug in ('admin', 'admin-general') or s.name|lower == 'admin general' %}
           {# SPECIAL: Admin General goes to tools hub #}

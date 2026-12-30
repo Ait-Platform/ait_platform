@@ -1,6 +1,6 @@
 from functools import wraps
 
-from flask import abort, flash, g, redirect, render_template, url_for, request
+from flask import abort, flash, g, redirect, render_template, url_for, request, session
 from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -137,7 +137,7 @@ def my_homes():
 
 @retire_bp.before_request
 def onboarding_authentication():
-    if request.method == 'GET' and request.endpoint in ('retire_bp.setup_home','retire_bp.register','retire_bp.other') and not current_user.is_authenticated:
+    if request.method == 'GET' and request.endpoint in ('retire_bp.setter_country','retire_bp.setup_home','retire_bp.register','retire_bp.other') and not current_user.is_authenticated:
         return redirect(url_for('auth_bp.register',next=request.path))
 
 
@@ -231,31 +231,40 @@ def status(organisation_id):
     if membership is None:
         abort(404)
     from .authority import is_owner, staff_eligible
-    if is_owner(membership) or staff_eligible(membership):
-        return _destination(membership)
+    from .home_access import can_open_dashboard
+    if can_open_dashboard(organisation_id):
+        return redirect(url_for('retire_bp.dashboard',organisation_id=organisation_id))
     return render_template("program_retire/status.html", membership=membership)
 
 
 @retire_bp.route("/dashboard")
 @login_required
 def dashboard_entry():
-    return redirect(url_for("retire_bp.entry"))
+    from .home_access import can_open_dashboard,has_context
+    selected=session.get('rcm_selected_home')
+    if isinstance(selected,dict) and set(selected)=={'user_id','home_id'} and selected['user_id']==current_user.id and type(selected['home_id']) is int and can_open_dashboard(selected['home_id']):
+        return redirect(url_for('retire_bp.dashboard',organisation_id=selected['home_id']))
+    session.pop('rcm_selected_home',None)
+    return redirect(url_for('retire_bp.my_homes' if has_context(current_user.id) else 'retire_bp.entry'))
 
 
 @retire_bp.route("/organisations/<int:organisation_id>/dashboard")
 @dashboard_access
 def dashboard(organisation_id):
+    # The decorator has already revalidated this authenticated user's home access.
+    session['rcm_selected_home']=dict(user_id=current_user.id,home_id=organisation_id)
     from .authority import staff_eligible, is_owner
     from .home_access import commercial_admin,member_schema_ready
     commercial=commercial_admin(organisation_id)
-    from .home_setup import home_order
+    from .home_setup import home_order,home_country
+    dashboard_country=home_country(g.retirement_organisation)
     setup_order=home_order(g.retirement_organisation) if g.retirement_organisation.owner_user_id==current_user.id else None
     from .free_access import wallet
     from .payments import ready
     home_wallet=wallet(organisation_id) if g.retirement_organisation.owner_user_id==current_user.id and ready() else None
     from .subscriptions import state as subscription_state,ready as subscription_ready
     home_subscription=subscription_state(organisation_id) if g.retirement_organisation.owner_user_id==current_user.id else None
-    return render_template("program_retire/dashboard.html", subscription_ready=subscription_ready(),home_subscription=home_subscription,organisation=g.retirement_organisation,
+    return render_template("program_retire/dashboard.html", subscription_ready=subscription_ready(),home_subscription=home_subscription,dashboard_country=dashboard_country,organisation=g.retirement_organisation,
                            modules=MODULES, is_owner=bool(commercial) or is_owner(g.retirement_membership),
                            commercial_account=commercial,setup_order=setup_order,home_wallet=home_wallet,association_ready=member_schema_ready(),authority_ready=member_schema_ready(True,association_writes=False),
                            has_staff_authority=staff_eligible(g.retirement_membership))

@@ -123,6 +123,17 @@ def dashboard_access(view):
     return wrapped
 
 
+def can_open_dashboard(home_id):
+    """Revalidate a Bridge selection using exactly the current home authority."""
+    if commercial_admin(home_id):return True
+    if not member_schema_ready(association_writes=False):return False
+    from .routes import _membership
+    from .authority import is_owner,staff_eligible
+    member=_membership(home_id)
+    return bool(member and (is_owner(member) or staff_eligible(member) or
+        (member.association_approved_at is not None and member.status in (None,'active'))))
+
+
 def has_context(user_id):
     if commercial_homes(owner_id=user_id):return True
     if not member_schema_ready(association_writes=False):return False

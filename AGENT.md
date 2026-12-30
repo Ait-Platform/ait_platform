@@ -13303,3 +13303,38 @@ changes. No migration, database/financial command or automated test was executed
 Python/Jinja syntax and diff checks only; live setup/grants/monthly deductions,
 Paystack top-ups and scheduler verification remain outstanding after approval.
 PM, PT and all unrelated HOLDs remain unchanged.
+
+
+## RCM — setter/joiner registration and Bridge return (30 December 2026)
+
+The initial RCM Hub has exactly Setup Home | Join a Home. My Retirement Homes
+is retained for returning users through Bridge and the home dashboard, not as a
+third initial-hub action. Explain the setter's first-month-free/50-token monthly
+subscription separately from free joining, which grants no tokens or authority.
+
+Setter uses standard shared AIT registration with a canonical setup-country
+continuation. Reuse payments/pricing.html in free setup mode with existing country
+reference data; no prices, Paystack checkout, purchase order or grant occurs at
+country selection. Bind that selection to the authenticated user. Setup Home
+retrieves it read-only and captures the unique home name once. A stale tab with
+a different selected country must reload rather than silently save another one.
+The existing home/Admin/wallet/once-only50-token grant transaction remains intact.
+A home ID is required for that once-per-home grant: allocate at successful home
+save, never just for registering or selecting a country. After commit, return
+through the standard Bridge, whose RC action revalidates the selected home and
+opens its dashboard. Dashboard Setup Home is a standard action; existing home
+records/country/relationships remain authoritative.
+
+Joiner uses shared registration → Select Home → Waiting Room → administrator
+approval → permission-checked dashboard. Approved associations get only the
+existing dashboard shell; Staff/Admin/operational permissions remain separate.
+Pending, denied or disabled requests never become authorised via a link or saved
+selection. Returning Bridge entry restores a permitted selected home, otherwise
+opens the permanent My Retirement Homes register or the initial Hub for new
+users. Selected home/country context is user-bound and rechecked, never authority.
+
+No grant/deduction/purchase logic, financial rows, home records or token policy
+was changed. Migrations006 and007 remain unmodified and pending explicit
+approval/execution. No automated tests, application startup, database commands
+or migrations were run; Python/Jinja syntax and diff checks only. Live flow
+verification remains outstanding. PM, PT and unrelated HOLDs remain in force.

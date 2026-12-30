@@ -3,7 +3,8 @@
 
 {% block flashes %}{% endblock %}
 {% block content %}
-{% set rcm_payment = rcm_order or rcm_country_review %}
+{% set rcm_free_setup = rcm_free_setup|default(false) %}
+{% set rcm_payment = rcm_order or rcm_country_review or rcm_free_setup %}
 {% set button_class = 'ait-pricing-button inline-flex min-h-[40px] items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2' %}
 {% set primary_class = 'ait-pricing-primary bg-teal-700 hover:bg-teal-800 focus:ring-teal-600 text-white' if rcm_payment else 'ait-pricing-primary bg-blue-600 hover:bg-blue-700 focus:ring-blue-500 text-white' %}
 <style>
@@ -35,7 +36,7 @@
     <h1 class="text-2xl font-bold tracking-tight text-slate-900">
       Select Country
     </h1>
-    <a href="{{ url_for('retire_bp.pricing') if rcm_payment else url_for('public_bp.welcome') }}"
+    <a href="{{ url_for('retire_bp.entry') if rcm_free_setup else url_for('retire_bp.pricing') if rcm_payment else url_for('public_bp.welcome') }}"
        class="{{ button_class }} border border-slate-300 bg-slate-100 text-slate-900 hover:bg-slate-200 focus:ring-slate-400">Back</a>
   </div>
 
@@ -54,6 +55,7 @@
 
   {% include "partials/flash_messages.html" %}
 
+  {% if rcm_free_setup %}<p class="rounded-lg border border-teal-300 bg-teal-50 p-3">First month free. 50 complimentary tokens once per saved home; thereafter 50 tokens monthly. No upfront Paystack payment.</p>{% endif %}
   {% if rcm_payment %}<p>{{ rcm_offer.home_name or 'Retirement Centre Management' }}</p>{% endif %}
   <!-- Country -->
   <div class="mt-6 space-y-2">
@@ -83,12 +85,12 @@
       </p>
     {% else %}
       <!-- Select country for first quote -->
-      <form id="country-form" method="post" action="{{ url_for('retire_bp.payment_review',order_id=rcm_order.id) if rcm_order else url_for('paystack_bp.pricing_lock') }}" class="space-y-2">
+      <form id="country-form" method="post" action="{{ url_for('retire_bp.setter_country') if rcm_free_setup else url_for('retire_bp.payment_review',order_id=rcm_order.id) if rcm_order else url_for('paystack_bp.pricing_lock') }}" class="space-y-2">
         {% if rcm_payment %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
         <input type="hidden" name="subject_id" value="{{ subject_id }}">
         <select name="country"
                 class="w-full rounded border border-slate-300 px-3 py-2 text-sm" autofocus
-                onchange="document.getElementById('country-form').submit()">
+                onchange="{% if not rcm_free_setup %}document.getElementById('country-form').submit(){% endif %}">
           <option value="" {% if not price.has_quote %}selected{% endif %} disabled>Select your country</option>
           {% for c in countries %}
             <option value="{{ c.code }}"
@@ -104,6 +106,10 @@
     {% endif %}
   </div>
 
+  {% if rcm_free_setup %}
+    {% for error in country_form.country.errors %}<p class="text-red-800" role="alert">{{ error }}</p>{% endfor %}
+    <div class="mt-4 flex justify-end"><button type="submit" form="country-form" class="{{ button_class }} {{ primary_class }}">Continue</button></div>
+  {% else %}
   {% if rcm_payment %}
     {% if price.has_quote %}
       {% set summary = dict(local_amount=price.local_amount,local_currency=price.local_currency,
@@ -238,6 +244,7 @@
     </div>
   {% endif %}
 
+  {% endif %}
   </div>
 </div>
 {% endblock %}

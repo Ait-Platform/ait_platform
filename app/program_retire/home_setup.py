@@ -2,7 +2,7 @@
 from flask import abort, flash, redirect, render_template, url_for, request, session
 from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
-from wtforms import StringField, SelectField, SubmitField
+from wtforms import StringField, SelectField, SubmitField, HiddenField
 from wtforms.validators import DataRequired, Length
 from app.extensions import db
 from . import retire_bp
@@ -53,9 +53,22 @@ def home_country(home):
     return order['country_code'] if order else None
 
 
+def selected_setter_country():
+    """Only this authenticated setter's explicitly selected reference country."""
+    value=session.get('rcm_setter_country')
+    if not isinstance(value,dict) or set(value)!={'user_id','country'} or value['user_id']!=current_user.id:return None
+    from app.payments.pricing import countries_from_ref_with_names
+    return next((country for country in countries_from_ref_with_names() if country['code']==value['country']),None)
+
+
+class HomeCountryForm(FlaskForm):
+    country=SelectField('Country',validators=[DataRequired()])
+    submit=SubmitField('Continue')
+
+
 class HomeSetupForm(FlaskForm):
     name=StringField('Retirement Home Name',filters=[lambda v:' '.join(v.split()) if v else v],validators=[DataRequired(),Length(max=200)])
-    country=SelectField('Country',validators=[DataRequired()])
+    country_code=HiddenField('Selected Country',validators=[DataRequired()])
     submit=SubmitField('Save Home')
 
 
@@ -64,12 +77,14 @@ class HomeSetupForm(FlaskForm):
 def setup_home():
     from .free_access import missing,unavailable
     from .routes import _create_home_for_founder
-    from app.payments.pricing import countries_from_ref_with_names
+    selected=selected_setter_country()
+    if selected is None:return redirect(url_for('retire_bp.setter_country'))
     problems=missing('setup')
     if problems:return unavailable('setup',problems)
-    form=HomeSetupForm();form.country.choices=[('','Select Country')]+[(c['code'],c['name']) for c in countries_from_ref_with_names()]
-    if request.method=='GET' and session.get('rcm_country') in dict(form.country.choices):form.country.data=session['rcm_country']
+    form=HomeSetupForm()
+    if request.method=='GET':form.country_code.data=selected['code']
     if form.validate_on_submit():
+        if form.country_code.data!=selected['code']:abort(409,description='Selected country changed in another tab. Reload Setup Home before saving.')
         try:
             lock_name(form.name.data)
             if matching_homes(form.name.data):
@@ -78,13 +93,14 @@ def setup_home():
                 form.name.errors.append('An existing commercial registration reserves this name. Resume that registration or request identity review; no new home was created.')
             else:
                 home=_create_home_for_founder(form.name.data,commit=False)
-                db.session.execute(sql('UPDATE {schema}.retirement_organisation SET home_country_code=:country WHERE id=:home'),dict(country=form.country.data,home=home.id))
+                db.session.execute(sql('UPDATE {schema}.retirement_organisation SET home_country_code=:country WHERE id=:home'),dict(country=selected['code'],home=home.id))
                 db.session.execute(sql('INSERT INTO {schema}.retirement_home_wallet(organisation_id,balance,activated_at,activation_reference) VALUES(:home,0,NULL,NULL)'),dict(home=home.id))
                 from .subscriptions import enrol
                 enrol(home.id)
                 db.session.commit()
                 flash('Home saved successfully. First month free and 50 complimentary tokens allocated once. Thereafter 50 tokens per month.','success')
-                return redirect(url_for('retire_bp.dashboard',organisation_id=home.id))
+                session['rcm_selected_home']=dict(user_id=current_user.id,home_id=home.id)
+                return redirect(url_for('auth_bp.bridge_dashboard'))
         except Exception:
             db.session.rollback();raise
-    return render_template('program_retire/home_capture.html',form=form)
+    return render_template('program_retire/home_capture.html',form=form,selected_country=selected)

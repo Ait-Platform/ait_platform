@@ -98,7 +98,7 @@ resolution must separately review the reserved conflict claim; no auto-canonical
 selection or name cleanup is included.
 
 Canonical whitespace collapses the explicit Unicode/Python whitespace set and
-trims boundary whitespace; PostgreSQL18 Unicode casefold with PG_UNICODE_FAST
+trims boundary whitespace; PostgreSQL18 Unicode casefold with pg_catalog.pg_unicode_fast (locale PG_UNICODE_FAST)
 provides caseless matching. Requires UTF8/PG18+, checked before migration SQL.
 [PostgreSQL18 string functions](https://www.postgresql.org/docs/18/functions-string.html)
 document casefold and the collation's Unicode behaviour. Application prechecks

@@ -13373,3 +13373,66 @@ index can be applied over unresolved duplicate names; never delete records to
 make one pass. No migration, production query/repair or automated test was run.
 Python/Jinja syntax and diff checks only; user661's exact live rejection and
 the scoped production dependency report remain outstanding. PM/PT stay on HOLD.
+
+
+## RCM — database activation preparation, not execution (30 December 2026)
+
+User confirms Waiting Room now opens beyond the former generic400. Backup
+STARTED30 December2026 at06:22; successful completion is not yet confirmed.
+User approves only Home3's name correction: owner/admin659, WBH NPC→RCM Test
+Home,100 tokens preserved. Home2/admin634/WBH NPC/100 tokens remains unchanged.
+Preserve both original registration names/history, references, credits, users,
+wallets and relationships. No owner reassociation, deletion, merge or balance reset.
+
+[Prepared activation runbook](docs/rcm_activation_20261230.md) supplies an
+identity/source/backup/plan/fingerprint guarded rename→006→007→008 transaction,
+read-only preflight and separate read-only verification. Source ancestry is
+003→006→007→008;003 requires policy001 and e510 system-settings ancestry.005
+join requests is a sibling, not a prerequisite; existing004/precision/other heads
+are preserved. Actual production ancestry/catalog is still unverified. Refuse
+any pending plan except006/007/008; never replay003 over paid tables or stamp.
+
+No database connection, rename, migration, test, commit, push or deployment was
+performed in this preparation-only task. Successful recoverable backup and
+reviewed sequence are mandatory before any prepared command. Migration execution
+remains on HOLD for explicit approval; elapsed backup time is not completion.
+The runner does not start the app, grant tokens, enrol homes or run subscriptions.
+Only local Python syntax and static migration-source ancestry were inspected.
+
+
+### RCM backup/ancestry confirmation — command delivery
+
+User confirms successful backup completion and reports Render Alembic current/
+history confirms003/004 applied and006→007→008 required. This is user-supplied
+verification; no new production connection was made by the agent. Exact backup
+reference/completion timestamp are inputs to the prepared self-contained Render
+command docs/rcm_activation_render_command.sh. It embeds the approved Home3
+rename scope, unchanged100-token guards, protected preflight/fingerprints, one
+transaction and fresh read-only verification; unrelated branches are excluded.
+No execution, deployment, commit or push occurred during command preparation.
+
+
+## RCM008 — correct collation catalogue identity, no bypass
+
+User reports successful backup/confirmed ancestry; guarded read-only preflight
+stopped at008 Unicode collation missing. Source diagnosis: PG_UNICODE_FAST is
+the built-in locale label, while the exact pg_catalog collation object/collname
+is lower-case pg_unicode_fast. Quoting uppercase in COLLATE or comparing the
+catalogue name to the uppercase label was incorrect. Use the explicit lower-case
+SQL object and retain colllocale='PG_UNICODE_FAST'. See
+[compatibility correction](docs/rcm_collation_008_correction.md) and its primary
+PostgreSQL18 sources. No production catalogue row was independently queried.
+
+Migration008 and the activation preflight now strictly verify namespace, exact
+object name, built-in provider, UTF8 encoding and deterministic behaviour plus
+PG18+/UTF8. No fallback/alias/CREATE COLLATION/role or server-setting change. A
+real incompatibility must still stop, with safe catalogue diagnostic fields.
+Regenerate source pins and all embedded helpers together. After deployment, keep
+old manifests as evidence but create/review a new preflight; never relax hashes.
+006/007, normalized-name semantics, Home3-only rename guards, both100-token
+wallet/history fingerprints and unrelated-head protection are unchanged.
+
+User authorises corrected preparation, AGENT update, commit and push only. No
+migration, rename, database query or automated test is executed during correction.
+Python/embedded-Python syntax, source integrity and diff checks only. PM/PT and
+unrelated HOLDs remain unchanged. Production execution requires subsequent review.

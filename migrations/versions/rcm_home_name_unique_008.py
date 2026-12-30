@@ -12,7 +12,7 @@ CREATE FUNCTION public.rcm_home_name_key(value text) RETURNS text
  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
  SELECT pg_catalog.casefold(btrim(regexp_replace(value,
  U&'[\0009-\000D\001C-\0020\0085\00A0\1680\2000-\200A\2028\2029\202F\205F\3000]+',
- ' ', 'g')) COLLATE pg_catalog."PG_UNICODE_FAST")
+ ' ', 'g')) COLLATE pg_catalog."pg_unicode_fast")
 $$;
 LOCK TABLE public.retirement_organisation IN SHARE ROW EXCLUSIVE MODE;
 DO $$ BEGIN
@@ -57,8 +57,12 @@ def upgrade():
     if bind.dialect.name!='postgresql' or bind.dialect.server_version_info<(18,0):
         raise RuntimeError('Reviewed Unicode casefold implementation requires PostgreSQL18+')
     if bind.scalar(sa.text("SHOW server_encoding"))!='UTF8':raise RuntimeError('UTF8 required')
-    if not bind.scalar(sa.text("SELECT EXISTS(SELECT 1 FROM pg_collation WHERE collname='PG_UNICODE_FAST' AND collnamespace='pg_catalog'::regnamespace)")):
-        raise RuntimeError('Required Unicode collation is unavailable')
+    if not bind.scalar(sa.text("""SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_collation c
+        JOIN pg_catalog.pg_namespace n ON n.oid=c.collnamespace
+        WHERE n.nspname='pg_catalog' AND c.collname='pg_unicode_fast'
+        AND c.collprovider='b' AND c.collencoding=pg_catalog.pg_char_to_encoding('UTF8')
+        AND c.colllocale='PG_UNICODE_FAST' AND c.collisdeterministic)""")):
+        raise RuntimeError('Required pg_catalog.pg_unicode_fast collation must be built-in, deterministic, UTF8 and use locale PG_UNICODE_FAST; stop for catalogue review')
     inspector=sa.inspect(bind)
     if not inspector.has_table('retirement_organisation',schema='public'):raise RuntimeError('Verified home identity prerequisite missing')
     if inspector.has_table('retirement_home_name_claim',schema='public') or bind.scalar(sa.text("SELECT to_regprocedure('public.rcm_home_name_key(text)') IS NOT NULL")):

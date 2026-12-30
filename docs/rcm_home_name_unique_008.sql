@@ -4,7 +4,7 @@ CREATE FUNCTION public.rcm_home_name_key(value text) RETURNS text
  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
  SELECT pg_catalog.casefold(btrim(regexp_replace(value,
  U&'[\0009-\000D\001C-\0020\0085\00A0\1680\2000-\200A\2028\2029\202F\205F\3000]+',
- ' ', 'g')) COLLATE pg_catalog."PG_UNICODE_FAST")
+ ' ', 'g')) COLLATE pg_catalog."pg_unicode_fast")
 $$;
 LOCK TABLE public.retirement_organisation IN SHARE ROW EXCLUSIVE MODE;
 DO $$ BEGIN

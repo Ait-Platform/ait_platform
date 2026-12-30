@@ -1,0 +1,9 @@
+{
+  "hash_policy": "UTF-8, BOM removed, universal newline LF",
+  "sources": {
+    "migrations/env.py": "4cb6af519e85872b9ac38576f18a8ca5ad06264435e45e54b9438e034625dea9",
+    "migrations/versions/rcm_free_access_006.py": "19a1c18272c62a7d3afdc6b5ad377c2386b72ef8395a4e71410c75644cfbfbc8",
+    "migrations/versions/rcm_home_name_unique_008.py": "ff426f38dda77f2721ceb61a1472a6e931c1f448b6e74b4567c03356a99c96cb",
+    "migrations/versions/rcm_home_subscription_007.py": "7146c686b0dcaac062dfbc11928c978712cdb0faaf77bb4e8240ce632aca1920"
+  }
+}

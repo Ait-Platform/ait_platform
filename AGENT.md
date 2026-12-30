@@ -13268,3 +13268,38 @@ Validation is Python/Jinja syntax and diff checks only. No production access,
 migrations or automated tests were performed. Free setup/request availability
 remains conditional on the approved schema; do not claim live restoration before
 migration and user verification. ProTrade, PM and unrelated HOLDs remain unchanged.
+
+
+## RCM — approved home registration and monthly plan (30 December 2026)
+
+Free Registration → RCM Hub. Preserve Setup Home | My Retirement Homes | Join a
+Home. Setup grants explicit Home Admin authority, captures country/unique name,
+creates the home wallet and allocates50 complimentary tokens once per home in one
+transaction. First calendar month is free; thereafter50 tokens monthly per home.
+This supersedes the prior unfunded-zero setup and legacy100/110/20 active rules.
+Use `program_retire.subscriptions.PLAN` (`rcm-home-50-v1`) for current presentation
+and policy snapshots; retain old settings/calculations explicitly as history only.
+No compulsory initial purchase or personal-wallet complimentary substitution.
+
+Reuse shared AIT subscription calendar, scheduler dispatcher and status mechanisms
+through the home-wallet adapter. Never pass a home ID as a shared personal-wallet
+user ID. Immutable events and unique home/period/grant keys, transactional locks
+and cursor updates prevent duplicate grants/deductions. First unpaid period stays
+due on insufficient funds; do not fabricate payment or new access restrictions.
+Dashboard/registration GETs never bill. Additional Paystack purchases preserve
+original receipts/references and add tokens without resetting free-month dates.
+
+Existing homes are not silently backfilled, credited or retrospectively charged.
+An explicit owner Start Home Plan preserves purchased funds and starts its free
+month. Duplicate WBH NPC identity must be reviewed before enrolment; no automatic
+merge/deletion, double grant or balance reset. Existing homes awaiting enrolment
+are not represented as fully cut over. New grants are home-scoped, not user-scoped.
+
+[007 plan/migration review](docs/rcm_home_subscription_007_review.md) and exact SQL
+prepare006 →007; both executions remain on HOLD pending verified production
+identity/catalog/current heads, recoverable backup, SQL approval and explicit
+execution authorisation. No upgrade-heads, stamping, replay or unrelated-head
+changes. No migration, database/financial command or automated test was executed.
+Python/Jinja syntax and diff checks only; live setup/grants/monthly deductions,
+Paystack top-ups and scheduler verification remain outstanding after approval.
+PM, PT and all unrelated HOLDs remain unchanged.

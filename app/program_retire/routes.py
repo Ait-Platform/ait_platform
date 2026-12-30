@@ -183,7 +183,7 @@ def register():
         home=RetirementOrganisation.query.filter_by(id=home_id,owner_user_id=current_user.id).first_or_404()
         from .home_setup import home_order
         order=home_order(home)
-        if not order:
+        if not order or order['status']=='paid':
             from .payments import start_registration,configured_quote,quoted_tokens,require_ready
             from .payment_storage import sql
             from .home_setup import home_country
@@ -253,7 +253,9 @@ def dashboard(organisation_id):
     from .free_access import wallet
     from .payments import ready
     home_wallet=wallet(organisation_id) if g.retirement_organisation.owner_user_id==current_user.id and ready() else None
-    return render_template("program_retire/dashboard.html", organisation=g.retirement_organisation,
+    from .subscriptions import state as subscription_state,ready as subscription_ready
+    home_subscription=subscription_state(organisation_id) if g.retirement_organisation.owner_user_id==current_user.id else None
+    return render_template("program_retire/dashboard.html", subscription_ready=subscription_ready(),home_subscription=home_subscription,organisation=g.retirement_organisation,
                            modules=MODULES, is_owner=bool(commercial) or is_owner(g.retirement_membership),
                            commercial_account=commercial,setup_order=setup_order,home_wallet=home_wallet,association_ready=member_schema_ready(),authority_ready=member_schema_ready(True,association_writes=False),
                            has_staff_authority=staff_eligible(g.retirement_membership))
@@ -298,19 +300,13 @@ def owner_setup(organisation_id):
     return render_template("program_retire/setup.html", organisation=g.retirement_organisation)
 
 
-from . import waiting, authority, payments, home_setup  # noqa: E402, F401
+from . import waiting, authority, payments, home_setup, subscriptions  # noqa: E402, F401
 
 
 @retire_bp.route('/pricing')
 def pricing():
-    from decimal import Decimal
-    from .token_pricing import load_policy
-    try:policy=load_policy()
-    except Exception:
-        db.session.rollback()
-        abort(503,description='RCM pricing configuration is unavailable. No payment or registration was created.')
-    from .token_pricing import active_values
-    return render_template('program_retire/pricing.html',policy=policy,prices=active_values(policy))
+    from .subscriptions import PLAN
+    return render_template('program_retire/pricing.html',prices=PLAN)
 
 
 @retire_bp.after_request

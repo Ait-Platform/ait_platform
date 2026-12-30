@@ -2549,16 +2549,22 @@ def run_all_programme_subscription_sweeps(
     if clean_trigger not in ("scheduled", "manual", "cli"):
         clean_trigger = "cli"
 
+    # Home-funded RCM uses its own wallet scope, sharing dispatch/calendar/status only.
+    from app.program_retire.subscriptions import sweep as rcm_home_sweep
+    home_sweeps={'retire':rcm_home_sweep}
     if program_slugs:
         target_slugs: List[str] = []
         seen: set[str] = set()
         for raw_slug in program_slugs:
+            if raw_slug.strip().lower() in home_sweeps:
+                if 'retire' not in seen:seen.add('retire');target_slugs.append('retire')
+                continue
             adapter = get_subscription_adapter(raw_slug)
             if adapter.program_slug not in seen:
                 seen.add(adapter.program_slug)
                 target_slugs.append(adapter.program_slug)
     else:
-        target_slugs = list(registered_subscription_programmes())
+        target_slugs = list(registered_subscription_programmes())+list(home_sweeps)
 
     results_by_slug: Dict[str, Dict[str, Any]] = {}
     failed_programmes: List[str] = []
@@ -2576,18 +2582,22 @@ def run_all_programme_subscription_sweeps(
     }
 
     for slug in target_slugs:
-        adapter = get_subscription_adapter(slug)
+        from types import SimpleNamespace
+        adapter = SimpleNamespace(program_label='Retirement Centre Management',schedule_status_settings_key='rcm_monthly_subscription_schedule_status') if slug in home_sweeps else get_subscription_adapter(slug)
         try:
-            res = run_programme_monthly_subscription_sweep(
-                slug,
-                as_of_date=today,
-                now_utc=utc_now,
-                trigger=clean_trigger,
-                dry_run=bool(dry_run),
-                record_status=record_status,
-                shared_dispatcher=True,
-                session=sess,
-            )
+            if slug in home_sweeps:
+                res=home_sweeps[slug](as_of_date=today,now_utc=utc_now,trigger=clean_trigger,dry_run=bool(dry_run),record_status=record_status,session=sess)
+            else:
+                res = run_programme_monthly_subscription_sweep(
+                    slug,
+                    as_of_date=today,
+                    now_utc=utc_now,
+                    trigger=clean_trigger,
+                    dry_run=bool(dry_run),
+                    record_status=record_status,
+                    shared_dispatcher=True,
+                    session=sess,
+                )
         except Exception as exc:
             logger.exception("Isolated unhandled subscription sweep failure for programme=%s", slug)
             try:

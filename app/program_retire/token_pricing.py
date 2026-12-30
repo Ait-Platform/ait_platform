@@ -7,6 +7,7 @@ from fractions import Fraction
 import json
 
 KEY='rcm_token_pricing_v1'
+# Archived policy defaults only; active home grants/renewals use subscriptions.PLAN.
 DEFAULTS=dict(initial_tokens='100',year_one='1.0000',year_two='1.5000',annual_increase='0.05',minimum_monthly='50')
 LABELS=dict(resident_monthly='Monthly tokens per active resident',minimum_monthly='Minimum monthly tokens per home')
 ACTIVE_DEFAULTS=dict(resident_monthly='1.0000',minimum_monthly='20')
@@ -81,6 +82,10 @@ def resident_rate(activated,asof,values=None):
 
 
 def monthly_tokens(residents,activated,asof,values=None):
+    if values is None:
+        from .subscriptions import PLAN
+        return Decimal(PLAN['monthly_tokens'])
+    # Explicit legacy values retain historical calculations only.
     # Only an authoritative operational register may provide a live count.
     # None never means zero. This pure calculator is not an automated biller.
     if isinstance(residents,bool) or not isinstance(residents,int) or residents<0:raise ValueError('An actual non-negative active-resident count is required.')

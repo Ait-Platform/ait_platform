@@ -38,7 +38,12 @@ def home_order(home):
     if not ready(): return None
     orders=[dict(row) for row in db.session.execute(sql('SELECT * FROM {schema}.retirement_registration_order WHERE owner_user_id=:uid'), {'uid':home.owner_user_id}).mappings()
             if row['organisation_id']==home.id or (row['organisation_id'] is None and row['pricing_values'].get('_setup_home_id')==home.id)]
-    return orders[0] if len(orders)==1 else None
+    if len(orders)==1:return orders[0]
+    activation=db.session.scalar(sql('SELECT activation_reference FROM {schema}.retirement_home_wallet WHERE organisation_id=:home'),dict(home=home.id))
+    original=[row for row in orders if row['reference']==activation]
+    if len(original)==1:return original[0]
+    pending=[row for row in orders if row['status']!='paid']
+    return pending[0] if len(pending)==1 else None
 
 
 def home_country(home):
@@ -75,8 +80,10 @@ def setup_home():
                 home=_create_home_for_founder(form.name.data,commit=False)
                 db.session.execute(sql('UPDATE {schema}.retirement_organisation SET home_country_code=:country WHERE id=:home'),dict(country=form.country.data,home=home.id))
                 db.session.execute(sql('INSERT INTO {schema}.retirement_home_wallet(organisation_id,balance,activated_at,activation_reference) VALUES(:home,0,NULL,NULL)'),dict(home=home.id))
+                from .subscriptions import enrol
+                enrol(home.id)
                 db.session.commit()
-                flash('Home saved successfully. Administrator association and an unfunded home wallet are ready. No payment or token allocation was made.','success')
+                flash('Home saved successfully. First month free and 50 complimentary tokens allocated once. Thereafter 50 tokens per month.','success')
                 return redirect(url_for('retire_bp.dashboard',organisation_id=home.id))
         except Exception:
             db.session.rollback();raise

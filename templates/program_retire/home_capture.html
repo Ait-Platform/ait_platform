@@ -2,10 +2,10 @@
 {% block content %}<section class="overflow-hidden rounded-xl border border-slate-300 bg-white shadow"><div class="h-2 bg-teal-700"></div><div class="p-6 space-y-6 text-slate-900">
 <div class="flex justify-between items-center gap-4"><h1 class="text-2xl font-bold">Setup Home</h1><a href="{{ url_for('retire_bp.entry') }}" class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold">Back</a></div>
 <div class="flex justify-end">{{ form.submit(form="home-setup",class="rounded-lg border border-teal-300 bg-teal-100 px-4 py-2 font-semibold") }}</div>
-{% include 'partials/flash_messages.html' %}
+{% include 'partials/flash_messages.html' %}<p class="rounded-lg border border-teal-300 bg-teal-50 p-4 font-semibold">First month free · 50 complimentary tokens once per home · Thereafter 50 tokens per month.</p>
 <form id="home-setup" method="post" class="space-y-4">{{ form.hidden_tag() }}
 {{ form.name.label(class="block font-semibold") }}{{ form.name(class="w-full rounded-lg border border-slate-300 px-3 py-2",autofocus=true,maxlength=200) }}
 {{ form.country.label(class="block font-semibold") }}{{ form.country(class="w-full rounded-lg border border-slate-300 px-3 py-2") }}
 {% for field in form %}{% for error in field.errors %}<p role="alert" class="text-red-800">{{ error }}</p>{% endfor %}{% endfor %}</form>
-<p class="text-sm">Setup establishes your home and administrator access. Its wallet starts unfunded. Token purchases are optional and remain subject to verified payment.</p>
+<p class="text-sm">Setup establishes your home and administrator access, credits 50 complimentary tokens once and opens the dashboard. No upfront payment is required.</p>
 </div></section>{% endblock %}

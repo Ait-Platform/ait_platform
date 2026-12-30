@@ -128,7 +128,7 @@ def start_registration():
     subject_id = subject.id
     if subject_slug=='retire':
         from app.auth.rcm_context import rcm_auth_destination
-        target=rcm_auth_destination(request.args.get('next')) or url_for('retire_bp.other')
+        target=rcm_auth_destination(request.args.get('next')) or url_for('retire_bp.entry')
         if current_user.is_authenticated:return redirect(target)
         return redirect(url_for('auth_bp.register',subject='retire',role='user',next=target))
 
@@ -185,7 +185,7 @@ def register():
     from app.auth.rcm_context import rcm_auth_destination
     rcm_next = rcm_auth_destination(request.values.get('next'))
     if not rcm_next and request.values.get('subject')=='retire':
-        rcm_next='/retire/other'
+        rcm_next='/retire/entry'
     from app.program_sace.access import prepare_provisioning_auth
     prepare_provisioning_auth(request.values.get("next"))
     # HOME uses shared user identity, but its own pledge/authority/continuation.
@@ -1183,7 +1183,7 @@ def login():
     from app.auth.rcm_context import rcm_auth_destination
     rcm_next=rcm_auth_destination(request.values.get('next'))
     if not rcm_next and request.values.get('subject')=='retire':
-        rcm_next='/retire/other'
+        rcm_next='/retire/entry'
     form = LoginForm()
 
     # GET: prefill email for convenience (kept same behavior)

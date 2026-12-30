@@ -21,6 +21,9 @@ def missing(operation):
     if operation=='setup':
         for column in ('activated_at','activation_reference'):
             if column in found['retirement_home_wallet'] and found['retirement_home_wallet'][column]!='YES':problems.append('retirement_home_wallet.'+column+' must permit unfunded setup')
+    if operation=='setup':
+        from .subscriptions import ready
+        if not ready():problems.append('rcm_home_subscription_007 schema required')
     return problems
 
 
@@ -35,7 +38,7 @@ def require(operation):
     if problems:
         current_app.logger.error('RCM free %s blocked by schema: %s',operation,', '.join(problems))
         for handler in current_app.logger.handlers:handler.flush()
-        abort(503,description='RCM free access requires the prepared rcm_free_access_006 schema update. No payment is required. No records were saved.')
+        abort(503,description='RCM free access requires the prepared rcm_free_access_006 and rcm_home_subscription_007 schema updates. No payment is required. No records were saved.')
 
 
 def wallet(home_id):

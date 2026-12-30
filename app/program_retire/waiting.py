@@ -46,6 +46,10 @@ def waiting_room():
     selection=join_requests.intent()
     request_ready=join_requests.ready()
     person = Waiting.query.filter_by(user_id=current_user.id).first()
+    directed=join_requests.for_user(person.id if person else None)
+    if directed and not selection:
+        if request.method=='POST':abort(409,description='Your directed request is already saved. No repeated capture is required.')
+        return render_template('program_retire/directed_waiting.html',join_requests=directed,registered_name=current_user.name)
     form = WaitingForm(obj=person)
     if request.method=='GET' and selection:form.home_name_clue.data=selection['home_name']
     if request.method == 'POST':
@@ -94,7 +98,7 @@ def discovery(organisation_id):
     approved = select(Member.id).where(Member.organisation_id == organisation_id,
                 Member.user_id == Waiting.user_id, Member.association_approved_at.isnot(None)).exists()
     query = db.session.query(Waiting.id, Waiting.preferred_name, Waiting.home_name_clue).filter(
-        Waiting.discovery_consent.is_(True), ~approved, Waiting.user_id != current_user.id)
+        ~approved, Waiting.user_id != current_user.id)
     query = query.filter(latest == 'not_ours') if dismissed else query.filter(latest.is_(None))
     if phrase:
         escaped = phrase.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
@@ -105,6 +109,12 @@ def discovery(organisation_id):
         from .payment_storage import sql
         directed=set(db.session.scalars(sql('SELECT waiting_user_id FROM {schema}.retirement_join_request WHERE organisation_id!=:home AND waiting_user_id NOT IN (SELECT waiting_user_id FROM {schema}.retirement_join_request WHERE organisation_id=:home)'),{'home':organisation_id}))
         if directed:query=query.filter(~Waiting.id.in_(directed))
+    if requests_ready():
+        from sqlalchemy import text
+        # Directed requests are visible only to the selected home's administrator;
+        # they do not require or imply consent to global name discovery.
+        query=query.filter(or_(Waiting.discovery_consent.is_(True),text('EXISTS (SELECT 1 FROM public.retirement_join_request direct WHERE direct.waiting_user_id=retirement_waiting_user.id AND direct.organisation_id=:direct_home)').bindparams(direct_home=organisation_id)))
+    else:query=query.filter(Waiting.discovery_consent.is_(True))
     people = query.order_by(Waiting.preferred_name, Waiting.id).offset((page - 1) * 25).limit(26).all()
     requests_by_person={}
     if requests_ready():
@@ -132,7 +142,10 @@ def association_review(organisation_id, waiting_id):
         if request.method == 'POST':
             candidate = candidate.with_for_update().populate_existing()
         person = candidate.first_or_404()
-        if not person.discovery_consent or person.user_id == current_user.id:
+        from .join_requests import ready as requests_ready
+        from .payment_storage import sql
+        directed_here=requests_ready() and db.session.scalar(sql('SELECT EXISTS(SELECT 1 FROM {schema}.retirement_join_request WHERE waiting_user_id=:waiting AND organisation_id=:home)'),dict(waiting=waiting_id,home=organisation_id))
+        if (not person.discovery_consent and not directed_here) or person.user_id == current_user.id:
             abort(404)
         history = Review.query.filter_by(organisation_id=organisation_id, waiting_user_id=waiting_id).order_by(Review.version.desc()).all()
         latest = history[0] if history else None
@@ -142,7 +155,7 @@ def association_review(organisation_id, waiting_id):
         if form.validate_on_submit():
             if form.version.data != version:
                 if latest and form.version.data == version - 1 and latest.decision == form.decision.data:
-                    return redirect(url_for('retire_bp.discovery', organisation_id=organisation_id))
+                    return redirect(url_for('retire_bp.dashboard', organisation_id=organisation_id))
                 abort(409, description='Decision changed. Refresh before reviewing again.')
             if latest:
                 if latest.decision == 'approve':
@@ -167,13 +180,19 @@ def association_review(organisation_id, waiting_id):
                 db.session.add(Review(organisation_id=organisation_id, waiting_user_id=waiting_id,
                     decision=form.decision.data, reviewed_by_user_id=current_user.id, reviewed_at=now, version=version+1))
                 db.session.commit()
-                return redirect(url_for('retire_bp.discovery', organisation_id=organisation_id))
+                if form.decision.data=='approve':
+                    from .authority import KINDS
+                    kind=request.args.get('kind')
+                    return redirect(url_for('retire_bp.manage_relationships',organisation_id=organisation_id,membership_id=member.id,kind=kind if kind in KINDS else None))
+                return redirect(url_for('retire_bp.dashboard', organisation_id=organisation_id))
         from .join_requests import ready as requests_ready,KINDS
         requested=[]
         if requests_ready():
             from .payment_storage import sql
             requested=[dict(KINDS)[kind] for kind in db.session.scalars(sql('SELECT relationship_kind FROM {schema}.retirement_join_request WHERE organisation_id=:home AND waiting_user_id=:waiting ORDER BY relationship_kind'),dict(home=organisation_id,waiting=waiting_id))]
-        return render_template('program_retire/association_review.html', form=form,requested_relationships=requested,
+        from app.models.auth import User
+        registered_name=db.session.query(User.name).filter(User.id==person.user_id).scalar()
+        return render_template('program_retire/association_review.html', registered_name=registered_name, form=form,requested_relationships=requested,
             organisation=g.retirement_organisation, person=person, history=history)
     except OperationalError as error:
         db.session.rollback()

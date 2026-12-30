@@ -1,0 +1,13 @@
+{% extends 'program_retire/workspace.html' %}
+{% set workspace_title='Wallet & Tokens' %}
+{% block actions %}<nav class="flex justify-end gap-3"><a class="rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 font-semibold text-white" href="{{ url_for('retire_bp.register',home_id=organisation.id) }}">Buy Tokens</a><a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.dashboard',organisation_id=organisation.id) }}">Close</a></nav>{% endblock %}
+{% block workspace %}
+<p class="text-lg font-semibold">{{ organisation.name }}</p>
+<div class="rounded-lg border border-teal-300 bg-teal-50 p-4 space-y-2"><p class="text-xl font-bold">Balance: {{ wallet.balance }} tokens</p><p>First month free. {{ plan.complimentary_tokens }} complimentary tokens once per home; thereafter {{ plan.monthly_tokens }} tokens monthly.</p>
+{% if subscription %}<p>Subscription started: {{ subscription.commenced_on.strftime('%d/%m/%Y') }}</p><p class="font-semibold">Next deduction date: {{ subscription.next_due_on.strftime('%d/%m/%Y') }}</p>
+{% elif subscription_ready %}<p>Subscription not started. Purchased tokens remain unchanged.</p><form method="post" action="{{ url_for('retire_bp.activate',organisation_id=organisation.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="rounded-lg border border-teal-300 bg-white px-4 py-2 font-semibold">Start Home Plan</button></form>
+{% else %}<p>Subscription setup awaits the approved database update. No deduction is made by viewing this page.</p>{% endif %}</div>
+<h2 class="text-lg font-bold">Transaction History</h2>
+<div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr><th class="p-3">Date</th><th class="p-3">Transaction</th><th class="p-3">Reference</th><th class="p-3 text-right">Tokens</th><th class="p-3 text-right">Recorded Balance</th></tr></thead><tbody class="divide-y divide-slate-200">
+{% for item in transactions %}<tr><td class="p-3 whitespace-nowrap">{{ item.created_at.strftime('%d/%m/%Y') }}</td><td class="p-3">{{ item.description }}{% if item.currency %}<span class="block text-xs text-slate-600">{{ item.currency }} {{ '%.2f'|format(item.amount_cents/100) }}</span>{% endif %}</td><td class="p-3 break-all">{{ item.reference }}</td><td class="p-3 text-right">{{ item.tokens }}</td><td class="p-3 text-right">{{ item.balance_after if item.balance_after is not none else '-' }}</td></tr>{% else %}<tr><td colspan="5" class="p-3">No recorded token transactions.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

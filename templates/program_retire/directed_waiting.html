@@ -1,0 +1,9 @@
+{% extends 'program_retire/workspace.html' %}
+{% set workspace_title='Waiting Room' %}
+{% block back_url %}{{ url_for('retire_bp.my_homes') }}{% endblock %}
+{% block actions %}<nav class="flex justify-end"><a href="{{ url_for('retire_bp.other') }}" class="rounded-lg border border-blue-300 bg-blue-100 px-4 py-2 font-semibold">Join a Home</a></nav>{% endblock %}
+{% block workspace %}
+<p class="font-semibold">{{ registered_name or ('AIT User ' ~ current_user.id) }} - AIT User ID {{ current_user.id }}</p>
+<p>Your requests are saved. Administrator approval and appropriate permissions are required before operational access.</p>
+<div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr><th class="p-3">Retirement Home</th><th class="p-3">Relationship</th><th class="p-3">Status</th></tr></thead><tbody class="divide-y divide-slate-200">{% for item in join_requests %}<tr><td class="p-3">{% if item.can_open %}<a class="font-semibold text-teal-900 underline" href="{{ url_for('retire_bp.dashboard',organisation_id=item.home_id) }}">{{ item.name }}</a>{% else %}{{ item.name }}{% endif %}</td><td class="p-3">{{ item.relationship_kind.replace('_',' ').title() }}</td><td class="p-3">{{ item.approval_status }}</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

@@ -1,0 +1,13 @@
+{% extends 'layout.html' %}
+{% block title %}{{ workspace_title|default('Retirement Centre Management') }}{% endblock %}
+{% block flashes %}{% endblock %}
+{% block content %}
+<section class="overflow-hidden rounded-xl border border-slate-300 bg-white shadow text-slate-900">
+<div class="h-2 bg-teal-700"></div><div class="p-6 space-y-6">
+<div class="flex flex-wrap items-center justify-between gap-4"><h1 class="text-2xl font-bold">{% block heading %}{{ workspace_title }}{% endblock %}</h1>
+<a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" href="{% block back_url %}{{ url_for('retire_bp.dashboard',organisation_id=organisation.id) }}{% endblock %}">Back</a></div>
+{% block actions %}{% endblock %}
+{% include 'partials/flash_messages.html' %}
+{% block workspace %}{% endblock %}
+</div></section>
+{% endblock %}

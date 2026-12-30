@@ -1,0 +1,11 @@
+{% extends 'program_retire/workspace.html' %}
+{% set workspace_title='Home Setup' %}
+{% block actions %}<div class="flex justify-end gap-3">{{ form.submit(form='home-profile',class='rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 font-semibold text-white',disabled=not profile_ready) }}<a href="{{ url_for('retire_bp.dashboard',organisation_id=organisation.id) }}" class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold">Close</a></div>{% endblock %}
+{% block workspace %}
+{% if not profile_ready %}<p role="status" class="rounded-lg border border-amber-300 bg-amber-50 p-3">Contact details require separately approved database update 009. Existing home details are shown; no changes will be saved until it is applied.</p>{% endif %}
+<form id="home-profile" method="post" class="grid gap-4 sm:grid-cols-2">{{ form.hidden_tag() }}
+{% for field in [form.name,form.address,form.country_code,form.contact_person,form.telephone,form.email] %}
+<label class="block{% if field.name=='address' %} sm:col-span-2{% endif %}"><span class="mb-1 block font-semibold">{{ field.label.text }}</span>{{ field(class='block w-full rounded-lg border border-slate-300 px-3 py-2',autofocus=loop.first,disabled=not profile_ready) }}{% for error in field.errors %}<span role="alert" class="block text-red-700">{{ error }}</span>{% endfor %}</label>
+{% endfor %}{% for error in form.version.errors %}<p role="alert" class="text-red-700">{{ error }}</p>{% endfor %}
+</form>
+{% endblock %}

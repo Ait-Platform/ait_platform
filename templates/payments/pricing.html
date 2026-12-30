@@ -34,9 +34,9 @@
   <!-- Standard AIT header -->
   <div class="flex items-center justify-between mb-4">
     <h1 class="text-2xl font-bold tracking-tight text-slate-900">
-      Select Country
+      {{ 'Buy Tokens' if rcm_order else 'Select Country' }}
     </h1>
-    <a href="{{ url_for('retire_bp.entry') if rcm_free_setup else url_for('retire_bp.pricing') if rcm_payment else url_for('public_bp.welcome') }}"
+    <a href="{{ url_for('retire_bp.dashboard',organisation_id=rcm_order.organisation_id or rcm_order.pricing_values.get('_setup_home_id')) if rcm_order and (rcm_order.organisation_id or rcm_order.pricing_values.get('_setup_home_id')) else url_for('retire_bp.my_homes') if rcm_payment else url_for('public_bp.welcome') }}"
        class="{{ button_class }} border border-slate-300 bg-slate-100 text-slate-900 hover:bg-slate-200 focus:ring-slate-400">Back</a>
   </div>
 
@@ -62,7 +62,9 @@
     <label class="block text-sm font-medium">
       Country
       <span class="text-xs font-normal text-slate-600">
-        {% if price.is_discount %}
+        {% if rcm_order and rcm_order.country_code %}
+          (saved for this home purchase)
+        {% elif price.is_discount %}
           (locked for this quote)
         {% else %}
           (please select your country)
@@ -70,7 +72,9 @@
       </span>
     </label>
 
-    {% if price.is_discount %}
+    {% if rcm_order and rcm_order.country_code %}
+      <p class="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-semibold">{{ rcm_order.country_code }}</p>
+    {% elif price.is_discount %}
       <!-- Locked country display on discount page -->
       <div class="flex items-center gap-2 rounded border bg-slate-50 px-3 py-2 text-sm text-slate-800">
         <div class="flex-1">

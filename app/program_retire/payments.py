@@ -424,4 +424,4 @@ def commercial_account(organisation_id):
         WHERE h.id=:home AND o.owner_user_id=:uid AND o.status='paid'"""),
         {'home':organisation_id,'uid':current_user.id}).mappings().one_or_none()
     if account is None:abort(404)
-    return render_template('program_retire/commercial_account.html',account=account)
+    return redirect(url_for('retire_bp.home_wallet',organisation_id=organisation_id))

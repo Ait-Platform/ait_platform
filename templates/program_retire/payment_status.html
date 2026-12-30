@@ -4,7 +4,7 @@
 {% block content %}
 <section class="overflow-hidden rounded-xl bg-white shadow text-slate-900">
 <div class="h-2 bg-teal-700"></div><div class="p-6 space-y-6">
-<div class="flex flex-wrap justify-between items-center gap-4"><h1 class="text-2xl font-bold">RCM Payment Confirmation</h1><a class="rounded-lg bg-slate-100 px-4 py-2 font-semibold text-slate-700" href="{{ url_for('retire_bp.my_homes') }}">Back</a></div>
+<div class="flex flex-wrap justify-between items-center gap-4"><h1 class="text-2xl font-bold">RCM Payment Confirmation</h1><a class="rounded-lg bg-slate-100 px-4 py-2 font-semibold text-slate-700" href="{{ url_for('retire_bp.dashboard',organisation_id=order.organisation_id or order.pricing_values.get('_setup_home_id')) if order.organisation_id or order.pricing_values.get('_setup_home_id') else url_for('retire_bp.my_homes') }}">Back</a></div>
 {% include 'partials/flash_messages.html' %}
 {% if order.status == 'paid' %}
 <p role="status">Payment verified. RCM commercial activation for {{ order.home_name }} is complete and {{ order.tokens }} tokens were credited in full to its own wallet. This is commercial programme activation; it grants no operational membership or permissions.</p>
@@ -13,10 +13,10 @@
 <a class="inline-flex items-center rounded-lg border border-teal-300 bg-teal-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.dashboard',organisation_id=order.organisation_id) }}">Open Retirement Home</a>
 </div>
 {% else %}
-<p role="status">Payment has not been confirmed. No home or wallet has been activated. Cancelled, unsuccessful or interrupted checkouts do not grant access.</p>
+<p role="status">Payment has not been confirmed. No tokens were credited for this purchase. Existing home access and balances are unchanged.</p>
 <p>Payment reference: {{ order.reference }}. Check this payment before starting another registration. If the status remains unresolved, contact support with this reference; do not pay again.</p>
 <div class="flex gap-4 justify-end">
-{% if order.status == 'draft' %}<a class="rounded border px-4 py-2" href="{{ url_for('retire_bp.payment_review',order_id=order.id) }}">Return to country selection</a>{% endif %}
+{% if order.status == 'draft' %}<a class="rounded border px-4 py-2" href="{{ url_for('retire_bp.payment_review',order_id=order.id) }}">Review Token Purchase</a>{% endif %}
 {% if order.status == 'initialized' %}<form method="post" action="{{ url_for('retire_bp.payment_checkout',order_id=order.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="rounded bg-teal-700 px-4 py-2 text-white">Resume existing checkout</button></form>{% endif %}
 <form method="post" action="{{ url_for('retire_bp.payment_check',order_id=order.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="rounded border px-4 py-2">Check payment status</button></form>
 </div>

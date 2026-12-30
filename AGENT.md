@@ -13465,3 +13465,60 @@ This task authorises preparation, documentation, commit and push only. No
 production query, rename, migration, stamp or record update was performed by
 the agent. Execution remains on HOLD pending review. Syntax/source/diff checks
 only; automated testing and all unrelated programme HOLDs remain unchanged.
+
+
+## RCM - six consolidated administration and joining fixes (30 December 2026)
+
+This authorises only the RC dashboard, existing-home profile editing, wallet
+presentation, navigation and existing relationship/access administration. Keep
+the ten module names, but do not develop their operational features. The three
+Staff, Resident and Family / Representative tiles expose relationship requests
+and explicit existing authority grants only. Use layout.html and the established
+AIT tile/menu styling; no separate design system.
+
+Bridge -> My Retirement Homes -> RC Dashboard. Dashboard Back returns to Bridge.
+Existing-home workspaces Back/Close return directly to their home dashboard.
+Unapproved applicants return to their home register rather than bypass access.
+Dashboard Home Setup edits the selected home; it never invokes new-home creation,
+enrolment, Paystack fulfilment or complimentary allocation. Retrieve saved home
+name/country/contact data and preserve identity/ownership. Retain CSRF, scoped
+administrator revalidation, row lock, optimistic edit token and 008 normalized
+name uniqueness. Historical orders and payment snapshots remain immutable.
+
+Wallet & Tokens reads the existing home wallet, subscription/next due date,
+purchase credits and immutable plan events. Do not count an order and its matching
+credit twice. Retain existing explicit Buy Tokens/Start Home Plan actions and
+financial rules. GETs and home-profile editing never grant, enrol or deduct.
+
+Directed Join a Home saves on the first validated submission using the registered
+AIT user ID, selected home ID and requested kind. Retrieve names from the existing
+AIT user; no second identity or repeated name/discovery capture. New directed
+waiting rows do not opt into global discovery; preserve earlier preferences.
+Only the selected home's administrator sees its directed requests. The existing
+per-user waiting row and per-home/kind request key prevent duplicates and permit
+multiple legitimate relationships. Request submission grants no membership,
+relationship, staff role, financial benefit or operational access.
+
+Route requests by kind to Staff Management, Resident Management or Family /
+Representative Access. Reuse locked/versioned association approval and audited
+explicit relationship/Staff-role grants. Returning users retrieve current saved
+relationships and permissions. Pending/denied/disabled membership must never
+obtain Staff access through a saved relationship. Family/representative status
+alone confers no confidential resident-data access.
+
+Source inspection found no home address/contact/telephone/email storage.
+Prepared additive rcm_home_profile_009 follows 008, with four nullable columns,
+no defaults/backfill or financial changes and explicit separate approval guard.
+Until approved/applied, Home Setup shows saved details but disables Save with a
+clear notice; do not silently discard captured contact fields. Other workspaces
+retain their existing schema gates. Do not extend the guarded 006/007/008
+activation command to run 009. See
+[scope and migration SQL](docs/rcm_dashboard_relationships_009.md).
+
+The user separately reports read-only rollback verification passed for the
+recorded baseline and that the failed-run manifest/SHA256 is preserved locally.
+This is user-reported verification, not a new agent production connection. No
+migration execution, stamp, production query or financial/data repair was done
+in this six-fix task. Commit/push is authorised; syntax checks only. All automated
+testing, migration execution, PM, ProTrade, Folder Management and unrelated
+HOLDs remain. Live review and separately approved 009 application are outstanding.

@@ -23,12 +23,22 @@ def is_owner(member):
 
 
 def staff_eligible(member):
-    if not member or member.association_approved_at is None:return False
+    if not member or member.association_approved_at is None or member.status not in (None,'active'):return False
     from .home_access import member_schema_ready
     if not member_schema_ready(True,association_writes=False):return False
     return db.session.query(Assignment.id).join(Relationship,Assignment.relationship_id==Relationship.id).join(Role,Assignment.role_id==Role.id).filter(
         Relationship.membership_id==member.id, Relationship.kind=='staff', Relationship.withdrawn_at.is_(None),
         Assignment.withdrawn_at.is_(None), Role.code.in_(STAFF_ROLE_CODES)).first() is not None
+
+
+def current_access(member):
+    """Read only this member's current saved relationships and Staff permissions."""
+    from .home_access import member_schema_ready
+    if not member or not member.association_approved_at or member.status not in (None,'active') or not member_schema_ready(True,association_writes=False):return []
+    relationships=Relationship.query.filter_by(membership_id=member.id,withdrawn_at=None).order_by(Relationship.kind).all()
+    roles=db.session.query(Assignment.relationship_id,Role.name).join(Role,Role.id==Assignment.role_id).join(Relationship,Relationship.id==Assignment.relationship_id).filter(
+        Relationship.membership_id==member.id,Relationship.withdrawn_at.is_(None),Assignment.withdrawn_at.is_(None),Role.code.in_(STAFF_ROLE_CODES)).all()
+    return [dict(kind=rel.kind,label=rel.kind.replace('_',' ').title(),roles=[name for rel_id,name in roles if rel_id==rel.id]) for rel in relationships]
 
 
 def owner_for(home_id, lock=False):
@@ -130,7 +140,8 @@ def relationships(organisation_id):
     require_member_schema(True,association_writes=False)
     home=owner_for(organisation_id)
     members=Member.query.filter_by(organisation_id=organisation_id).order_by(Member.id).all()
-    names=dict(db.session.query(RetirementWaitingUser.user_id,RetirementWaitingUser.preferred_name).filter(RetirementWaitingUser.user_id.in_([m.user_id for m in members])).all())
+    from app.models.auth import User
+    names=dict(db.session.query(User.id,User.name).filter(User.id.in_([m.user_id for m in members])).all())
     return render_template('program_retire/relationships.html',organisation=home,members=members,member=None,names=names)
 
 
@@ -143,7 +154,9 @@ def manage_relationships(organisation_id,membership_id):
     member=Member.query.filter_by(id=membership_id,organisation_id=organisation_id).first_or_404()
     form=AuthorityForm()
     form.role_id.choices=[(0,'Select Staff role')]+[(r.id,r.name) for r in Role.query.filter(Role.code.in_(STAFF_ROLE_CODES)).order_by(Role.id)]
-    if request.method=='GET':form.version.data=revision(member.id)
+    if request.method=='GET':
+        form.version.data=revision(member.id)
+        if request.args.get('kind') in KINDS:form.kind.data=request.args['kind']
     if request.method=='POST' and any(k in request.form for k in ('actor_user_id','user_id','reviewed_by_user_id','organisation_id','membership_id','granted_by_user_id')):abort(400)
     if form.validate_on_submit():
         mutate(organisation_id,member.id,form.version.data,form.action.data,kind=form.kind.data,target=form.target.data,
@@ -154,5 +167,7 @@ def manage_relationships(organisation_id,membership_id):
     events=Event.query.filter_by(membership_id=member.id).order_by(Event.version).all()
     person=RetirementWaitingUser.query.filter_by(user_id=member.user_id).first()
     from .join_requests import requested_relationships
+    from app.models.auth import User
+    registered_name=db.session.query(User.name).filter(User.id==member.user_id).scalar()
     return render_template('program_retire/relationships.html',organisation=home,member=member,form=form,requested_relationships=requested_relationships(organisation_id,person.id if person else None),
-        relationships=rels,assignments=assignments,events=events,roles={r.id:r.name for r in Role.query.all()},person=person)
+        registered_name=registered_name,relationships=rels,assignments=assignments,events=events,roles={r.id:r.name for r in Role.query.all()},person=person)

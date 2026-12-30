@@ -25,11 +25,13 @@ def redact_url_values(message):
 
 class RequestSecretFilter(logging.Filter):
     def filter(self, record):
-        if has_request_context() and (request.blueprint == 'franchisee_bp' or
+        resident_private = has_request_context() and re.match(r'^/retire/organisations/[0-9]+/residents(?:/|$)', request.path) is not None
+        if has_request_context() and (resident_private or request.blueprint == 'franchisee_bp' or
                 request.path.startswith(('/franchisees/', '/admin/franchisees'))):
             # Reuse this logger boundary: never format private form data, invite
             # tokens, redirect values or exception messages into request logs.
-            record.msg = 'Franchisee request method=%s route=%s endpoint=%s (private contents omitted)'
+            label = 'RCM resident' if resident_private else 'Franchisee'
+            record.msg = label + ' request method=%s route=%s endpoint=%s (private contents omitted)'
             record.args = (request.method, request.url_rule.rule if request.url_rule else '/franchisees/[private]', request.endpoint)
             record.exc_info = record.exc_text = record.stack_info = None
             return True

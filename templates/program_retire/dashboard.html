@@ -14,7 +14,9 @@
 <h2 class="text-lg font-bold">Management</h2>
 <div class="grid gap-4 sm:grid-cols-2">
 {% for module in modules %}
-{% if is_owner and module in access_modules %}
+{% if module=='Resident Management' and can_manage_residents %}
+<div class="rounded-lg border border-slate-300 bg-blue-50 p-5"><h3 class="font-semibold"><a class="block text-teal-900 hover:underline" href="{{ url_for('retire_bp.resident_register',organisation_id=organisation.id) }}">Resident Management</a></h3>{% if is_owner %}<a class="mt-2 inline-block text-sm text-teal-900 underline" href="{{ url_for('retire_bp.access_management',organisation_id=organisation.id,kind='resident') }}">Relationship &amp; Access Management</a>{% endif %}</div>
+{% elif is_owner and module in access_modules %}
 <a href="{{ url_for('retire_bp.access_management',organisation_id=organisation.id,kind=access_modules[module]) }}" class="rounded-lg border border-slate-300 bg-blue-50 p-5 hover:bg-blue-100"><h3 class="font-semibold">{{ module }}</h3><p class="mt-2 text-sm text-slate-600">Relationship &amp; Access Management</p></a>
 {% else %}<div class="rounded-lg border border-slate-300 bg-slate-50 p-5"><h3 class="font-semibold">{{ module }}</h3><p class="mt-2 text-sm text-slate-600">Not yet available</p></div>{% endif %}
 {% endfor %}

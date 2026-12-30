@@ -256,9 +256,11 @@ def dashboard(organisation_id):
     member=g.retirement_membership
     if member is None and member_schema_ready(association_writes=False):member=_membership(organisation_id)
     access=current_access(member)
+    from .resident_access import authorised as resident_authorised
+    can_manage_residents=resident_authorised(organisation_id)
     access_modules={'Staff Management':'staff','Resident Management':'resident','Family / Representative Access':'family_representative'}
     return render_template('program_retire/dashboard.html',organisation=g.retirement_organisation,
-        modules=MODULES,is_owner=administrator,access=access,access_modules=access_modules)
+        modules=MODULES,is_owner=administrator,access=access,access_modules=access_modules,can_manage_residents=can_manage_residents)
 
 
 @retire_bp.route("/organisations/<int:organisation_id>/members/pending")
@@ -300,7 +302,7 @@ def owner_setup(organisation_id):
     return redirect(url_for('retire_bp.edit_home',organisation_id=organisation_id))
 
 
-from . import waiting, authority, payments, home_setup, subscriptions, home_profile, workspace  # noqa: E402, F401
+from . import waiting, authority, payments, home_setup, subscriptions, home_profile, workspace, residents, resident_output  # noqa: E402, F401
 
 
 @retire_bp.route('/pricing')

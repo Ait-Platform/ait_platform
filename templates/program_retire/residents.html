@@ -1,0 +1,39 @@
+{% extends 'program_retire/workspace.html' %}
+{% set workspace_title='Resident Capture' if capture else 'Resident Register' %}
+{% block page_wrap_classes %}mx-auto w-full max-w-6xl px-4 py-8{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static',filename='css/rcm_residents.css',v='20261230') }}">{% endblock %}
+{% block back_action %}{% if not capture %}{{ super() }}{% endif %}{% endblock %}
+{% block actions %}<nav class="flex flex-wrap justify-end gap-3">
+{% if capture %}<button form="resident-capture" type="submit" class="rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 font-semibold text-white">Save</button><a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.resident_register',organisation_id=organisation.id) }}">Close</a>
+{% elif ready %}<a class="rounded-lg border border-teal-300 bg-teal-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.resident_capture',organisation_id=organisation.id) }}">Add Resident</a><a class="rounded-lg border border-blue-300 bg-blue-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.resident_output',organisation_id=organisation.id) }}">Output</a>{% endif %}
+</nav>{% endblock %}
+{% block workspace %}
+<p class="text-lg font-semibold">{{ organisation.name }}</p>
+{% if not ready %}<p role="status" class="rounded-lg border border-amber-300 bg-amber-50 p-4">Resident Management awaits separately approved migration rcm_resident_register_010. No empty register or zero totals are inferred while storage is unavailable.</p>
+{% elif capture %}
+<p class="rounded-lg border border-slate-300 bg-slate-50 p-3"><strong>Reference:</strong> {{ resident.reference if resident and resident.reference else 'Allocated permanently on Save' }}{% if currency %}<span class="ml-4"><strong>Home currency:</strong> {{ currency }}</span>{% endif %}</p>
+{% if not currency %}<p class="text-amber-800" role="alert">Confirm the home country/currency in Home Setup before saving.</p>{% endif %}
+{% if currency_changed %}<p class="rounded-lg border border-amber-300 bg-amber-50 p-3">The saved contribution is {{ resident.contribution_currency }} {{ resident.monthly_contribution|rcm_money }}. Confirm its amount in {{ currency }} before saving; no automatic conversion is made.</p>{% endif %}
+<form id="resident-capture" method="post" autocomplete="off" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-today="{{ today }}" data-saved-identity="{{ 'true' if resident and resident.identity_ciphertext else 'false' }}">{{ form.hidden_tag() }}
+{% for field in [form.first_names,form.surname,form.identity_kind,form.identity_number,form.date_of_birth,form.age,form.sex,form.admission_date,form.monthly_contribution,form.status] %}
+<label class="block{% if field.name=='identity_number' %} rcm-private-field{% endif %}"><span class="mb-1 block font-semibold">{{ field.label.text }}{% if field.name=='monthly_contribution' and currency %} ({{ currency }}){% endif %}</span>
+{% if field.name=='monthly_contribution' %}{{ field(class='block w-full rounded-lg border border-slate-300 px-3 py-2 text-right',inputmode='decimal') }}
+{% elif field.name=='age' %}{{ field(class='block w-full rounded-lg border border-slate-300 px-3 py-2 text-right',readonly=form.date_of_birth.data is not none,min=0,max=150) }}
+{% elif field.name=='identity_number' %}{{ field(class='block w-full rounded-lg border border-slate-300 px-3 py-2',autocomplete='off',spellcheck='false') }}{% if resident and resident.identity_last4 %}<span class="mt-1 block text-sm text-slate-600">Saved number ending {{ resident.identity_last4 }}. Leave blank to retain it; enter a replacement deliberately.</span>{% endif %}<span id="resident-id-message" class="mt-1 block text-sm text-slate-600" role="status"></span>
+{% else %}{{ field(class='block w-full rounded-lg border border-slate-300 px-3 py-2',autofocus=loop.first) }}{% endif %}
+{% for error in field.errors %}<span role="alert" class="mt-1 block text-sm text-red-700">{{ error }}</span>{% endfor %}</label>
+{% endfor %}
+<div id="resident-dob-confirmation" class="sm:col-span-2 lg:col-span-3 rounded-lg border border-slate-300 bg-blue-50 p-3"><label>{{ form.dob_confirmed() }} {{ form.dob_confirmed.label.text }}</label>{% for error in form.dob_confirmed.errors %}<p role="alert" class="text-red-700">{{ error }}</p>{% endfor %}</div>
+{% if currency_changed %}<div class="sm:col-span-2 lg:col-span-3"><label>{{ form.currency_confirmed() }} {{ form.currency_confirmed.label.text }} ({{ currency }})</label>{% for error in form.currency_confirmed.errors %}<p role="alert" class="text-red-700">{{ error }}</p>{% endfor %}</div>{% endif %}
+{% for error in form.revision.errors %}<p role="alert" class="text-red-700">{{ error }}</p>{% endfor %}
+<p class="sm:col-span-2 lg:col-span-3 text-sm text-slate-600">Age follows the birth date. If the birth date is unknown, enter age manually. Monthly contribution is expected income, not a payment received.</p>
+</form><script src="{{ url_for('static',filename='js/rcm_residents.js',v='20261230') }}" defer></script>
+{% else %}
+{% if not report.currency %}<p role="status" class="text-amber-800">The home country/currency requires confirmation in Home Setup.</p>{% endif %}
+{% if report.currency_review %}<p role="status" class="rounded-lg border border-amber-300 bg-amber-50 p-3">Some saved contributions use another currency. Totals remain separate until those amounts are deliberately confirmed in the home currency.</p>{% endif %}
+<div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr>{% for label in ['Reference','Resident Name','Age','Sex','Admission Date','Monthly Contribution','Status'] %}<th scope="col" class="p-3{% if label in ['Age','Monthly Contribution'] %} text-right{% endif %}">{{ label }}</th>{% endfor %}</tr></thead><tbody class="divide-y divide-slate-200">
+{% for item in report.rows %}<tr><td class="p-3 whitespace-nowrap">{{ item.reference }}</td><td class="p-3"><a class="font-semibold text-teal-900 underline" href="{{ url_for('retire_bp.resident_capture',organisation_id=organisation.id,resident_id=item.id) }}">{{ item.name }}</a></td><td class="p-3 text-right">{{ item.age if item.age is not none else '-' }}</td><td class="p-3">{{ item.sex }}</td><td class="p-3 whitespace-nowrap">{{ item.admission_display }}</td><td class="p-3 text-right whitespace-nowrap">{{ item.currency }} {{ item.contribution|rcm_money }}</td><td class="p-3">{{ item.status }}</td></tr>{% else %}<tr><td colspan="7" class="p-3">No residents captured.</td></tr>{% endfor %}
+</tbody><tfoot class="border-t-2 border-slate-300 font-bold"><tr><td colspan="5" class="p-3">Total active residents</td><td colspan="2" class="p-3 text-right">{{ report.active_count }}</td></tr><tr><td colspan="5" class="p-3">Total expected monthly contributions (active residents)</td><td colspan="2" class="p-3 text-right">{% for total in report.totals %}<span class="block">{{ total.currency }} {{ total.amount|rcm_money }}</span>{% else %}-{% endfor %}</td></tr></tfoot></table></div>
+<p class="text-sm text-slate-600">Expected contributions are not payments received.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends 'program_retire/workspace.html' %}
+{% set workspace_title='Resident Output' %}
+{% block page_wrap_classes %}mx-auto w-full max-w-6xl px-4 py-8{% endblock %}
+{% block back_url %}{{ url_for('retire_bp.resident_register',organisation_id=organisation.id) }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static',filename='css/rcm_residents.css',v='20261230') }}"><style>{% include 'program_mechanic/output_styles.html' %}{% include 'program_retire/resident_report_styles.html' %}</style>{% endblock %}
+{% block workspace %}<div class="rcm-output">
+{% if error %}<p role="alert" class="mb-4 rounded-lg border border-red-300 bg-red-50 p-3 text-red-800">{{ error }}</p>{% endif %}
+{% with entity_label='Retirement Home',entities=[(organisation.id,organisation.name)],categories=[('residents','Residents')],documents=[('resident_register','Resident Register')],period_help='Current saved Resident Register. Date filters do not apply.' %}{% include 'partials/output_controls.html' %}{% endwith %}
+{% if report %}<div id="output-preview">{{ document_html|safe }}</div>{% else %}<p class="mt-4">Select Preview to view the Resident Register.</p>{% endif %}
+<p id="output-action-message" role="status" aria-live="polite" class="mt-3"></p>
+{% if report %}<form id="output-email-form" method="post" class="mt-5 space-y-4 rounded-lg border border-slate-300 p-4" {% if request.method!='POST' %}hidden{% endif %}>
+<h2 class="text-lg font-bold">Email Resident Register</h2><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="preview_token" value="{{ preview_token }}"><input type="hidden" name="action" value="email">
+{% with default_email=request.form.get('to_email',current_user.email or ''),default_subject=request.form.get('subject','Resident Register - ' ~ organisation.name),default_body=request.form.get('body_text','Please find attached the Resident Register for ' ~ organisation.name ~ '.') %}{% include 'partials/email_composer_fields.html' %}{% endwith %}
+<p class="text-sm text-slate-600">Attachment: {{ filename }}. This contains personal resident information; confirm the recipient is authorised. Editing the recipient does not change registered contact details.</p>
+<div class="flex justify-end gap-3"><button type="button" id="output-email-cancel" class="franchisee-button">Cancel</button><button type="submit" class="rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 font-semibold text-white">Send Email</button></div>
+</form>{% endif %}<script src="{{ url_for('static',filename='js/ait_output_actions.js') }}" defer></script>
+</div>{% endblock %}

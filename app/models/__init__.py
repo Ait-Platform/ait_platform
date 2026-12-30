@@ -81,3 +81,6 @@ __all__.extend(['RetirementRegistrationOrder','RetirementHomeWallet','Retirement
 
 from .geo import RefProvince, RefMunicipality, RefMunicipalityBillingConfig
 __all__.extend(['RefProvince', 'RefMunicipality', 'RefMunicipalityBillingConfig'])
+
+from .retire_resident import RetirementResident, RetirementResidentOutputEmail
+__all__.extend(["RetirementResident", "RetirementResidentOutputEmail"])

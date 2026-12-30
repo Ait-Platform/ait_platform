@@ -13522,3 +13522,69 @@ migration execution, stamp, production query or financial/data repair was done
 in this six-fix task. Commit/push is authorised; syntax checks only. All automated
 testing, migration execution, PM, ProTrade, Folder Management and unrelated
 HOLDs remain. Live review and separately approved 009 application are outstanding.
+
+
+## RCM Resident Management - permanent home-owned residents
+
+This task lifts the operational-module HOLD only for Resident Management.
+Residents are independent of AIT user identities/memberships. Preserve existing
+Home Setup, wallets, subscriptions, relationship approvals and all other module
+HOLDs. The dashboard Resident tile opens the resident register; its existing
+Relationship & Access Management link remains for the administrator.
+
+Follow layout.html/AIT tile styling and the ProTrade permanent-workspace pattern:
+Add Resident | Output | Back; name-click retrieves the existing resident; inline
+capture hides the register and uses Save | Close. Save persists only on explicit
+submission, then restores the same home's register. References are generated
+permanently on Save. Do not delete/reassociate residents; update status instead.
+Age/identity derivations remain local during input, without requests or progress
+modals. Use shared AITProcessing only for actual submission.
+
+Allow home administrators and approved, current facility_manager or
+administration_reception Staff assignments. A resident/family relationship,
+pending/disabled membership, wallet balance or selected-session home alone grants
+no access. Recheck home/actor/authority on every endpoint and under write locks;
+use optimistic revisions to prevent concurrent overwrites. Do not automatically
+create AIT accounts, grant relationships, alter subscription pricing, allocate
+tokens or post expected contributions as payments/ledger transactions.
+
+Use shared AIT encrypted-profile protection for ID/passport numbers and home-
+scoped keyed duplicate digests. Saved identity retrieval is masked; blank retains
+the encrypted number, and replacements are deliberate. Never expose identity
+numbers in register, Output, URLs or application logs. Resident routes extend
+the existing private logging boundary only; other programmes remain unchanged.
+SA IDs validate format/date/checksum and derive recorded sex; confirm the full
+birth year because the ID omits century. Manual DOB/sex/age remains available
+where identity-derived data is unavailable. An age with unknown DOB remains a
+manual captured value, not a fabricated precise date. Normalized identity and
+name/DOB checks prevent duplicates; differing documented identities can
+distinguish namesakes. Do not speculate about identity or merge existing people.
+
+Only Active residents enter bold active-count/expected-monthly totals. Use
+Decimal values, two-decimal monetary presentation and the registered home's
+country/currency reference. Retain saved contribution currencies; if country
+changes, separate currencies and require deliberate amount confirmation instead
+of silent relabelling or FX conversion. These are expected income amounts only.
+
+Resident Output reuses shared controls, email composer/actions, preview tokens,
+PDF renderer and send_report_once. The same report data/document underlies
+Preview, Print, Download PDF and Email. Include requested columns and bold
+totals, excluding ID numbers/full DOB. Preserve recipient override scope, CSRF,
+home isolation, durable nonce reservations and truthful accepted/uncertain email
+outcomes. No Folder Management integration or separate email service is added.
+
+Prepared rcm_resident_register_010 follows rcm_home_profile_009 and creates only
+the resident entity/indexes/permanent-identity guard and durable Output email
+receipt table. It alters/backfills no existing home/user/relationship/wallet/
+payment/subscription records. Require explicit 010 approval after verified
+identity, backup, ancestry/SQL/preservation review. Do not add 010 to the 009-only
+command, execute a migration, upgrade all heads or stamp. Before approval, show
+an honest pending-schema notice rather than fake empty records/zero totals.
+See [implementation and migration review](docs/rcm_resident_register_010_review.md).
+
+Python, Jinja and JavaScript syntax/source checks only. No automated tests,
+application startup, database connection, migration or data import was run.
+Live Save/retrieval/access/currency/printing/PDF/email review remains outstanding
+pending approved schema application. PM, ProTrade, Accommodation and all other
+operational modules remain untouched. Commit/push of this resident scope is
+explicitly authorised; unrelated prepared migration artifacts stay separate.

@@ -1,0 +1,30 @@
+{% extends 'program_retire/workspace.html' %}
+{% set workspace_title='Quick Entry — Residents' %}
+{% block page_wrap_classes %}mx-auto w-full max-w-4xl px-4 py-8{% endblock %}
+{% block back_action %}{% endblock %}
+{% block actions %}<nav class="flex flex-wrap justify-end gap-3">
+<button type="submit" form="resident-quick" class="rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 font-semibold text-white"{% if not ready %} disabled{% endif %}>Save All</button>
+<a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.resident_register',organisation_id=organisation.id) }}">Close</a>
+</nav>{% endblock %}
+{% block workspace %}
+<p class="text-lg font-semibold">{{ organisation.name }}</p>
+{% if not ready %}<p role="status" class="rounded-lg border border-amber-300 bg-amber-50 p-3">Quick Entry requires the approved optional-resident database setup. Existing resident records are unchanged.</p>{% endif %}
+{% if not named_references %}<p role="status" class="rounded-lg border border-blue-200 bg-blue-50 p-3">The name-based reference format awaits approved activation. Current references remain in use.</p>{% endif %}
+{% if message %}<p role="alert" class="text-red-700">{{ message }}</p>{% endif %}
+<p class="text-sm text-slate-600">Paste names and optional contributions from two spreadsheet columns. Blank contributions remain unknown. New residents are Active; other details can be edited in the register.</p>
+<form id="resident-quick" method="post" autocomplete="off" data-max-rows="{{ max_rows }}" data-ready="{{ 'true' if ready else 'false' }}">
+{{ form.hidden_tag() }}
+{% for field in [form.csrf_token,form.capture_token,form.capture_currency] %}{% for error in field.errors %}<p role="alert" class="text-red-700">{{ error }}</p>{% endfor %}{% endfor %}
+<div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr><th scope="col" class="p-3">First Names</th><th scope="col" class="p-3 text-right">Monthly Contribution{% if currency %} ({{ currency }}){% endif %}</th></tr></thead><tbody id="quick-rows">
+{% for row in form.rows %}<tr>
+<td class="p-2 align-top">{{ row.form.first_names(class='w-full rounded-lg border border-slate-300 px-3 py-2',maxlength=200,autofocus=loop.first,aria_label='First Names',data_column='0') }}{% for error in row.form.first_names.errors %}<span role="alert" class="block text-red-700">{{ error }}</span>{% endfor %}</td>
+<td class="p-2 align-top">{{ row.form.monthly_contribution(class='w-full rounded-lg border border-slate-300 px-3 py-2 text-right',inputmode='decimal',maxlength=32,aria_label='Monthly Contribution',data_column='1') }}{% for error in row.form.monthly_contribution.errors %}<span role="alert" class="block text-red-700">{{ error }}</span>{% endfor %}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+<button id="quick-add-row" type="button" class="mt-3 rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold">Add Row</button>
+<p id="quick-message" role="status" class="mt-2 text-sm text-red-700" aria-live="polite"></p>
+</form>
+<template id="quick-row-template"><tr><td class="p-2"><input type="text" data-column="0" aria-label="First Names" maxlength="200" class="w-full rounded-lg border border-slate-300 px-3 py-2"></td><td class="p-2"><input type="text" data-column="1" aria-label="Monthly Contribution" inputmode="decimal" maxlength="32" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-right"></td></tr></template>
+<p class="text-sm text-slate-600">Contributions are expected income, not payments received. Save All saves the complete batch; nothing is saved while typing or pasting.</p>
+<script src="{{ url_for('static',filename='js/rcm_resident_quick.js',v='20261231') }}" defer></script>
+{% endblock %}

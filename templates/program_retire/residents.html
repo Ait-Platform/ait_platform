@@ -5,7 +5,7 @@
 {% block back_action %}{% if not capture %}{{ super() }}{% endif %}{% endblock %}
 {% block actions %}<nav class="flex flex-wrap justify-end gap-3">
 {% if capture %}<button form="resident-capture" type="submit" class="rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 font-semibold text-white">Save</button><a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.resident_register',organisation_id=organisation.id) }}">Close</a>
-{% elif ready %}<a class="rounded-lg border border-teal-300 bg-teal-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.resident_capture',organisation_id=organisation.id) }}">Add Resident</a><a class="rounded-lg border border-blue-300 bg-blue-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.resident_output',organisation_id=organisation.id) }}">Output</a>{% endif %}
+{% elif ready %}<a class="rounded-lg border border-teal-300 bg-teal-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.resident_capture',organisation_id=organisation.id) }}">Add Resident</a><a class="rounded-lg border border-teal-300 bg-teal-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.resident_quick',organisation_id=organisation.id) }}">Quick Entry</a><a class="rounded-lg border border-blue-300 bg-blue-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.resident_output',organisation_id=organisation.id) }}">Output</a>{% endif %}
 </nav>{% endblock %}
 {% block workspace %}
 <p class="text-lg font-semibold">{{ organisation.name }}</p>
@@ -28,6 +28,7 @@
 <p class="sm:col-span-2 lg:col-span-3 text-sm text-slate-600">Only First Names is required. Other details can be completed later. Age follows the birth date; the birth century can be corrected. Leave an unknown contribution blank. Contributions are expected income, not payments received.</p>
 </form><script src="{{ url_for('static',filename='js/rcm_residents.js',v='20261231') }}" defer></script>
 {% else %}
+{% if not named_references %}<p role="status" class="rounded-lg border border-blue-200 bg-blue-50 p-3">The name-based reference format awaits approved activation. Current references remain in use.</p>{% endif %}
 {% if not report.currency %}<p role="status" class="text-amber-800">The home country/currency requires confirmation in Home Setup.</p>{% endif %}
 {% if report.currency_review %}<p role="status" class="rounded-lg border border-amber-300 bg-amber-50 p-3">Some saved contributions use another currency. Totals remain separate until those amounts are deliberately confirmed in the home currency.</p>{% endif %}
 <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr>{% for label in ['Reference','Resident Name','Age','Sex','Admission Date','Monthly Contribution','Status'] %}<th scope="col" class="p-3{% if label in ['Age','Monthly Contribution'] %} text-right{% endif %}">{{ label }}</th>{% endfor %}</tr></thead><tbody class="divide-y divide-slate-200">

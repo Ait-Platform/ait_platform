@@ -2,9 +2,6 @@
 from app.extensions import db
 from .retire import utcnow
 
-REFERENCE_SQL="'RES' || lpad(id::text, greatest(6, length(id::text)), '0')"
-
-
 class RetirementResident(db.Model):
     __tablename__='retirement_resident'
     __table_args__=(
@@ -26,7 +23,9 @@ class RetirementResident(db.Model):
     )
     id=db.Column(db.BigInteger,primary_key=True)
     organisation_id=db.Column(db.Integer,db.ForeignKey('retirement_organisation.id'),nullable=False)
-    reference=db.Column(db.String(32),db.Computed(REFERENCE_SQL,persisted=True),nullable=False)
+    # Assigned by the database on INSERT; changing a name never changes this value.
+    # FetchedValue also reads the legacy generated value until approved migration 012.
+    reference=db.Column(db.String(32),server_default=db.FetchedValue(),nullable=False)
     first_names=db.Column(db.String(200),nullable=False)
     surname=db.Column(db.String(200),nullable=True)
     identity_kind=db.Column(db.String(16),nullable=False)

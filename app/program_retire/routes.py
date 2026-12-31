@@ -244,10 +244,10 @@ def status(organisation_id):
 @retire_bp.route("/dashboard")
 @login_required
 def dashboard_entry():
-    from .home_access import administrator_homes,accessible_home_ids
-    administered=administrator_homes()
-    if len(administered)==1 and accessible_home_ids()=={administered[0]['id']}:
-        return redirect(url_for('retire_bp.dashboard',organisation_id=administered[0]['id']))
+    from .home_access import accessible_home_ids
+    accessible=accessible_home_ids()
+    if len(accessible)==1:
+        return redirect(url_for('retire_bp.dashboard',organisation_id=next(iter(accessible))))
     return redirect(url_for('retire_bp.my_homes'))
 
 
@@ -307,7 +307,7 @@ def owner_setup(organisation_id):
     return redirect(url_for('retire_bp.edit_home',organisation_id=organisation_id))
 
 
-from . import waiting, authority, payments, home_setup, subscriptions, home_profile, workspace, residents, resident_output  # noqa: E402, F401
+from . import waiting, authority, payments, home_setup, subscriptions, home_profile, workspace, residents, resident_quick, resident_output  # noqa: E402, F401
 
 
 @retire_bp.route('/pricing')

@@ -7,5 +7,5 @@
 {{ form.name.label(class="block font-semibold") }}{{ form.name(class="w-full rounded-lg border border-slate-300 px-3 py-2",autofocus=true,maxlength=200) }}
 <p class="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2"><strong>Selected country:</strong> {{ selected_country.name }}</p>
 {% for field in form %}{% for error in field.errors %}<p role="alert" class="text-red-800">{{ error }}</p>{% endfor %}{% endfor %}</form>
-<p class="text-sm">Setup establishes your home and administrator access, credits 50 complimentary tokens once, then returns through Bridge to this home’s dashboard. No upfront payment is required.</p>
+<p class="text-sm">Setup establishes this home and your administrator access using your existing AIT account, with its own wallet and 50 complimentary tokens once. Return through Bridge; select a home when more than one is available. No upfront payment is required.</p>
 </div></section>{% endblock %}

@@ -13964,3 +13964,81 @@ execute migrations, upgrade all heads or stamp. See
 Syntax checks only; no automated tests, app startup, production query or migration
 was run. Commit/push is authorised for these five fixes only. Live verification
 and approved 011 execution remain outstanding. Other modules and HOLDs remain.
+
+
+## RCM resident references, Quick Entry and multiple homes - 31 December 2026
+
+This focused change authorises only these resident/home navigation refinements.
+Automated testing, Accommodation, PM, ProTrade, Folder Management and unrelated
+operational development remain on HOLD. No resident import, home creation,
+identity reassociation or production migration is executed by this task.
+
+Resident Register actions are Add Resident | Quick Entry | Output, with Back to
+the selected RC Dashboard. Quick Entry hides the permanent register and uses
+Save All | Close, a two-column First Names | Monthly Contribution table, local
+row addition and spreadsheet TSV paste. Enter advances rows rather than submits.
+Use the selected home's saved country/currency and existing Decimal validation;
+unknown contributions remain NULL/blank, explicit zero remains a known amount,
+and status defaults to Active. Only First Names is required. Other personal
+information is completed through the existing resident edit workspace.
+
+Quick Entry reuses the existing resident entity and 011 capture-receipt table,
+without a batch table or new ledger. A separate-purpose signed nonce is bound to
+the authenticated user/home and expires. The POST revalidates authorisation and
+locks the selected home before checking its receipt. Validate the entire bounded
+batch (maximum 200 rows); save all residents and one receipt atomically, anchored
+to its first resident. Repeating the form retrieves the existing register without
+creating rows. Namesakes with incomplete information are not merged or rejected
+solely by matching first names/amounts. Malformed indices, duplicate posted
+fields, invalid rows, stale contribution currency or any persistence error must
+not produce a partial batch. Preserve global CSRF and the resident private-log
+boundary. Never log names, amounts, identity values, form tokens or form bodies.
+
+Typing, adding rows, bulk paste and amount formatting remain local. Only an
+explicit Save All submits, with shared delayed AITProcessing and client duplicate-
+submit protection. Use layout.html through the existing RCM workspace and its
+fonts, teal strip, borders, spacing, actions and inline feedback. Retrieve saved
+residents through the existing home-isolated register and Output, not a second
+resident store or new report engine.
+
+The requested reference is up to the first three letters of the first name,
+uppercased, followed by the unchanged internal ID padded to at least three digits:
+TES001, JEA002, TES1000. Do not truncate longer IDs or resequence records. A
+shorter name uses its letters; a first word without letters falls back to RES.
+After assignment the reference is immutable even when a name is corrected.
+
+Prepared rcm_resident_reference_012 directly follows applied 011 and is NOT
+executed or authorised for production by this implementation task. It converts
+the existing generated reference column to stored insertion-assigned values,
+performs only the approved one-time existing-reference backfill, adds an INSERT
+assignment trigger and strengthens the existing ID/home/deletion guard to also
+protect references. Preserve IDs, relationships, timestamps/revisions, identity
+storage, captured values, original documents, receipts, finances and sequences.
+Published 010/011 stay unchanged. Require separate backup, a private reference-
+change preview, verified identity, exact 012-only ancestry/plan, preservation
+manifest and explicit approval. The migration fails closed without its scoped
+approval attribute; do not invoke app startup or broad upgrade/stamp commands.
+See [012 review](docs/rcm_resident_reference_012_review.md). Until approved, Add
+and Quick Entry retain existing generated references with an honest pending-
+format notice. Do not fake new references in display or silently modify records.
+
+My Retirement Homes offers Setup Additional Home for an existing administrator;
+RC Dashboard links back to My Retirement Homes. Explicit new-home navigation
+reuses the existing country selection and home setup, current AIT identity,
+unique-name checks, administrator membership, wallet and subscription transaction.
+One user may administer multiple homes; never create another AIT account or
+hardcode Marelise/Almond/Syringa or automatically copy records from PM. Each home
+has its own records, permissions, once-only 50-token complimentary grant/free
+first month, subsequent 50-token monthly subscription and financial balance.
+No pricing, billing sweep, Paystack or token-allocation logic is changed.
+
+Bridge revalidates accessible home IDs: exactly one opens that dashboard; more
+than one opens the existing selection register; pending/non-authorised users
+retain the existing approval/status path. Session selection alone grants no
+access and must not bypass multi-home selection or membership checks.
+
+Python, Jinja and JavaScript syntax checks only. No automated tests, application
+startup, database connection/migration, new financial operation or live resident
+capture is run as implementation verification. New reference activation awaits
+separate 012 approval; live browser/paste/Save/navigation verification remains
+outstanding. Commit/push to origin/main is authorised for this focused scope.

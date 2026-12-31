@@ -1,6 +1,7 @@
 {% extends 'program_retire/workspace.html' %}
 {% set workspace_title='RC Dashboard' %}
 {% block back_url %}{{ url_for('auth_bp.bridge_dashboard') }}{% endblock %}
+{% block actions %}<nav class="flex flex-wrap justify-end gap-3"><a class="rounded-lg border border-blue-300 bg-blue-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.my_homes') }}">My Retirement Homes</a></nav>{% endblock %}
 {% block workspace %}
 <p class="text-lg font-semibold">{{ organisation.name }}</p>
 {% if is_owner %}

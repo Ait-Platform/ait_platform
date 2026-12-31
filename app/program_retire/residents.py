@@ -55,15 +55,23 @@ def optional_schema_ready():
     return set(CaptureReceipt.__table__.columns.keys())<=columns
 
 
-def capture_signer():return URLSafeTimedSerializer(current_app.secret_key,salt='ait-rcm-resident-capture-v1')
+def named_reference_ready():
+    return bool(db.session.scalar(sql("""SELECT EXISTS(SELECT 1 FROM information_schema.columns
+        WHERE table_schema=:schema AND table_name='retirement_resident' AND column_name='reference' AND is_generated='NEVER')
+        AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass(:table)
+            AND tgname='rcm_resident_assign_reference' AND tgtype=7 AND tgenabled IN ('O','A') AND NOT tgisinternal)"""),
+        dict(schema=SCHEMA,table=SCHEMA+'.retirement_resident')))
 
 
-def new_capture_token(home_id):return capture_signer().dumps(dict(home=home_id,user=current_user.id,nonce=uuid4().hex))
+def capture_signer(quick=False):return URLSafeTimedSerializer(current_app.secret_key,salt='ait-rcm-resident-quick-v1' if quick else 'ait-rcm-resident-capture-v1')
 
 
-def capture_claim(home_id,token):
-    try:claim=capture_signer().loads(token or '',max_age=86400)
-    except BadSignature:abort(400,description='This Add Resident form expired or changed. Reopen Add Resident; no new resident was saved.')
+def new_capture_token(home_id,quick=False):return capture_signer(quick).dumps(dict(home=home_id,user=current_user.id,nonce=uuid4().hex))
+
+
+def capture_claim(home_id,token,quick=False):
+    try:claim=capture_signer(quick).loads(token or '',max_age=86400)
+    except BadSignature:abort(400,description='This resident capture form expired or changed. Reopen it; no new resident was saved.')
     if claim.get('home')!=home_id or claim.get('user')!=current_user.id:abort(403)
     nonce=claim.get('nonce')
     if not isinstance(nonce,str) or not re.fullmatch('[0-9a-f]{32}',nonce):abort(400)
@@ -167,7 +175,7 @@ def validate_capture(form,home,row,currency):
 def resident_register(organisation_id):
     ready=schema_ready()
     return render_template('program_retire/residents.html',organisation=g.retirement_organisation,ready=ready,capture=False,
-        report=register_data(g.retirement_organisation) if ready else None)
+        report=register_data(g.retirement_organisation) if ready else None,named_references=named_reference_ready() if ready else False)
 
 
 @retire_bp.route('/organisations/<int:organisation_id>/residents/add',methods=['GET','POST'])

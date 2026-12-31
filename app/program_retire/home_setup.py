@@ -1,10 +1,9 @@
 """Single home identity capture; commercial credit remains verified-payment only."""
-from flask import abort, flash, redirect, render_template, url_for, request, session
+from flask import abort, redirect, url_for, request, session
 from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
 from wtforms import StringField, SelectField, SubmitField, HiddenField
 from wtforms.validators import DataRequired, Length
-from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from . import retire_bp
 from .payment_storage import sql
@@ -80,43 +79,9 @@ class HomeSetupForm(FlaskForm):
 @retire_bp.route('/setup-home',methods=['GET','POST'])
 @login_required
 def setup_home():
-    from .free_access import missing,unavailable
-    from .routes import _create_home_for_founder
+    if request.method=='POST':
+        abort(409,description='Home capture is now in Home Administration. Reload Add Home before saving; no home or token allocation was created.')
     from .home_access import administrator_homes
-    explicit_new=request.args.get('new')=='1' or request.form.get('new_home')=='1'
-    if not explicit_new:
-        existing=administrator_homes()
-        if existing:return redirect(url_for('retire_bp.edit_home',organisation_id=existing[0]['id']) if len(existing)==1 else url_for('retire_bp.my_homes'))
-    selected=selected_setter_country()
-    if selected is None:return redirect(url_for('retire_bp.setter_country',new=1))
-    problems=missing('setup')
-    if problems:return unavailable('setup',problems)
-    form=HomeSetupForm()
-    if request.method=='GET':form.country_code.data=selected['code']
-    if form.validate_on_submit():
-        if form.country_code.data!=selected['code']:abort(409,description='Selected country changed in another tab. Reload Setup Home before saving.')
-        try:
-            lock_name(form.name.data)
-            if matching_homes(form.name.data):
-                form.name.errors.append('This retirement home name is already registered. Open My Retirement Homes or use Join a Home.')
-            elif reserved_purchase_name(form.name.data):
-                form.name.errors.append('An existing commercial registration reserves this name. Resume that registration or request identity review; no new home was created.')
-            else:
-                home=_create_home_for_founder(form.name.data,commit=False)
-                db.session.execute(sql('UPDATE {schema}.retirement_organisation SET home_country_code=:country WHERE id=:home'),dict(country=selected['code'],home=home.id))
-                db.session.execute(sql('INSERT INTO {schema}.retirement_home_wallet(organisation_id,balance,activated_at,activation_reference) VALUES(:home,0,NULL,NULL)'),dict(home=home.id))
-                from .subscriptions import enrol
-                enrol(home.id)
-                db.session.commit()
-                flash('Home saved successfully. First month free and 50 complimentary tokens allocated once. Thereafter 50 tokens per month.','success')
-                session['rcm_selected_home']=dict(user_id=current_user.id,home_id=home.id)
-                return redirect(url_for('auth_bp.bridge_dashboard'))
-        except IntegrityError as exc:
-            db.session.rollback()
-            diag=getattr(getattr(exc,'orig',None),'diag',None)
-            if getattr(diag,'table_name',None)=='retirement_home_name_claim':
-                form.name.errors.append('A retirement home with this name already exists. Names ignore case and redundant spaces.')
-            else:raise
-        except Exception:
-            db.session.rollback();raise
-    return render_template('program_retire/home_capture.html',form=form,selected_country=selected)
+    explicit_new=request.args.get('new')=='1'
+    view='add' if explicit_new or not administrator_homes() else 'register'
+    return redirect(url_for('retire_bp.home_administration',view=view))

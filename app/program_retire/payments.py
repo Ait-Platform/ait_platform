@@ -288,24 +288,17 @@ def available_countries():
 @retire_bp.route('/setup-country',methods=['GET','POST'],endpoint='setter_country')
 @login_required
 def setter_country():
-    """Existing commercial country screen, free home-setup mode; never checkout."""
-    from .home_setup import HomeCountryForm,selected_setter_country
+    """Legacy free-setup entry: country is captured once in the complete home form."""
     from .home_access import administrator_homes
-    explicit_new=request.args.get('new')=='1' or request.form.get('new_home')=='1'
-    if not explicit_new:
-        existing=administrator_homes()
-        if existing:return redirect(url_for('retire_bp.edit_home',organisation_id=existing[0]['id']) if len(existing)==1 else url_for('retire_bp.my_homes'))
-    from app.payments.pricing import countries_from_ref_with_names
-    countries=countries_from_ref_with_names()
-    form=HomeCountryForm();form.country.choices=[('','Select Country')]+[(c['code'],c['name']) for c in countries]
-    selected=selected_setter_country()
-    if form.validate_on_submit():
+    if request.method=='POST':
+        from .home_setup import HomeCountryForm
+        from app.payments.pricing import countries_from_ref_with_names
+        form=HomeCountryForm();form.country.choices=[(c['code'],c['name']) for c in countries_from_ref_with_names()]
+        if not form.validate_on_submit():abort(400,description='Reload Add Home and select a valid country. No home was created.')
         session['rcm_setter_country']=dict(user_id=current_user.id,country=form.country.data)
-        return redirect(url_for('retire_bp.setup_home',new=1))
-    price=dict(is_discount=False,has_quote=bool(selected),country_code=selected['code'] if selected else None)
-    return render_template('payments/pricing.html',rcm_free_setup=True,rcm_order=None,rcm_country_review=False,
-        price=price,countries=countries,country_form=form,subject_id=SUBJECT_ID,subject_slug=SUBJECT,loss_free=False,
-        rcm_offer=dict(home_name='Setup Home'))
+    explicit_new=request.args.get('new')=='1' or request.form.get('new_home')=='1'
+    return redirect(url_for('retire_bp.home_administration',view='add' if explicit_new or not administrator_homes() else 'register'))
+
 
 
 def country_selection():

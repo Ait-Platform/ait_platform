@@ -14147,3 +14147,62 @@ name-change browser verification remains separate and unperformed. Automated
 testing, Accommodation and all other unrelated HOLDs remain unchanged.
 
 Execution completion UTC: 2026-12-31T13:55:17.723320+00:00. Independent read-only verification UTC: 2026-12-31T13:56:42.530513+00:00.
+
+
+### RCM consolidated Home Administration and shared legal records — 31 December 2026
+
+Dashboard Home Selection retrieves authorised contexts each request, revalidates
+selection and reloads the entire selected home dashboard. Home Administration
+replaces separate administrator Home Setup/My Retirement Homes workspaces with
+Add Home | Home Register | Close. Register names retrieve the complete saved
+form; Close returns to the selected RC Dashboard and its Back returns to Bridge.
+Legacy operational links redirect here. Public joining/approval paths remain
+separate and preserve existing permissions. Do not infer authority from sessions,
+entity relationships, legal owners or captured director names.
+
+The same progressive form creates/edits homes. Saved country is prepopulated,
+editable and reused when adding another home, without another country screen.
+Retain existing country-based currencies and saved financial values; no automatic
+currency conversion. New home creation alone invokes the existing founder,
+separate wallet and idempotent 007 subscription procedure in one transaction:
+first month free, 50 complimentary tokens once per home, then 50 monthly. Editing
+an existing home never creates another home, grants tokens or enrols it again.
+Duplicate name protection remains the reviewed 008 normalised unique mechanism.
+
+Prepare rcm_home_administration_013 only, direct parent 012: two RCM-scoped legal
+entity/director tables plus four nullable home fields for entity and property
+ownership. No backfill, reassociation, permissions, resident/reference or financial
+updates. Full migration review and backup/SSH/preservation contract are in
+`docs/rcm_home_administration_013_review.md`. No 013 execution is authorised.
+The migration refuses execution without a separately approved outer transaction
+and explicit 013 flag. Prepare a fresh 013-specific guarded runner and read-only
+preflight before seeking approval; never reuse old 012 execution evidence as
+proof or run upgrade heads. Preserve PostgreSQL 18 NOT NULL catalogue records;
+compare full schema separately from projected original-column data fingerprints.
+
+Entity registry authority is separate from legal ownership and home access.
+An administrator can select their saved entity to reuse registration/directors
+across homes. Existing linked external entities are retrievable read-only under
+home authority; unrelated entities remain inaccessible. Shared legal changes
+require explicit Edit Entity and optimistic revision checks. Director Add/Edit/
+Remove verifies the current home/entity link and registry manager, checks both
+entity and row revision, and never creates AIT users, memberships or access.
+Remove withdraws the active entry while retaining its historical ID/data. Zero
+or incomplete NPC director information does not prevent saving a home. Property
+owners, operating entities, directors/proprietors and authorised administrators
+must remain distinct. Home operational records, wallets and subscriptions are
+never shared merely because a legal entity is reused.
+
+Capture locally; persist only through deliberate Save. Reuse the shared delayed
+AITProcessing saving modal and duplicate-submit guard. Saved home version checks
+and selected-entity retrieval failures must prevent silent overwrites or discarded
+fields. Private home/entity/contact forms use the existing request log-redaction
+boundary. Basic home details remain usable before 013 activation; advanced legal/
+property capture stays disabled and is rejected server-side while schema is
+pending. No startup create_all/automatic migration for these tables.
+
+Implementation verification is syntax parsing only: Python, Jinja, JavaScript
+and whitespace. No application startup, production connection, backup, migration,
+stamp, restore, live capture or automated test. Live home switching, multi-home
+creation, shared entity/director editing and subscription review remain separate
+and unverified. Accommodation, PM, ProTrade and unrelated HOLDs remain unchanged.

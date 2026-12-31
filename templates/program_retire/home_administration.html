@@ -1,0 +1,51 @@
+{% extends 'program_retire/workspace.html' %}
+{% block page_wrap_classes %}mx-auto w-full max-w-5xl px-4 py-8{% endblock %}
+{% block back_action %}{% endblock %}
+{% block actions %}<nav class="flex flex-wrap justify-end gap-3">
+<a class="rounded-lg border border-teal-300 bg-teal-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.home_administration',view='add',return_home_id=return_home_id) }}">Add Home</a>
+<a class="rounded-lg border border-blue-300 bg-blue-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.home_administration',view='register',return_home_id=return_home_id) }}">Home Register</a>
+<a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" href="{{ close_url }}">Close</a>
+</nav>{% endblock %}
+{% block workspace %}
+{% if view=='register' %}
+<div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr><th scope="col" class="p-3">Retirement Home</th><th scope="col" class="p-3">Country</th><th scope="col" class="p-3">Role</th></tr></thead><tbody class="divide-y divide-slate-200">
+{% for item in homes %}<tr><td class="p-3"><a class="font-semibold text-teal-900 underline" href="{{ url_for('retire_bp.home_administration',view='edit',home_id=item.id,return_home_id=item.id) }}">{{ item.name }}</a></td><td class="p-3">{{ item.country }}</td><td class="p-3">Home administrator</td></tr>{% else %}<tr><td colspan="3" class="p-3">No administered homes yet. Use Add Home.</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}
+<div class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-xl font-semibold">{{ 'Add Home' if view=='add' else home.name }}</h2><button type="submit" form="home-administration-form" class="rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 font-semibold text-white"{% if not profile_ready %} disabled{% endif %}>{{ 'Save Home' if view=='add' else 'Save Changes' }}</button></div>
+{% if view=='add' %}<p class="rounded-lg border border-teal-200 bg-teal-50 p-3">First month free · 50 complimentary tokens once per home · Thereafter 50 tokens monthly. Existing home balances remain separate.</p>{% endif %}
+{% if not profile_ready %}<p role="status" class="rounded-lg border border-amber-300 bg-amber-50 p-3">Home profile storage is unavailable; existing details are retained.</p>{% endif %}
+{% if not extended_ready %}<p role="status" class="rounded-lg border border-blue-200 bg-blue-50 p-3">Operating entities, property ownership and directors await approved database activation. Basic home details can still be saved.</p>{% endif %}
+<form id="home-administration-form" method="post" action="{{ url_for('retire_bp.home_administration',view=view,home_id=home.id if home else none,return_home_id=return_home_id) }}" data-extended-ready="{{ 'true' if extended_ready else 'false' }}" data-profile-ready="{{ 'true' if profile_ready else 'false' }}" data-unsaved="{{ 'true' if request.method=='POST' else 'false' }}" data-home-id="{{ home.id if home else '' }}" data-entity-url="{{ url_for('retire_bp.operating_entity_details',entity_id=0,home_id=home.id if home else none) }}">
+{{ form.hidden_tag() }}
+<fieldset class="grid gap-4 sm:grid-cols-2"{% if not profile_ready %} disabled{% endif %}><legend class="mb-3 text-lg font-bold">Home Details</legend>
+{% for field in [form.name,form.address,form.country_code,form.contact_person,form.telephone,form.email] %}<label class="block{% if field.name=='address' %} sm:col-span-2{% endif %}"><span class="mb-1 block font-semibold">{{ field.label.text }}</span>{{ field(class='w-full rounded-lg border border-slate-300 bg-white px-3 py-2',autofocus=loop.first) }}{% for error in field.errors %}<span role="alert" class="block text-red-700">{{ error }}</span>{% endfor %}</label>{% endfor %}
+</fieldset>
+<fieldset class="mt-6 grid gap-4 sm:grid-cols-2"{% if not extended_ready %} disabled{% endif %}><legend class="mb-3 text-lg font-bold">Operating Entity</legend>
+<label class="block sm:col-span-2"><span class="mb-1 block font-semibold">{{ form.entity_choice.label.text }}</span>{{ form.entity_choice(class='w-full rounded-lg border border-slate-300 bg-white px-3 py-2') }}{% for error in form.entity_choice.errors %}<span role="alert" class="block text-red-700">{{ error }}</span>{% endfor %}</label>
+{% for field in [form.entity_name,form.entity_type,form.registration_number,form.entity_country_code] %}<label class="block"><span class="mb-1 block font-semibold">{{ field.label.text }}</span>{{ field(class='w-full rounded-lg border border-slate-300 bg-white px-3 py-2',data_entity_field=field.name) }}{% for error in field.errors %}<span role="alert" class="block text-red-700">{{ error }}</span>{% endfor %}</label>{% endfor %}
+<div class="sm:col-span-2"><button type="button" id="edit-operating-entity" class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" hidden>Edit Entity</button><p class="mt-2 text-sm text-slate-600">Select a saved entity to reuse its registration and directors. Shared entity changes are retrieved by every linked home; they do not share operational records or finances.</p><p id="entity-message" role="status" aria-live="polite" class="mt-2 text-sm text-red-700"></p></div>
+</fieldset>
+<fieldset class="mt-6 grid gap-4 sm:grid-cols-2"{% if not extended_ready %} disabled{% endif %}><legend class="mb-3 text-lg font-bold">Property Ownership</legend>
+{% for field in [form.property_tenure,form.property_owners,form.property_ownership_details] %}<label class="block{% if field.name!='property_tenure' %} sm:col-span-2{% endif %}"><span class="mb-1 block font-semibold">{{ field.label.text }}</span>{{ field(class='w-full rounded-lg border border-slate-300 bg-white px-3 py-2') }}{% for error in field.errors %}<span role="alert" class="block text-red-700">{{ error }}</span>{% endfor %}</label>{% endfor %}
+</fieldset>
+{% for error in form.version.errors %}<p role="alert" class="text-red-700">{{ error }}</p>{% endfor %}
+<p class="mt-4 text-sm text-slate-600">Capture what is known and complete missing details later. Property owners, the operating entity, its directors and authorised AIT administrators are separate. Saving does not require three NPC directors.</p>
+</form>
+<section class="space-y-3"><div class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-lg font-bold">Directors / Proprietors</h2><button type="button" id="add-entity-director" class="rounded-lg border border-teal-300 bg-teal-100 px-4 py-2 font-semibold"{% if not (extended_ready and home and entity_details and entity_details.can_edit) %} disabled{% endif %}>Add</button></div>
+<div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr><th class="p-3" scope="col">Name</th><th class="p-3" scope="col">Capacity</th><th class="p-3" scope="col">Telephone</th><th class="p-3" scope="col">Email</th><th class="p-3" scope="col">Action</th></tr></thead><tbody id="entity-directors" class="divide-y divide-slate-200">
+{% if entity_details %}{% for director in entity_details.directors %}<tr><td class="p-3">{{ director.full_name }}</td><td class="p-3">{{ director.capacity }}</td><td class="p-3">{{ director.telephone or '' }}</td><td class="p-3">{{ director.email or '' }}</td><td class="p-3">{% if home and entity_details.can_edit %}<button type="button" data-edit-director="{{ director.id }}" class="mr-3 text-teal-900 underline">Edit</button><button type="button" data-remove-director="{{ director.id }}" class="text-red-700 underline">Remove</button>{% endif %}</td></tr>{% else %}<tr><td class="p-3" colspan="5">No directors/proprietors captured yet.</td></tr>{% endfor %}{% else %}<tr><td class="p-3" colspan="5">Select an operating entity. Save a new home/entity before managing this register.</td></tr>{% endif %}
+</tbody></table></div><p class="text-sm text-slate-600">Director/proprietor capture grants no AIT account, membership or system access. Shared legal details are reused; home permissions remain separate.</p></section>
+<script id="home-entity-data" type="application/json">{{ entity_details|tojson }}</script>
+{% if home %}
+<dialog id="director-dialog" class="w-full max-w-xl rounded-xl border border-slate-300 bg-white p-6 shadow-xl"><h2 id="director-heading" class="mb-4 text-xl font-bold">Director / Proprietor</h2>
+<form id="director-form" method="post" action="{{ url_for('retire_bp.save_director',home_id=home.id) }}" class="space-y-4">{{ director_form.hidden_tag() }}
+{% for field in [director_form.full_name,director_form.capacity,director_form.telephone,director_form.email] %}<label class="block"><span class="mb-1 block font-semibold">{{ field.label.text }}</span>{{ field(class='w-full rounded-lg border border-slate-300 bg-white px-3 py-2',id='director-'+field.name,required=field.name in ['full_name','capacity']) }}</label>{% endfor %}
+<div class="flex justify-end gap-3"><button type="submit" class="rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 font-semibold text-white">Save</button><button type="button" data-close-dialog="director-dialog" class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold">Close</button></div>
+</form></dialog>
+<dialog id="remove-director-dialog" class="w-full max-w-lg rounded-xl border border-slate-300 bg-white p-6 shadow-xl"><h2 class="mb-4 text-xl font-bold">Remove Director / Proprietor</h2><p id="remove-director-message" class="mb-4"></p>
+<form id="remove-director-form" method="post" action="{{ url_for('retire_bp.remove_director',home_id=home.id) }}">{{ remove_director_form.hidden_tag() }}<div class="flex justify-end gap-3"><button type="submit" class="rounded-lg border border-red-700 bg-red-700 px-4 py-2 font-semibold text-white">Remove</button><button type="button" data-close-dialog="remove-director-dialog" class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold">Cancel</button></div></form></dialog>
+{% endif %}
+{% endif %}
+<script src="{{ url_for('static',filename='js/rcm_home_administration.js',v='20261231') }}" defer></script>
+{% endblock %}

@@ -1,13 +1,14 @@
 {% extends 'program_retire/workspace.html' %}
 {% set workspace_title='RC Dashboard' %}
 {% block back_url %}{{ url_for('auth_bp.bridge_dashboard') }}{% endblock %}
-{% block actions %}<nav class="flex flex-wrap justify-end gap-3"><a class="rounded-lg border border-blue-300 bg-blue-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.my_homes') }}">My Retirement Homes</a></nav>{% endblock %}
 {% block workspace %}
-<p class="text-lg font-semibold">{{ organisation.name }}</p>
+<form method="get" action="{{ url_for('retire_bp.select_dashboard_home') }}" data-rcm-home-selector class="flex flex-wrap items-end gap-3">
+<label class="block min-w-64"><span class="mb-1 block font-semibold">Home Selection</span><select name="home_id" aria-label="Home Selection" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2">{% for home in homes %}<option value="{{ home.id }}"{% if home.id==organisation.id %} selected{% endif %}>{{ home.name }}</option>{% endfor %}</select></label><noscript><button class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold">Open Home</button></noscript>
+</form>
 {% if is_owner %}
 <h2 class="text-lg font-bold">Home Administration</h2>
 <div class="grid gap-4 sm:grid-cols-2">
-<a href="{{ url_for('retire_bp.edit_home',organisation_id=organisation.id) }}" class="rounded-lg border border-teal-300 bg-teal-50 p-5 font-semibold hover:bg-teal-100">Home Setup</a>
+<a href="{{ url_for('retire_bp.home_administration',view='register',return_home_id=organisation.id) }}" class="rounded-lg border border-teal-300 bg-teal-50 p-5 font-semibold hover:bg-teal-100">Home Administration</a>
 <a href="{{ url_for('retire_bp.home_wallet',organisation_id=organisation.id) }}" class="rounded-lg border border-blue-300 bg-blue-50 p-5 font-semibold hover:bg-blue-100">Wallet &amp; Tokens</a>
 </div>
 {% endif %}
@@ -22,4 +23,5 @@
 {% else %}<div class="rounded-lg border border-slate-300 bg-slate-50 p-5"><h3 class="font-semibold">{{ module }}</h3><p class="mt-2 text-sm text-slate-600">Not yet available</p></div>{% endif %}
 {% endfor %}
 </div>
+<script src="{{ url_for('static',filename='js/rcm_home_administration.js',v='20261231') }}" defer></script>
 {% endblock %}

@@ -290,13 +290,18 @@ def available_countries():
 def setter_country():
     """Existing commercial country screen, free home-setup mode; never checkout."""
     from .home_setup import HomeCountryForm,selected_setter_country
+    from .home_access import administrator_homes
+    explicit_new=request.args.get('new')=='1' or request.form.get('new_home')=='1'
+    if not explicit_new:
+        existing=administrator_homes()
+        if existing:return redirect(url_for('retire_bp.edit_home',organisation_id=existing[0]['id']) if len(existing)==1 else url_for('retire_bp.my_homes'))
     from app.payments.pricing import countries_from_ref_with_names
     countries=countries_from_ref_with_names()
     form=HomeCountryForm();form.country.choices=[('','Select Country')]+[(c['code'],c['name']) for c in countries]
     selected=selected_setter_country()
     if form.validate_on_submit():
         session['rcm_setter_country']=dict(user_id=current_user.id,country=form.country.data)
-        return redirect(url_for('retire_bp.setup_home'))
+        return redirect(url_for('retire_bp.setup_home',new=1))
     price=dict(is_discount=False,has_quote=bool(selected),country_code=selected['code'] if selected else None)
     return render_template('payments/pricing.html',rcm_free_setup=True,rcm_order=None,rcm_country_review=False,
         price=price,countries=countries,country_form=form,subject_id=SUBJECT_ID,subject_slug=SUBJECT,loss_free=False,

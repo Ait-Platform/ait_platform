@@ -95,7 +95,7 @@ def about():
 @login_required
 def entry():
     from .home_access import has_context
-    if has_context(current_user.id):return redirect(url_for('retire_bp.my_homes'))
+    if has_context(current_user.id):return redirect(url_for('retire_bp.dashboard_entry'))
     return render_template('program_retire/onboarding.html')
 
 
@@ -134,13 +134,15 @@ def my_homes():
     counts={}
     for home in homes.values():counts[normalise(home['name'])]=counts.get(normalise(home['name']),0)+1
     for home in homes.values():home['duplicate_name']=counts[normalise(home['name'])]>1
-    return render_template('program_retire/entry.html',homes=sorted(homes.values(),key=lambda h:(h['name'].casefold(),h['id'])))
+    from .home_access import administrator_homes
+    return render_template('program_retire/entry.html',is_administrator=bool(administrator_homes()),homes=sorted(homes.values(),key=lambda h:(h['name'].casefold(),h['id'])))
 
 
 @retire_bp.before_request
 def onboarding_authentication():
     if request.method == 'GET' and request.endpoint in ('retire_bp.setter_country','retire_bp.setup_home','retire_bp.register','retire_bp.other') and not current_user.is_authenticated:
-        return redirect(url_for('auth_bp.register',next=request.path))
+        target=url_for(request.endpoint,new=1) if request.endpoint in ('retire_bp.setter_country','retire_bp.setup_home') and request.args.get('new')=='1' else request.path
+        return redirect(url_for('auth_bp.register',next=target))
 
 
 def _create_home_for_founder(name, commit=True):
@@ -242,7 +244,10 @@ def status(organisation_id):
 @retire_bp.route("/dashboard")
 @login_required
 def dashboard_entry():
-    # Bridge always presents the permanent home register, including pending requests.
+    from .home_access import administrator_homes,accessible_home_ids
+    administered=administrator_homes()
+    if len(administered)==1 and accessible_home_ids()=={administered[0]['id']}:
+        return redirect(url_for('retire_bp.dashboard',organisation_id=administered[0]['id']))
     return redirect(url_for('retire_bp.my_homes'))
 
 

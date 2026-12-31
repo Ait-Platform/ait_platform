@@ -5,8 +5,7 @@
   if(!form)return;
   const kind=form.elements.identity_kind,identity=form.elements.identity_number;
   const born=form.elements.date_of_birth,age=form.elements.age,sex=form.elements.sex;
-  const confirmed=form.elements.dob_confirmed,message=document.getElementById('resident-id-message');
-  const confirmation=document.getElementById('resident-dob-confirmation');
+  const message=document.getElementById('resident-id-message');
   const today=new Date(form.dataset.today+'T00:00:00Z');
   function dateValue(value){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
@@ -19,11 +18,11 @@
     if(date)age.value=date<=today&&years(date)<=150?String(years(date)):'';
   }
   function updateIdentity(){
-    confirmation.hidden=kind.value!=='sa_id';message.textContent='';
-    if(kind.value!=='sa_id')return;
+    message.textContent='';
+    if(kind.value==='passport')return;
     const raw=identity.value.replace(/[\s-]+/g,'');
     if(!raw)return;
-    if(!/^[0-9]{13}$/.test(raw)){message.textContent='Enter all 13 ID digits.';return;}
+    if(!/^[0-9]{13}$/.test(raw)){if(kind.value==='sa_id')message.textContent='Enter all 13 ID digits, or leave the number blank.';return;}
     let sum=0;
     [...raw].reverse().forEach((c,index)=>{let n=Number(c);if(index%2)n=n>=5?n*2-9:n*2;sum+=n;});
     if(sum%10||!['0','1'].includes(raw[10])){message.textContent='Check the ID number; its format or checksum is invalid.';return;}
@@ -35,13 +34,14 @@
     }
     if(!candidates.length){message.textContent='The ID date of birth is invalid.';return;}
     if(!candidates.includes(born.value))born.value=candidates[candidates.length-1];
+    if(kind.value==='none')kind.value='sa_id';
     sex.value=Number(raw.slice(6,10))>=5000?'Male':'Female';
-    message.textContent='Confirm the full birth year. The ID does not encode its century.';
+    message.textContent='Date of birth, age and sex derived. Correct the birth century in Date of Birth if needed.';
     updateAge();
   }
-  identity.addEventListener('input',()=>{confirmed.checked=false;updateIdentity();});
-  kind.addEventListener('change',()=>{confirmed.checked=false;updateIdentity();});
-  born.addEventListener('input',()=>{confirmed.checked=false;updateAge();});
+  identity.addEventListener('input',updateIdentity);
+  kind.addEventListener('change',updateIdentity);
+  born.addEventListener('input',updateAge);
   let saving=false,operation;
   const save=document.querySelector('[form="resident-capture"][type="submit"]');
   form.addEventListener('submit',event=>{

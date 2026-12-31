@@ -46,7 +46,7 @@ def resident_output(organisation_id):
     if args.get('preview')=='1' or args.get('format')=='pdf' or request.method=='POST':
         try:
             report=register_data(home)
-            if not report['currency']:abort(409,description='Confirm the registered home country/currency before preparing Output.')
+            if any(row['contribution'] is not None and not row['currency'] for row in report['rows']):abort(409,description='A supplied contribution has no saved currency. Review that resident; no currency or amount is assumed.')
             if request.method=='POST' or args.get('format')=='pdf':
                 token=args.get('preview_token','');claim=verify_preview('rcm-residents',current_user.id,report,token)
             else:

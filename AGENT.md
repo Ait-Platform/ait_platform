@@ -13588,3 +13588,48 @@ Live Save/retrieval/access/currency/printing/PDF/email review remains outstandin
 pending approved schema application. PM, ProTrade, Accommodation and all other
 operational modules remain untouched. Commit/push of this resident scope is
 explicitly authorised; unrelated prepared migration artifacts stay separate.
+
+
+## RCM focused navigation and optional residents - 31 December 2026
+
+Bridge Open Program opens the RC Dashboard directly only for an authenticated
+administrator with exactly one accessible home. Multiple homes open My Retirement
+Homes. Recheck actual home/membership permissions; session selection alone never
+grants access. Hide Join a Home in the administrator home register while keeping
+public onboarding/directed joining separate and available.
+
+Retrieve saved country/currency for established homes. Existing setup/country
+URLs without explicit new-home intent retrieve that owned home (or selection for
+multiple homes); they never create another home or repeat country selection.
+Setup New Home and public new-home onboarding explicitly retain country capture.
+Do not alter grant, purchase, wallet, subscription or relationship approval rules.
+
+Resident capture requires only First Names. All other manual personal/identity/
+admission/contribution fields may be unknown; document defaults to Not available
+and status remains Active. Validate document numbers only when newly supplied.
+Retain saved encrypted identity on a blank masked input; do not decrypt/revalidate
+it merely to save other fields. Remove the birth-year confirmation checkbox.
+Valid supplied SA IDs derive DOB/age/sex; allow correction of the matching birth
+century without another confirmation step. Preserve supplied/saved values until
+explicitly changed. No unknown monetary value may be represented as zero.
+
+Retain unique identity duplicate keys when supplied. Name/DOB similarities are
+non-blocking notices, not conclusive identity. First names alone must not reject
+legitimate incomplete residents. A signed per-Add nonce/durable capture receipt prevents replay of one
+Save from creating another resident. Home/role checks, private identity storage,
+optimistic edits and permanent references remain intact. Register and shared
+Output show blank unknown fields and distinguish missing active contributions
+from known expected-income subtotals; never treat expectations as payments.
+
+Published 010 is unchanged. Prepared rcm_resident_optional_011 follows it, relaxing
+six NOT NULL fields and two completeness checks, making the demographic similarity index non-unique,
+adding a contribution/currency consistency check and a home-scoped capture receipt
+table. It updates/backfills/deletes no captured or financial data. Existing 010
+retrieval/complete saves stay available; incomplete saves require separately
+approved 011 rather than placeholder data. Do not extend the 010-only command,
+execute migrations, upgrade all heads or stamp. See
+[011 source and behaviour review](docs/rcm_resident_optional_011_review.md).
+
+Syntax checks only; no automated tests, app startup, production query or migration
+was run. Commit/push is authorised for these five fixes only. Live verification
+and approved 011 execution remain outstanding. Other modules and HOLDs remain.

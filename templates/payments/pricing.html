@@ -89,8 +89,9 @@
       </p>
     {% else %}
       <!-- Select country for first quote -->
-      <form id="country-form" method="post" action="{{ url_for('retire_bp.setter_country') if rcm_free_setup else url_for('retire_bp.payment_review',order_id=rcm_order.id) if rcm_order else url_for('paystack_bp.pricing_lock') }}" class="space-y-2">
+      <form id="country-form" method="post" action="{{ url_for('retire_bp.setter_country',new=1) if rcm_free_setup else url_for('retire_bp.payment_review',order_id=rcm_order.id) if rcm_order else url_for('paystack_bp.pricing_lock') }}" class="space-y-2">
         {% if rcm_payment %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+        {% if rcm_free_setup %}{{ country_form.new_home() }}{% endif %}
         <input type="hidden" name="subject_id" value="{{ subject_id }}">
         <select name="country"
                 class="w-full rounded border border-slate-300 px-3 py-2 text-sm" autofocus

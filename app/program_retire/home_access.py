@@ -138,3 +138,25 @@ def has_context(user_id):
     if commercial_homes(owner_id=user_id):return True
     if not member_schema_ready(association_writes=False):return False
     return bool(db.session.scalar(sql('SELECT EXISTS(SELECT 1 FROM {schema}.retirement_membership WHERE user_id=:uid) OR EXISTS(SELECT 1 FROM {schema}.retirement_waiting_user WHERE user_id=:uid)'),{'uid':user_id}))
+
+
+
+def administrator_homes():
+    """Return only currently authorised administrator homes for this AIT user."""
+    from app.models.retire import RetirementMembership
+    from .authority import is_owner
+    homes={home['id']:home for home in commercial_homes(owner_id=current_user.id) if commercial_admin(home['id'])}
+    if member_schema_ready(association_writes=False):
+        for member in RetirementMembership.query.filter_by(user_id=current_user.id).all():
+            if is_owner(member):homes.setdefault(member.organisation_id,dict(id=member.organisation_id,name=member.organisation.name,owner_user_id=current_user.id))
+    return sorted(homes.values(),key=lambda home:(home['name'].casefold(),home['id']))
+
+
+def accessible_home_ids():
+    """Saved relationships are revalidated; session selection is never authority."""
+    ids={home['id'] for home in administrator_homes()}
+    if member_schema_ready(association_writes=False):
+        from app.models.retire import RetirementMembership
+        for member in RetirementMembership.query.filter_by(user_id=current_user.id).all():
+            if can_open_dashboard(member.organisation_id):ids.add(member.organisation_id)
+    return ids

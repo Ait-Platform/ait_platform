@@ -65,11 +65,13 @@ def selected_setter_country():
 
 
 class HomeCountryForm(FlaskForm):
+    new_home=HiddenField(default='1')
     country=SelectField('Country',validators=[DataRequired()])
     submit=SubmitField('Continue')
 
 
 class HomeSetupForm(FlaskForm):
+    new_home=HiddenField(default='1')
     name=StringField('Retirement Home Name',filters=[lambda v:' '.join(v.split()) if v else v],validators=[DataRequired(),Length(max=200)])
     country_code=HiddenField('Selected Country',validators=[DataRequired()])
     submit=SubmitField('Save Home')
@@ -80,8 +82,13 @@ class HomeSetupForm(FlaskForm):
 def setup_home():
     from .free_access import missing,unavailable
     from .routes import _create_home_for_founder
+    from .home_access import administrator_homes
+    explicit_new=request.args.get('new')=='1' or request.form.get('new_home')=='1'
+    if not explicit_new:
+        existing=administrator_homes()
+        if existing:return redirect(url_for('retire_bp.edit_home',organisation_id=existing[0]['id']) if len(existing)==1 else url_for('retire_bp.my_homes'))
     selected=selected_setter_country()
-    if selected is None:return redirect(url_for('retire_bp.setter_country'))
+    if selected is None:return redirect(url_for('retire_bp.setter_country',new=1))
     problems=missing('setup')
     if problems:return unavailable('setup',problems)
     form=HomeSetupForm()

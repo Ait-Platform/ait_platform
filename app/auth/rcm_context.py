@@ -17,6 +17,8 @@ def rcm_auth_destination(value):
             return target.path+'?'+urlencode({'reference':query['reference'][0]})
         return None
     if target.path not in ('/retire/setup-country','/retire/dashboard','/retire/setup-home','/retire/my-homes','/retire/register','/retire/other','/retire/join','/retire/waiting-room','/retire/entry','/retire/commercial'):return None
+    if target.path in ('/retire/setup-country','/retire/setup-home') and parse_qs(target.query,keep_blank_values=True).get('new')==['1']:
+        return target.path+'?new=1'
     return target.path
 
 

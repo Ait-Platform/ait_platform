@@ -14042,3 +14042,108 @@ startup, database connection/migration, new financial operation or live resident
 capture is run as implementation verification. New reference activation awaits
 separate 012 approval; live browser/paste/Save/navigation verification remains
 outstanding. Commit/push to origin/main is authorised for this focused scope.
+
+
+### RCM 012 guarded preparation and read-only preflight - 31 December 2026
+
+Prepared scripts/rcm_resident_reference_review.py and the code-only executable
+docs/rcm_resident_reference_012_render_command.sh. Default operation is read-only
+preflight. Keep verified configured/runtime identity, source/deployment/helper
+pins, exact 012-only ancestry/plan, fresh local-backup report/archive checksums,
+original private reference preview and full preservation manifest. Execution
+requires separate explicit 012-only approval, original manifest SHA256, repeated
+checks under bounded locks, one external transaction and independent read-only
+post-verification. This preparation does not grant execution approval.
+
+PostgreSQL 18: retain the exact reference NOT NULL pg_constraint record and all
+other contype n entries. Only the reference generated/expression attributes and
+reviewed assignment/permanence functions/trigger may change. Preserve every
+other column, key, index, owner, trigger, original non-reference resident value,
+ID/home association, sequence and other recorded fingerprint. Treat populated
+011 capture/email receipts as genuine history; never require them empty for 012.
+The exact current/proposed mapping is computed with SELECT from the reviewed
+formatting expression, without DDL or test/probe residents, and retained privately.
+
+Fresh local production backup completed through the existing masked PowerShell
+procedure: ait_platform_db_20261231T132245501758Z.dump, completed
+2026-12-31T13:26:19.218929+00:00, 15,661,005 bytes, SHA256
+b9a9374231267faf02cf0965fa620fee72c4e1f4b55a1bd596bcc8b4e287c505.
+Client18.1/server18.7 compatibility, canonical identity, TLS, consistent snapshot,
+pg_restore catalogue/full-read/archived-head verification and independent local
+archive/sidecar rehash all passed. Status VERIFIED_ARCHIVE_NOT_RESTORE_TESTED.
+No restore was performed. Clipboard clearing reported a warning; the user was
+instructed to clear it manually without sharing its contents. No credentials
+were placed in chat, arguments, reports, logs or Git.
+
+Authenticated, strictly host-key-pinned SSH to the exact current 1d58c152 service
+instance verified source hashes and ran only REPEATABLE READ READ ONLY preflight.
+011 is the direct parent and active RCM head; the pending plan is exactly 012 with
+all unrelated heads preserved and precision_005 absent. Reference uniqueness and
+prepared structural permanence checks passed. Two resident references would be
+updated; two existing capture receipts are preserved. No record/reference was
+modified. All protected original fingerprints, schemas, incoming FKs and sequence
+state are captured for execution-time and post-migration comparison.
+
+Original fresh 012 manifest SHA256:
+3f32c1e9e189ecfe3a6aa26326be146a42ef7fb1dfa7e1ab26ceed411b776e9d.
+The original manifest/helper, private old-to-new reference mapping, verified backup
+report, read-only stdout/stderr and checksum receipts are securely retained
+outside Git under the local AIT-Database-Backups/rcm012-preflight-20261231T133210Z
+directory. Do not commit private evidence or rely on Render /tmp for durability.
+No application startup, migration, stamp, restore or automated test was executed
+by this preparation. See docs/rcm_resident_reference_012_review.md.
+
+Stop after reporting preflight and await separate execution approval. Current
+references remain unchanged until approved 012. Any source, deployment, data,
+reference mapping or sequence difference must stop, not trigger automatic repair
+or baseline replacement. Other migrations and all unrelated HOLDs remain.
+
+
+### RCM 012 authorised production completion - 31 December 2026
+
+COMPLETED AND INDEPENDENTLY VERIFIED. Do not rerun rcm_resident_reference_012,
+stamp tracking, restore a backup or reset sequences. The user explicitly lifted
+the execution HOLD for this migration only, using the approved fresh backup and
+original 012 preflight. No other migration, restore or automated test was run.
+
+Rehashed local archive ait_platform_db_20261231T132245501758Z.dump matched
+b9a9374231267faf02cf0965fa620fee72c4e1f4b55a1bd596bcc8b4e287c505.
+Status remains VERIFIED_ARCHIVE_NOT_RESTORE_TESTED. The original preflight SHA256
+3f32c1e9e189ecfe3a6aa26326be146a42ef7fb1dfa7e1ab26ceed411b776e9d
+and helper/backup-report hashes matched before authenticated host-key-pinned SSH
+execution. No source, baseline, actor identity or reference mapping was changed
+to force approval. The reviewed migration source stayed unchanged.
+
+The guard revalidated identity, deployment, 011 direct parent, exact 012-only
+plan, all original data/schema/functions/associations/sequence and reference
+preview under bounded locks, invoked only 012 and verified the exact result
+before committing one externally owned transaction. Execution exited zero with
+COMMITTED: 012 only. A separate read-only transaction returned VERIFIED_012_ONLY.
+
+Exactly the approved two reference values were assigned; a further read-only
+SELECT confirmed them against the original internal resident/home IDs. No IDs,
+associations or other resident values changed. Enabled INSERT assignment and
+immutable-reference UPDATE/DELETE trigger attachments and exact function bodies
+were verified structurally without probe records or attempted test updates.
+The ordinary stored reference remains varchar(32) NOT NULL, no longer generated
+on name edits; all PostgreSQL 18 NOT NULL records and existing keys/indexes/owners
+remain exact. Original non-reference fingerprints, capture/email history and
+all other original recorded fingerprints match. ID sequence state is unchanged.
+The RCM head is now 012 with 011 (and 010) applied as ancestors. Every unrelated
+head is unchanged; no precision migration was applied.
+
+Verification evidence is retained privately outside Git beneath the local
+AIT-Database-Backups/rcm012-preflight-20261231T133210Z directory. Keep the original
+manifest/helper/reference preview and original SHA256SUMS unchanged. Separate
+execution receipts, stdout/stderr, actual-reference readout, independent result,
+completion receipt and execution SHA256SUMS preserve this authorised attempt.
+Never commit those private files, backups or credentials. No public uploads,
+disk configuration or R2 integration changed. The reviewed operational guard
+and code-only shell procedure may be versioned as audit/maintenance source,
+but their old preflight execution gate must not be bypassed or rerun.
+
+No additional database work is authorised. Live Resident Add/Quick Entry/edit/
+name-change browser verification remains separate and unperformed. Automated
+testing, Accommodation and all other unrelated HOLDs remain unchanged.
+
+Execution completion UTC: 2026-12-31T13:55:17.723320+00:00. Independent read-only verification UTC: 2026-12-31T13:56:42.530513+00:00.

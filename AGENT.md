@@ -197,6 +197,60 @@ Where the archive stays local, Render records reviewed/user-confirmed backup
 evidence; it cannot independently rehash that local file. Do not relabel archive
 verification as a restoration test or use an old backup as a new preflight manifest.
 
+### Authenticated SSH evidence preservation - AIT-wide
+
+Use this procedure for future authorised AIT maintenance when incident evidence
+exists only on a live Render instance. File preservation and read-only database
+verification are separate outcomes; neither authorises migrations, restores,
+record repairs, deployment or financial changes.
+
+1. Before an instance-replacing deployment, identify the exact existing evidence
+   files and their trusted hashes. Preserve the original manifest and original
+   verification helper; a new baseline or regenerated helper is not a substitute.
+   Check existing local SSH key public metadata and permissions first. Reuse a
+   suitable authorised key; generate a dedicated key only when necessary, outside
+   Git and without overwriting existing keys. Share only its public key.
+2. Obtain the SSH service/region target from Render Connect. Use the current live
+   service/instance, not an unrelated or newly created ephemeral shell. Validate
+   the server's regional host key against Render's current official [SSH documentation](https://render.com/docs/ssh). Keep a separate pinned host-key file if useful. Require strict
+   host checking and the intended identity; never disable verification, blindly
+   accept a changed key, print private keys or dump environment variables.
+3. Verify the local destination is outside Git and synchronised/public folders,
+   on a local fixed drive without filesystem-link ancestors. Create a unique
+   evidence directory with current-user ownership and protected current-user/
+   SYSTEM permissions. Inspect discretionary permissions before changing them;
+   modify only the DACL if needed, never auditing privileges or ownership.
+   Do not store unencrypted evidence under app/static/uploads: the existing
+   Render disk there is public static storage, regardless of hidden names or
+   restrictive Unix modes. Do not change uploads, disk configuration or R2.
+4. Download only the selected original files through authenticated SSH/SFTP.
+   Keep private keys local. Do not overwrite existing evidence. Verify the
+   manifest bytes against the independently recorded SHA256, verify the helper
+   against the runner hash inside that original manifest, and compare both
+   local byte hashes with read-only remote source hashes. Respect any explicitly
+   recorded source-normalisation rule separately from byte-for-byte hashes.
+5. Retain the originals, SHA256SUMS and a private preservation receipt recording
+   UTC time, source target/path/deployment, filenames, sizes and verification
+   outcomes. Verify local file permissions after transfer. Never commit these
+   evidence files or credentials to Git and never treat a started transfer as
+   success. Push an authorised deployment only after preservation is confirmed.
+6. After deployment, verify the intended service and deployed commit using only
+   selected non-secret metadata. If the original /tmp files are gone, copy the
+   hash-verified preserved files to a newly created mode0700 directory under
+   /tmp on that instance, with mode0600 files, and verify their byte hashes again.
+   This is an ephemeral working copy, not a database restore or a replacement
+   preflight. Keep the durable local originals intact. Do not use public uploads.
+7. Run only the authorised standalone read-only verifier against those originals,
+   after verifying its deployed source and the original manifest/helper hashes.
+   Do not invoke application startup or migration execution. Check production
+   identity, original heads/schema and the exact recorded selected-column row
+   fingerprints. Report every difference; never repair legitimate activity,
+   stamp tracking or accept a fresh baseline to force a match. Record scope
+   limitations, including unrecorded data and sequence counters. A successful
+   preservation receipt alone does not establish production rollback.
+8. Report verification results and stop for any separately required approval.
+   Keep migration, restoration, automated-testing and unrelated programme HOLDs.
+
 #### Verified independent production backup - 31 December 2026
 
 User reports successful independent local backup
@@ -242,8 +296,8 @@ and recorded selected-column data fingerprints, and reports exact NOT NULL
 catalogue names/definitions/columns. It confirms rollback only against what the
 original manifest recorded; it does not prove unrelated database records or
 unrecorded sequence counters. Concurrent legitimate changes must be reported,
-not removed or accepted automatically. Production confirmation of rollback and
-the exact constraint evidence remains pending the operator's read-only output.
+not removed or accepted automatically. Production rollback and the exact constraint evidence were subsequently confirmed
+by the authorised read-only SSH verification recorded below.
 
 Before any deployment, preserve the incident manifest and its original extracted
 review.py outside instance-local /tmp on verified private durable storage. Verify
@@ -256,12 +310,150 @@ accepts the preserved evidence directory as its sole optional argument, so
 post-deployment read-only verification does not depend on the old /tmp path.
 Do not claim evidence is preserved without reviewing the successful copy/hash
 receipt. Preserve original files and never regenerate the manifest as proof.
+The confirmed existing Render disk mount is app/static/uploads. Flask serves
+app/static publicly and existing private-storage helpers reject this location;
+no private evidence directory is guaranteed inside that mount. Do not copy
+unencrypted manifests/helpers there, rely on hidden folder names/Unix modes, or
+change uploads, mount configuration or R2 to force preservation. Use authenticated
+SSH/SFTP to transfer the original files from the current instance directly to
+protected local storage, verify the supplied manifest SHA256 and helper against
+its runner_sha256 locally, and confirm preservation before pushing. Original evidence has now been retrieved by authenticated SSH/SFTP and its
+byte hashes verified against the current Render source; see the preservation
+record below. The separately authorised corrected-script deployment may proceed;
+no migration execution is authorised.
+
+Original 011 evidence preservation verified - 31 December 2026, 06:36 UTC:
+SSH/SFTP used the existing local Ed25519 key and strict host checking against
+Render's published Oregon host key. The original manifest and helper are retained
+outside Git beneath the current Windows profile's AIT-Database-Backups directory,
+in rcm011-original-evidence-20261231T063517Z, with private current-user/SYSTEM
+access and no public static/upload copy. Manifest SHA256 matches the supplied
+277bbf8ba81b9a8ff00a9a9ff2d1534efc799ac0969b2364b42ee15737479491.
+Helper review.py SHA256 is
+3d8fc83a1461ecca3ee47f4bd3d91770a5cb30babee2a5d527327d90b4c43ce7,
+matching the original manifest runner_sha256. Read-only remote sha256sum confirmed
+both local copies are byte-identical to their original Render files. Local
+preservation-verification.json and SHA256SUMS record verification; never commit
+those private evidence files. Status VERIFIED_ORIGINAL_EVIDENCE_PRESERVED.
+The original manifest confirms exactly six validated PostgreSQL 18 NOT NULL
+records for the approved optional columns. No production database was accessed,
+no public uploads/R2 configuration changed, and no deployment or migration ran.
+The user subsequently confirmed preservation and authorised pushing exactly
+db839198 and a post-deployment read-only rollback check. That commit has been
+pushed; migration execution remains on HOLD. Actual live rollback/fingerprint verification subsequently passed as recorded
+below; the preservation receipt itself is not database rollback evidence.
 
 Retain the already reviewed independent local archive and its
-VERIFIED_ARCHIVE_NOT_RESTORE_TESTED status recorded above. Syntax/source review
-only: no production query, migration, stamp, restore or automated test executed
-by the agent. Any later migration execution requires a fresh reviewed preflight
+VERIFIED_ARCHIVE_NOT_RESTORE_TESTED status recorded above. Initial preparation used syntax/source review only. Subsequent explicitly
+authorised read-only verification passed as recorded below. No migration, stamp,
+restore or automated test was executed. Any later migration execution requires a fresh reviewed preflight
 and separate explicit approval; no automatic retry after rollback verification.
+
+### RCM 011 rollback independently verified - 31 December 2026
+
+Commit db8391986d7c1e00d32c1a8323001e63c51da530 was pushed to origin/main and
+verified live through authenticated, strict-host-key-pinned SSH on service
+srv-d47bhsjipnbc73coe6ag, instance
+srv-d47bhsjipnbc73coe6ag-94d74fb4d-zfspd. Verifier source SHA256 matched the
+committed file. Hash-verified copies of the preserved original manifest and
+helper were placed only in a new private mode0700 /tmp working directory, with
+mode0600 files; durable local originals remain intact. No public uploads, disk
+configuration or R2 integration changed.
+
+The deployed standalone verifier completed successfully at
+2026-12-31T06:45:34.951911+00:00 in a REPEATABLE READ READ ONLY transaction using the
+assigned Render DATABASE_URL. Runtime identity matched the canonical table and
+original preflight; transaction_read_only was on. PostgreSQL reported 18.7.
+The original manifest SHA256 and original helper runner hash matched. All
+recorded migration heads exactly matched the original preflight; 010 remains the
+active RCM head and 011 is not recorded. No unexpected revision was applied.
+
+All protected table schemas, owners, constraints, indexes, triggers, selected
+fingerprint columns, record counts and row fingerprints match the original
+manifest. No protected tables were added or removed; schema_differences and
+data_differences were empty. Preserved counts include three homes, three wallets,
+two RCM payment records, two registration orders, two home-credit records, two
+subscriptions and two token events. The original snapshot had zero residents
+and zero resident email records; those counts remain unchanged. All other
+recorded fingerprints also match, including the selected user fields.
+
+The catalogue confirms exactly the six original validated NOT NULL records for
+surname, demographic_digest, sex, admission_date, monthly_contribution and
+contribution_currency. This confirms the PostgreSQL 18 verification defect, not
+a migration-DDL data repair requirement. Rollback/preservation is established
+against the original recorded scope; unrecorded fields/tables and sequence
+counters are not independently proven. Source differences from the incident
+baseline were limited to AGENT.md documentation, as explicitly allowed by the
+read-only verifier; migration/environment/identity-helper sources matched.
+
+Private stdout, stderr and a result receipt are retained with the protected
+local incident evidence, outside Git. No migration 011 execution, stamp, database
+restore, data repair or automated test was performed during this verification.
+Stop here and report the passed read-only result. Any future 011 execution needs
+separate explicit approval and a fresh reviewed format4 preflight; never reuse
+the incident manifest for execution or automatically recost/repair records.
+
+### RCM 011 production completion - 31 December 2026
+
+COMPLETED AND INDEPENDENTLY VERIFIED. Do not rerun 011, stamp revisions or restore
+a backup for this completed change. The user explicitly authorised only corrected
+rcm_resident_optional_011 through authenticated SSH after all fresh safeguards
+passed. No other migration, restore or automated test was authorised or run.
+
+Reused independent local backup ait_platform_db_20261231T055004104671Z.dump,
+completed 2026-12-31T07:53:22+02:00. Its actual local bytes were rehashed before
+preflight and matched
+3a3d092788a14404bf9a0a4ad9629f55cfde43410fd861d2c85978e322374de7.
+Status remains VERIFIED_ARCHIVE_NOT_RESTORE_TESTED; no restoration test occurred.
+
+Authenticated host-key-pinned SSH targeted the exact live db839198 deployment.
+Corrected verifier and migration source hashes matched the committed versions.
+Fresh format4 preflight at /tmp/ait-rcm011-authorised-20261231T065001Z/preflight-011.json
+had SHA256
+6522c3d482684e48f6ecfe11a79c0a0e98f0b9c80434e6387f9a7dc433d9022e.
+The read-only preflight verified identity, direct parent 010, exactly one pending
+revision 011, all prior unrelated heads, privileges and the exact approved DDL.
+Fresh original schemas/fingerprints also matched the earlier preserved incident
+baseline; only the verifier's added catalogue column-mapping metadata differed
+in representation. The reviewed manifest and corrected helper were downloaded,
+hash-verified and retained privately before execution. No old incident manifest
+was reused for execution and no new baseline was adopted to hide differences.
+
+The guarded execute mode received the revision-scoped explicit approval, repeated
+source/deployment/identity/plan/schema/data checks under bounded locks, applied
+only 011 and tracking in one external transaction, and verified preservation
+before commit. It exited zero with COMMITTED: 011 only. A separate read-only
+connection subsequently returned VERIFIED_011_ONLY at
+2026-12-31T06:52:30.976945+00:00.
+
+Post-verification confirmed six approved nullable columns, exactly their six
+PostgreSQL 18 NOT NULL catalogue removals, two revised checks, the added
+contribution/currency check, the approved unique-to-nonunique demographic index
+replacement, and the new empty retirement_resident_capture table. The table has
+five NOT NULL constraints, one primary key and three reviewed foreign keys;
+existing identity uniqueness, owners, other keys/checks/indexes/triggers and
+all other original table schemas remain exact. No data backfill, deletion or
+financial recalculation occurred.
+
+The RCM head is now rcm_resident_optional_011. Parent 010 and prior 009 remain
+applied ancestors. Every unrelated migration head is unchanged; precision_005
+remains unapplied. All original record counts and recorded fingerprints match:
+three homes, three wallets, two RCM payments, two registration orders, two home
+credits, two subscriptions and two token events are preserved. The original
+resident and resident-output-email counts were both zero and remain unchanged;
+the new capture receipt table is empty. Other protected fingerprints, including
+the explicitly selected user fields, also match. Verification covers the
+recorded preflight scope, not unrecorded data or sequence counters.
+
+Original incident evidence remains separately preserved. Current preflight,
+corrected helper, approval review, execution attempt/output, independent
+post-verification output/result and SHA256SUMS are retained under the protected
+local AIT-Database-Backups/rcm011-authorised-execution-20261231T064909Z directory,
+outside Git/public storage. Never commit those private evidence artifacts or
+credentials. Public uploads, persistent disk configuration and R2 were untouched.
+Only AGENT.md documentation is to be committed after this successful operation.
+All other migrations, restores, automated testing and unrelated HOLDs remain.
+Live resident-form verification is separate and has not been performed here.
 
 ### SQL editor versus deployed service connection - 11 December 2026
 

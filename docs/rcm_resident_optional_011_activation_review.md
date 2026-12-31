@@ -24,7 +24,7 @@ read or rehash a PC-local archive. Preserve the local dump and verification file
 A fresh manifest binds source, reference, timestamp, SHA256 and status; it never
 accepts a changed archive merely because its filename resembles a backup.
 Verified configured/driver/runtime database identity precedes all business reads.
-Read-only preflight creates a fresh exclusive 0600 011-specific format3 manifest,
+Read-only preflight creates a fresh exclusive 0600 011-specific format4 manifest,
 including actual current schema/data fingerprints and the exact reviewed SQL.
 Keep the completed backup, manifest and printed SHA256 outside Render /tmp.
 
@@ -65,3 +65,27 @@ No production query, backup, migration, stamp or automated test was executed by
 the agent. Python/embedded-Python and Bash syntax/source-integrity checks only.
 Live confirmation of 010, no unexpected heads and preservation requires the
 operator's guarded output. All unrelated HOLDs remain unchanged.
+
+## PostgreSQL 18 constraint verification correction
+
+The original 011 DDL is unchanged. The verifier now maps pg_constraint entries
+to their columns, permits only the six approved NOT NULL catalogue removals,
+and validates the capture table's five NOT NULL constraints in addition to its
+one primary key and three foreign keys. All other metadata remains exact.
+The original failed-attempt format3 manifest is retained solely as evidence;
+use the separate read-only rollback command before any further execution review.
+Future execution requires a fresh reviewed format4 manifest and separate approval.
+On an execution error, the wrapper checks the original preflight state read-only
+and stops; it does not run final-011 verification against a rolled-back state.
+Actual production rollback and exact constraint confirmation remain pending.
+
+Before deploying corrected scripts, copy the original preflight-011.json and
+original extracted review.py to verified private durable storage, validate the
+manifest SHA256 and the helper hash against runner_sha256, and verify the copied
+bytes. Do not push a replacement instance before receiving the preservation
+receipt. The rollback reader accepts that preserved directory as an argument:
+
+    bash docs/rcm_resident_optional_011_rollback_verify.sh /private-durable-path/incident-011
+
+This command is read-only against the database; it neither retries 011 nor stamps
+tracking. Do not use public static/upload storage for unencrypted evidence.

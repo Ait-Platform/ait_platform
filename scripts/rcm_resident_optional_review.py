@@ -107,7 +107,7 @@ def metadata(conn,table):
         LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
         WHERE n.nspname='public' AND c.relname=:table AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum"""),dict(table=table)).mappings()]
     owner=conn.scalar(sa.text("SELECT pg_get_userbyid(c.relowner) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=:table"),dict(table=table))
-    constraints=[dict(row) for row in conn.execute(sa.text("SELECT conname,contype::text,convalidated,pg_get_constraintdef(oid,true) AS definition FROM pg_constraint WHERE conrelid=to_regclass(:table) ORDER BY conname"),dict(table=relation(conn,table))).mappings()]
+    constraints=[dict(row) for row in conn.execute(sa.text("SELECT conname,contype::text,convalidated,pg_get_constraintdef(oid,true) AS definition, ARRAY(SELECT a.attname::text FROM unnest(conkey) WITH ORDINALITY AS k(attnum,position) JOIN pg_attribute a ON a.attrelid=conrelid AND a.attnum=k.attnum ORDER BY k.position) AS columns FROM pg_constraint WHERE conrelid=to_regclass(:table) ORDER BY conname"),dict(table=relation(conn,table))).mappings()]
     indexes=list(conn.scalars(sa.text("SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND tablename=:table ORDER BY indexname"),dict(table=table)))
     triggers=[dict(row) for row in conn.execute(sa.text("SELECT tgname,tgenabled::text AS enabled,pg_get_triggerdef(oid,true) AS definition FROM pg_trigger WHERE tgrelid=to_regclass(:table) AND NOT tgisinternal ORDER BY tgname"),dict(table=relation(conn,table))).mappings()]
     return dict(schema_columns=columns,owner=owner,constraints=constraints,indexes=indexes,triggers=triggers)
@@ -231,6 +231,22 @@ def index_named(definition,name):
     return re.search(r'\bINDEX\s+"?'+re.escape(name)+r'"?\s',definition,re.IGNORECASE) is not None
 
 
+def exact_schema_comparison(expected,actual,message):
+    if expected!=actual:
+        differences={key:dict(expected=expected.get(key),actual=actual.get(key))
+            for key in sorted(set(expected)|set(actual)) if expected.get(key)!=actual.get(key)}
+        print(json.dumps(dict(schema_differences=differences),sort_keys=True,indent=2),flush=True)
+        need(False,message)
+
+
+def not_null_rows(schema,required_columns):
+    rows=[row for row in schema['constraints'] if row['contype']=='n' and set(row['columns']) & set(required_columns)]
+    need(len(rows)==len(required_columns) and all(row['convalidated'] and len(row['columns'])==1 for row in rows)
+        and {row['columns'][0] for row in rows}==set(required_columns),
+        'PostgreSQL 18 NOT NULL catalogue differs from the exact reviewed column set.')
+    return rows
+
+
 def verify_resident_delta(conn,prior):
     actual=metadata(conn,'retirement_resident')
     expected=copy.deepcopy(prior)
@@ -252,16 +268,20 @@ def verify_resident_delta(conn,prior):
     need(sum(index_named(value,old_index) for value in expected['indexes'])==1,'Reviewed original demographic index missing from baseline.')
     need(not any(index_named(value,old_index) for value in actual['indexes']),'Old demographic uniqueness index remains.')
     need(sum(index_named(value,new_index) for value in actual['indexes'])==1,'Replacement demographic lookup index missing.')
-    expected['constraints']=[row for row in expected['constraints'] if row['conname'] not in changed]
+    removed_not_null=not_null_rows(prior,NULLABLE_FIELDS)
+    removed_names={row['conname'] for row in removed_not_null}
+    need(not any(row['contype']=='n' and set(row['columns']) & set(NULLABLE_FIELDS) for row in actual['constraints']),
+        'An approved optional column still has a NOT NULL catalogue constraint.')
+    expected['constraints']=[row for row in expected['constraints'] if row['conname'] not in changed|removed_names]
     expected['indexes']=[value for value in expected['indexes'] if not index_named(value,old_index)]
     comparison=copy.deepcopy(actual)
     comparison['constraints']=[row for row in comparison['constraints'] if row['conname'] not in changed|{added}]
     comparison['indexes']=[value for value in comparison['indexes'] if not index_named(value,new_index)]
-    need(comparison==expected,'An unapproved resident schema/owner/key/index/trigger change occurred.')
+    exact_schema_comparison(expected,comparison,'An unapproved resident schema/owner/key/index/trigger change occurred.')
     index=next(item for item in sa.inspect(conn).get_indexes('retirement_resident',schema='public') if item['name']==new_index)
     predicate=re.sub(r'[\s()]','',str(index.get('dialect_options',{}).get('postgresql_where',''))).lower()
     need(not index['unique'] and index['column_names']==['organisation_id','demographic_digest'] and predicate=='demographic_digestisnotnull','Replacement lookup index differs from approved 011.')
-    return dict(nullable_columns=list(NULLABLE_FIELDS),revised_checks={name:constraints[name]['definition'] for name in sorted(changed|{added})},replacement_index=dict(name=index['name'],unique=bool(index['unique']),columns=list(index['column_names']),predicate=str(index.get('dialect_options',{}).get('postgresql_where',''))))
+    return dict(nullable_columns=list(NULLABLE_FIELDS),removed_not_null_constraints=removed_not_null,revised_checks={name:constraints[name]['definition'] for name in sorted(changed|{added})},replacement_index=dict(name=index['name'],unique=bool(index['unique']),columns=list(index['column_names']),predicate=str(index.get('dialect_options',{}).get('postgresql_where',''))))
 
 
 def verify_capture_schema(conn):
@@ -276,7 +296,11 @@ def verify_capture_schema(conn):
     need(all(item['referred_schema'] in (None,'public') for item in foreign_keys),'Unexpected foreign schema in capture receipt.')
     expected_fks={(('organisation_id',),'retirement_organisation',('id',)),(('user_id',),'user',('id',)),(('organisation_id','resident_id'),'retirement_resident',('organisation_id','id'))}
     need({(tuple(item['constrained_columns']),item['referred_table'],tuple(item['referred_columns'])) for item in foreign_keys}==expected_fks,'Capture home/resident/operator foreign keys differ.')
-    need(len(actual['constraints'])==4 and all(item['convalidated'] and item['contype'] in ('p','f') for item in actual['constraints']),'Unexpected/unvalidated capture receipt constraints.')
+    not_null_rows(actual,set(expected))
+    key_constraints=[item for item in actual['constraints'] if item['contype']!='n']
+    need(len(actual['constraints'])==9 and len(key_constraints)==4
+        and all(item['convalidated'] and item['contype'] in ('p','f') for item in key_constraints),
+        'Capture receipt must have exactly five validated NOT NULL constraints, one primary key and three foreign keys.')
     indexes=sa.inspect(conn).get_indexes(table,schema='public')
     need(not indexes and not actual['triggers'],'Unexpected capture receipt secondary index or trigger.')
     need(conn.scalar(sa.text('SELECT count(*) FROM public.retirement_resident_capture'))==0,'New live capture receipts appeared. Preserve them; review activity instead of rerunning or deleting records.')
@@ -303,7 +327,7 @@ def verify(conn,baseline,root,guard):
 
 def main():
     parser=argparse.ArgumentParser(description='Prepared only. 011 execution requires separate explicit production approval.')
-    parser.add_argument('mode',choices=('identity','preflight','execute','verify'))
+    parser.add_argument('mode',choices=('identity','preflight','execute','verify','rollback'))
     parser.add_argument('--backup-reference')
     parser.add_argument('--backup-timestamp',help='Completed local backup timestamp or Render displayed timestamp.')
     parser.add_argument('--backup-source',choices=('render','local'),default='render')
@@ -329,10 +353,10 @@ def main():
             need(not args.backup_sha256 and not args.backup_status,'Local verification fields supplied for a Render export; review backup source.')
             backup_evidence=dict(source='render',reference=args.backup_reference,timestamp=args.backup_timestamp)
         need(args.manifest,'Manifest path required.')
-    if args.mode in ('execute','verify'):
+    if args.mode in ('execute','verify','rollback'):
         raw=Path(args.manifest).read_bytes();need(sha(raw)==args.reviewed_manifest_sha256,'Reviewed manifest SHA256 mismatch.')
         baseline=json.loads(raw)
-        need(baseline.get('kind')=='RCM_RESIDENT_OPTIONAL_011' and baseline.get('format_version')==3,'A fresh 011-specific format3 manifest is required; do not reuse 009/010 or activation manifests.')
+        need(baseline.get('kind')=='RCM_RESIDENT_OPTIONAL_011' and baseline.get('format_version')==4,'A fresh 011-specific format4 manifest is required; do not reuse 009/010 or activation manifests.')
         need(baseline.get('backup_evidence')==backup_evidence,'Backup source/evidence differs; create/review a fresh 011 preflight after helper changes.')
         need(baseline['sources']==reviewed_sources and baseline['deployment']==os.environ['RENDER_GIT_COMMIT'] and baseline['runner_sha256']==sha(Path(__file__).read_text(encoding='utf-8-sig').encode()),'Source/deployment/helper changed; stop for fresh review.')
     if args.mode=='execute':need(args.execution_approval=='APPROVED_RCM_RESIDENT_OPTIONAL_011_ONLY','011 production execution is not currently authorised. Separate approval is required.')
@@ -350,12 +374,16 @@ def main():
                     print(json.dumps(dict(identity=verified_identity,heads=heads(conn)),sort_keys=True,indent=2));tx.rollback()
                 elif args.mode=='preflight':
                     proposed=plan(conn,root,guard);physical=prerequisites(conn);before=snapshot(conn)
-                    value=dict(kind='RCM_RESIDENT_OPTIONAL_011',format_version=3,identity=verified_identity,
+                    value=dict(kind='RCM_RESIDENT_OPTIONAL_011',format_version=4,identity=verified_identity,
                         backup_reference=args.backup_reference,backup_timestamp=args.backup_timestamp,backup_evidence=backup_evidence,
                         sources=reviewed_sources,deployment=os.environ['RENDER_GIT_COMMIT'],runner_sha256=sha(Path(__file__).read_text(encoding='utf-8-sig').encode()),
                         plan=proposed,physical_prerequisites=physical,snapshot=before,reviewed_changes=reviewed_changes(root))
                     guard.write_manifest(args.manifest,value)
                     print(json.dumps(dict(backup_evidence=backup_evidence,plan=proposed,preserved_counts={table:record['data']['count'] for table,record in before.items()},new_tables=NEW_TABLES,reviewed_changes=reviewed_changes(root)),sort_keys=True,indent=2));tx.rollback()
+                elif args.mode=='rollback':
+                    need(heads(conn)==baseline['plan']['before_heads'],'Rollback migration heads do not match the original preflight. Stop for review; do not stamp.')
+                    need(snapshot(conn)==baseline['snapshot'],'Rollback schema/data differs from the original preflight. Preserve records and investigate, never accept a new baseline automatically.')
+                    tx.rollback();print('READ-ONLY ROLLBACK VERIFIED: original heads, protected schema and recorded fingerprints match the original manifest. No migration executed.')
                 elif args.mode=='verify':
                     result=verify(conn,baseline,root,guard);tx.rollback();print(json.dumps(result,sort_keys=True,indent=2))
                 else:

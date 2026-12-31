@@ -210,6 +210,59 @@ reviewed local-backup evidence for the separately guarded 011 procedure; the
 permanent AIT backup standard does not require migration 010. Migration execution
 remains pending explicit approval and the existing pre/post-verification gates.
 
+### RCM 011 rolled-back attempt - read-only incident review
+
+User reports the 011 pre-commit schema guard rejected an unexpected resident
+constraint difference and the transaction rolled back. Original manifest:
+`/tmp/rcm-resident-optional-011-CeYi1DWO/preflight-011.json`, SHA256
+`277bbf8ba81b9a8ff00a9a9ff2d1534efc799ac0969b2364b42ee15737479491`.
+Preserve this manifest and its original extracted review.py; never replace them
+with a new baseline as rollback evidence. The subsequent final-head verification
+expected successful 011, so failure of that check after rollback is not itself
+proof of a tracking error. No stamping, migration retry, restoration or record
+repair is authorised by this incident review.
+
+The source defect is PostgreSQL 18 NOT NULL catalogue handling: pg_constraint
+contains contype n entries. The old guard permitted six nullable resident columns
+but erroneously retained their six NOT NULL constraint records. The capture-table
+check also omitted its five NOT NULL constraint records. Correct only this
+representation: include constraint-to-column mappings, allow removal of exactly
+one validated NOT NULL record for each approved optional column, preserve every
+other constraint/owner/key/index/trigger, and verify exactly five NOT NULL records
+plus one PK and three FKs on the new capture table. Do not filter all contype n
+constraints or accept unexpected metadata. Migration DDL and its pinned hash
+remain unchanged. Corrected future preflight uses format4; never reuse the
+original incident manifest for execution with changed verification code.
+
+The standalone read-only command is
+[docs/rcm_resident_optional_011_rollback_verify.sh](docs/rcm_resident_optional_011_rollback_verify.sh).
+It verifies the supplied original manifest hash, its original helper hash,
+production identity, original migration heads, original protected table schemas
+and recorded selected-column data fingerprints, and reports exact NOT NULL
+catalogue names/definitions/columns. It confirms rollback only against what the
+original manifest recorded; it does not prove unrelated database records or
+unrecorded sequence counters. Concurrent legitimate changes must be reported,
+not removed or accepted automatically. Production confirmation of rollback and
+the exact constraint evidence remains pending the operator's read-only output.
+
+Before any deployment, preserve the incident manifest and its original extracted
+review.py outside instance-local /tmp on verified private durable storage. Verify
+the manifest against the supplied SHA256 and the helper against the original
+manifest's runner_sha256, then verify byte-identical copies and private access.
+Do not push an instance-replacing deployment until preservation is confirmed.
+A separate directory on the ephemeral filesystem is insufficient; never place
+unencrypted evidence under public static/uploads routes. The standalone reader
+accepts the preserved evidence directory as its sole optional argument, so
+post-deployment read-only verification does not depend on the old /tmp path.
+Do not claim evidence is preserved without reviewing the successful copy/hash
+receipt. Preserve original files and never regenerate the manifest as proof.
+
+Retain the already reviewed independent local archive and its
+VERIFIED_ARCHIVE_NOT_RESTORE_TESTED status recorded above. Syntax/source review
+only: no production query, migration, stamp, restore or automated test executed
+by the agent. Any later migration execution requires a fresh reviewed preflight
+and separate explicit approval; no automatic retry after rollback verification.
+
 ### SQL editor versus deployed service connection - 11 December 2026
 
 The user confirms that the deployed AIT service's Render Shell diagnostic, using

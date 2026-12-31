@@ -124,6 +124,92 @@ permission to modify production.
 | Port | `5432` |
 | PostgreSQL version at verification | 18.3 |
 
+### Independent local PostgreSQL backup standard - AIT-wide
+
+Use [docs/ait_production_local_backup.ps1](docs/ait_production_local_backup.ps1)
+with its credential-free helper [scripts/ait_local_pg_backup.py](scripts/ait_local_pg_backup.py)
+for an independent local production backup across all AIT programmes. A verified
+local backup is an accepted alternative to a Render-managed export; it does not
+authorise a migration or other production change. Never commit database dumps,
+credential files, connection URLs or private backup contents to Git.
+
+Run in ordinary Windows PowerShell. The default destination is
+`AIT-Database-Backups` under the current Windows user profile, outside the Git
+repository and outside redirected Documents folders. `-BackupDirectory` permits
+another explicitly selected local destination; `-PostgreSqlBin` selects the
+installed PostgreSQL clients. Do not hardcode a person's profile. Require a ready
+local fixed drive, real directories without reparse-point ancestors, current-user
+ownership and a protected inheritable DACL allowing only that user and SYSTEM
+Full Control. Inspect permissions first and skip writes when secure. If needed,
+change only discretionary access permissions using an Access-only security
+descriptor; never request auditing privileges, set ownership, require elevation
+or weaken permissions to proceed. Existing owner mismatch stops for review.
+
+Accept the current authorised Render External Database URL only through
+`Read-Host -AsSecureString`; never paste it into a command, chat, script, Git,
+transcript or credential file. Pass it to the isolated helper over redirected
+stdin, not process arguments. Temporary child-only libpq environment variables
+supply pg_dump credentials; do not persist them in the caller's environment.
+Dispose the secure string, zero its unmanaged buffer, clear temporary references,
+exit the worker and clear the current clipboard afterward. Managed-runtime memory
+cannot be guaranteed securely erased. Remove any retained Windows clipboard
+history entry manually. Do not read the clipboard automatically or recover
+credentials from historical scripts. Keep safe stage diagnostics outside Git;
+classify failures without emitting raw connection URLs, passwords or driver stderr.
+
+Use pg_dump and pg_restore compatible with production: this procedure requires
+both client major versions to match the live server major. Read the canonical
+verified identity table in this section; check the external hostname belongs to
+that Render resource, configured and actual driver database/login/port, runtime
+session/effective/active role, schema, TLS, read-only state and replication role.
+Never SET ROLE or relax identity checks to make a backup pass. Capture all current
+Alembic heads; do not permanently require an RCM or any other programme revision.
+
+Export one REPEATABLE READ READ ONLY snapshot and keep it open while pg_dump
+creates a complete, unfiltered custom-format database archive. Retain large
+objects and normal schema/ownership/privilege metadata. Disable row-security
+filtering so incomplete access fails rather than silently omitting protected
+rows. Do not run app startup, maintenance, migrations or data writes. Verify the
+archive catalogue with pg_restore, extract the complete archive to the null
+device to check readability without restoring, and extract its Alembic data to
+compare every archived head with the exported snapshot. Calculate SHA256 and
+record the filename, start/completion UTC timestamps, byte size, client/server
+versions, safe identity details and verified heads. Temporary migration-check
+files are removed; incomplete `.partial` archives are never certified.
+
+Securely retain the `.dump`, `.sha256` and `.verification.json` files together
+(the catalogue and credential-safe diagnostic log may also be retained). The
+status `VERIFIED_ARCHIVE_NOT_RESTORE_TESTED` confirms archive readability and
+snapshot/head verification, not successful restoration or application recovery.
+Do not restore any database merely to improve this status without separate
+authorisation. A database logical backup excludes external uploaded files,
+cluster-level roles/tablespaces and changes committed after the exported
+snapshot. Protect external document storage separately; do not claim it is in
+this dump.
+
+Before a production migration, review the backup reference, completion timestamp,
+SHA256 and verification status, retain the archive securely, verify current
+production identity and exact ancestry/plan, and take a fresh read-only schema/data
+preservation manifest. Backup success is not execution approval. Retain explicit
+revision-scoped approval, transactional safeguards, unrelated-head protection,
+pre-commit preservation checks and independent read-only post-verification.
+Where the archive stays local, Render records reviewed/user-confirmed backup
+evidence; it cannot independently rehash that local file. Do not relabel archive
+verification as a restoration test or use an old backup as a new preflight manifest.
+
+#### Verified independent production backup - 31 December 2026
+
+User reports successful independent local backup
+`ait_platform_db_20261231T055004104671Z.dump`, completed
+`2026-12-31T07:53:22+02:00`, SHA256
+`3a3d092788a14404bf9a0a4ad9629f55cfde43410fd861d2c85978e322374de7`.
+Status: `VERIFIED_ARCHIVE_NOT_RESTORE_TESTED`. User confirms production identity,
+archive readability and migration 010 inclusion. This is user-reported successful
+execution, not an agent-executed backup or restore. The reference is accepted as
+reviewed local-backup evidence for the separately guarded 011 procedure; the
+permanent AIT backup standard does not require migration 010. Migration execution
+remains pending explicit approval and the existing pre/post-verification gates.
+
 ### SQL editor versus deployed service connection - 11 December 2026
 
 The user confirms that the deployed AIT service's Render Shell diagnostic, using

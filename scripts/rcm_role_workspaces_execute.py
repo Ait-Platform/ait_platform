@@ -74,7 +74,7 @@ def parsed_expression(conn,table,expression,check=False):
  # EXPLAIN without ANALYZE parses/deparses reviewed catalogue expressions only;
  # it never executes a plan, invokes nextval, reads rows or creates probe records.
  q=conn.dialect.identifier_preparer.quote
- statement=('SELECT id FROM ONLY public.'+q(table)+' WHERE ('+expression+') IS NOT FALSE') if check else ('SELECT '+expression+' AS verification_value FROM ONLY public.'+q(table))
+ statement=('SELECT 1 FROM ONLY public.'+q(table)+' WHERE ('+expression+') IS NOT FALSE') if check else ('SELECT '+expression+' AS verification_value FROM ONLY public.'+q(table))
  return conn.scalar(sa.text('EXPLAIN (FORMAT JSON,VERBOSE TRUE,COSTS FALSE) '+statement))[0]['Plan']
 
 

@@ -14364,3 +14364,108 @@ permission to accept unexpected data or migration differences. Report results an
 await separate execution approval. No 014 execution, production data mutation,
 restore or automated test was performed. Syntax checks do not establish live
 browser/output verification. All unrelated HOLDs remain in force.
+
+
+### RCM 014 execution stopped before migration - 1 January 2027
+
+NOT EXECUTED. The user authorised 014 only, conditional on every safeguard passing,
+and explicitly required stopping on a failure. Do not claim a commit or rerun the
+prepared wrapper. No write transaction/migration, stamp, restore, deployment or
+automated test was invoked during this execution request.
+
+The approved release 38e26e4c and release manifest SHA256
+cee217fc5009e126811704c0ea89f4cb19bdc2d39ebee380f3a8f7a3f163d744
+were verified, together with the original helper/report and reviewed wrapper hash
+da5fad68be1e1453e8af8bc6859770c7f3c6dae8bb39472c3f777183eda473ae.
+The complete local backup archive/sidecar was independently rehashed and matched
+d4974df24b0a29f6ac73123cb121b65e729ddb81d567d7897dbcff15aa25566c;
+status remains VERIFIED_ARCHIVE_NOT_RESTORE_TESTED. Authenticated, strictly pinned
+SSH confirmed the release and exact source/evidence bytes. A fresh READ ONLY
+wrapper review matched the original 013-to-014 plan, schema/data fingerprints,
+pending requests/Waiting Room/permissions/financial history, functions, sequences
+and all original PostgreSQL 18 NOT NULL catalogue records. 013 remains active.
+
+Final source review found a verification defect missed during preparation:
+`parsed_expression(..., check=True)` builds `SELECT id FROM ONLY ...` for every
+CHECK predicate. retirement_join_request has a composite key and no id column.
+Its original columns are waiting_user_id, organisation_id, relationship_kind and
+requested_at; 014 adds only decision, reviewed_at, reviewed_by_user_id,
+review_history and revision. Therefore the post-DDL request CHECK verification
+would raise UndefinedColumn instead of completing verification. Execution was
+stopped before any DDL, rather than deliberately running a transaction known to
+fail. The earlier read-only review does not exercise future post-DDL expressions
+and must not be described as proving them correct.
+
+Prepared a private one-line candidate using SELECT 1 for CHECK-expression plan
+projection. It retains the same reviewed predicate and expected/actual comparison,
+all column/key/ownership/trigger/NOT NULL/data/head safeguards. Candidate syntax
+was parsed only; it was not executed or applied to the approved repository or
+deployed wrapper. Candidate SHA256:
+3ac2f018188fcb973e5715ac2f744f422449efca7462ff955b354c6108a3d6f3.
+It requires separate correction review before any execution. Do not weaken
+checks, replace the original manifest or silently substitute the candidate for
+the approved source. The migration SQL remains unchanged.
+
+Original preflight/release evidence remains intact outside Git under local
+AIT-Database-Backups/rcm014-preflight-20270101T135508Z. A separate protected
+execution-* subdirectory retains the successful pre-execution read-only review,
+static schema proof, stop receipt, original/candidate source hashes and the exact
+one-line patch. Only current-user/SYSTEM access; no public uploads or credentials.
+All four homes, 41 residents/contributions/references, four wallets, three
+subscriptions, both saved Almond/Syringa resident requests and original Waiting
+Room record remain unchanged by this attempt. Existing permissions, financial
+history, 143 protected/1,741 public NOT NULL records and unrelated heads matched
+in the successful pre-execution read-only review. No production repair or
+automatic retry is authorised by this record. All unrelated HOLDs remain.
+
+### RCM 014 verifier correction and renewed preparation - 1 January 2027
+
+The user separately authorised correcting/reviewing the verifier, committing and
+pushing it, and repeating read-only preflight. Migration 014 execution remains
+on HOLD pending a separate subsequent approval. The preceding stop record is
+historical; the one-line projection correction is now applied to the repository.
+No migration was attempted during the stopped request or this correction task.
+
+Only parsed_expression(check=True) changed: SELECT id becomes SELECT 1. Preserve
+the same predicate, IS NOT FALSE, EXPLAIN without ANALYZE and expected/actual plan
+comparison. The projection's ID value is not used; row qualification/existence
+semantics remain unchanged. Never weaken the schema, FK, scope/history trigger,
+ownership, NOT NULL, data/fingerprint, source/backup or transaction/head checks.
+Corrected wrapper SHA256:
+3ac2f018188fcb973e5715ac2f744f422449efca7462ff955b354c6108a3d6f3.
+The original wrapper da5fad68 and original approved manifest remain intact as
+historical evidence. The migration SQL and read-only preflight helper are unchanged.
+
+A canonical-identity/TLS verified, strictly pinned SSH READ ONLY catalogue audit
+reviewed the actual composite-key request schema and compiled 20 existing CHECK
+expressions and eight defaults across requests, relationships, homes and residents.
+PostgreSQL 18 catalogue queries and sequence/function/NOT NULL records were
+reviewed; sequences matched before/after compilation. No plan was executed,
+nextval invoked, scratch schema created, probe row captured, automated test run
+or DDL applied. Remaining current query references matched the actual schema;
+future staff/link IDs and request review fields match the unchanged 014 DDL.
+They remain post-DDL verification requirements, not a claim of already exercised
+future-schema behaviour. No other identifier assumption was found. An initial
+silent audit session and its unknown cause are recorded privately; an unbuffered
+catalogue audit passed. Full original fingerprints still require final revalidation.
+
+The approved local archive and .sha256/.verification.json evidence were rechecked;
+archive SHA256 d4974df24b0a29f6ac73123cb121b65e729ddb81d567d7897dbcff15aa25566c
+matches. Status remains VERIFIED_ARCHIVE_NOT_RESTORE_TESTED; no restore. Original
+release manifest cee217fc5009e126811704c0ea89f4cb19bdc2d39ebee380f3a8f7a3f163d744
+matches its trusted checksum. Preserve original evidence and keep correction,
+query-audit and corrected-release receipts in a separate private correction-*
+subdirectory under AIT-Database-Backups/rcm014-preflight-20270101T135508Z, outside
+Git/public uploads. Keep current-user/SYSTEM access only.
+
+After committing/pushing this correction, perform new read-only preflight on the
+exact corrected deployed release and compare original schema/data/functions/
+sequences/NOT NULL records with the original manifest, allowing only the explicitly
+authorised source/documentation/deployment pin changes. Preserve separate original
+and corrected-release manifests, not a replacement baseline. Run the corrected
+wrapper only in read-only review mode and confirm 013 is active, exactly 014 is
+pending, backup freshness and unrelated heads are preserved. If any original
+state differs, stop readiness reporting rather than accepting a new baseline.
+Report the release-bound manifest hash and await separate execution approval.
+All other HOLDs remain unchanged; no migration execution, stamp, restore or
+automated testing is authorised by this correction/preparation instruction.

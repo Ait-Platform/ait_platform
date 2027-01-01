@@ -168,3 +168,54 @@ original data/schema/function/sequence/NOT NULL preservation records; do not acc
 an unrelated change or overwrite the original baseline to force a pass. Keep the
 release-bound manifest as separate evidence, securely outside Git. No migration,
 stamp, restore or automated testing is authorised by this preparation.
+
+## Verifier projection correction and schema audit - 1 January 2027
+
+The earlier execution request stopped before any migration. The prepared CHECK
+plan verifier incorrectly projected `id` from retirement_join_request, whose
+primary key is composite and whose schema has no id column. The user separately
+authorised review/application of that correction and another read-only preflight;
+014 execution is again explicitly on HOLD pending separate approval.
+
+Applied exactly one source line: `SELECT id FROM ONLY ...` becomes
+`SELECT 1 FROM ONLY ...` in the CHECK-expression branch of `parsed_expression`.
+The predicate, `IS NOT FALSE`, EXPLAIN-without-ANALYZE options and full expected/
+actual plan comparison are unchanged. Row qualification/existence semantics are
+preserved; no identifier value is used by this verifier. This is a catalogue
+expression-plan comparison, not a request to fetch record IDs. All column/key/
+FK/ownership/trigger/function/NOT NULL/fingerprint/head/transaction guards remain.
+
+Corrected wrapper SHA256:
+`3ac2f018188fcb973e5715ac2f744f422449efca7462ff955b354c6108a3d6f3`.
+Migration 014 SQL and preflight helper remain unchanged. Old reviewed wrapper and
+all original/stopped-attempt evidence are retained separately, not overwritten.
+
+Authenticated strict-host-key SSH, canonical database identity/TLS and a READ ONLY
+catalogue/query-compilation review confirmed the actual request columns and
+compiled 20 existing CHECK expressions plus eight default expressions across
+requests, relationships, homes and residents. PostgreSQL 18 catalogue fields,
+original function/sequence/NOT NULL records and the exact 013-to-014 plan were
+reviewed; sequence state was checked unchanged after compilation. EXPLAIN plans
+were not executed; no nextval invocation, scratch objects, probe records, DDL or
+automated tests were used. An initial audit session produced no result; its output
+and resource diagnostics were retained. The cause of that session end is unknown;
+no OOM kill was reported. The narrower unbuffered catalogue audit passed. Full
+fingerprint revalidation remains mandatory in the release-bound preflight.
+
+Remaining verifier queries were checked for table/column assumptions: existing
+row fingerprints use catalogue-derived quoted columns; sequence queries use the
+real sequence fields; catalogue lookups use the verified PostgreSQL 18 fields;
+new staff/link id fields and request review columns are mapped to the unchanged
+014 DDL and are used only after migration in post-schema verification. No other
+identifier defect was identified. Future-only expressions cannot be exercised
+against absent columns without DDL; their live checks remain execution-time gates.
+
+Rehashed the same verified archive/sidecar and original approved release manifest.
+Both match the checksums recorded above. After the correction/documentation push,
+repeat source-bound preflight on the exact corrected release, preserve its manifest
+as separate evidence, and compare all original schema/data/functions/sequences/
+NOT NULL records with the original release manifest. Do not replace a baseline or
+silently accept activity/data differences to force a pass. Confirm 013 active,
+014 pending and unrelated heads unchanged. Only report readiness after that full
+preflight and the corrected wrapper's read-only review pass. No migration execution,
+restore, automated tests or production record repair is authorised in this task.

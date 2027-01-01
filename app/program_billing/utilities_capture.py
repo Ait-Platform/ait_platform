@@ -224,6 +224,19 @@ def statements(p):
     for row in rows:row['paid']=paid(row['account_id'],row['period'])
     return rows
 
+
+def statement_month_options(rows):
+    """Saved billing periods only; viewing never changes financial records."""
+    months=sorted({str(row['period']) for row in rows if re.fullmatch(r'(?:19|[2-9]\d)\d{2}-(?:0[1-9]|1[0-2])',str(row.get('period') or ''))},reverse=True)
+    return [dict(month=value,label=date.fromisoformat(value+'-01').strftime('%B %Y')) for value in months]
+
+
+def select_statements(rows,account='',month=''):
+    options=statement_month_options(rows)
+    if month and month not in {item['month'] for item in options}:abort(400,description='Select a saved billing month or All Months.')
+    return [row for row in rows if (not account or str(row['account_id'])==str(account)) and (not month or str(row['period'])==month)]
+
+
 def save_statement(p,form):
     property_scope(p,lock=True);ready()
     try:account_id=int(form.get('account_id',''));record_id=int(form['record_id']) if form.get('record_id') else None
@@ -413,14 +426,14 @@ def page(p,kind):
             if kind=='statements' and values.get('action')=='record_payment':
                 _,account_id=record_payment(p,values);db.session.commit()
                 flash('Municipal payment recorded. Existing payments and reconciliation amounts were preserved.','success')
-                return redirect(url_for('billing_bp.metro_reconciliation',property_id=p,billing_month=utility_month,view_item=account_id))
+                return redirect(url_for('billing_bp.metro_reconciliation',property_id=p,billing_month=utility_month,view_item=account_id,statement_month=values.get('statement_month','')))
             (save_reading if kind=='readings' else save_statement)(p,values);db.session.commit()
             flash('Meter reading saved.' if kind=='readings' else 'Municipal statement saved.','success')
             if kind=='readings':
                 for warning in g.get('reading_save_warnings',[]):flash(warning,'reading_decrease')
             if kind=='readings' and not values.get('record_id'):
                 return redirect(url_for('billing_bp.meter_readings',property_id=p,billing_month=utility_month,view_item=values.get('view_item',''),workspace='capture',reading_date=day(values.get('reading_date')).isoformat()))
-            return redirect(url_for('billing_bp.meter_readings' if kind=='readings' else 'billing_bp.metro_reconciliation',property_id=p,billing_month=utility_month,view_item=values.get('view_item','')))
+            return redirect(url_for('billing_bp.meter_readings' if kind=='readings' else 'billing_bp.metro_reconciliation',property_id=p,billing_month=utility_month,view_item=values.get('view_item',''),statement_month=values.get('statement_month','') if kind=='statements' else None))
         except ReadingCaptureCancelled:db.session.rollback()
         except ReadingDeleteConfirmation as exc:
             db.session.rollback();reading_delete=exc.reading;reading_delete_token=exc.token
@@ -467,6 +480,10 @@ def page(p,kind):
             electricity=portfolio.get('electricity',0)+portfolio.get('electrical',0),water=portfolio.get('water',0))
     meter_list=meters(p)
     presentation={}
+    if kind=='statements':
+        selected_month=request.values.get('statement_month','')
+        select_statements(rows,request.values.get('view_item',''),selected_month)
+        presentation=dict(statement_months=statement_month_options(rows),statement_selected_month=selected_month)
     if kind=='readings':
         messages=get_flashed_messages(with_categories=True)
         capture=not edit_id and request.args.get('workspace')=='capture'

@@ -14302,3 +14302,65 @@ startup, automated tests, migration, restore, production approval/record edit,
 financial operation or live browser claim. Commit/push to origin/main and Render
 deployment are authorised for this focused RCM scope. Automated testing, Accounts,
 Accommodation, PM, ProTrade and all unrelated HOLDs remain unchanged.
+
+
+### PM MAR month filter, Bridge isolation and 014 preparation - 1 January 2027
+
+Municipal Account Reconciliation retrieves View Month choices from saved billing
+periods and defaults to All Months. Account and month predicates are combined in
+the register and shared Utilities Output report builder, including Preview/PDF/
+Print/Email/Save Report. Preserve the selection through existing capture/edit/
+payment navigation. Use saved billing period, not a newly calculated charge/date,
+for the month predicate. Viewing/filtering does not write, recalculate financial
+records or reallocate payments. No other PM functionality is authorised here.
+
+Bridge visibility for RCM is programme-specific. The prior unconditional
+rcm_entry_available=True caused unrelated PM users to see RCM. A canonical-identity/
+TLS-verified read-only production check confirmed the named PM user has active PM
+enrolment and no RCM enrolment, membership, Waiting Room/request or owned home.
+No record was deleted or repaired. Show RCM only for active/completed/paid RCM
+enrolment, an authorised home association/administrator or a genuine pending
+membership/directed/discovery request. Archived/cancelled/declined records alone
+must not expose the shortcut. Preserve legitimate multi-programme users and
+existing platform-admin catalogue authority. RCM's public registration/about/join
+routes remain available; visibility neither grants authority nor triggers payment.
+The lookup is read-only, reuses existing home/permission services and never creates
+an enrolment, home, token allocation or relationship from opening Bridge.
+
+014 preparation: reviewed the unchanged migration (direct parent 013) and prepared
+scripts/rcm_role_workspaces_review.py, scripts/rcm_role_workspaces_execute.py and
+code-only docs/rcm_role_workspaces_014_render_command.sh. Default shell operation
+is read-only preflight. The execution wrapper is separately gated and was invoked
+only in review mode, not execute mode. Keep explicit 014-only approval, verified
+identity/TLS, fresh backup, exact plan, original hashes/source/deployment pins,
+bounded locks, one external transaction, exact pre-commit schema/data checks and
+independent read-only post-verification. Do not run upgrade heads, stamp or reuse
+historical 013 manifests as current 014 evidence.
+
+Fresh independent local backup ait_platform_db_20270101T134634643218Z.dump completed
+2027-01-01T13:51:22.502478+00:00, 15,708,861 bytes, SHA256
+d4974df24b0a29f6ac73123cb121b65e729ddb81d567d7897dbcff15aa25566c.
+Status VERIFIED_ARCHIVE_NOT_RESTORE_TESTED. Masked prompt, canonical identity/TLS,
+client compatibility, consistent custom archive, catalogue/full-read/archived-head
+checks and independent archive/sidecar/report rehash passed. No restore performed.
+Retain archive, sidecars and all evidence securely outside Git/public uploads.
+
+Authenticated source-pinned SSH read-only preflight on 8280bd9a and the separate
+read-only transaction-wrapper review passed: exactly 013 -> 014; 21 unchanged
+heads; four homes, 41 residents, four wallets, three subscriptions, two pending
+requests and one Waiting Room record captured; all permission/financial history
+fingerprinted. Schema checks remain separate from original-column data hashes.
+Capture all original PostgreSQL 18 NOT NULL constraint OIDs/definitions/properties:
+143 in the protected snapshot, 1,741 across public; 12 original RCM sequences.
+Original pre-deployment manifest SHA256:
+49d3e074eb0236d5442f5ebc9f7faf1f1236aa976cab4b022ae76bb8a8e3a693.
+Evidence is private under AIT-Database-Backups/rcm014-preflight-20270101T135508Z.
+
+After this source/documentation deployment, repeat preflight on the exact final
+release, preserving the prior manifest unchanged and requiring original schema/
+data/functions/sequences/NOT NULL records to match. Retain the separate release-
+bound manifest/helper and its checksum outside Git. A deployment change is not
+permission to accept unexpected data or migration differences. Report results and
+await separate execution approval. No 014 execution, production data mutation,
+restore or automated test was performed. Syntax checks do not establish live
+browser/output verification. All unrelated HOLDs remain in force.

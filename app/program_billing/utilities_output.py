@@ -67,11 +67,14 @@ def report(p,args):
     first=day(date_from) if date_from else None;last=day(date_to) if date_to else None
     if first and last and first>last:abort(400,description='Date From must not be later than Date To.')
     history=readings(p) if key=='history' else statements(p) if key=='metro_reconciliation' else []
+    if key=='metro_reconciliation' and by_month:
+        from .utilities_capture import select_statements
+        history=select_statements(history,item,by_month)
     rows=[]
     for row in history:
         if item and str(row['meter_id'] if source=='readings' else row['account_id'])!=item:continue
         recorded=row['reading_date'] if source=='readings' else row['statement_date']
-        if (first and recorded<first) or (last and recorded>last):continue
+        if not (key=='metro_reconciliation' and by_month) and ((first and recorded<first) or (last and recorded>last)):continue
         rows.append(row)
     prop=db.session.execute(text('SELECT id,name,address,manager_id FROM bil_property WHERE id=:p'),dict(p=p)).mappings().one()
     groups=meter_histories(choices,rows,history) if key=='history' else []

@@ -35,9 +35,10 @@ def bridge_dashboard():
     catalogue=list(get_all_subjects())
     rcm_subject=next((s for s in catalogue if s.slug=='retire' and getattr(s,'is_active',True) and not getattr(s,'is_hidden_on_bridge',False)),None)
     rcm_entry_available=False
+    enrollment_rows=get_user_enrollment(user.id) if rcm_subject else None
     if rcm_subject:
-        # AIT identity is sufficient for free RC entry; home authority is checked inside RCM.
-        rcm_entry_available=True
+        from app.program_retire.bridge_access import bridge_entry_available
+        rcm_entry_available=bridge_entry_available(enrollment_rows,rcm_subject.id)
 
     # --- Admin path ---
     platform_admin = check_admin(user.email)
@@ -91,14 +92,14 @@ def bridge_dashboard():
         session.pop("access_level", None)
         session.pop("user_role", None)
         session.pop("admin_subjects", None)
-        enrollment_rows = get_user_enrollment(user.id)
+        if enrollment_rows is None:enrollment_rows=get_user_enrollment(user.id)
         enrollments = {e.subject_id: e for e in enrollment_rows}
         enrolled_bridge_subjects = [
             s for s in catalogue
-            if s.id in enrollments and getattr(enrollments[s.id], 'status', None) != 'archived'
+            if s.id in enrollments and getattr(enrollments[s.id], 'status', None) != 'archived' and (s.slug!='retire' or rcm_entry_available)
         ]
         subjects = [s for s in catalogue if s.id in enrollments and s.slug!='retire']
-        if rcm_subject and (rcm_entry_available or rcm_subject.id in enrollments):
+        if rcm_subject and rcm_entry_available:
             if rcm_subject not in enrolled_bridge_subjects:
                 enrolled_bridge_subjects.append(rcm_subject)
             tiles.append(dict(subject=rcm_subject,slug='retire',name=rcm_subject.name,access_level='available',

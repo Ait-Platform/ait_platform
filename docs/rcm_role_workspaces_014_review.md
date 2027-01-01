@@ -121,3 +121,50 @@ replace the original baseline or retry automatically to force a pass. No migrati
 were executed by this implementation. Automated testing, Accounts, Accommodation,
 PM and ProTrade remain on HOLD. Live browser approval/capture/navigation/security
 verification remains separate from syntax parsing.
+
+## Guarded preparation results — 1 January 2027
+
+Prepared `scripts/rcm_role_workspaces_review.py`, the separately gated
+`scripts/rcm_role_workspaces_execute.py` and the code-only read-only entry command
+`docs/rcm_role_workspaces_014_render_command.sh`. Python/shell syntax and the source
+contract were reviewed. No scratch schema, probe records, migration or automated
+test was used to exercise the future DDL; post-DDL verification remains an actual
+execution-time gate, not a claim that migration execution has already passed.
+
+Fresh independent local backup:
+`ait_platform_db_20270101T134634643218Z.dump`, completed
+2027-01-01T13:51:22.502478+00:00, 15,708,861 bytes, SHA256
+`d4974df24b0a29f6ac73123cb121b65e729ddb81d567d7897dbcff15aa25566c`.
+Catalogue, full archive readability, identity/TLS/client compatibility and all
+21 archived heads were verified, then archive/sidecar/report and archived heads
+were independently checked again. Status VERIFIED_ARCHIVE_NOT_RESTORE_TESTED;
+no restoration was performed. Archive and sidecars are privately outside Git.
+
+Authenticated strict-host-key SSH preflight verified deployment 8280bd9a,
+canonical configured/runtime database identity and TLS in REPEATABLE READ READ ONLY.
+The only pending step is 013 -> 014. Unrelated heads remain unchanged; no precision
+branch is included. Original source, data/schema, function and sequence snapshots
+include four homes, 41 residents, four wallets, three subscriptions, both saved
+pending requests and the Waiting Room record. Current snapshot has 25 protected
+tables and 12 RCM sequences. PostgreSQL 18 preservation includes 143 NOT NULL
+records in those protected tables plus the full 1,741-record public NOT NULL
+catalogue, including constraint OIDs. No historical empty-table assumption is used.
+
+Original pre-deployment manifest SHA256:
+`49d3e074eb0236d5442f5ebc9f7faf1f1236aa976cab4b022ae76bb8a8e3a693`.
+The original helper/report and manifest are securely retained under the local
+AIT-Database-Backups/rcm014-preflight-20270101T135508Z directory. Read-only wrapper
+review against that original passed without setting the execution-approval flag.
+The wrapper requires the reviewed manifest hash, exact helper/source/deployment,
+backup evidence and explicit APPROVED_RCM_ROLE_WORKSPACES_014_ONLY approval before
+it can enter a write transaction. It then rechecks originals under bounded locks,
+uses only 014, verifies exact schema/original data and heads before commit, and
+requires independent read-only post-verification. Unexpected differences stop.
+
+The PM/Bridge commit changes deployment/documentation pins. Preserve this original
+pre-deployment evidence unchanged and repeat source-bound preflight on the final
+deployed commit before execution approval. Compare the new snapshot against all
+original data/schema/function/sequence/NOT NULL preservation records; do not accept
+an unrelated change or overwrite the original baseline to force a pass. Keep the
+release-bound manifest as separate evidence, securely outside Git. No migration,
+stamp, restore or automated testing is authorised by this preparation.

@@ -8,6 +8,7 @@
   function contextualURL(href) {
     const target=new URL(href,document.baseURI);
     if (filter) target.searchParams.set('view_item',filter.value);
+    const month=document.getElementById('statement-month-filter');if(month)target.searchParams.set('statement_month',month.value);
     return target;
   }
   function remember(target) {
@@ -19,7 +20,7 @@
     menu.forEach(link=>link.setAttribute('aria-expanded',String(link.dataset.marOpen===name)));
     if (name) {
       const section=sections.find(section=>section.dataset.marSection===name);
-      section?.querySelector('[autofocus]')?.focus();
+      const focus=section&&section.querySelector('[autofocus]');if(focus)focus.focus();
     }
   }
   menu.forEach(link=>link.addEventListener('click',event=>{

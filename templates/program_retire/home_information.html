@@ -1,0 +1,4 @@
+{% extends 'program_retire/workspace.html' %}
+{% block back_url %}{{ url_for('retire_bp.my_homes') if current_user.is_authenticated else url_for('retire_bp.about') }}{% endblock %}
+{% block workspace %}<p class="text-lg font-semibold">{{ home_name }}</p><p>General enquiries are free. Viewing this information does not require operational access approval and grants no private-record access.</p>
+<div class="grid gap-4 sm:grid-cols-2">{% for topic in topics %}<div class="rounded-lg border border-slate-300 bg-slate-50 p-5"><h2 class="font-semibold">{{ topic }}</h2><p class="mt-2 text-sm text-slate-600">Information foundation only. Contact the home directly; online admission and visiting processing are not yet available.</p></div>{% endfor %}</div>{% endblock %}

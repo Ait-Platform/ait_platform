@@ -10,7 +10,7 @@ from .payment_storage import sql
 from .home_access import registered_homes as commercial_homes,member_schema_ready
 
 from .authority import KINDS as RELATIONSHIP_KINDS
-_LABELS=dict(staff='Staff',resident='Resident',family_representative='Guardian / Family Representative')
+_LABELS=dict(staff='Staff',resident='Resident',family_representative='Family / Representative',prospective_resident='Prospective Resident',visitor='Visitor')
 KINDS=tuple((kind,_LABELS[kind]) for kind in RELATIONSHIP_KINDS)
 
 
@@ -26,6 +26,8 @@ def ready():
 
 
 def select_home(security_error=None):
+    from .access_requests import extended_ready
+    relationship_upgrade_ready=extended_ready()
     homes=commercial_homes(accepting=True)
     # A user may request another legitimate relationship at the same home.
     homes=[h for h in homes if h['owner_user_id']!=current_user.id]
@@ -41,7 +43,7 @@ def select_home(security_error=None):
         if not any(h['id']==form.home_id.data for h in homes):
             form.home_id.errors.append('This home is no longer eligible. Select an available home.')
             current_app.logger.warning('RCM join rejected user_id=%s reason=home_not_eligible eligible_count=%s',current_user.id,len(homes))
-            return render_template('program_retire/select_home.html',form=form,homes=homes,security_error=None),422
+            return render_template('program_retire/select_home.html',form=form,homes=homes,security_error=None,relationship_upgrade_ready=relationship_upgrade_ready),422
         persist_directed(form.home_id.data,form.relationship_kind.data)
         session.pop('rcm_join_intent',None)
         flash('Request saved. Pending administrator approval. Joining is free.','success')
@@ -50,7 +52,7 @@ def select_home(security_error=None):
         reason=('home_required' if form.home_id.data in (None,0) else 'home_invalid_or_unavailable' if form.home_id.errors else 'relationship_invalid' if form.relationship_kind.errors else 'form_validation')
         current_app.logger.warning('RCM join rejected user_id=%s reason=%s fields=%s eligible_count=%s',current_user.id,reason,','.join(sorted(form.errors)),len(homes))
         status=422
-    return render_template('program_retire/select_home.html',form=form,homes=homes,security_error=security_error),status
+    return render_template('program_retire/select_home.html',form=form,homes=homes,security_error=security_error,relationship_upgrade_ready=relationship_upgrade_ready),status
 
 
 def intent():
@@ -83,6 +85,9 @@ def persist_directed(home_id,kind):
     from sqlalchemy.dialects.postgresql import insert
     require('waiting')
     if kind not in dict(KINDS):abort(422)
+    if kind in ('prospective_resident','visitor'):
+        from .access_requests import extended_ready
+        if not extended_ready():abort(503,description='New relationship requests await approved migration 014. General information remains freely available.')
     try:
         # Serialize eligibility changes with home administration, then recheck.
         db.session.execute(sql("SET LOCAL lock_timeout='5s'"))
@@ -121,7 +126,7 @@ def for_user(waiting_id):
     from app.models.retire import STAFF_ROLE_CODES
     rows=db.session.execute(sql("""SELECT h.id AS home_id,h.name,r.relationship_kind,r.requested_at,m.id AS membership_id,m.status AS membership_status,
         m.association_approved_at,"""+relationship_query+" AS relationship_approved,"+staff_query+" AS staff_authorised,"+"""
-        (SELECT a.decision FROM {schema}.retirement_association_review a WHERE a.organisation_id=h.id AND a.waiting_user_id=w.id ORDER BY a.version DESC LIMIT 1) AS decision
+        COALESCE(to_jsonb(r)->>'decision',(SELECT a.decision FROM {schema}.retirement_association_review a WHERE a.organisation_id=h.id AND a.waiting_user_id=w.id ORDER BY a.version DESC LIMIT 1)) AS decision
         FROM {schema}.retirement_join_request r JOIN {schema}.retirement_organisation h ON h.id=r.organisation_id
         JOIN {schema}.retirement_waiting_user w ON w.id=r.waiting_user_id
         LEFT JOIN {schema}.retirement_membership m ON m.organisation_id=h.id AND m.user_id=w.user_id
@@ -130,7 +135,9 @@ def for_user(waiting_id):
     result=[]
     for row in rows:
         item=dict(row)
-        if row['membership_status'] in ('pending','denied','disabled'):
+        decision=row['decision']
+        if decision=='decline' and not row['relationship_approved']:status='Request declined - contact the home administrator'
+        elif row['membership_status'] in ('pending','denied','disabled'):
             status='Membership '+row['membership_status']+' - administrator review required'
         elif row['relationship_approved']:
             status='Relationship approved; staff permissions pending' if row['relationship_kind']=='staff' and not row['staff_authorised'] else 'Relationship approved'
@@ -139,7 +146,7 @@ def for_user(waiting_id):
         elif row['decision']=='not_ours':status='Not approved - contact the home administrator'
         else:status='Pending administrator approval'
         item['approval_status']=status
-        item['can_open']=bool(row['association_approved_at'] and row['membership_status'] in (None,'active'))
+        item['can_open']=bool(row['association_approved_at'] and row['membership_status'] in (None,'active') and row['relationship_approved'] and (row['relationship_kind']!='staff' or row['staff_authorised']))
         result.append(item)
     return result
 

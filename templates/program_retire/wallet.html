@@ -1,6 +1,6 @@
 {% extends 'program_retire/workspace.html' %}
 {% set workspace_title='Wallet & Tokens' %}
-{% block actions %}<nav class="flex justify-end gap-3"><a class="rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 font-semibold text-white" href="{{ url_for('retire_bp.register',home_id=organisation.id) }}">Buy Tokens</a><a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.dashboard',organisation_id=organisation.id) }}">Close</a></nav>{% endblock %}
+{% block actions %}<nav class="flex justify-end gap-3"><a class="rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 font-semibold text-white" href="{{ url_for('retire_bp.register',home_id=organisation.id) }}">Buy Tokens</a></nav>{% endblock %}
 {% block workspace %}
 <p class="text-lg font-semibold">{{ organisation.name }}</p>
 <div class="rounded-lg border border-teal-300 bg-teal-50 p-4 space-y-2"><p class="text-xl font-bold">Balance: {{ wallet.balance }} tokens</p><p>First month free. {{ plan.complimentary_tokens }} complimentary tokens once per home; thereafter {{ plan.monthly_tokens }} tokens monthly.</p>

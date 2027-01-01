@@ -1,27 +1,17 @@
 {% extends 'program_retire/workspace.html' %}
-{% set workspace_title='RC Dashboard' %}
 {% block back_url %}{{ url_for('auth_bp.bridge_dashboard') }}{% endblock %}
 {% block workspace %}
-<form method="get" action="{{ url_for('retire_bp.select_dashboard_home') }}" data-rcm-home-selector class="flex flex-wrap items-end gap-3">
-<label class="block min-w-64"><span class="mb-1 block font-semibold">Home Selection</span><select name="home_id" aria-label="Home Selection" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2">{% for home in homes %}<option value="{{ home.id }}"{% if home.id==organisation.id %} selected{% endif %}>{{ home.name }}</option>{% endfor %}</select></label><noscript><button class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold">Open Home</button></noscript>
+<form method="get" action="{{ url_for('retire_bp.select_dashboard_home') }}" data-rcm-home-selector class="flex flex-wrap items-end gap-4">
+<label class="block"><span class="mb-1 block font-semibold">Home Selection</span><select name="home_id" class="rounded-lg border border-slate-300 bg-white px-3 py-2">{% for home in homes %}<option value="{{ home.id }}"{% if home.id==organisation.id %} selected{% endif %}>{{ home.name }}</option>{% endfor %}</select></label>
+<label class="block"><span class="mb-1 block font-semibold">Role Selection</span><select name="role" class="rounded-lg border border-slate-300 bg-white px-3 py-2"><option value="">Select role</option>{% for key in role_choices %}<option value="{{ key }}"{% if key==role %} selected{% endif %}>{{ role_labels[key] }}</option>{% endfor %}</select></label><noscript><button class="rounded-lg border border-slate-300 px-4 py-2">Open Dashboard</button></noscript>
 </form>
-{% if is_owner %}
-<h2 class="text-lg font-bold">Home Administration</h2>
-<div class="grid gap-4 sm:grid-cols-2">
-<a href="{{ url_for('retire_bp.home_administration',view='register',return_home_id=organisation.id) }}" class="rounded-lg border border-teal-300 bg-teal-50 p-5 font-semibold hover:bg-teal-100">Home Administration</a>
-<a href="{{ url_for('retire_bp.home_wallet',organisation_id=organisation.id) }}" class="rounded-lg border border-blue-300 bg-blue-50 p-5 font-semibold hover:bg-blue-100">Wallet &amp; Tokens</a>
-</div>
-{% endif %}
-{% if access %}<div class="rounded-lg border border-slate-300 bg-slate-50 p-4"><h2 class="font-semibold">Your Relationships &amp; Permissions</h2><ul class="mt-2 space-y-1">{% for item in access %}<li>{{ item.label }}{% if item.roles %}: {{ item.roles|join(', ') }}{% elif item.kind=='staff' %} - Staff permissions pending{% endif %}</li>{% endfor %}</ul></div>{% elif not is_owner %}<p class="rounded-lg border border-slate-300 bg-blue-50 p-3">Home association approved. Relationship and permission approval may still be pending.</p>{% endif %}
-<h2 class="text-lg font-bold">Management</h2>
-<div class="grid gap-4 sm:grid-cols-2">
-{% for module in modules %}
-{% if module=='Resident Management' and can_manage_residents %}
-<div class="rounded-lg border border-slate-300 bg-blue-50 p-5"><h3 class="font-semibold"><a class="block text-teal-900 hover:underline" href="{{ url_for('retire_bp.resident_register',organisation_id=organisation.id) }}">Resident Management</a></h3>{% if is_owner %}<a class="mt-2 inline-block text-sm text-teal-900 underline" href="{{ url_for('retire_bp.access_management',organisation_id=organisation.id,kind='resident') }}">Relationship &amp; Access Management</a>{% endif %}</div>
-{% elif is_owner and module in access_modules %}
-<a href="{{ url_for('retire_bp.access_management',organisation_id=organisation.id,kind=access_modules[module]) }}" class="rounded-lg border border-slate-300 bg-blue-50 p-5 hover:bg-blue-100"><h3 class="font-semibold">{{ module }}</h3><p class="mt-2 text-sm text-slate-600">Relationship &amp; Access Management</p></a>
-{% else %}<div class="rounded-lg border border-slate-300 bg-slate-50 p-5"><h3 class="font-semibold">{{ module }}</h3><p class="mt-2 text-sm text-slate-600">Not yet available</p></div>{% endif %}
-{% endfor %}
-</div>
-<script src="{{ url_for('static',filename='js/rcm_home_administration.js',v='20261231') }}" defer></script>
+{% if role=='administrator' %}<h2 class="text-lg font-bold">Home Administration</h2><div class="grid gap-4 sm:grid-cols-3">
+<a class="rounded-lg border border-teal-300 bg-teal-50 p-5 font-semibold" href="{{ url_for('retire_bp.home_administration',view='register',return_home_id=organisation.id) }}">Home Administration</a>
+<a class="rounded-lg border border-blue-300 bg-blue-50 p-5 font-semibold" href="{{ url_for('retire_bp.home_wallet',organisation_id=organisation.id) }}">Wallet &amp; Tokens</a>
+<a class="rounded-lg border border-blue-300 bg-blue-50 p-5 font-semibold" href="{{ url_for('retire_bp.access_requests',organisation_id=organisation.id) }}">Access Requests</a></div>{% endif %}
+{% if role in ['resident','family_representative'] %}<div class="rounded-lg border border-blue-200 bg-blue-50 p-4"><h2 class="font-semibold">Authorised Resident Links</h2>{% for person in linked_residents %}<p>{{ person.reference }} — {{ person.first_names }} {{ person.surname or '' }}</p>{% else %}<p>Resident record linking awaits administrator confirmation. No private operational information is available here.</p>{% endfor %}</div>{% endif %}
+<h2 class="text-lg font-bold">{{ 'Management' if role=='administrator' else 'Assigned Functions' if role=='staff' else role_label }}</h2>
+<div class="grid gap-4 sm:grid-cols-2">{% for tile in tiles %}{% if tile.href %}<a href="{{ tile.href }}" class="rounded-lg border border-blue-300 bg-blue-50 p-5 font-semibold hover:bg-blue-100">{{ tile.name }}</a>{% else %}<div class="rounded-lg border border-slate-300 bg-slate-50 p-5"><h3 class="font-semibold">{{ tile.name }}</h3><p class="mt-2 text-sm text-slate-600">Not yet available</p></div>{% endif %}{% else %}<p>No operational duties are currently assigned.</p>{% endfor %}</div>
+{% if role in ['prospective_resident','visitor'] %}<a class="inline-block text-teal-900 underline" href="{{ url_for('retire_bp.home_information',home_id=organisation.id,role=role) }}">General information — no operational approval required</a>{% endif %}
+<script src="{{ url_for('static',filename='js/rcm_home_administration.js',v='20270101-roles') }}" defer></script>
 {% endblock %}

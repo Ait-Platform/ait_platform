@@ -14206,3 +14206,99 @@ and whitespace. No application startup, production connection, backup, migration
 stamp, restore, live capture or automated test. Live home switching, multi-home
 creation, shared entity/director editing and subscription review remain separate
 and unverified. Accommodation, PM, ProTrade and unrelated HOLDs remain unchanged.
+
+
+### RCM 013 verified production parent for 014 - 1 January 2027
+
+013 was explicitly authorised, committed alone and independently verified on
+1 January 2027 (commit receipt 09:10:54 UTC; independent read-only receipt
+09:11:43 UTC). It is now the applied parent for prepared 014. All original
+fingerprints, four homes, 41 residents, four wallets, three subscriptions, the
+125 original PostgreSQL 18 NOT NULL records and unrelated heads matched at that
+verification. These are dated results, not hardcoded future migration counts.
+Original manifest SHA256 is
+7811b841ca458480d854610ab799c76f8ee5be40b640a80a8872b75c57b7030e.
+The verified backup and full execution/verification evidence are securely retained
+outside Git under AIT-Database-Backups/rcm013-preflight-20270101T085420Z. No restore
+or automated tests were run. Do not rerun 013, stamp tracking or reuse its old
+baseline as proof for 014; prepare a fresh backup and scoped read-only preflight.
+
+
+### RCM six role dashboards, staff and scoped access requests — 1 January 2027
+
+Reuse one dashboard renderer and a request-cached saved-context service in
+`app/program_retire/dashboards.py`. Views: Administrator, Staff, Resident,
+Family / Representative, Prospective Resident, Visitor. Bridge opens the single
+approved home/role directly; multiple contexts use My Retirement Homes and the
+dashboard home/role selectors. Revalidate every selected home/role against saved
+current authority; sessions are navigation context only. Back from an internal
+workspace may restore a still-authorised selected role; Bridge still offers
+explicit selection for multiple relationships. Pending-only users get a terminal
+My Retirement Homes register, not an automatic Waiting Room/navigation loop.
+Waiting Room Back returns there without another Join action. Wallet retains Back
+and Buy Tokens; Home Administration Back is top-right alongside the title.
+
+Staff dashboard functions derive from explicit current Staff duty assignments.
+Resident/Family links retrieve only explicitly linked records in the selected
+home and active relationship. Personal account/care/meals/activity/assistance,
+family, prospective and visitor tiles are foundations, not new operational
+modules. Public prospective/visitor information is free and read-only without
+operational approval; no private contacts, residents, staffing or financial data
+are exposed. Resident Register retrieval/capture/Output keep their existing
+administrator/manager/reception server-side guards; a Resident/Family label alone
+never authorises the full register. No unfinished Accounts/Accommodation/Care
+module or personal output route is implemented.
+
+Staff Management uses Add Staff | Staff Register | Access Requests with Back at
+the title. Staff capture and optional registered AIT User ID links are independent
+of membership/duty grants. No account is duplicated or token/subscription started.
+Signed home/user-bound capture receipts, unique database keys, optimistic edits
+and the shared delayed AITProcessing explicit-save binding prevent accidental
+repeated capture. No keystroke submits or starts a modal. Names are not ownership
+or identity keys. Account links must come from this home's saved association or
+Staff request (or its owner), not a global user-directory lookup. The captured staff status is separate from explicitly granted
+operational access; use existing withdrawal controls for revocation.
+
+Access Requests retrieves both saved directed requests and genuine legacy pending
+memberships without requiring a new Waiting Room row. Complete per-kind review
+requires administrator authority, a fresh request/authority version, verified
+identity/relationship, appropriate staff duties or same-home resident links and
+explicit reconsideration of denied/disabled legacy memberships. Reuse the existing
+relationship/duty mutation service inside one transaction; retain old membership
+state in append-only request/authority audit before an explicit approval changes
+legacy fields. A decline affects only its selected request and cannot silently
+revoke an existing grant. Never infer/create missing requests from names or session
+state, grant system access from legal/director/staff capture, or share authority
+across homes merely because one AIT user has multiple relationships.
+
+A targeted REPEATABLE READ READ ONLY production check verified canonical identity
+and TLS before retrieving the specified applicant. Saved Resident requests for
+both named homes and the original Waiting Room record exist, without approved
+memberships. The new register retrieves them without recapture or production
+repair. No applicant/home IDs are hardcoded into application behaviour.
+
+Prepare `rcm_role_workspaces_014` only, direct parent 013, with separate approval
+required. It widens the two existing kind checks; adds per-request decision,
+review/revision and append-only history; creates staff capture and explicit
+resident-account link tables with scoped FKs/history triggers. No existing row is
+backfilled, no role allocated and no resident reference/contribution or financial
+record altered by migration. Preserve current pending requests, Waiting Room,
+permissions, audit history, all original PostgreSQL 18 NOT NULL catalogue records,
+sequence state and unrelated heads. Full schema and original-column fingerprint
+verification must remain separate. See docs/rcm_role_workspaces_014_review.md for
+exact scope and the fresh independent backup/SSH/preflight/execution protocol.
+Do not execute the migration, run upgrade heads or auto-create these raw-SQL tables.
+
+Runtime gates keep staff capture, per-relationship decision persistence, resident
+linking and new relationship requests disabled until the complete approved 014
+schema/checks/triggers are available. Existing three-kind joining, approved
+permissions, resident capture and financial functions remain unchanged. General
+information remains free while activation is pending. New routes recheck home
+permissions before retrieval/mutation; form logs use the shared private-data
+boundary. This is one reusable architecture, not six separate dashboard engines.
+
+Verification: Python/Jinja/JavaScript syntax and whitespace only; no application
+startup, automated tests, migration, restore, production approval/record edit,
+financial operation or live browser claim. Commit/push to origin/main and Render
+deployment are authorised for this focused RCM scope. Automated testing, Accounts,
+Accommodation, PM, ProTrade and all unrelated HOLDs remain unchanged.

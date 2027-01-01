@@ -7,7 +7,7 @@
   <div class="p-6 space-y-6">
     <div class="flex items-center justify-between gap-4">
       <h1 class="text-2xl font-bold">RCM Waiting Room</h1>
-      <a class="rounded border border-slate-300 px-4 py-2" href="{{ url_for('retire_bp.other') if selection else url_for('retire_bp.entry') }}">Back</a>
+      <a class="rounded border border-slate-300 px-4 py-2" href="{{ url_for('retire_bp.my_homes') }}">Back</a>
     </div>
     <div class="flex justify-end gap-4"></div>
     {% include 'partials/flash_messages.html' %}

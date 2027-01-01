@@ -102,43 +102,8 @@ def entry():
 @retire_bp.route('/my-homes')
 @login_required
 def my_homes():
-    from .home_access import administrator_homes
-    if administrator_homes():
-        return redirect(url_for('retire_bp.home_administration',view='register'))
-    from .home_access import commercial_homes,member_schema_ready
-    from .authority import is_owner,staff_eligible
-    owned=commercial_homes(owner_id=current_user.id)
-    homes={h['id']:dict(id=h['id'],name=h['name'],href=url_for('retire_bp.dashboard',organisation_id=h['id']),role='Home administrator',status='Administrator') for h in owned}
-    if member_schema_ready(association_writes=False):
-        for member in RetirementMembership.query.filter_by(user_id=current_user.id).all():
-            approved=member.association_approved_at is not None
-            operational=is_owner(member) or staff_eligible(member)
-            role='Home administrator' if is_owner(member) else 'Authorised Staff' if operational else 'Home association' if approved else 'Applicant'
-            if approved and not operational and member_schema_ready(True,association_writes=False):
-                from app.models.retire import RetirementRelationship
-                labels=dict(staff='Staff',resident='Resident',family_representative='Guardian / Family Representative')
-                kinds=RetirementRelationship.query.filter_by(membership_id=member.id,withdrawn_at=None).all()
-                if kinds:role=', '.join(labels[relationship.kind] for relationship in kinds)
-            member_status=member.status.title() if member.status else 'Association approved' if approved else 'Awaiting approval'
-            if is_owner(member) and member.organisation_id not in homes:
-                from .home_setup import home_order
-                if home_order(member.organisation):member_status='Setup complete — activation pending'
-            homes.setdefault(member.organisation_id,dict(id=member.organisation_id,name=member.organisation.name,
-                href=url_for('retire_bp.dashboard' if operational or (approved and member.status in (None,'active')) else 'retire_bp.status',organisation_id=member.organisation_id),
-                role=role,status=member_status))
-        from .join_requests import ready as requests_ready
-        if requests_ready():
-            from .payment_storage import sql
-            for row in db.session.execute(sql("""SELECT DISTINCT h.id,h.name,(SELECT a.decision FROM {schema}.retirement_association_review a WHERE a.organisation_id=h.id AND a.waiting_user_id=w.id ORDER BY a.version DESC LIMIT 1) AS decision FROM {schema}.retirement_join_request r
-                JOIN {schema}.retirement_waiting_user w ON w.id=r.waiting_user_id
-                JOIN {schema}.retirement_organisation h ON h.id=r.organisation_id WHERE w.user_id=:uid"""),dict(uid=current_user.id)).mappings():
-                homes.setdefault(row['id'],dict(id=row['id'],name=row['name'],href=url_for('retire_bp.waiting_room'),role='Applicant',status='Not approved' if row['decision']=='not_ours' else 'Pending administrator approval'))
-    from .home_setup import normalise
-    counts={}
-    for home in homes.values():counts[normalise(home['name'])]=counts.get(normalise(home['name']),0)+1
-    for home in homes.values():home['duplicate_name']=counts[normalise(home['name'])]>1
-    from .home_access import administrator_homes
-    return render_template('program_retire/entry.html',is_administrator=bool(administrator_homes()),homes=sorted(homes.values(),key=lambda h:(h['name'].casefold(),h['id'])))
+    from .dashboards import selection
+    return selection()
 
 
 @retire_bp.before_request
@@ -247,38 +212,27 @@ def status(organisation_id):
 @retire_bp.route("/dashboard")
 @login_required
 def dashboard_entry():
-    from .home_access import accessible_home_ids
-    accessible=accessible_home_ids()
-    if len(accessible)==1:
-        return redirect(url_for('retire_bp.dashboard',organisation_id=next(iter(accessible))))
-    return redirect(url_for('retire_bp.my_homes'))
+    from .dashboards import destination
+    return destination()
 
 
 @retire_bp.route("/organisations/<int:organisation_id>/dashboard")
 @dashboard_access
 def dashboard(organisation_id):
-    session['rcm_selected_home']=dict(user_id=current_user.id,home_id=organisation_id)
-    from .authority import is_owner, current_access
-    from .home_access import member_schema_ready,accessible_home_ids
-    administrator=bool(getattr(g,'retirement_commercial_admin',False)) or is_owner(g.retirement_membership)
-    member=g.retirement_membership
-    if member is None and member_schema_ready(association_writes=False):member=_membership(organisation_id)
-    access=current_access(member)
-    from .resident_access import authorised as resident_authorised
-    can_manage_residents=resident_authorised(organisation_id)
-    access_modules={'Staff Management':'staff','Resident Management':'resident','Family / Representative Access':'family_representative'}
-    homes=RetirementOrganisation.query.filter(RetirementOrganisation.id.in_(accessible_home_ids())).order_by(RetirementOrganisation.name,RetirementOrganisation.id).all()
-    return render_template('program_retire/dashboard.html',organisation=g.retirement_organisation,
-        modules=MODULES,is_owner=administrator,access=access,access_modules=access_modules,can_manage_residents=can_manage_residents,homes=homes)
+    from .dashboards import dashboard as render_dashboard
+    return render_dashboard(organisation_id)
 
 
 @retire_bp.get('/dashboard/select-home')
 @login_required
 def select_dashboard_home():
-    from .home_access import accessible_home_ids
+    from .dashboards import contexts
     home_id=request.args.get('home_id',type=int)
-    if home_id not in accessible_home_ids():abort(403)
-    return redirect(url_for('retire_bp.dashboard',organisation_id=home_id))
+    home=contexts().get(home_id)
+    if home is None:abort(403)
+    role=request.args.get('role') or None
+    if role and role not in home['roles']:abort(403)
+    return redirect(url_for('retire_bp.dashboard',organisation_id=home_id,role=role))
 
 
 @retire_bp.route("/organisations/<int:organisation_id>/members/pending")
@@ -320,7 +274,7 @@ def owner_setup(organisation_id):
     return redirect(url_for('retire_bp.edit_home',organisation_id=organisation_id))
 
 
-from . import waiting, authority, payments, home_setup, subscriptions, home_profile, home_administration, workspace, residents, resident_quick, resident_output  # noqa: E402, F401
+from . import waiting, authority, payments, home_setup, subscriptions, home_profile, home_administration, workspace, residents, resident_quick, resident_output, dashboards, access_requests, staff  # noqa: E402, F401
 
 
 @retire_bp.route('/pricing')

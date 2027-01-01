@@ -1,10 +1,9 @@
 {% extends 'program_retire/workspace.html' %}
 {% block page_wrap_classes %}mx-auto w-full max-w-5xl px-4 py-8{% endblock %}
-{% block back_action %}{% endblock %}
+{% block back_action %}<a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" href="{{ close_url }}">Back</a>{% endblock %}
 {% block actions %}<nav class="flex flex-wrap justify-end gap-3">
 <a class="rounded-lg border border-teal-300 bg-teal-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.home_administration',view='add',return_home_id=return_home_id) }}">Add Home</a>
 <a class="rounded-lg border border-blue-300 bg-blue-100 px-4 py-2 font-semibold" href="{{ url_for('retire_bp.home_administration',view='register',return_home_id=return_home_id) }}">Home Register</a>
-<a class="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 font-semibold" href="{{ close_url }}">Close</a>
 </nav>{% endblock %}
 {% block workspace %}
 {% if view=='register' %}

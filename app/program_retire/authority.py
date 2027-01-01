@@ -1,4 +1,5 @@
 """Current relationship/role authority, never inferred from legacy role fields."""
+import json
 from flask import abort, render_template, redirect, url_for, request
 from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
@@ -14,7 +15,7 @@ from app.models.retire import (RetirementOrganisation as Org, RetirementMembersh
 from app.models.retire import RetirementWaitingUser
 from . import retire_bp
 
-KINDS=('staff','resident','family_representative')
+KINDS=('staff','resident','family_representative','prospective_resident','visitor')
 
 
 def is_owner(member):
@@ -60,7 +61,7 @@ def revision(member_id):
     return db.session.query(func.coalesce(func.max(Event.version),0)).filter_by(membership_id=member_id).scalar()
 
 
-def mutate(home_id, member_id, expected, action, kind=None, target=None, role_id=None, reason='', acknowledge=False):
+def mutate(home_id, member_id, expected, action, kind=None, target=None, role_id=None, reason='', acknowledge=False,commit=True):
     """One transaction; identity always comes from the authenticated request."""
     from .home_access import require_member_schema
     require_member_schema(True,association_writes=False)
@@ -73,6 +74,14 @@ def mutate(home_id, member_id, expected, action, kind=None, target=None, role_id
         if action.startswith('grant_') and member.status in ('pending','denied','disabled') and not acknowledge:
             abort(409,description='Explicitly acknowledge the legacy decision before granting new authority.')
         now=utcnow()
+        if action.startswith('grant_') and member.status in ('pending','denied','disabled') and acknowledge:
+            # Explicit reconsideration is audited before changing the legacy gate;
+            # otherwise a granted role remains unusable despite a successful Save.
+            prior={name:getattr(member,name) for name in ('status','requested_role_id','approved_role_id','reviewed_at','reviewed_by_user_id','review_reason')}
+            reason=json.dumps(dict(reason=reason,legacy_membership_before=prior),default=str)
+            member.status=None;member.requested_role_id=None;member.approved_role_id=None
+            member.reviewed_at=now;member.reviewed_by_user_id=current_user.id
+            member.review_reason=((member.review_reason+'\n') if member.review_reason else '')+'Explicit legacy authority reconsideration'
         def event(rel,assignment,verb,why):
             nonlocal version
             version+=1
@@ -83,6 +92,9 @@ def mutate(home_id, member_id, expected, action, kind=None, target=None, role_id
             obj.withdrawn_at=now;obj.withdrawn_by_user_id=current_user.id;obj.withdrawal_reason=reason
         if action=='grant_relationship':
             if kind not in KINDS:abort(400)
+            if kind in ('prospective_resident','visitor'):
+                from .access_requests import extended_ready
+                if not extended_ready():abort(503,description='This relationship awaits approved migration 014.')
             existing=Relationship.query.filter_by(membership_id=member.id,kind=kind,withdrawn_at=None).first()
             if existing:return False
             rel=Relationship(membership_id=member.id,kind=kind,granted_at=now,granted_by_user_id=current_user.id,recorded_at=now,origin='owner')
@@ -111,7 +123,8 @@ def mutate(home_id, member_id, expected, action, kind=None, target=None, role_id
                     db.session.flush()  # Close child roles before the relationship guard.
                     close(rel);event(rel,None,'relationship_withdrawn',reason)
         else:abort(400)
-        db.session.commit()
+        db.session.flush()
+        if commit:db.session.commit()
         return True
     except (IntegrityError,OperationalError) as error:
         db.session.rollback()

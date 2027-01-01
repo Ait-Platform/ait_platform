@@ -26,7 +26,7 @@ def redact_url_values(message):
 class RequestSecretFilter(logging.Filter):
     def filter(self, record):
         resident_private = has_request_context() and re.match(r'^/retire/organisations/[0-9]+/residents(?:/|$)', request.path) is not None
-        home_private = has_request_context() and re.match(r'^/retire/(?:home-administration(?:/|$)|setup-home(?:/|$)|organisations/[0-9]+/home(?:/|$))', request.path) is not None
+        home_private = has_request_context() and re.match(r'^/retire/(?:home-administration(?:/|$)|setup-home(?:/|$)|organisations/[0-9]+/(?:home|staff|access-requests|relationships|members/[0-9]+/relationships)(?:/|$))', request.path) is not None
         if has_request_context() and (resident_private or home_private or request.blueprint == 'franchisee_bp' or
                 request.path.startswith(('/franchisees/', '/admin/franchisees'))):
             # Reuse this logger boundary: never format private form data, invite

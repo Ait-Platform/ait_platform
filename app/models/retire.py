@@ -97,7 +97,7 @@ class RetirementAssociationReview(db.Model):
 class RetirementRelationship(db.Model):
     __tablename__ = 'retirement_relationship'
     __table_args__ = (
-        db.CheckConstraint("kind IN ('staff','resident','family_representative')", name='ck_retirement_relationship_kind'),
+        db.CheckConstraint("kind IN ('staff','resident','family_representative','prospective_resident','visitor')", name='ck_retirement_relationship_kind'),
         db.CheckConstraint("origin IN ('owner','legacy_import')", name='ck_retirement_relationship_origin'),
         db.CheckConstraint("(origin = 'legacy_import') = (legacy_source_membership_id IS NOT NULL)", name='ck_retirement_relationship_source'),
         db.CheckConstraint("legacy_source_membership_id IS NULL OR (legacy_source_membership_id = membership_id AND kind = 'staff')", name='ck_retirement_relationship_import'),

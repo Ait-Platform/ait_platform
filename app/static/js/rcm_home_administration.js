@@ -2,7 +2,11 @@
 (() => {
   'use strict';
   const selector=document.querySelector('[data-rcm-home-selector]');
-  if(selector)selector.querySelector('select').addEventListener('change',()=>selector.requestSubmit());
+  if(selector){
+    const homeSelect=selector.querySelector('[name=home_id]'),roleSelect=selector.querySelector('[name=role]');
+    homeSelect.addEventListener('change',()=>{if(roleSelect)roleSelect.value='';selector.requestSubmit();});
+    if(roleSelect)roleSelect.addEventListener('change',()=>selector.requestSubmit());
+  }
   const form=document.getElementById('home-administration-form');
   if(!form)return;
   const ready=form.dataset.extendedReady==='true',profileReady=form.dataset.profileReady==='true',homeId=form.dataset.homeId;

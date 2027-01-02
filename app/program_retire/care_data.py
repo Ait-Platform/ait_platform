@@ -91,6 +91,8 @@ def inspection_report(home,start,end,profession):
             scheduled_in_period=row['scheduled_in_period'],completed_in_period=row['completed_in_period']))
     # Strict output whitelist. No names of residents, narratives, recommendations,
     # action text, ciphertext, diagnoses or private addenda enter the report data.
-    return dict(home_id=home.id,home_name=home.name,start=start.isoformat(),end=end.isoformat(),profession=profession,
+    from . import clock_data
+    attendance=clock_data.report(home,start,end,'clinical' if profession=='all' else profession) if clock_data.ready() else None
+    return dict(home_id=home.id,home_name=home.name,start=start.isoformat(),end=end.isoformat(),profession=profession,attendance=attendance,
         rows=safe,scheduled_count=sum(r['scheduled_in_period'] for r in safe),completed_count=sum(r['completed_in_period'] for r in safe),
         overdue_count=sum(r['status']=='Overdue' for r in safe),title='Nurse and Social Worker Service Delivery')

@@ -288,7 +288,7 @@ def owner_setup(organisation_id):
     return redirect(url_for('retire_bp.edit_home',organisation_id=organisation_id))
 
 
-from . import waiting, authority, payments, home_setup, subscriptions, home_profile, home_administration, workspace, residents, resident_quick, resident_output, dashboards, access_requests, staff, accounts, accounts_output, staff_access, care, care_output  # noqa: E402, F401
+from . import waiting, authority, payments, home_setup, subscriptions, home_profile, home_administration, workspace, residents, resident_quick, resident_output, dashboards, access_requests, staff, accounts, accounts_output, staff_access, care, care_output, clocking  # noqa: E402, F401
 
 
 @retire_bp.route('/pricing')

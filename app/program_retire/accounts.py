@@ -31,7 +31,6 @@ class EntryForm(FlaskForm):
     reference=StringField('Payment reference',validators=[Optional(),Length(max=200)])
     amount=StringField('Actual amount paid / received',validators=[DataRequired(),Length(max=32)])
     reason=StringField('Correction reason',validators=[Optional(),Length(max=1000)])
-    received_confirm=BooleanField('I confirm this amount was actually received')
 
 
 class RemoveForm(FlaskForm):
@@ -180,8 +179,6 @@ def account_entry(organisation_id,kind,entry_id):
             form.payment_date.data=date.today() if date.today().replace(day=1)==period else period
             form.allocation_period.data=period.strftime('%Y-%m') if form.category.data=='contributions' else ''
     valid=form.validate_on_submit()
-    if request.method=='POST' and kind=='income' and not form.received_confirm.data:
-        form.received_confirm.errors.append('Confirm the actual receipt before saving.')
     if valid and not form.errors:
         key=validate_capture(form.token.data,home,period,'entry',entry_id or 0,state)
         try:

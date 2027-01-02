@@ -15110,3 +15110,61 @@ subscriptions are preserved. Save only explicitly; no requests or progress modal
 while typing. Use existing workspace/layout styling and authenticated no-store
 responses. Syntax checks only; live permissions, capture, printing/PDF and email
 verification remain outstanding after activation.
+
+### RCM receipt Save and Staff clocking - 2 January 2027
+
+Receipt Save now constitutes confirmation: remove the additional receipt checkbox
+and explanatory text. Preserve editable saved-contribution defaults, blank unknown
+amounts, explicit Save, financial validation, duplicate prevention and correction
+reason on Edit. No financial calculations or existing records are changed.
+
+Staff Duties now links to Clock In / Clock Out for linked, currently authorised
+employees and professionals. Ordinary punch timestamps and identity come from the
+server, never editable inputs. Duplicate open punches are blocked across homes
+for the same AIT account; capture UUIDs, signed home/user/state, locking and audit
+prevent repeat or conflicting Save. No location collection or persistence while
+typing or on page load. Staff access remains free; General Join a Home remains
+suspended. No payroll calculations or token/subscription changes.
+
+Each home's operator configures time zone, shift tolerance and optional proximity
+checking, home coordinates, radius and maximum reported uncertainty. Browser
+location is requested only on an explicit punch. The server validates the complete
+reported uncertainty within the radius; denied/unavailable/inaccurate/outside
+locations do not save. Retain distance/accuracy/result and policy history, not raw
+staff coordinates. Device-reported GPS is not proof against spoofing. Unconfigured
+homes show GPS not required and UTC; operators must configure the correct home zone
+before shifts. No silent bypass when GPS is required.
+
+Attendance schedules are independent of resident clinical encounters. Set Shift
+Duration retrieves an existing resident duty's staff, dates, zone and recurrence,
+retaining its source ID; add duration without recapturing the existing schedule.
+One on-site shift may cover multiple resident encounters. They project
+expected shifts, never attendance or payments. Hours use completed actual intervals,
+allocate overnight time per day and remain unknown for open punches. Registers flag
+missing clocking, unscheduled and early/late punches. Only home operators approve
+verified corrections with a reason and explicit confirmation. Keep original punches
+and proximity evidence unchanged; append corrections. Missing punches may be
+operator-attested separately, clearly identified, never fabricated as server
+clock events. Prevent overlaps with other known intervals across homes without
+exposing another home's records. Historical attestation does not verify historical
+GPS. Corrections never change professional care notes.
+
+Daily/monthly attendance and inspection dates/frequency/duration reuse the existing
+AIT Output adapter. Professional on-site sessions/duration are distinct from
+resident service encounters and must never be multiplied by resident count or
+represented as per-resident clinical duration. No statutory frequency assumptions.
+Private and shared narratives, diagnoses, identity numbers and correction reasons
+are excluded from general inspection reports. Preserve professional-only notes
+and explicitly shared operator actions, all existing permissions and home isolation.
+
+Pending 017 reviewed unchanged. Prepared rcm_staff_clocking_018 has direct parent
+rcm_staff_care_017: four additive tables, three sequences, six explicit indexes,
+four new functions and five triggers; existing 017 audit, immutable-history and
+Output services are reused. No existing table/constraint alteration or backfill.
+No migration executed. See docs/rcm_staff_clocking_018_review.md. Activation needs
+fresh verified backup, SSH identity/release/ancestry/preflight and exact schema/data/
+PostgreSQL 18 constraint preservation, separate approval for 017 then 018 only,
+transactional and independent verification, secure evidence and manual live review.
+Syntax checks only; no automated tests, app startup, production writes or restores.
+Accommodation, general joining, PM, ProTrade, Folder Management and unrelated HOLDs
+remain unchanged.

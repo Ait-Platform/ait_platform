@@ -99,7 +99,10 @@ def dashboard(home_id):
   elif name=='Accounts' and role=='administrator':href=url_for('retire_bp.accounts_hub',organisation_id=home_id)
   elif name=='Staff Management' and role=='administrator':href=url_for('retire_bp.staff_register',organisation_id=home_id)
   elif name=='Family / Representative Access' and role=='administrator':href=url_for('retire_bp.access_requests',organisation_id=home_id,kind='family_representative')
+  if name=='Care & Wellbeing' and role=='administrator':href=url_for('retire_bp.care_monitor',organisation_id=home_id)
   tiles.append(dict(name=name,href=href))
+ if role=='staff':
+  tiles=[dict(name=label,href=url_for('retire_bp.staff_duties',organisation_id=home_id,view=view)) for view,label in (('duties','My Duties'),('schedule','Visit Schedule'),('completed','Completed Duties'))]
  linked=[]
  from .access_requests import extended_ready
  if role in ('resident','family_representative') and extended_ready():

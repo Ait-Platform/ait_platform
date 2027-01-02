@@ -31,6 +31,7 @@ class EntryForm(FlaskForm):
     reference=StringField('Payment reference',validators=[Optional(),Length(max=200)])
     amount=StringField('Actual amount paid / received',validators=[DataRequired(),Length(max=32)])
     reason=StringField('Correction reason',validators=[Optional(),Length(max=1000)])
+    received_confirm=BooleanField('I confirm this amount was actually received')
 
 
 class RemoveForm(FlaskForm):
@@ -162,8 +163,11 @@ def account_entry(organisation_id,kind,entry_id):
     row=entry_row(home.id,entry_id,request.method=='POST') if entry_id else None
     if entry_id and (not row or row['kind']!=kind or row['period']!=period or row['voided_at']):abort(404)
     form=EntryForm();form.category.choices=list(data.INCOME if kind=='income' else data.EXPENSE)
-    residents=[dict(r) for r in db.session.execute(sql("SELECT id,reference,trim(first_names||' '||COALESCE(surname,'')) AS name FROM {schema}.retirement_resident WHERE organisation_id=:home ORDER BY reference"),dict(home=home.id)).mappings()]
+    residents=[dict(r) for r in db.session.execute(sql("SELECT id,reference,trim(first_names||' '||COALESCE(surname,'')) AS name,monthly_contribution,contribution_currency FROM {schema}.retirement_resident WHERE organisation_id=:home ORDER BY reference"),dict(home=home.id)).mappings()]
     form.resident_id.choices=[(0,'Select Resident')]+[(r['id'],r['reference']+' - '+r['name']) for r in residents]
+    form.amount.label.text='Amount Received' if kind=='income' else 'Amount Paid'
+    form.payment_date.label.text='Receipt Date' if kind=='income' else 'Payment Date'
+    form.reference.label.text='Receipt Reference' if kind=='income' else 'Payment Reference'
     state=str(row['revision']) if row else 'new'
     if request.method=='GET':
         form.token.data=capture(home,period,'entry',entry_id or 0,state)
@@ -175,7 +179,10 @@ def account_entry(organisation_id,kind,entry_id):
             if kind=='income' and request.args.get('other')=='1':form.category.data='donations'
             form.payment_date.data=date.today() if date.today().replace(day=1)==period else period
             form.allocation_period.data=period.strftime('%Y-%m') if form.category.data=='contributions' else ''
-    if form.validate_on_submit():
+    valid=form.validate_on_submit()
+    if request.method=='POST' and kind=='income' and not form.received_confirm.data:
+        form.received_confirm.errors.append('Confirm the actual receipt before saving.')
+    if valid and not form.errors:
         key=validate_capture(form.token.data,home,period,'entry',entry_id or 0,state)
         try:
             if form.payment_date.data>date.today():raise ValueError('Future scheduled payments are not actual cash. Record a payment after it occurs.')
@@ -218,7 +225,7 @@ def account_entry(organisation_id,kind,entry_id):
         except ValueError as error:db.session.rollback();form.amount.errors.append(str(error))
         except (IntegrityError,OperationalError):db.session.rollback();abort(409,description='Conflicting or duplicate transaction. Reload and retrieve existing records; no partial Save was retained.')
         except Exception:db.session.rollback();raise
-    return render_template('program_retire/account_entry.html',workspace_title=('Edit ' if row else 'Add ')+('Receipt' if kind=='income' else 'Expense'),organisation=home,form=form,kind=kind,period=period.strftime('%Y-%m'),currency=currency)
+    return render_template('program_retire/account_entry.html',workspace_title=('Edit ' if row else 'Add ')+('Receipt' if kind=='income' else 'Expense'),organisation=home,form=form,kind=kind,period=period.strftime('%Y-%m'),currency=currency,is_edit=bool(row),resident_contributions={str(r['id']):dict(amount=format(r['monthly_contribution'],'.2f') if r['monthly_contribution'] is not None else None,currency=r['contribution_currency']) for r in residents})
 
 
 @retire_bp.route('/organisations/<int:organisation_id>/accounts/entries/<int:entry_id>/remove',methods=['GET','POST'])

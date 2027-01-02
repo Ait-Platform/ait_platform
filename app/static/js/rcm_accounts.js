@@ -12,5 +12,16 @@
    label.querySelectorAll('input,select').forEach(input=>{input.disabled=!visible;if(clear&&!visible)input.value=input.tagName==='SELECT'?'0':'';});
   });
  }
- category.addEventListener('change',()=>update(true));update(false);
+ const defaultsElement=document.getElementById('resident-contribution-defaults');
+ const defaults=defaultsElement?JSON.parse(defaultsElement.textContent):{};
+ const resident=form.elements.namedItem('resident_id'),amount=form.elements.namedItem('amount');
+ function populate(){
+  if(category.value!=='contributions')return;
+  const saved=defaults[resident.value];
+  amount.value=saved&&saved.amount!==null&&saved.currency===form.dataset.currency?saved.amount:'';
+ }
+ resident.addEventListener('change',populate);
+ category.addEventListener('change',()=>{update(true);if(category.value==='contributions')populate();});
+ update(false);
+ if(form.dataset.edit!=='true'&&resident.value!=='0'&&!amount.value)populate();
 })();

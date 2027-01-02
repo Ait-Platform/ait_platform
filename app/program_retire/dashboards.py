@@ -40,16 +40,22 @@ def contexts():
 
 
 def pending_homes():
- # Legacy membership requests must not disappear merely because there is no
- # directed Waiting Room row. Do not infer/recreate requests from a display name.
- rows={row['id']:dict(row) for row in db.session.execute(sql('''SELECT h.id,h.name,m.status
+ # Preserve legacy membership requests and retrieve directed relationship kinds;
+ # a display label never grants a role or changes a request.
+ rows={row['id']:dict(row,requested_kinds=['staff'] if row['requested_role_code'] in STAFF_ROLE_CODES else []) for row in db.session.execute(sql('''SELECT h.id,h.name,m.status,role.code AS requested_role_code
   FROM {schema}.retirement_membership m JOIN {schema}.retirement_organisation h ON h.id=m.organisation_id
+  LEFT JOIN {schema}.retirement_role role ON role.id=m.requested_role_id
   WHERE m.user_id=:uid ORDER BY h.name'''),dict(uid=current_user.id)).mappings()} if member_schema_ready(association_writes=False) else {}
  from .join_requests import ready
  if ready():
-  for row in db.session.execute(sql('''SELECT DISTINCT h.id,h.name,'Pending administrator approval'::text AS status
+  for row in db.session.execute(sql('''SELECT DISTINCT h.id,h.name,r.relationship_kind,'Pending administrator approval'::text AS status
    FROM {schema}.retirement_join_request r JOIN {schema}.retirement_waiting_user w ON w.id=r.waiting_user_id
-   JOIN {schema}.retirement_organisation h ON h.id=r.organisation_id WHERE w.user_id=:uid'''),dict(uid=current_user.id)).mappings():rows.setdefault(row['id'],dict(row))
+   JOIN {schema}.retirement_organisation h ON h.id=r.organisation_id WHERE w.user_id=:uid
+   ORDER BY h.name,h.id,r.relationship_kind'''),dict(uid=current_user.id)).mappings():
+   home=rows.setdefault(row['id'],dict(id=row['id'],name=row['name'],status=row['status'],requested_kinds=[]))
+   if row['relationship_kind'] not in home['requested_kinds']:home['requested_kinds'].append(row['relationship_kind'])
+ for home in rows.values():
+  home['applicant_role']=', '.join(LABELS[kind] for kind in home['requested_kinds'] if kind in LABELS)
  return [row for key,row in rows.items() if key not in contexts()]
 
 

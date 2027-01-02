@@ -11,7 +11,7 @@
               <ul class="space-y-1 text-sm text-slate-600">
               {% for p in nav_live_programs %}
                 {% if p.slug not in ["admin", "admin_general", "sms", "spv", "debtors"] %}
-                  <li class="py-1">{{ p.name }}</li>
+                  <li class="py-1">{% if p.slug == 'retire' %}<a class="hover:underline" href="{{ url_for('retire_bp.onboarding') }}">{{ p.name }}</a>{% else %}{{ p.name }}{% endif %}</li>
                 {% endif %}
               {% endfor %}
               </ul>

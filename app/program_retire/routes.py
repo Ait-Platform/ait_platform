@@ -256,8 +256,9 @@ def review_member(organisation_id, membership_id):
 
 @retire_bp.route("/onboarding")
 def onboarding():
-    from .commercial_access import joining_available
-    return redirect(url_for('retire_bp.entry')) if current_user.is_authenticated else render_template("program_retire/onboarding.html")
+    # Public programme choices remain available to existing AIT joiners. Bridge
+    # entry still retrieves their saved dashboards; Setup reuses their account.
+    return render_template("program_retire/onboarding.html")
 
 
 @retire_bp.route("/other",methods=["GET","POST"])

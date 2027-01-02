@@ -14469,3 +14469,160 @@ state differs, stop readiness reporting rather than accepting a new baseline.
 Report the release-bound manifest hash and await separate execution approval.
 All other HOLDs remain unchanged; no migration execution, stamp, restore or
 automated testing is authorised by this correction/preparation instruction.
+
+### RCM 014 resident fingerprint investigation - 1 January 2027
+
+Read-only investigation confirmed real administrator-recorded edits, rather than
+an aggregate verifier defect. The verified local backup resident COPY data was
+read to protected local evidence only (pg_restore SQL output was never executed).
+Local PostgreSQL-compatible serialization in the retrieved database row order
+exactly reproduced the original manifest resident aggregate. Python lexical sort
+is not a substitute for the database collation when reproducing ORDER BY 1.
+No backup resident payload was sent back to production; an automatic approval
+review rejected that proposed comparison, and the comparison stayed local.
+
+At the investigation snapshot, 39 of 41 original residents changed: all had sex,
+revision (1 to 2) and updated_at changes; one also had a first_names change.
+No personal values are recorded here. Home 3 had 21 edits at 16:20:43-16:26:25 UTC;
+home 5 had 18 at 16:28:03-16:31:25 UTC on 1 January 2027. All recorded editors
+were user 659, verified owner of both affected homes. A successful login at
+16:19:07 UTC is independently recorded in security/activity audit events.
+Existing Save code increments revision and records editor/time in this pattern.
+There is no resident per-field edit audit trail; creation/idempotency receipts
+and authority events do not prove individual edit intent. Findings support
+ordinary authorised-account activity; ask the administrator to confirm intent.
+All original resident IDs, references, home associations, identity fields,
+contributions and remaining compared fields match; two residents are unchanged.
+
+Confirmed 013 active, exactly 014 pending, unrelated heads preserved. No migration,
+stamp, restore, production record change or automated test was performed. Preserve
+original and corrected manifests, backup and both snapshots in the existing
+protected local correction/resident-investigation evidence directory outside Git;
+retain the privacy-safe reference/field/timestamp report and SHA256 receipts.
+Do not replace the original baseline or revert legitimate edits to force a match.
+After administrator confirmation, obtain separate approval for a fresh backup and
+explicitly reviewed preflight supplement acknowledging these edits. Execution
+remains on HOLD; current preparation does not grant migration approval.
+
+
+### RCM 014 administrator-confirmed edits and preflight supplement - 1 January 2027
+
+The administrator explicitly confirmed all 39 investigated resident edits were
+intentional, including the First Names correction to permanent reference MAR021.
+This resolves the intent limitation in the investigation above, not the original
+fingerprint mismatch itself. Preserve the original manifest, backup and every
+investigation/correction snapshot and checksum unchanged. No reversion, baseline
+replacement or comparison weakening is authorised.
+
+Authorised preparation only: obtain a fresh independently verified local backup,
+then create a separate reviewed supplement linking the original manifest to the
+confirmed resident state. Require all other original schema/data/functions,
+sequences, NOT NULL records, heads and pending requests to match; compare current
+resident fields exactly to the confirmed investigation snapshot. Any additional
+change requires a stop and separate review. Repeat read-only source-bound
+preflight and corrected wrapper review with the fresh backup. Migration 013 must
+remain active and only 014 pending. No execution approval is granted; no migrations,
+stamps, restores or automated tests. Final readiness requires the actual backup,
+supplement and repeated verification results, not this preparation record alone.
+
+
+#### Confirmed-edit supplement preparation completed - 1 January 2027
+
+Fresh independent backup ait_platform_db_20270101T170242479328Z.dump completed
+at 17:08:58.847809 UTC. Archive SHA256:
+da5d40d609d9b1cb3cb38d7a9aa425da5b03d0c8bcdac00b307f789d0bf06487.
+Identity/TLS/client compatibility, catalogue, full archive readability, archived
+heads and sidecar checksum were independently verified. Archive residents also
+reproduce the confirmed 41-resident fingerprint locally. Status remains
+VERIFIED_ARCHIVE_NOT_RESTORE_TESTED; no restore. Verification-report SHA256:
+ddb81b8e5fb615571fd7568670cb7aa9fb6cdf2f224f6be4c3cbb7c9cb37c46e.
+
+Read-only preflight, corrected wrapper review and a separate verify-preflight
+transaction passed on deployed release 0bfd646b94602cc00901967c76ed1ea058c7f5a5.
+Separate supplement manifest SHA256:
+efb952d4b3ddfec848516074f3a12b6ebd9e54ba1c1a805ba6ba77afcb0fe622.
+Original manifest cee217fc5009e126811704c0ea89f4cb19bdc2d39ebee380f3a8f7a3f163d744
+is preserved, not replaced. The only original data difference is the confirmed
+resident state; current residents match the exact investigated snapshot. Every
+other original schema/data/function/sequence/NOT NULL/permission/pending-request,
+Waiting Room and financial preservation field matches. Four homes, 41 residents,
+four wallets, three subscriptions, 143 protected/1,741 public NOT NULL records and
+unrelated heads remain preserved. 013 is active; exactly 014 is pending.
+
+Separate private confirmed-supplement-* evidence retains the fresh backup report,
+original-preservation receipt, reviewed supplement, release-bound manifest,
+wrapper review, independent recheck and SHA256 receipts outside Git/public storage.
+No original evidence was overwritten. These local AGENT.md notes are not deployed;
+any subsequent documentation deployment requires new source-bound read-only
+validation before execution. Ready for separate approval, subject to freshness
+and exact-state revalidation at execution. No migration, stamp, restore or
+automated test ran. Future post-DDL verification remains an execution-time gate,
+not a claim of already exercised future-schema behaviour. All HOLDs remain.
+
+
+### RCM 014 production activation completed - 1 January 2027
+
+The user explicitly authorised migration 014 only with the corrected transactional
+wrapper and reviewed resident-edit supplement. Prior preparation HOLDs above are
+historical; this approval did not authorise any other migration, restore or test.
+Rehashed the independent backup, report, supplementary manifest, corrected wrapper
+and original evidence, verified release 0bfd646b94602cc00901967c76ed1ea058c7f5a5,
+and repeated read-only verify-preflight plus wrapper review immediately before
+execution. Production identity/TLS, exact 013-to-014 plan and all current original
+fingerprints matched. Backup reference ait_platform_db_20270101T170242479328Z.dump;
+SHA256 da5d40d609d9b1cb3cb38d7a9aa425da5b03d0c8bcdac00b307f789d0bf06487.
+Reviewed supplement SHA256 efb952d4b3ddfec848516074f3a12b6ebd9e54ba1c1a805ba6ba77afcb0fe622.
+
+The existing corrected wrapper executed exactly rcm_role_workspaces_014 in its
+single guarded transaction. Advisory/table locks, exact sources/DDL checks,
+SET CONSTRAINTS ALL IMMEDIATE and full pre-commit schema/data/head/function/
+sequence/NOT NULL verification passed before commit. Commit confirmation recorded
+by 2027-01-01T17:14:33.044234+00:00. No guard was bypassed or weakened.
+Independent wrapper verify passed in a new READ ONLY transaction at
+2027-01-01T17:15:22.236078+00:00, followed by an independent catalogue/heads/
+resident fingerprint check at 2027-01-01T17:15:57.228527+00:00.
+
+014 is now the active RCM head with 013 retained in ancestry. All unrelated heads,
+including owner_cardinality_004, are unchanged; precision_005 was not applied.
+All 41 residents, including all 39 administrator-confirmed edits and MAR021's
+First Names correction, exactly match the approved supplement. Four homes, four
+wallets, three subscriptions, two pending join requests (including Rcms's Almond
+and Syringa requests), the Waiting Room record, memberships/permissions, payments,
+contributions and financial history are preserved. New staff and resident-access
+link tables are empty; no user approvals, links or operational data were created.
+All 1,741 original public PostgreSQL 18 NOT NULL OIDs/metadata remain intact;
+1,759 now exist, with only the 18 reviewed additions. All other schema changes
+match the approved 014 contract. Existing sequence states and original functions
+are preserved. Original and supplementary manifests remain unchanged and separate.
+
+Secure execution evidence is retained outside Git/public storage in a private
+execution-* child of the existing confirmed-supplement-* directory: pre-execution
+checks, exact approved command, stdout/stderr, commit receipt, independent
+verification/catalogue evidence and SHA256 inventory. Access remains current-user
+and SYSTEM only. Backup status remains VERIFIED_ARCHIVE_NOT_RESTORE_TESTED.
+No other migration, stamp, restore, automated test or production repair was run.
+Live UI review is separate and has not been claimed complete. All unrelated HOLDs
+remain. These documentation updates are local; no deployment was performed here.
+
+
+### RCM joiner register and future operator entry - 2 January 2027
+
+My Retirement Homes shows Join a Home for non-administrator joiners, with Back
+at the top-right; it does not offer Setup Home in their operational workspace.
+Applicant labels retrieve saved directed relationship kinds, e.g. Resident
+(Applicant), and retain multiple requested kinds per home. Legacy requested staff
+roles use verified staff role codes; absent relationship evidence remains generic
+rather than inventing a role. Display changes confer no access or approvals.
+
+Programs -> RCM opens the existing onboarding choices even for signed-in users.
+Setup Home uses the existing authenticated new-home capture route; only anonymous
+users are sent to AIT registration. Bridge routing still retrieves saved contexts.
+An existing joiner can become an operator of a newly established home using the
+same AIT account, without rewriting existing pending requests, memberships or
+permissions. Reuse the unchanged founder, country, wallet and subscription flow:
+first month free, 50 complimentary tokens once per home, thereafter 50 monthly.
+Each home's authority and financial records remain independent. Waiting Room
+submission/retrieval and approval handlers are unchanged. No schema change or
+migration is required. Python/Jinja syntax checks only; no application startup,
+automated tests, production database access or migration execution. Live visual
+verification remains outstanding. PM, ProTrade and all unrelated HOLDs remain.

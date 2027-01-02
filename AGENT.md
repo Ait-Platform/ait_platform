@@ -14626,3 +14626,62 @@ submission/retrieval and approval handlers are unchanged. No schema change or
 migration is required. Python/Jinja syntax checks only; no application startup,
 automated tests, production database access or migration execution. Live visual
 verification remains outstanding. PM, ProTrade and all unrelated HOLDs remain.
+
+### RCM basic Home Administration and scoped relationship review - 2 January 2027
+
+Home Administration displays only Home Name, Address, Country, Contact Person,
+Telephone and Email. It uses the basic ProfileForm and writes only those fields.
+Operating entity, property and director sections, hidden values, JSON payloads
+and browser scripts are removed from this workspace. Existing compliance tables,
+fields, entity links and director records are retained unchanged behind existing
+owner-authorised services for later compliance work. Reject stale/tampered
+compliance fields rather than clearing or silently overwriting saved information.
+Existing new-home account, wallet and subscription flows are unchanged.
+
+Administrators may correct a pending requested relationship after confirming
+identity, purpose and authority. Keep the immutable original request identity,
+relationship kind and timestamp. Append the approved relationship and full
+review context to existing request history; retrieve that approved relationship
+consistently in request lists, Waiting Room and dashboards. No second AIT account
+or invented duplicate request is created. Already granted relationships require
+explicit withdrawal before replacement; unrelated roles/permissions are preserved.
+No special-case approval or production update for user 663 is included.
+
+The approval form shows only relevant relationship fields: Staff duties;
+Resident links (exactly one existing home-owned resident); representative resident
+links, capacity and explicit resident-specific permissions; Visitor information/
+visiting arrangements; Prospective Resident admission enquiries. Changing kind
+clears old selections locally; server validators enforce relationship, home,
+record choice, verification and permission boundaries on every Save. Save Decision
+is top-right below Back using the shared explicit-save handler. Verification is
+retained, reason is optional, and reconsideration appears only for previous
+request declines or denied/disabled memberships. Blank reasons receive a factual
+audit description to meet the existing append-only history guard. Typing does not
+submit. External Save buttons participate in duplicate-submit protection and
+retain deliberately disabled state after page restoration.
+
+Prepared only: migrations/versions/rcm_representative_scope_015.py, direct parent
+rcm_role_workspaces_014. Review docs/rcm_representative_scope_015_review.md before
+separately preparing/approving guarded production execution. It adds an initially
+empty immutable resident-link capacity/permission table and scope guard; no
+existing records/schema are changed or auto-granted. Changes to scoped grants
+revoke links explicitly and insert a new link/scope, preserving earlier history.
+No migration was executed. Representative saves fail closed until this prepared
+storage is approved and available. Existing unscoped representative relationships
+remain stored but confer no private resident dashboard data via an implied grant.
+
+Representative permission codes are financial_information, care_information,
+activities_information and communication, scoped to explicitly linked residents
+and the current approved relationship/home. They never confer home Accounts or
+Staff duties. The shared representative access guard verifies every home,
+resident, user, relationship, current link and requested permission; use it for
+future representative retrieval and Output. An accountant for one resident must
+be granted only that resident's financial_information, not a home finance duty.
+No unfinished Accounts/care module is implemented. Existing resident register
+and Output routes keep their server-side administrator/assigned-staff gates.
+
+Python/Jinja/JavaScript syntax checks only. No automated tests, app startup,
+production record access, migration execution, restore or automatic approval.
+Live visual/security workflow verification remains outstanding. Preserve all
+homes, residents, requests, Waiting Room, permissions, financial history and
+unrelated HOLDs. Original migration/evidence records are not replaced by this task.

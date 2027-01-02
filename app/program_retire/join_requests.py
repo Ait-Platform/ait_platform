@@ -121,10 +121,10 @@ def for_user(waiting_id):
     if not ready() or waiting_id is None:return []
     from .home_access import member_schema_ready
     authority=member_schema_ready(True,association_writes=False)
-    relationship_query="EXISTS(SELECT 1 FROM {schema}.retirement_relationship rel WHERE rel.membership_id=m.id AND rel.kind=r.relationship_kind AND rel.withdrawn_at IS NULL)" if authority else 'FALSE'
+    relationship_query="EXISTS(SELECT 1 FROM {schema}.retirement_relationship rel WHERE rel.membership_id=m.id AND rel.kind=COALESCE(to_jsonb(r)->'review_history'->-1->>'approved_relationship',r.relationship_kind) AND rel.withdrawn_at IS NULL)" if authority else 'FALSE'
     staff_query="EXISTS(SELECT 1 FROM {schema}.retirement_relationship rel JOIN {schema}.retirement_staff_role_assignment a ON a.relationship_id=rel.id JOIN {schema}.retirement_role role ON role.id=a.role_id WHERE rel.membership_id=m.id AND rel.kind='staff' AND rel.withdrawn_at IS NULL AND a.withdrawn_at IS NULL AND role.code=ANY(:roles))" if authority else 'FALSE'
     from app.models.retire import STAFF_ROLE_CODES
-    rows=db.session.execute(sql("""SELECT h.id AS home_id,h.name,r.relationship_kind,r.requested_at,m.id AS membership_id,m.status AS membership_status,
+    rows=db.session.execute(sql("""SELECT h.id AS home_id,h.name,r.relationship_kind AS requested_kind,COALESCE(to_jsonb(r)->'review_history'->-1->>'approved_relationship',r.relationship_kind) AS relationship_kind,r.requested_at,m.id AS membership_id,m.status AS membership_status,
         m.association_approved_at,"""+relationship_query+" AS relationship_approved,"+staff_query+" AS staff_authorised,"+"""
         COALESCE(to_jsonb(r)->>'decision',(SELECT a.decision FROM {schema}.retirement_association_review a WHERE a.organisation_id=h.id AND a.waiting_user_id=w.id ORDER BY a.version DESC LIMIT 1)) AS decision
         FROM {schema}.retirement_join_request r JOIN {schema}.retirement_organisation h ON h.id=r.organisation_id

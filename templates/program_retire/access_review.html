@@ -1,11 +1,22 @@
 {% extends 'program_retire/workspace.html' %}
 {% block back_url %}{{ url_for('retire_bp.access_requests',organisation_id=organisation.id) }}{% endblock %}
+{% block actions %}<div class="flex justify-end"><button type="submit" form="access-review-form" class="rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 font-semibold text-white"{% if not extended_ready %} disabled{% endif %}>Save Decision</button></div>{% endblock %}
 {% block workspace %}<p class="font-semibold">{{ person.name or ('AIT User ' ~ person.id) }} — AIT User ID {{ person.id }}</p>
-{% if not extended_ready %}<p role="status" class="rounded-lg border border-blue-200 bg-blue-50 p-3">Review persistence awaits approved migration 014. No access changes can be saved yet.</p>{% endif %}
-<form method="post" data-rcm-save-form class="space-y-4">{{ form.hidden_tag() }}<fieldset class="space-y-4"{% if not extended_ready %} disabled{% endif %}>
-{% for field in [form.kind,form.decision,form.duties,form.residents,form.reason] %}<label class="block"><span class="mb-1 block font-semibold">{{ field.label.text }}</span>{{ field(class='w-full rounded-lg border border-slate-300 bg-white px-3 py-2') }}</label>{% endfor %}
-<label class="block">{{ form.recognise() }} {{ form.recognise.label.text }}</label><label class="block">{{ form.acknowledge() }} {{ form.acknowledge.label.text }}</label>
-<p class="text-sm text-slate-600">Staff duties apply only to Staff. Resident access links exactly one existing record; Family / Representative may link multiple records in this home. No resident or AIT account is created. Reconsidering a legacy membership restores only independently granted, unwithdrawn relationships.</p>
+{% if not extended_ready %}<p role="status" class="rounded-lg border border-blue-200 bg-blue-50 p-3">Access review storage is unavailable. Existing permissions are unchanged.</p>{% endif %}
+<form id="access-review-form" method="post" data-rcm-save-form data-relationship-review class="space-y-4">{{ form.hidden_tag() }}
+<fieldset class="space-y-4"{% if not extended_ready %} disabled{% endif %}>
+{% for field in [form.kind,form.decision] %}<label class="block"><span class="mb-1 block font-semibold">{{ field.label.text }}</span>{{ field(class='w-full rounded-lg border border-slate-300 bg-white px-3 py-2',autofocus=loop.first) }}</label>{% endfor %}
+<div data-relationship-fields="staff"{% if form.kind.data!='staff' %} hidden{% endif %}><label class="block"><span class="mb-1 block font-semibold">{{ form.duties.label.text }}</span>{{ form.duties(class='w-full rounded-lg border border-slate-300 bg-white px-3 py-2') }}</label></div>
+<div data-relationship-fields="resident family_representative"{% if form.kind.data not in ['resident','family_representative'] %} hidden{% endif %}><label class="block"><span class="mb-1 block font-semibold">{{ form.residents.label.text }}</span>{{ form.residents(class='w-full rounded-lg border border-slate-300 bg-white px-3 py-2') }}</label></div>
+<div data-relationship-fields="family_representative" class="space-y-4"{% if form.kind.data!='family_representative' %} hidden{% endif %}>
+{% for field in [form.capacity,form.permissions] %}<label class="block"><span class="mb-1 block font-semibold">{{ field.label.text }}</span>{{ field(class='w-full rounded-lg border border-slate-300 bg-white px-3 py-2') }}</label>{% endfor %}
+{% if not representative_ready %}<p role="status" class="rounded-lg border border-blue-200 bg-blue-50 p-3">Saving representative permissions awaits approved migration 015.</p>{% endif %}</div>
+<p data-relationship-fields="visitor"{% if form.kind.data!='visitor' %} hidden{% endif %}>General information and visiting arrangements.</p>
+<p data-relationship-fields="prospective_resident"{% if form.kind.data!='prospective_resident' %} hidden{% endif %}>Admission enquiries.</p>
+<label class="block">{{ form.recognise() }} {{ form.recognise.label.text }}</label>
+{% if reconsider %}<label class="block">{{ form.acknowledge() }} {{ form.acknowledge.label.text }}</label>{% endif %}
+<label class="block"><span class="mb-1 block font-semibold">{{ form.reason.label.text }}</span>{{ form.reason(class='w-full rounded-lg border border-slate-300 bg-white px-3 py-2') }}</label>
 {% for field in form %}{% for error in field.errors %}<p role="alert" class="text-red-700">{{ field.label.text }}: {{ error }}</p>{% endfor %}{% endfor %}
-<button type="submit" class="rounded-lg border border-teal-700 bg-teal-700 px-4 py-2 font-semibold text-white">Save Decision</button></fieldset></form>
-<script src="{{ url_for('static',filename='js/rcm_forms.js',v='20270101') }}" defer></script>{% endblock %}
+</fieldset></form>
+<script src="{{ url_for('static',filename='js/rcm_access_review.js',v='20270102') }}" defer></script>
+<script src="{{ url_for('static',filename='js/rcm_forms.js',v='20270102') }}" defer></script>{% endblock %}

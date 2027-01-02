@@ -97,39 +97,27 @@ def home_administration():
     home = owner_for(request.args.get('home_id',type=int),lock=request.method=='POST') if view == 'edit' else None
     context = home or context_home(owned)
     close_url = url_for('retire_bp.dashboard',organisation_id=context.id) if context else url_for('auth_bp.bridge_dashboard')
-    enabled = home_entities.ready()
     available = profile_ready()
     countries = countries_from_ref_with_names()
     country_choices = [('', 'Select Country')]+[(row['code'],row['name']) for row in countries]
     profile = read_profile(home) if home else {}
-    entity = home_entities.read_entity(int(profile['operating_entity_id']),home=home) if enabled and profile.get('operating_entity_id') else None
-    form = HomeForm()
+    # Basic administration never sends hidden compliance values to the browser
+    # or writes absent entity/property fields back as empty values.
+    form = ProfileForm()
     form.country_code.choices = list(country_choices)
-    form.entity_country_code.choices = list(country_choices)
-    if profile.get('country_code') and profile['country_code'] not in dict(form.country_code.choices):
+    if profile.get('country_code') and profile['country_code'] not in dict(country_choices):
         form.country_code.choices.append((profile['country_code'],profile['country_code']))
-    if entity and entity['country_code'] not in dict(form.entity_country_code.choices):
-        form.entity_country_code.choices.append((entity['country_code'],entity['country_code']))
-    form.entity_choice.choices = entity_options(entity,enabled)
     if request.method == 'GET':
-        for key in ('name','address','country_code','contact_person','telephone','email','property_tenure','property_owners','property_ownership_details'):
-            if key in profile:
-                getattr(form,key).data = profile[key]
+        for key in ('name','address','country_code','contact_person','telephone','email'):
+            if key in profile:getattr(form,key).data = profile[key]
         form.version.data = profile_version(profile) if home else 'new'
         if not home:
             suggested = choice_country(context,owned)
             form.country_code.data = suggested if suggested in dict(country_choices) else ''
-        form.entity_country_code.data = entity['country_code'] if entity else form.country_code.data
-        if entity:
-            form.entity_choice.data = str(entity['id'])
-            form.entity_revision.data = str(entity['revision'])
-            form.entity_name.data = entity['name'] or ''
-            form.entity_type.data = entity['entity_type'] or ''
-            form.registration_number.data = entity['registration_number'] or ''
-    if request.method == 'POST' and not enabled:
-        extra = ('entity_choice','entity_name','entity_type','registration_number','entity_country_code','property_tenure','property_owners','property_ownership_details')
-        if any((request.form.get(key) or '').strip() for key in extra) or request.form.get('edit_entity') == '1':
-            abort(503,description='Operating entity/property capture awaits approved migration 013. No supplied details were discarded or saved.')
+    if request.method == 'POST' and any(key in request.form for key in (
+        'entity_choice','entity_name','entity_type','registration_number','entity_country_code',
+        'entity_revision','edit_entity','property_tenure','property_owners','property_ownership_details')):
+        abort(409,description='Reload the basic Home Administration form. Compliance details are retained separately; no changes were saved.')
     if form.validate_on_submit():
         if not available:
             abort(503,description='Home profile storage is unavailable. No changes were saved.')
@@ -150,7 +138,6 @@ def home_administration():
             elif (not home or form.name.data != profile['name']) and reserved_purchase_name(form.name.data):
                 form.name.errors.append('An existing registration reserves this home name. No records were changed.')
             else:
-                entity_id = home_entities.save_entity(form,home) if enabled else None
                 if home is None:
                     from .routes import _create_home_for_founder
                     saved = _create_home_for_founder(form.name.data,commit=False)
@@ -160,11 +147,6 @@ def home_administration():
                 values.update(name=form.name.data,country=form.country_code.data,home=saved.id)
                 db.session.execute(sql('''UPDATE {schema}.retirement_organisation SET name=:name,home_country_code=:country,
                     address=:address,contact_person=:contact_person,telephone=:telephone,email=:email WHERE id=:home'''),values)
-                if enabled:
-                    db.session.execute(sql('''UPDATE {schema}.retirement_organisation SET operating_entity_id=:entity,
-                        property_tenure=:tenure,property_owners=:owners,property_ownership_details=:details WHERE id=:home'''),
-                        dict(entity=entity_id,tenure=form.property_tenure.data or None,owners=form.property_owners.data or None,
-                            details=form.property_ownership_details.data or None,home=saved.id))
                 if home is None:
                     db.session.execute(sql('INSERT INTO {schema}.retirement_home_wallet(organisation_id,balance,activated_at,activation_reference) VALUES(:home,0,NULL,NULL)'),dict(home=saved.id))
                     from .subscriptions import enrol
@@ -175,33 +157,20 @@ def home_administration():
                 flash('Saved successfully.','success')
                 return redirect(url_for('retire_bp.home_administration',view='edit',home_id=saved.id,return_home_id=saved.id))
             db.session.rollback()
-        except ValueError as error:
-            db.session.rollback(); form.entity_choice.errors.append(str(error))
         except IntegrityError as error:
             db.session.rollback()
-            constraint = getattr(getattr(error.orig,'diag',None),'constraint_name','') or ''
-            if 'entity_registration' in constraint:
-                form.entity_choice.errors.append('This operating entity registration already exists. Select it to reuse its details.')
-            elif getattr(getattr(error.orig,'diag',None),'table_name','') == 'retirement_home_name_claim':
+            if getattr(getattr(error.orig,'diag',None),'table_name','') == 'retirement_home_name_claim':
                 form.name.errors.append('This home name already exists. Retrieve it from Home Register.')
             else:
                 raise
         except Exception:
             db.session.rollback(); raise
-    # Re-read only the selected entity after a failed save; never expose rolled-back IDs.
-    selected = form.entity_choice.data or ''
-    if enabled and selected.isdigit():
-        entity = home_entities.read_entity(int(selected),home=home)
-    elif selected in ('','new'):
-        entity = None
-    details = home_entities.public_details(entity) if entity else None
     register = []
     if view == 'register':
         register = [dict(**row,country=home_country(Home.query.filter_by(id=row['id']).first()) or '') for row in owned]
     return render_template('program_retire/home_administration.html',workspace_title='Home Administration',
         organisation=context,home=home,view=view,form=form,homes=register,close_url=close_url,
-        return_home_id=context.id if context else None,extended_ready=enabled,profile_ready=available,
-        entity_details=details,director_form=DirectorForm(),remove_director_form=RemoveDirectorForm())
+        return_home_id=context.id if context else None,profile_ready=available)
 
 
 @retire_bp.get('/home-administration/entities/<int:entity_id>')

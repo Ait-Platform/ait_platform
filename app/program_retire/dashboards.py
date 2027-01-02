@@ -102,12 +102,20 @@ def dashboard(home_id):
  linked=[]
  from .access_requests import extended_ready
  if role in ('resident','family_representative') and extended_ready():
-  linked=[dict(row) for row in db.session.execute(sql('''SELECT r.reference,r.first_names,r.surname FROM {schema}.retirement_resident_access_link link
-   JOIN {schema}.retirement_relationship rel ON rel.id=link.relationship_id AND rel.withdrawn_at IS NULL
-   JOIN {schema}.retirement_membership m ON m.id=rel.membership_id
-   JOIN {schema}.retirement_resident r ON r.id=link.resident_id AND r.organisation_id=link.organisation_id
-   WHERE link.organisation_id=:home AND link.revoked_at IS NULL AND rel.kind=:kind AND m.user_id=:uid
-   AND m.association_approved_at IS NOT NULL AND (m.status IS NULL OR m.status='active') ORDER BY r.reference'''),dict(home=home_id,kind=role,uid=current_user.id)).mappings()]
+  from .representative_access import scope_ready,PERMISSIONS
+  if role=='resident' or scope_ready():
+   scope_join='JOIN {schema}.retirement_representative_scope scope ON scope.link_id=link.id' if role=='family_representative' else ''
+   permissions='scope.permissions' if role=='family_representative' else "ARRAY[]::text[]"
+   linked=[dict(row) for row in db.session.execute(sql('''SELECT r.reference,r.first_names,r.surname,'''+permissions+''' AS permissions
+    FROM {schema}.retirement_resident_access_link link '''+scope_join+'''
+    JOIN {schema}.retirement_relationship rel ON rel.id=link.relationship_id AND rel.withdrawn_at IS NULL
+    JOIN {schema}.retirement_membership m ON m.id=rel.membership_id
+    JOIN {schema}.retirement_resident r ON r.id=link.resident_id AND r.organisation_id=link.organisation_id
+    WHERE link.organisation_id=:home AND m.organisation_id=:home AND link.revoked_at IS NULL AND rel.kind=:kind AND m.user_id=:uid
+    AND m.association_approved_at IS NOT NULL AND (m.status IS NULL OR m.status='active') ORDER BY r.reference'''),dict(home=home_id,kind=role,uid=current_user.id)).mappings()]
+  if role=='family_representative':
+   allowed={code for person in linked for code in person['permissions']}
+   tiles=[dict(name=label,href=None) for code,label in PERMISSIONS if code in allowed]
  return render_template('program_retire/dashboard.html',workspace_title=LABELS[role]+' Dashboard',organisation=home,
   homes=list(items.values()),role=role,role_label=LABELS[role],role_labels=LABELS,role_choices=home['roles'],tiles=tiles,linked_residents=linked)
 

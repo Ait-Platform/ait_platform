@@ -43,10 +43,14 @@ def waiting_room():
     problems=missing('waiting')
     if problems:return unavailable('waiting',problems)
     from . import join_requests
-    selection=join_requests.intent()
+    from .joining_policy import JOINING_SUSPENDED
+    selection=None if JOINING_SUSPENDED else join_requests.intent()
     request_ready=join_requests.ready()
     person = Waiting.query.filter_by(user_id=current_user.id).first()
     directed=join_requests.for_user(person.id if person else None)
+    if JOINING_SUSPENDED:
+        if directed:return render_template('program_retire/directed_waiting.html',join_requests=directed,registered_name=current_user.name)
+        return render_template('program_retire/joining_suspended.html',workspace_title='Waiting Room')
     if directed and not selection:
         if request.method=='POST':abort(409,description='Your directed request is already saved. No repeated capture is required.')
         return render_template('program_retire/directed_waiting.html',join_requests=directed,registered_name=current_user.name)

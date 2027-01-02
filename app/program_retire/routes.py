@@ -107,6 +107,19 @@ def my_homes():
 
 
 @retire_bp.before_request
+def joining_hold():
+    from .joining_policy import require_joining
+    if request.endpoint in ('retire_bp.other','retire_bp.join','retire_bp.request_membership') or (request.endpoint=='retire_bp.waiting_room' and request.method=='POST'):
+        require_joining()
+
+
+@retire_bp.context_processor
+def joining_policy_context():
+    from .joining_policy import JOINING_SUSPENDED
+    return dict(joining_suspended=JOINING_SUSPENDED)
+
+
+@retire_bp.before_request
 def onboarding_authentication():
     if request.method == 'GET' and request.endpoint in ('retire_bp.setter_country','retire_bp.setup_home','retire_bp.register','retire_bp.other') and not current_user.is_authenticated:
         target=url_for(request.endpoint,new=1) if request.endpoint in ('retire_bp.setter_country','retire_bp.setup_home') and request.args.get('new')=='1' else request.path
@@ -275,7 +288,7 @@ def owner_setup(organisation_id):
     return redirect(url_for('retire_bp.edit_home',organisation_id=organisation_id))
 
 
-from . import waiting, authority, payments, home_setup, subscriptions, home_profile, home_administration, workspace, residents, resident_quick, resident_output, dashboards, access_requests, staff  # noqa: E402, F401
+from . import waiting, authority, payments, home_setup, subscriptions, home_profile, home_administration, workspace, residents, resident_quick, resident_output, dashboards, access_requests, staff, accounts, accounts_output  # noqa: E402, F401
 
 
 @retire_bp.route('/pricing')

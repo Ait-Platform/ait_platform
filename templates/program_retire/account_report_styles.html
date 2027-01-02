@@ -1,0 +1,4 @@
+{% include 'program_mechanic/output_styles.html' %}
+{% filter replace('#ait-resident-register','#ait-account-document') %}{% include 'program_retire/resident_report_styles.html' %}{% endfilter %}
+#ait-account-document .number{text-align:right}#ait-account-document tfoot,#ait-account-document .font-bold{font-weight:bold}#ait-account-document footer{font-size:8pt;margin-top:16px}@page{size:A4 landscape;margin:12mm}
+@media print{body *{visibility:hidden}#output-preview,#output-preview *{visibility:visible}#output-preview{position:absolute;left:0;top:0;width:100%}#ait-account-document{padding:0}}

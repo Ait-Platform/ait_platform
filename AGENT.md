@@ -14685,3 +14685,220 @@ production record access, migration execution, restore or automatic approval.
 Live visual/security workflow verification remains outstanding. Preserve all
 homes, residents, requests, Waiting Room, permissions, financial history and
 unrelated HOLDs. Original migration/evidence records are not replaced by this task.
+
+### RCM 015 guarded preparation - 2 January 2027
+
+Prepared scripts/rcm_representative_scope_guard.py for only
+rcm_role_workspaces_014 -> rcm_representative_scope_015. Separate execution
+approval remains required. No migration, stamp, restore, automated test or
+approval of user 663 occurred. Reviewed live release 6f6ba57ce073daf1133cfa30cff1269821551f46.
+The new guard is a prepared local artifact copied by verified SHA256 into private
+Render /tmp for read-only review; it is not claimed deployed in that release.
+Any subsequent deployment/source change requires fresh source-bound validation.
+Guard SHA256: 9068a59405618704e10cef7f572e4d39db12cd4bf2119dde5db1e996903e334f.
+Migration source SHA256: 11a312f83379d5ce143ebed8e024bc331ee007b552921516ce1f21434f0b1d98.
+
+Fresh independent local backup ait_platform_db_20270102T053523192910Z.dump completed
+2027-01-02T05:38:41.887234+00:00; 15764828 bytes.
+Archive SHA256: 4087e59c330766356c07298fa704d8f408e909c96b4af6eccb423190ec9476e5.
+Verification report SHA256: e30c293b5c6604e1086d065f8b8c032a3311cf350f035bf2d9bb0ecd29f2575b.
+Production identity, TLS, PostgreSQL 18 client compatibility, consistent snapshot,
+archive catalogue, full readability, archived heads, size and sidecar checksum
+were verified; independent pg_restore reads did not restore any database. Status
+remains VERIFIED_ARCHIVE_NOT_RESTORE_TESTED. Exclusions in the AIT-wide backup
+standard remain applicable.
+
+Authenticated strict-host-key SSH read-only preflight passed. Exactly 014 is the
+active RCM parent and only 015 is pending; all unrelated heads remain unchanged,
+including owner_cardinality_004; precision_005 is absent. Preservation baseline
+contains four homes, 41 residents, four wallets, three subscriptions, two staff
+records, three directed join requests and two Waiting Room records. Existing
+relationships, resident links, compliance/entity/director data, permissions and
+financial history are fingerprinted without imposing obsolete empty-table
+assumptions. User 663's existing visitor request is undecided at revision zero,
+with zero active approved relationships; it was not modified or approved.
+
+Preflight manifest SHA256: f9cd3973303f420e783af8d196b2ddfaf8a89c42bf676b7fec50cbd1e0be71a0.
+A separate READ ONLY transaction using guard review mode matched the full
+manifest, backup, exact SQL, source pins, identity, schema, data, functions,
+sequences and heads. An independent catalogue/permission review confirmed current
+heads and all original constraints again. Actual-schema query compilation parsed
+73 CHECK expressions and 56 defaults with EXPLAIN without ANALYZE; no plans,
+nextval, scratch objects or probe rows were executed. Checks use SELECT 1, not an
+assumed id column. Composite request keys and link_id-only future scope table
+were reviewed. PostgreSQL 18 types/storage/collation and enforcement catalogue
+fields were checked against production. All 1,759 original NOT NULL records and
+3,210 public constraints, including OIDs and conenforced flags, are captured for
+exact preservation. Only the future new table may add the reviewed five NOT NULL
+records and its reviewed keys/checks; no original constraint may change.
+
+Representative permissions remain restricted to explicit home/resident links,
+current approved Family / Representative membership, capacity and the selected
+financial_information/care_information/activities_information/communication codes.
+No home Accounts or Staff permission is implied. Original request key/kind/time
+remain immutable; selected approval context is appended to review history.
+Existing granted relationships require explicit withdrawal rather than silent
+replacement. The migration creates only an empty immutable scope table/function/
+trigger; there is no backfill, implicit linking or automatic approval. Scope
+updates retain earlier grants through explicit link revocation and new insertion.
+
+The prepared execution path gates an explicit 015-only approval before connection,
+checks exact release/runner/migration/backup/manifest/ancestry/current fingerprints,
+takes advisory and protected-table locks, runs exactly 015 in one external
+transaction, checks constraints immediately and verifies complete resulting
+schema/security properties and original records before commit. Any difference
+rolls back; uncertain commit outcome stops without retry. Independent read-only
+post-verification is mandatory after any separately approved execution. Future
+post-DDL checks are reviewed gates, not claims of already exercised new schema.
+
+Secure evidence is outside Git/public uploads under AIT-Database-Backups/rcm015-
+preflight-*: backup metadata/readability receipts, original manifest, exact guard,
+source pins, read-only preflight/review, independent catalogue review and SHA256
+inventory. Keep current-user/SYSTEM access only and preserve all previous 011-014
+evidence. Execution is on HOLD pending separate user approval; preparation alone
+does not authorise deployment or a production write. All unrelated HOLDs remain.
+
+The final local evidence review also confirms the current resident fingerprint
+matches the administrator-authorised 014 supplement exactly, preserving all 39
+intentional edits. Original 011-014 evidence was read only and not replaced.
+Final readiness receipts/checksums and prepared helper remain local/private;
+no commit, push or deployment was performed by this preparation task.
+
+Final evidence DACL inspection found an additional read/execute rule on the new
+015 directory. It was removed from that directory and its files using Access-only
+discretionary descriptors after verifying ownership and real paths. Protected
+current-user/SYSTEM Full Control was read back successfully for every evidence
+file; no ownership/auditing privilege, elevation of ownership, upload configuration
+or previous evidence permissions were changed. The original manifest and guard
+hashes still match after protection, with a separate access-verification receipt.
+
+
+### RCM 015 production activation completed - 2 January 2027
+
+The user separately authorised migration 015 only using the reviewed transactional
+wrapper. Preparation HOLDs above are historical; no other migration, approval,
+restore, automated test or deployment was authorised. Before execution, rehashed
+the local backup ait_platform_db_20270102T053523192910Z.dump, its report/sidecar,
+original manifest and exact guard; verified the pinned live release
+6f6ba57ce073daf1133cfa30cff1269821551f46 and repeated full read-only review. All current
+original schema/data/functions/sequences/heads/constraint fingerprints matched.
+Manifest SHA256: f9cd3973303f420e783af8d196b2ddfaf8a89c42bf676b7fec50cbd1e0be71a0.
+Guard SHA256: 9068a59405618704e10cef7f572e4d39db12cd4bf2119dde5db1e996903e334f.
+Backup SHA256: 4087e59c330766356c07298fa704d8f408e909c96b4af6eccb423190ec9476e5.
+
+The unmodified reviewed guard executed only rcm_representative_scope_015 in one
+external transaction with advisory/protected-table locks. Exact source/ancestry,
+identity/TLS, backup/manifest/current-state checks and SET CONSTRAINTS ALL IMMEDIATE
+passed. Full post-DDL verification of scope columns, keys, checks, FKs, owner,
+ACLs, storage/collation, index, immutable trigger and exact function body/security,
+as well as all original records and constraints, passed before commit. Commit
+confirmation recorded by 2027-01-02T05:49:20.396579+00:00.
+Independent READ ONLY guard verify passed at 2027-01-02T05:50:11.499412+00:00.
+A separate READ ONLY catalogue/user-663 check passed at
+2027-01-02T05:50:46.212137+00:00.
+
+015 is now the active RCM head; 014 remains in ancestry and all unrelated heads
+are unchanged. All original 3,210 public constraint OIDs/metadata/enforcement flags
+and 1,759 NOT NULL records remain intact. Totals are 3,220 constraints and 1,764
+NOT NULL records, adding only the ten reviewed new constraints including five
+NOT NULL records. All original schema/data, resident references/contributions,
+relationship/request/history, compliance/entity/director, wallet/subscription,
+payment/financial, function and sequence fingerprints match the approved baseline.
+Four homes, 41 residents, two staff records, three join requests, two Waiting Room
+records, four wallets and three subscriptions remain preserved. The new
+representative-scope table is empty; no implicit grant, link or backfill occurred.
+
+User 663's original visitor request for home 3 remains undecided (decision NULL,
+revision zero), with zero approved active relationships. No automated or manual
+approval was performed by this operation; administrator identity/purpose/authority
+review is still required. Representative permissions are restricted by the
+verified immutable scope guard, explicit resident links and approved home-scoped
+relationship; no home Accounts or Staff permission is implied. Actual grant and
+live UI/security workflow verification is separate and was not claimed complete.
+
+Secure execution evidence is in a separate execution-* child of the original
+private rcm015-preflight-* evidence directory outside Git/public uploads: exact
+approved command, original pre-execution review, stdout/stderr, commit receipt,
+independent verification and catalogue results, final receipt and SHA256 inventory.
+Original 015 manifest and earlier 011-014 evidence are preserved, not replaced.
+Backup remains VERIFIED_ARCHIVE_NOT_RESTORE_TESTED. No other migrations, stamps,
+restores, automated tests or production repairs ran. AGENT.md is updated locally;
+no commit/push/deployment occurred in this activation task. All unrelated HOLDs
+remain unchanged.
+
+
+### RCM joining suspension and administrator Accounts - 2 January 2027
+
+The user authorised Accounts development and temporarily suspended Join a Home.
+joining_policy.JOINING_SUSPENDED is the central flag: disable visible links,
+reject direct current/legacy join routes and Waiting Room POSTs, and enforce the
+same HOLD at join persistence services. Preserve saved requests/relationships/
+permissions; existing request retrieval remains read-only. Ignore stale joining
+intent for that read-only view. Setup Home, existing account reuse and home
+administrator access remain available. Do not develop Waiting Room, approvals
+or non-administrator dashboards further. This HOLD does not authorise deleting
+requests or revoking legitimate saved relationships.
+
+Accounts uses one active workspace and shared layout styling: Income |
+Expenditure | Income & Expenditure | Output, with Back top-right. Only authorised
+home administrators may retrieve/capture/export financial data, including direct
+URLs; Staff duties and representative resident grants do not confer home Accounts
+access. All queries and signed forms bind home, current user, month, currency,
+object/revision; owner-row locks serialize writes. Preserve Almond/Syringa and
+other-home isolation, wallets, subscriptions and existing financial records.
+
+Income retrieves Resident Register IDs, permanent references, names and current
+monthly contributions without new resident capture. Explicit Save Month stores
+an immutable month/currency and expected-charge snapshot after preview; no GET
+writes or silent historical recalculation. Unknown contributions remain NULL,
+not zero. Actual receipts have payment date, reference and allocation month;
+month snapshots are required before payment capture. Earlier/inactive residents
+remain available for arrears receipts and statements. Donations, subsidies,
+sundry/custom income are separate actual cash entries. Saved expected amounts
+are not payment evidence. Statements show saved charges, receipts and running
+balances through month-end; unknown charges prevent definitive balances.
+
+Expenditure uses Add Expense | Expenditure Register | Close and the requested
+rent/utilities/food/wages/repairs/garden/cleaning/care/insurance/telephone/admin/
+transport/sundry/custom categories. The administrator explicitly confirmed that
+ONLY RENT BUDGET/COMMITMENT carries monthly: actual rent payment is entered
+separately; unpaid commitments remain arrears. No scheduled rent payment is
+invented. Rent changes are append-only effective-month records, zero stops
+future commitments, and previously saved months retain their budgets until an
+explicit amendment. All other expenses/budgets are captured for their own month.
+Corrections require reasons and current revision; Remove requires confirmation
+and reason, uses an audited void, and never physically deletes financial history.
+Durable unique command keys and referenced-payment duplicate checks prevent
+accidental repeated submissions. Future scheduled cash cannot be saved as actual.
+
+Income & Expenditure provides month/year and Budget | Actual | Variance, bold
+Income/Expenditure totals and Net Surplus/Deficit, with two-decimal formatting.
+Income variance is actual minus budget; expense variance is budget minus actual.
+Expected performance, actual cash flow and outstanding rent obligations remain
+separate. Missing expenditure/budgets are not estimated; incomplete budgets and
+known-only totals are labelled. Credits are not silently allocated elsewhere.
+Home currency reuses the country architecture and is preserved per saved month;
+never hardcode symbols, convert history silently or combine different currencies.
+
+Output reuses the shared AIT preview/digest token, PDF renderer, email composer,
+duplicate-safe send helper and print/table styles for monthly financial and
+resident statements. All actions use the same financial read model; changed
+figures invalidate old previews. Financial email has an isolated durable receipt
+store and retains the existing 10 MB cap, truthful acceptance/uncertain outcomes
+and retry blocking. No PM, ProTrade, local folders, lease renderer or uploaded
+files are changed. No report was actually printed or emailed by this task.
+
+Prepared only: migrations/versions/rcm_accounts_016.py, direct parent 015. Review
+docs/rcm_accounts_016_review.md before separately approved guarded activation.
+Seven additive tables, three functions and six history/currency triggers are
+proposed. No migration, stamping, data reset or production repair was executed.
+Before 016 is approved/applied, show an activation notice and block financial
+writes; do not present unavailable records as verified zero totals. New schema
+must preserve all original records/constraints/heads and PostgreSQL 18 NOT NULL
+enforcement metadata under the established backup/SSH/transaction protocol.
+
+Python/Jinja/JavaScript syntax checks only; no app startup, automated tests,
+production record access, migration execution or real email. Live functional,
+security, A4 printing and Output verification remain outstanding. Join a Home,
+Waiting Room/approvals/non-administrator dashboard development, Accommodation,
+PM, ProTrade, Folder Management and all unrelated HOLDs remain unchanged.

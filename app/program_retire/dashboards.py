@@ -96,6 +96,7 @@ def dashboard(home_id):
  for name in modules:
   href=None
   if name=='Resident Management' and (role=='administrator' or set(home['roles'][role])&{'facility_manager','administration_reception'}):href=url_for('retire_bp.resident_register',organisation_id=home_id)
+  elif name=='Accounts' and role=='administrator':href=url_for('retire_bp.accounts_hub',organisation_id=home_id)
   elif name=='Staff Management' and role=='administrator':href=url_for('retire_bp.staff_register',organisation_id=home_id)
   elif name=='Family / Representative Access' and role=='administrator':href=url_for('retire_bp.access_requests',organisation_id=home_id,kind='family_representative')
   tiles.append(dict(name=name,href=href))

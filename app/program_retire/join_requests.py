@@ -26,6 +26,8 @@ def ready():
 
 
 def select_home(security_error=None):
+    from .joining_policy import require_joining
+    require_joining()
     from .access_requests import extended_ready
     relationship_upgrade_ready=extended_ready()
     homes=commercial_homes(accepting=True)
@@ -67,6 +69,8 @@ def intent():
 
 
 def save(waiting_id,value):
+    from .joining_policy import require_joining
+    require_joining()
     from .free_access import require
     require('waiting')
     # Revalidate eligibility/identity immediately before the durable request.
@@ -80,6 +84,8 @@ def save(waiting_id,value):
 
 def persist_directed(home_id,kind):
     """Persist on the first validated submission; authenticated identity is authoritative."""
+    from .joining_policy import require_joining
+    require_joining()
     from .free_access import require
     from app.models.retire import RetirementWaitingUser as Waiting,utcnow
     from sqlalchemy.dialects.postgresql import insert
